@@ -1,0 +1,144 @@
+package app.ballistic.probe
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+
+/**
+ * Kamera-Test für die Tennis-App: beantwortet die Go/No-Go-Fragen
+ *  - Welche Bildraten gibt das Gerät einer Drittanbieter-App wirklich?
+ *  - Funktioniert 1/1000 s Belichtung bei 60 fps?
+ *  - Geht Analyse-Stream + Videoaufnahme gleichzeitig?
+ *  - Wird das Handy nach 30 min zu heiß?
+ */
+class MainActivity : Activity() {
+
+    private lateinit var out: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var cams: Spinner
+    private var tester: FpsTest? = null
+    private var busy = false
+    private val buttons = mutableListOf<Button>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 16, 16, 16) }
+        cams = Spinner(this)
+        left.addView(cams)
+        fun button(text: String, action: () -> Unit) = Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            setOnClickListener { action() }
+            buttons += this
+            left.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
+        for (mode in FpsTest.Mode.entries) {
+            button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
+        }
+        button("Alle Tests nacheinander") {
+            background {
+                log(CameraReport.build(this))
+                for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
+                log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
+            }
+        }
+        button("Dauertest 30 min (B)") {
+            background { tester().run(selectedCamera(), FpsTest.Mode.ANALYSIS_RECORD_MANUAL, 30 * 60, reportEvery = 60) }
+        }
+        button("Bericht teilen") { share() }
+
+        out = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(16, 16, 16, 16)
+        }
+        scroll = ScrollView(this).apply { addView(out) }
+        root.addView(ScrollView(this).apply { addView(left) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        root.addView(scroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
+        setContentView(root)
+
+        log("Ballistic Kamera-Test. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.\n")
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+        } else {
+            loadCameras()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadCameras()
+        else log("Ohne Kamera-Berechtigung kann nichts getestet werden.")
+    }
+
+    private var cameraIds: List<String> = emptyList()
+
+    private fun loadCameras() {
+        val list = CameraReport.backCameras(this)
+        cameraIds = list.map { it.id }
+        cams.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, list.map { it.label })
+    }
+
+    private fun selectedCamera(): String = cameraIds.getOrElse(cams.selectedItemPosition) { "0" }
+
+    private fun tester(): FpsTest = tester ?: FpsTest(this) { log(it) }.also { tester = it }
+
+    private fun background(block: () -> Unit) {
+        if (busy) return
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+            return
+        }
+        setBusy(true)
+        Thread {
+            try {
+                block()
+            } catch (t: Throwable) {
+                log("Fehler: $t")
+            } finally {
+                runOnUiThread { setBusy(false) }
+            }
+        }.start()
+    }
+
+    private fun setBusy(b: Boolean) {
+        busy = b
+        buttons.forEach { it.isEnabled = !b || it.text == "Bericht teilen" }
+    }
+
+    private fun log(s: String) = runOnUiThread {
+        out.append(s + "\n")
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun share() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Ballistic Kamera-Test")
+            putExtra(Intent.EXTRA_TEXT, out.text.toString())
+        }
+        startActivity(Intent.createChooser(send, "Bericht teilen"))
+    }
+
+    override fun onDestroy() {
+        tester?.shutdown()
+        super.onDestroy()
+    }
+}
