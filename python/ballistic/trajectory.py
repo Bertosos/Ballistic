@@ -1,0 +1,523 @@
+"""Von 2D-Balldetektionen (Pixel pro Frame) zu Ereignissen: Schlag, Aufsprung.
+
+Kernidee ("Aufsprung-Anker"):
+Aus einer einzelnen Kamera ist die Entfernung des Balls schlecht bestimmt —
+eine kleine, nahe Flugbahn sieht fast aus wie eine große, ferne. Beim Aufsprung
+kennen wir aber die Höhe (Ballmitte = Ballradius über dem Boden). Damit ist der
+3D-Punkt des Aufsprungs eindeutig, und die Flugbahn davor/danach lässt sich mit
+wenigen Unbekannten (Geschwindigkeit + Spin) sauber anpassen.
+
+Ablauf:
+1. Ausreißer entfernen.
+2. Knick-Kandidaten in der 2D-Bahn finden (großzügig).
+3. Jeden Kandidaten als Aufsprung testen: 3D-Flug davor und danach muss durch
+   den Bodenpunkt passen, abwärts ankommen, aufwärts abspringen und die
+   Flugrichtung längs des Platzes beibehalten.
+4. Zwischen zwei Aufsprüngen auf verschiedenen Platzhälften liegt genau ein
+   Schlag: dort, wo sich die Flugbahn nach dem ersten und die Flugbahn vor dem
+   zweiten Aufsprung treffen. Das findet auch Schläge, deren Knick im Bild kaum
+   sichtbar ist (ferner Spieler).
+5. Abschlaggeschwindigkeit = Geschwindigkeit der eingehenden Bahn des nächsten
+   Aufsprungs zum Schlagzeitpunkt (inkl. Luftwiderstand).
+
+Bekannte Grenzen (bewusst): Volleys (Schlag ohne Aufsprung) und Netzbälle
+werden hier noch nicht erkannt; dafür ist später ein gelernter
+Ereignis-Klassifikator auf echten Videos vorgesehen.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Optional
+
+import numpy as np
+
+from .camera import Camera
+from .court import BALL_RADIUS, HALF_LENGTH
+from .physics import CD, _levenberg_marquardt, propagate
+
+
+# ----------------------------------------------------------------- Bereinigung
+def _quad_fit_eval(t, y, t_eval):
+    if len(t) < 3:
+        A = np.c_[t - t_eval, np.ones(len(t))]
+        c, *_ = np.linalg.lstsq(A, y, rcond=None)
+        return c[1], c[0]
+    A = np.c_[(t - t_eval) ** 2, t - t_eval, np.ones(len(t))]
+    c, *_ = np.linalg.lstsq(A, y, rcond=None)
+    return c[2], c[1]  # Wert, Ableitung bei t_eval
+
+
+def clean_track(t: np.ndarray, uv: np.ndarray, outlier_px: float = 40.0, win: int = 3) -> np.ndarray:
+    """Setzt Ausreißer auf NaN. uv: (N,2) mit NaN für fehlende Detektionen.
+
+    Ein Punkt gilt als Ausreißer, wenn er weder zur Extrapolation von links
+    noch von rechts passt (so bleiben echte Knicke erhalten). Pro Durchgang
+    werden nur lokale Fehler-Maxima entfernt, damit ein Ausreißer nicht seine
+    gültigen Nachbarn "mitreißt"."""
+    uv = np.array(uv, float, copy=True)
+    t = np.asarray(t, float)
+    for _ in range(10):
+        valid = ~np.isnan(uv[:, 0])
+        err = np.zeros(len(t))
+        for i in np.where(valid)[0]:
+            lo, hi = max(0, i - win), min(len(t), i + win + 1)
+            idx = [j for j in range(lo, hi) if j != i and valid[j]]
+            if not idx:
+                err[i] = np.inf  # isolierte Einzeldetektion
+                continue
+            # Robust: bestes Nachbarpaar auf einer Seite (linear extrapoliert).
+            # Ein einzelner Ausreißer kann so seine Nachbarn nicht verdächtig machen.
+            best = np.inf
+            for side in ([j for j in idx if j < i], [j for j in idx if j > i]):
+                for a in range(len(side)):
+                    for b in range(a + 1, len(side)):
+                        ja, jb = side[a], side[b]
+                        f = (t[i] - t[ja]) / (t[jb] - t[ja])
+                        pred = uv[ja] + f * (uv[jb] - uv[ja])
+                        best = min(best, float(np.hypot(*(pred - uv[i]))))
+            err[i] = best if np.isfinite(best) else 0.0
+        bad = [
+            i for i in np.where(err > outlier_px)[0]
+            if err[i] >= err[max(0, i - win) : i + win + 1].max()
+        ]
+        if not bad:
+            break
+        uv[bad] = np.nan
+    return uv
+
+
+def _lin_slope(t, y):
+    A = np.c_[t - t.mean(), np.ones(len(t))]
+    c, *_ = np.linalg.lstsq(A, y, rcond=None)
+    return c[0]
+
+
+def kink_scores(t: np.ndarray, uv: np.ndarray, w: int = 5) -> np.ndarray:
+    """Sprung der Bildgeschwindigkeit [px/Frame] zwischen den w Frames vor und
+    nach jedem Frame (lineare Fits: robust gegen Pixelrauschen)."""
+    t = np.asarray(t, float)
+    valid = ~np.isnan(uv[:, 0])
+    dt = np.median(np.diff(t))
+    n = len(t)
+    score = np.zeros(n)
+    for i in range(n):
+        left = [j for j in range(max(0, i - w), i + 1) if valid[j]]
+        right = [j for j in range(i, min(n, i + w + 1)) if valid[j]]
+        # Spurbeginn/-ende/Lücken: nur mit (fast) vollen Fenstern bewerten
+        if i - w < 0 or i + w >= n or len(left) < w or len(right) < w:
+            continue
+        dl = np.array([_lin_slope(t[left], uv[left, k]) for k in range(2)])
+        dr = np.array([_lin_slope(t[right], uv[right, k]) for k in range(2)])
+        score[i] = np.linalg.norm(dr - dl) * dt
+    return score
+
+
+def detect_kinks(
+    t: np.ndarray, uv: np.ndarray, w: int = 5, min_jump: float = 1.0, noise_factor: float = 2.5
+) -> list[int]:
+    """Kandidaten für Ereignisse (lokale Maxima über einer Rausch-Schwelle)."""
+    score = kink_scores(t, uv, w)
+    nz = score[score > 0]
+    if len(nz) == 0:
+        return []
+    thr = max(min_jump, noise_factor * np.median(nz))
+    peaks: list[int] = []
+    for i in np.argsort(-score):
+        if score[i] < thr:
+            break
+        if all(abs(i - p) > w for p in peaks):
+            peaks.append(int(i))
+    return sorted(peaks)
+
+
+def subframe_kink(t: np.ndarray, uv: np.ndarray, idx: int, w: int = 5) -> Optional[tuple[float, np.ndarray]]:
+    """Schnitt der Bild-Parabeln vor/nach dem Knick -> (Zeit, Pixel)."""
+    valid = ~np.isnan(uv[:, 0])
+    left = [j for j in range(max(0, idx - w), idx + 1) if valid[j]]
+    right = [j for j in range(idx, min(len(t), idx + w + 1)) if valid[j]]
+    if len(left) < 3 or len(right) < 3:
+        return None
+    cl = [np.polyfit(t[left], uv[left, k], 2) for k in range(2)]
+    cr = [np.polyfit(t[right], uv[right, k], 2) for k in range(2)]
+    ts = np.linspace(t[left[-2]], t[right[1]], 200)
+    d = sum((np.polyval(cl[k], ts) - np.polyval(cr[k], ts)) ** 2 for k in range(2))
+    tb = float(ts[np.argmin(d)])
+    pt = np.array([(np.polyval(cl[k], tb) + np.polyval(cr[k], tb)) / 2 for k in range(2)])
+    return tb, pt
+
+
+# ---------------------------------------------------------------- 3D-Anpassung
+@dataclass
+class Flight:
+    """Flugbahn durch einen Ankerpunkt (p_anchor, t_anchor) mit Geschwindigkeit
+    v_anchor dort. Gilt für Zeiten in [t_lo, t_hi]."""
+
+    t_anchor: float
+    p_anchor: np.ndarray
+    v_anchor: np.ndarray
+    spin_cl: float
+    t_lo: float
+    t_hi: float
+    rms_px: float = 0.0
+    n_obs: int = 0
+    obs_t: Optional[np.ndarray] = None
+    obs_uv: Optional[np.ndarray] = None
+
+    def state_at(self, times) -> tuple[np.ndarray, np.ndarray]:
+        times = np.atleast_1d(np.asarray(times, float))
+        rel = times - self.t_anchor
+        P = np.zeros((len(rel), 3))
+        V = np.zeros((len(rel), 3))
+        fwd = rel >= 0
+        if fwd.any():
+            o = np.argsort(rel[fwd])
+            pf, vf = propagate(self.p_anchor, self.v_anchor, rel[fwd][o], self.spin_cl, CD, 0.005)
+            idx = np.where(fwd)[0][o]
+            P[idx], V[idx] = pf, vf
+        if (~fwd).any():
+            # Zeitumkehr: v -> -v, Luftwiderstand wirkt dann "antreibend";
+            # der Magnus-Term behält sein Vorzeichen.
+            o = np.argsort(-rel[~fwd])
+            pb, vb = propagate(self.p_anchor, -self.v_anchor, -rel[~fwd][o], self.spin_cl, -CD, 0.005)
+            idx = np.where(~fwd)[0][o]
+            P[idx], V[idx] = pb, -vb
+        return P, V
+
+
+def _init_point(cam: Camera, uv, z_guess: float) -> np.ndarray:
+    c, d = cam.ray([uv])
+    d = d[0]
+    s = (z_guess - c[2]) / d[2] if abs(d[2]) > 1e-6 else -1.0
+    if not (0 < s < 60):
+        s = 15.0
+    return c + s * d
+
+
+def fit_anchored(
+    cam: Camera,
+    t: np.ndarray,
+    uv: np.ndarray,
+    t_b: float,
+    p_b,
+    fit_spin: bool = True,
+    spin_prior: float = 0.15,
+    init: Optional["Flight"] = None,
+) -> Optional[Flight]:
+    """Flugbahn durch den bekannten 3D-Punkt p_b zur Zeit t_b anpassen.
+
+    Die Beobachtungen liegen entweder alle vor t_b (eingehender Ball) oder alle
+    danach (abspringender Ball). Unbekannt: Geschwindigkeit bei t_b (+ Spin).
+    """
+    valid = ~np.isnan(uv[:, 0])
+    t, uv = np.asarray(t, float)[valid], np.asarray(uv, float)[valid]
+    if len(t) < 4:
+        return None
+    before = t[-1] <= t_b + 1e-9
+    p_b = np.asarray(p_b, float)
+    n_par = 4 if fit_spin else 3
+    big = np.full(3 * len(t) + (1 if fit_spin else 0), 1e4)
+
+    def flight(x) -> Flight:
+        return Flight(t_b, p_b, x[:3], x[3] if fit_spin else 0.0, float(t[0]), float(t[-1]))
+
+    def resid(x):
+        if np.linalg.norm(x[:3]) > 90 or (fit_spin and abs(x[3]) > 1.0):
+            return big
+        P, _ = flight(x).state_at(t)
+        if not np.all(np.isfinite(P)) or np.any(cam.depth(P) < 0.5):
+            return big
+        r = (cam.project(P) - uv).ravel()
+        # Physik: Ball bleibt über dem Boden (weiche Strafe, ~1 px je 2 cm)
+        under = np.clip(BALL_RADIUS - 0.01 - P[:, 2], 0, None) * 50.0
+        r = np.r_[r, under]
+        if fit_spin:
+            r = np.r_[r, x[3] / spin_prior]
+        return r
+
+    far_uv = uv[0] if before else uv[-1]
+    tau = (t[0] if before else t[-1]) - t_b
+    starts = []
+    if init is not None:
+        starts.append(np.r_[init.v_anchor, init.spin_cl][:n_par])
+    for z_guess in (1.0, 2.5, 0.4):
+        pe = _init_point(cam, far_uv, z_guess)
+        v = (pe - p_b) / tau
+        v[2] = (pe[2] - p_b[2] + 0.5 * 9.81 * tau * tau) / tau
+        starts.append(np.r_[v, 0.0][:n_par])
+    best = None
+    for x0 in starts:
+        x = _levenberg_marquardt(resid, x0, iters=30)
+        r = resid(x)
+        cost = float(r @ r)
+        if best is None or cost < best[0]:
+            best = (cost, x)
+        if cost / len(t) < 4.0:
+            break
+    f = flight(best[1])
+    P, _ = f.state_at(t)
+    f.rms_px = float(np.sqrt(np.mean((cam.project(P) - uv) ** 2)))
+    f.n_obs = len(t)
+    f.obs_t, f.obs_uv = t, uv
+    if before:
+        f.t_lo, f.t_hi = float(t[0]), t_b
+    else:
+        f.t_lo, f.t_hi = t_b, float(t[-1])
+    return f
+
+
+# ------------------------------------------------------------------ Ereignisse
+class EventKind(str, Enum):
+    HIT = "hit"
+    BOUNCE = "bounce"
+
+
+@dataclass
+class BallEvent:
+    kind: EventKind
+    t: float
+    pos: np.ndarray  # 3D (x, y, z) in Platzkoordinaten
+    speed_kmh: Optional[float] = None  # HIT: Abschlag; BOUNCE: Aufprall
+    spin_cl: Optional[float] = None  # HIT: Spin des Schlags (>0 Topspin, <0 Slice)
+    fit_rms_px: Optional[float] = None
+    frame: Optional[int] = None
+
+
+@dataclass
+class BounceCandidate:
+    frame: int
+    t: float
+    pos: np.ndarray
+    incoming: Flight
+    outgoing: Optional[Flight]
+    ok: bool
+    reason: str = ""
+
+
+@dataclass
+class TrackAnalysis:
+    events: list[BallEvent]
+    bounce_candidates: list[BounceCandidate] = field(default_factory=list)
+    kinks: list[int] = field(default_factory=list)
+
+    @property
+    def bounces(self) -> list[BallEvent]:
+        return [e for e in self.events if e.kind is EventKind.BOUNCE]
+
+    @property
+    def hits(self) -> list[BallEvent]:
+        return [e for e in self.events if e.kind is EventKind.HIT]
+
+
+def _window(t, uv, lo_idx, hi_idx):
+    lo_idx, hi_idx = max(0, lo_idx), min(len(t) - 1, hi_idx)
+    return t[lo_idx : hi_idx + 1], uv[lo_idx : hi_idx + 1]
+
+
+MAX_BOUNCE_SPEED = 55.0  # m/s; selbst 230-km/h-Aufschläge kommen mit < 45 m/s auf
+
+
+def _fit_adaptive(cam, t, uv, idx, tb, pb, direction: int, rms_limit_px: float,
+                  sizes=(30, 20, 13, 8, 6)) -> Optional[Flight]:
+    """Größtes Fenster, dessen Fit nicht schlechter ist als der eines kleinen
+    Referenzfensters. Ein zu großes Fenster enthält evtl. schon den nächsten
+    Schlag; ein zu kleines ist wegen der Tiefen-Mehrdeutigkeit ungenau."""
+    fits: list[tuple[int, Flight]] = []
+    for n in sorted(sizes):
+        if direction < 0:
+            tw, uw = _window(t, uv, idx - n, idx)
+            sel = tw < tb
+        else:
+            tw, uw = _window(t, uv, idx, idx + n)
+            sel = tw > tb
+        if np.sum(~np.isnan(uw[sel, 0])) < 4:
+            continue
+        f = fit_anchored(cam, tw[sel], uw[sel], tb, pb)
+        if f is None:
+            continue
+        if fits and f.n_obs == fits[-1][1].n_obs:
+            continue  # Spur zu Ende, größeres Fenster bringt nichts Neues
+        fits.append((n, f))
+    if not fits:
+        return None
+    ref = fits[0][1].rms_px
+    good = [
+        f for _, f in fits
+        if f.rms_px <= max(1.25 * ref, ref + 0.25)
+        and f.rms_px <= rms_limit_px
+        and np.linalg.norm(f.v_anchor) <= MAX_BOUNCE_SPEED
+    ]
+    return good[-1] if good else fits[0][1]
+
+
+def refine_bounce(cam: Camera, fin: Flight, fout: Flight, tb: float, pb: np.ndarray):
+    """Aufsprungpunkt, -zeit, An- und Absprung gemeinsam anpassen.
+
+    Der Bildknick allein ist bei schnellen Bällen nah an der Kamera um einige
+    Zentimeter verschoben (Perspektive + Sub-Frame-Interpolation); beide
+    Flugbahnen zusammen bestimmen den Punkt genauer."""
+    ti, ui, to, uo = fin.obs_t, fin.obs_uv, fout.obs_t, fout.obs_uv
+    if ti is None or to is None:
+        return tb, pb, fin, fout
+    big = np.full(3 * (len(ti) + len(to)) + 2, 1e4)
+
+    def flights(x):
+        p = np.array([x[0], x[1], BALL_RADIUS])
+        a = Flight(x[2], p, x[3:6], x[6], float(ti[0]), x[2])
+        b = Flight(x[2], p, x[7:10], x[10], x[2], float(to[-1]))
+        return a, b
+
+    def resid(x):
+        if not (ti[-1] < x[2] < to[0]) or abs(x[6]) > 1 or abs(x[10]) > 1:
+            return big
+        a, b = flights(x)
+        Pa, _ = a.state_at(ti)
+        Pb, _ = b.state_at(to)
+        if not (np.all(np.isfinite(Pa)) and np.all(np.isfinite(Pb))):
+            return big
+        r = np.r_[(cam.project(Pa) - ui).ravel(), (cam.project(Pb) - uo).ravel()]
+        under = np.clip(BALL_RADIUS - 0.01 - np.r_[Pa[:, 2], Pb[:, 2]], 0, None) * 50.0
+        return np.r_[r, under, x[6] / 0.15, x[10] / 0.15]
+
+    x0 = np.r_[pb[0], pb[1], tb, fin.v_anchor, fin.spin_cl, fout.v_anchor, fout.spin_cl]
+    if not np.all(resid(x0) < 1e3):
+        return tb, pb, fin, fout
+    x = _levenberg_marquardt(resid, x0, iters=40)
+    a, b = flights(x)
+    for f, tt, uu in ((a, ti, ui), (b, to, uo)):
+        P, _ = f.state_at(tt)
+        f.rms_px = float(np.sqrt(np.mean((cam.project(P) - uu) ** 2)))
+        f.n_obs, f.obs_t, f.obs_uv = len(tt), tt, uu
+    return float(x[2]), a.p_anchor, a, b
+
+
+def test_bounce(
+    cam: Camera,
+    t: np.ndarray,
+    uv: np.ndarray,
+    idx: int,
+    rms_limit_px: float = 2.5,
+) -> Optional[BounceCandidate]:
+    """Prüft, ob der Knick bei Frame idx ein Aufsprung ist."""
+    sk = subframe_kink(t, uv, idx)
+    if sk is None:
+        return None
+    tb, uvb = sk
+    p = cam.backproject_to_height([uvb], BALL_RADIUS)[0]
+    pb = np.array([p[0], p[1], BALL_RADIUS])
+    # Größtmögliches Fenster, das zu einer Flugbahn passt (kurze Fenster sind
+    # wegen der Tiefen-Mehrdeutigkeit ungenau, lange können einen Schlag enthalten)
+    fin = _fit_adaptive(cam, t, uv, idx, tb, pb, -1, rms_limit_px)
+    fout = _fit_adaptive(cam, t, uv, idx, tb, pb, +1, rms_limit_px)
+    if fin is None:
+        return None
+    if fout is not None:
+        tb, pb, fin, fout = refine_bounce(cam, fin, fout, tb, pb)
+    reasons = []
+    if abs(pb[0]) > 9 or abs(pb[1]) > HALF_LENGTH + 8:
+        reasons.append("weit außerhalb des Platzes")
+    if fin.rms_px > rms_limit_px:
+        reasons.append(f"Anflug passt nicht ({fin.rms_px:.1f}px)")
+    if fin.v_anchor[2] >= 0:
+        reasons.append("Ball kommt nicht von oben")
+    if fout is not None:
+        if fout.rms_px > rms_limit_px:
+            reasons.append(f"Absprung passt nicht ({fout.rms_px:.1f}px)")
+        if fout.v_anchor[2] <= 0:
+            reasons.append("Ball springt nicht hoch")
+        if np.sign(fout.v_anchor[1]) != np.sign(fin.v_anchor[1]):
+            reasons.append("Richtung kehrt um (eher Schlag)")
+    ts = np.linspace(fin.t_lo, tb - 0.02, 8) if tb - 0.02 > fin.t_lo else np.array([])
+    if len(ts):
+        P, _ = fin.state_at(ts)
+        if np.any(P[:, 2] < -0.05):
+            reasons.append("Anflug unter dem Boden")
+    return BounceCandidate(idx, tb, pb, fin, fout, not reasons, "; ".join(reasons))
+
+
+def _closest_approach(fa: Flight, fb: Flight, t_lo: float, t_hi: float, n: int = 120):
+    ts = np.linspace(t_lo, t_hi, n)
+    Pa, _ = fa.state_at(ts)
+    Pb, Vb = fb.state_at(ts)
+    d = np.linalg.norm(Pa - Pb, axis=1)
+    k = int(np.argmin(d))
+    return ts[k], (Pa[k] + Pb[k]) / 2, Vb[k], d[k]
+
+
+def analyze_track(cam: Camera, t: np.ndarray, uv: np.ndarray) -> TrackAnalysis:
+    t = np.asarray(t, float)
+    uv = clean_track(t, uv)
+    kinks = detect_kinks(t, uv)
+
+    cands: list[BounceCandidate] = []
+    for k, idx in enumerate(kinks):
+        c = test_bounce(cam, t, uv, idx)
+        if c is not None:
+            cands.append(c)
+    bounces = [c for c in cands if c.ok]
+    bounce_frames = {c.frame for c in bounces}
+
+    events: list[BallEvent] = []
+    for b in bounces:
+        speed = float(np.linalg.norm(b.incoming.v_anchor) * 3.6)
+        events.append(BallEvent(EventKind.BOUNCE, b.t, b.pos, speed, None, b.incoming.rms_px, b.frame))
+
+    valid_t = t[~np.isnan(uv[:, 0])]
+    for k, b in enumerate(bounces):
+        if k == 0:
+            # Erster Schlag (meist Aufschlag): frühester Startpunkt, ab dem die
+            # Flugbahn bis zum 1. Aufsprung noch zu einer Bahn passt.
+            # Rauschniveau aus allen bestätigten Aufsprung-Fits schätzen
+            sigma = float(np.median([c.incoming.rms_px for c in bounces]))
+            limit = max(1.3 * sigma, sigma + 0.4)
+            starts = [int(np.searchsorted(t, valid_t[0]))] + [
+                i for i in kinks if t[i] < b.t - 0.05 and i not in bounce_frames
+            ]
+            chosen = None
+            for st in starts:
+                tw, uw = _window(t, uv, st, b.frame)
+                sel = tw < b.t
+                f = fit_anchored(cam, tw[sel], uw[sel], b.t, b.pos)
+                if f is not None and f.rms_px <= limit:
+                    chosen = (st, f)
+                    break
+            st, fin = chosen if chosen else (starts[-1], b.incoming)
+            t_hit = float(t[st])
+            P, V = fin.state_at([t_hit])
+            events.append(BallEvent(
+                EventKind.HIT, t_hit, P[0], float(np.linalg.norm(V[0]) * 3.6), fin.spin_cl, fin.rms_px, st
+            ))
+            continue
+        prev = bounces[k - 1]
+        if np.sign(prev.pos[1]) == np.sign(b.pos[1]) or prev.outgoing is None:
+            continue  # zweiter Aufsprung auf derselben Seite -> Punktende
+        # Schlagzeit: Frames zwischen den Aufsprüngen gehören entweder zur
+        # Bahn nach dem 1. oder zur Bahn vor dem 2. Aufsprung -> bester Split.
+        tw, uw = _window(t, uv, prev.frame, b.frame)
+        sel = (tw > prev.t) & (tw < b.t) & ~np.isnan(uw[:, 0])
+        ts_, us_ = tw[sel], uw[sel]
+        if len(ts_) < 8:
+            continue
+        fa, fb = prev.outgoing, b.incoming
+        s_idx = None
+        for _ in range(3):  # Split und Fits abwechselnd verbessern
+            Pa, _ = fa.state_at(ts_)
+            Pb, _ = fb.state_at(ts_)
+            ea = np.minimum(np.linalg.norm(cam.project(Pa) - us_, axis=1), 30.0) ** 2
+            eb = np.minimum(np.linalg.norm(cam.project(Pb) - us_, axis=1), 30.0) ** 2
+            cost = np.r_[0.0, np.cumsum(ea)] + np.r_[np.cumsum(eb[::-1])[::-1], 0.0]
+            new_idx = int(np.argmin(cost[2:-2])) + 2  # min. 2 Frames je Seite
+            if new_idx == s_idx:
+                break
+            s_idx = new_idx
+            fa = fit_anchored(cam, ts_[:s_idx], us_[:s_idx], prev.t, prev.pos, init=fa) or fa
+            fb = fit_anchored(cam, ts_[s_idx:], us_[s_idx:], b.t, b.pos, init=fb) or fb
+        dt_f = float(np.median(np.diff(t)))
+        t_hit, p_hit, v_hit, _ = _closest_approach(
+            fa, fb, ts_[s_idx - 1] - dt_f, ts_[s_idx] + dt_f, n=40
+        )
+        events.append(BallEvent(
+            EventKind.HIT, float(t_hit), p_hit, float(np.linalg.norm(v_hit) * 3.6), fb.spin_cl, fb.rms_px
+        ))
+    events.sort(key=lambda e: e.t)
+    return TrackAnalysis(events, cands, kinks)
