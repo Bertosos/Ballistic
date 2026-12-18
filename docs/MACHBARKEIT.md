@@ -1,0 +1,90 @@
+# Machbarkeits-Check des Ausgangsplans
+
+Jede Aussage aus dem ursprünglichen Plan wurde geprüft – nachgerechnet mit dem
+Code in `python/` (Kamera-Modell, Ballphysik, synthetische Ballwechsel) oder
+anhand der Android-API-Dokumentation. Legende: ✅ stimmt · ⚠️ stimmt nur
+teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
+
+## Kurzfassung
+
+| # | Aussage im Plan | Urteil | Korrektur / Ergänzung |
+|---|---|---|---|
+| 1 | Samsung drosselt Drittanbieter-Apps auf 30 fps | ❓ | Nicht pauschal belegbar. Fest steht (Android-Design, nicht Samsung): 120/240 fps gibt es nur als **Aufnahme** („constrained high speed“), nie als Live-Bildstrom zur Analyse. → Kamera-Test-App misst es auf deinem S23. |
+| 2 | 180 km/h = 50 m/s, 1,67 m / 83 cm pro Frame bei 30 / 60 fps | ✅ | |
+| 3 | Kurze Belichtung (1/1000 s) erzwingen | ✅ | Wichtig. Bei 180 km/h bleiben 5 cm Unschärfe. Geht nur mit `MANUAL_SENSOR` und **nicht** im 120-fps-Modus. In praller Sonne wählt die Automatik oft selbst 1/2000 s; in der Halle wird 1/1000 s verrauscht. |
+| 4 | In/Out-Toleranz 5–15 cm | ⚠️ | Gilt nur für die **nahe** Hälfte. An der fernen Grundlinie ist der Längsfehler ~22 cm **pro Pixel** Detektionsfehler (Kamera 3 m hoch, 6 m hinter der Grundlinie, 1080p). Quer (Seitenlinien) bleibt es bei 2–4 cm. Siehe Tabelle unten. |
+| 5 | Kamera am Zaun hinter der Grundlinie | ⚠️ | Mit der Hauptkamera (≈70°) sind bei 6 m Abstand die nahen Doppel-Ecken nicht im Bild. Entweder ≥ 8 m Abstand oder Ultraweitwinkel (halbiert aber die Auflösung). |
+| 6 | Homographie aus 4 Linienkreuzungen | ✅ | Plus: Aus der Homographie lässt sich die **komplette Kamera** (Brennweite, Position, Höhe) berechnen → echte 3D-Rechnung möglich (umgesetzt, `camera.py`). |
+| 7 | Pixel → Platz über Homographie | ⚠️ | Gilt nur für Punkte **am Boden**. Der Ballmittelpunkt ist beim Aufsprung 3,3 cm hoch – naiv projiziert landet er an der fernen Grundlinie **34 cm zu weit hinten**. Korrektur: Rückprojektion auf Höhe = Ballradius (umgesetzt). |
+| 8 | TrackNet / TrackNetV2 als Balldetektor | ⚠️ | Richtig gewählt, existiert (V1–V3). Trainiert aber auf TV-Perspektive; für die Zaun-Perspektive braucht es Nachtraining mit einigen tausend eigenen markierten Frames. Echtzeit auf der NPU ist plausibel, aber unbewiesen. |
+| 9 | Aufsprung = Knick in der Bahn (+ Audio) | ⚠️ | Allein zu unzuverlässig, vor allem hinten (dort ist der Knick nur wenige Pixel). Besser: physikalischer 3D-Fit, der den Aufsprung als Anker nutzt (umgesetzt, s. u.). Audio: Schall braucht auf 20 m ~60 ms = 3–4 Frames, muss korrigiert werden. |
+| 10 | Geschwindigkeit per Wurfparabel mit g | ❌ | Ohne Luftwiderstand **17 % zu niedrig** (180 km/h → 149 km/h). Ein Ball hat am Aufsprung nur noch ~70 % seines Tempos. Mit Luftwiderstand-Modell: 1–5 % Fehler in den Tests. |
+| 11 | MediaPipe Pose für beide Spieler | ⚠️ | Nah: gut. Fern: Spieler ist bei 1080p nur ~80 px groß → Pose unzuverlässig, Vorhand/Rückhand des fernen Spielers schwer. Besser Personen-Detektor + Ausschnitt, oder 4K. |
+| 12 | Topspin/Slice indirekt erkennen | ✅ | Zusätzlich zur Handgelenk-Bahn: Der Magnus-Effekt ist in der Flugkurve messbar. Im Test werden Topspin/flach/Slice aus der Ballbahn allein korrekt erkannt. |
+| 13 | Zählung als Zustandsmaschine | ✅ | Umgesetzt inkl. Tiebreak-Aufschlagfolge, Match-Tiebreak, No-Ad und **Seitenwechseln** (wichtig: die Kamera steht fest, die Spieler wechseln). Vollautomatik wird Fehler machen (Netzroller, Let, Fußfehler) → Vorschlag + 1-Klick-Korrektur (Undo ist eingebaut). |
+| 14 | Ringpuffer mit MediaCodec für Highlights | ✅ | Gut machbar. Keyframe-Intervall 1 s, sonst kann der Clip nicht sauber am Punktbeginn starten. 1080p60 ≈ 30 MBit/s → 45 s ≈ 170 MB. |
+| 15 | Auslöser per Zuruf (Picovoice) | ⚠️ | Porcupine braucht einen AccessKey (Konto, kostenlos für privat). Auf 20 m im Wind unsicher – der Plan sagt das selbst. Empfehlung: **Bluetooth-Fernauslöser** zuerst (sendet „Lauter“-Taste, trivial abzufangen), Sprache später. |
+| 16 | LiteRT + QNN-Delegate auf der NPU | ✅ | Namen/Technik stimmen (LiteRT = umbenanntes TensorFlow Lite). Erst CPU/GPU, NPU-Optimierung zuletzt. |
+| 17 | Erst Python-Prototyp, dann Android | ✅ | So umgesetzt. |
+| 18 | ATP-Statistik | ⚠️ | Alles berechenbar, **außer** Winner vs. Unforced vs. Forced Error – das entscheiden auch bei der ATP Menschen. → Manuell markieren oder später heuristisch. |
+
+## Rechnung zur In/Out-Genauigkeit
+
+Erzeugt mit `python tools/setup_check.py --compare` (1 px Detektionsfehler, Kamera mittig):
+
+| Aufstellung | alle Linien sichtbar | ferne GL längs | ferne GL quer | nahe GL längs | Ball an ferner GL |
+|---|---|---|---|---|---|
+| Stativ 1,5 m, 6 m hinter GL, Hauptkamera | nein (2 fehlen) | 43 cm | 2.2 cm | 1.8 cm | 3.1 px |
+| Zaun 3 m, 6 m hinter GL, Hauptkamera | nein (2 fehlen) | 22 cm | 2.2 cm | 1.0 cm | 3.1 px |
+| Zaun 3 m, 6 m hinter GL, Ultraweit | ja | 40 cm | 4.1 cm | 1.8 cm | 1.7 px |
+| Zaun 3 m, 8 m hinter GL, Hauptkamera | ja | 25 cm | 2.3 cm | 1.7 cm | 2.9 px |
+| Zaun 4,5 m (Stange), 6 m, Hauptkamera | nein (4 fehlen)* | 15 cm | 2.2 cm | 0.8 cm | 3.1 px |
+| Zaun 3 m, 6 m hinter GL, Hauptkamera 4K | nein (2 fehlen) | 11 cm | 1.1 cm | 0.5 cm | 6.1 px |
+
+\* nur weil die Kamera im Tool fest auf denselben Punkt zielt; steiler nach unten geneigt passt es.
+
+**Was das heißt:**
+- Seitenlinien-Entscheidungen („wide“) sind überall gut.
+- Grundlinien-Entscheidungen auf der fernen Seite sind die Schwachstelle.
+  Hebel in dieser Reihenfolge: **höher** (jeder Meter hilft stark), **4K**,
+  zweites Handy auf der anderen Seite.
+- Der Detektionsfehler wird durch den Bahn-Fit (viele Frames) kleiner als 1 px,
+  die Zahlen sind daher eher eine obere Grenze.
+
+## Ergebnisse auf synthetischen Ballwechseln
+
+`python tools/demo_synthetic.py` – simulierte Ballwechsel (mit Luftwiderstand
+und Spin), projiziert in eine Kamera 3,5 m hoch / 7 m hinter der Grundlinie,
+60 fps, 1 px Rauschen, 3 % Aussetzer, Fehldetektionen:
+
+| | echt | erkannt |
+|---|---|---|
+| Aufschlag | 175 km/h, flach | 177 km/h, flach |
+| Return | 105 km/h, Topspin | 106 km/h, Topspin |
+| Vorhand | 120 km/h, Topspin | 121 km/h, Topspin |
+| Slice | 80 km/h, Slice | 79 km/h, Slice |
+| Aufsprungpunkte | – | 0–8 cm Abweichung |
+| Aufschlag 20 cm lang | Fehler | Fehler (−28 cm gemessen*) |
+| Ball 29 cm seitlich aus | Punkt Gegner | Punkt Gegner |
+| Ass außen | 190 km/h | 191 km/h, Ass |
+
+\* Abstand der Ballmitte zur Linie, die Linie gehört zum Feld.
+
+**Wichtig:** Das sind ideale Bedingungen (perfekte Kalibrierung, keine
+Verdeckung, keine Linsenverzeichnung). Sie zeigen, dass die *Mathematik* trägt.
+Wie gut es mit echten Videos wird, hängt vom Balldetektor ab – das ist der
+nächste Schritt.
+
+## Was der Plan nicht erwähnt
+
+- **Seitenwechsel:** Die Kamera steht fest; nach jedem ungeraden Spiel stehen
+  die Spieler auf der anderen Seite. Die Zählung muss das wissen, sonst wird der
+  falsche Spieler ausgewertet. (umgesetzt)
+- **Volleys / Netzbälle** brauchen eigene Erkennung (Schlag ohne Aufsprung,
+  Ball stoppt am Netz). Noch offen.
+- **Linsenverzeichnung:** Beim Ultraweitwinkel deutlich; die Homographie
+  braucht dann vorher eine Entzerrung (OpenCV `undistort`), sonst stimmen die
+  Linien am Rand nicht.
+- **Rolling Shutter:** Die S23-Sensoren lesen zeilenweise aus (~10–20 ms je
+  Bild). Bei schnellen Bällen nah an der Kamera verschiebt das die Position
+  einige Pixel – später als Korrektur einplanen.
