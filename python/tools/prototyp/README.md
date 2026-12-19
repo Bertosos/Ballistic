@@ -18,6 +18,26 @@ Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewi
    klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
    Kontrollvideo.
 
+### WASB statt TrackNet (empfohlen)
+`load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz` (liest auch das neue ZIP-Format) →
+`build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out/wasb` → `out/wasb.npy` hat dasselbe
+Format wie `tn.npy` und kann direkt als `tn.npy` in `pipeline.py` verwendet werden.
+Vergleich zweier Erkenner ohne markierte Wahrheit: `compare_detectors.py a.npy b.npy --net-y … --sheet video png`.
+
+**Vergleich WASB (nttcom, MIT, 6 MB) vs. TrackNet (yastrebksv, ohne Lizenz, 43 MB)** auf den Fremdvideos:
+
+| Video | Bilder | glatte Bahn WASB / TrackNet | über Netzkante | nur dieses Modell | Rechenzeit (CPU) |
+|---|---|---|---|---|---|
+| Hartplatz 1 | 1573 | **478** / 320 | **235** / 193 | **136** / 53 | 4 / 24 min |
+| Rasen | 880 | **498** / 163 | **345** / 125 | **256** / 47 | 2 / 14 min |
+| Hartplatz 2 (Bild 0–1800) | 1800 | **843** / 568 | **487** / 391 | **193** / 52 | 5 / 29 min |
+
+Keiner der beiden traf das Spielstand-Overlay oder stehende Objekte. Stichproben (Bild für Bild angesehen):
+„nur WASB“ war fast immer der echte Ball, vor allem klein in der hinteren Hälfte und am Netz. „Nur TrackNet“ war
+auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz teils der **Schlägerkopf** – aber auch
+**große, nahe Bälle** (hohe Lobs vor der Kamera), die WASB verpasst (WASB ist auf kleine TV-Bälle trainiert).
+→ WASB als Haupterkenner; für große, nahe Bälle die klassische Erkennung (`ball_candidates.py`) dazunehmen.
+
 ## Ergebnisse (19.12.2026)
 | Video | Kamera | Kalibrierung | Ergebnis |
 |---|---|---|---|
