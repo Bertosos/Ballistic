@@ -37,6 +37,21 @@ teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
 | C: High-Speed 1080p @ 120 fps | 105,6 fps im Video (65 Lücken in 10 s, median 8,5 ms), Belichtung automatisch 1/120 s |
 | Temperatur | nach allen Tests „normal“ |
 
+**Nachmessung v0.2.1 (drinnen, Kamera 0):**
+
+| Test | Video-fps | Lücken in 10 s | Belichtung | ISO |
+|---|---|---|---|---|
+| A2: 60 fps + 1/1000 s ohne Aufnahme | 30,0 | 0 | 1/1000 s | 800 |
+| C: 120 fps, Automatik | 103,2 | 77 | 1/120 s | 5029 |
+| D: 120 fps, −2 EV | 113,8 | 24 | 1/120 s | 125 |
+| E: 240 fps, Automatik | 182,5 | 144 | 1/250 s | 1491 |
+| Aufnahme 120 fps (2,5 s) | 118,5 | 0 | 1/120 s | 391 |
+
+- Die Lücken entstehen in der **Kamera**, nicht im Encoder (gleiche Anzahl in beiden Zeitstempel-Reihen), und sind bei wenig Licht häufiger.
+- Der Sensor läuft genau mit 118,5 fps (Frame-Dauer 8,44 ms), nicht mit 120.
+- −2 EV senkt drinnen nur die Verstärkung (ISO 5029 → 125), nicht die Belichtungszeit. Kürzere Zeiten wählt die Automatik erst, wenn der ISO-Wert am unteren Ende ist (helles Tageslicht) → Außentest nötig.
+- Die Kamera-Metadaten kommen im High-Speed-Modus nur für jedes zweite Bild (daher „~55 fps Sensor“), das ist kein echter Bildverlust.
+
 **Fähigkeiten laut Kamera-Treiber (SM-S911B, Android 16):**
 
 | Kamera | Bildwinkel | normaler Strom | High-Speed (nur Aufnahme) | kürzeste Belichtung |
