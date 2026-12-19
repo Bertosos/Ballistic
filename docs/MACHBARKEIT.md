@@ -37,8 +37,20 @@ teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
 | C: High-Speed 1080p @ 120 fps | 105,6 fps im Video (65 Lücken in 10 s, median 8,5 ms), Belichtung automatisch 1/120 s |
 | Temperatur | nach allen Tests „normal“ |
 
+**Fähigkeiten laut Kamera-Treiber (SM-S911B, Android 16):**
+
+| Kamera | Bildwinkel | normaler Strom | High-Speed (nur Aufnahme) | kürzeste Belichtung |
+|---|---|---|---|---|
+| 0 Haupt (logisch) | 74° | max. 30 fps (alle Größen) | 1080p/720p **120 und 240 fps** | 1/20000 s |
+| 5 Haupt (physisch) | 74° | max. 30 fps | 1080p/720p 120 und 240 fps | 1/42000 s |
+| 2 Ultraweit | 104° | max. 30 fps | 1080p/720p 120 fps | 1/20000 s |
+| 6 Tele 3x | 29° | max. 30 fps | – | 1/30000 s |
+
+Hardware-Encoder schaffen 1080p mit 240 fps und 4K mit 120 fps (H.264 und HEVC).
+
 **Folgerung:**
-- Live-Analyse mit 60 fps ist auf dem S23 für Drittanbieter-Apps **nicht** möglich.
+- Live-Analyse mit 60 fps ist auf dem S23 für Drittanbieter-Apps **nicht** möglich (keine Kamera bietet mehr als 30 fps im normalen Strom).
+- **240 fps in 1080p** sind als Aufnahme freigegeben: 21 cm Ballweg pro Bild bei 180 km/h.
 - Die beste Option ist **„120 fps aufnehmen, zwischen den Punkten auswerten“**:
   doppelt so viele Bilder wie 60 fps, 42 cm statt 83 cm Ballweg pro Bild bei 180 km/h.
 - Offen: 1/120 s Belichtung (drinnen) verschmiert den Ball auf ~40 cm → draußen
