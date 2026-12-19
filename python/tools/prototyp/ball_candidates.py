@@ -1,6 +1,7 @@
 """Ball-Kandidaten v2: 3-Frame-Differenz + Farbe, Spieler (große Vordergrund-Blobs) ausmaskiert."""
 import cv2, numpy as np, sys, json
 path, bgpath, out = sys.argv[1:4]
+MX, MY = (int(v) for v in (sys.argv[4] if len(sys.argv) > 4 else "600,185").split(","))
 bg = cv2.imread(bgpath).astype(np.int16)
 cap = cv2.VideoCapture(path)
 res, players = [], []
@@ -12,12 +13,12 @@ def frame_cands(p2, p1, c):
     b, g, r = p1[..., 0], p1[..., 1], p1[..., 2]
     col = ((g > 120) & (g >= b - 25) & (g + 25 >= r)).astype(np.uint8)
     m = mov & col
-    m[:185, :600] = 0
+    m[:MY, :MX] = 0
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     m = cv2.dilate(m, np.ones((3, 3), np.uint8))
     # Spieler: Vordergrund gegen Hintergrund, groß
     fg = (np.abs(p1 - bg).max(axis=2) > 40).astype(np.uint8)
-    fg[:185, :600] = 0
+    fg[:MY, :MX] = 0
     fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, K)
     n2, lab2, st2, _ = cv2.connectedComponentsWithStats(fg)
     boxes = [st2[i, :4].tolist() for i in range(1, n2) if st2[i, 4] > 600 and st2[i, 3] > 30]
