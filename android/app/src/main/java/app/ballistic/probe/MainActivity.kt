@@ -99,7 +99,8 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
         setContentView(root)
 
-        log("Ballistic Kamera-Test. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.\n")
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        log("Ballistic Kamera-Test v$version. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.\n")
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         } else {

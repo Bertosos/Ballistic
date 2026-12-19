@@ -11,8 +11,8 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
 
     // Fester Debug-Schlüssel (Passwort "android", kein Geheimnis): jeder CI-Build
