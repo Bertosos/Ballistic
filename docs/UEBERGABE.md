@@ -84,11 +84,19 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   1,2 px im Mittel). WASB fand den Ball in 347 von 420 Bildern (TrackNet 230). Erkannt: Aufschlag hinten
   (zurückgerechnet, Treffpunkt 2,5 m, 116 km/h) + Aufsprung im Aufschlagfeld IN; die übrigen ~4 Aufsprünge
   des Ballwechsels nicht – bei 30 fps zu wenige Bilder pro Flugphase für die Knick-Erkennung.
+- **Langes Sand-Video** (gleiches Medenspiel, 190 s, 30 fps, Punkte aneinandergeschnitten): Kamera nach Bild 997
+  um 11,5 px verschoben → zwei Kalibrierungen (`medenspiel_lang_A`/`_B`, 1,5 bzw. 1,9 px).
+- **Prüfdatensatz + neue Ereigniserkennung** (`python/tools/prototyp/pruefdaten/`, `rally_events.py`,
+  `eval_events.py`): 32 bildgenau markierte Ereignisse. F1 Aufsprünge 0,29/0,20 → 0,83/0,57, Schläge 0,29/0,17 →
+  0,62/0,84 (Sand-Clip/Teil A). Kennzahlen mit Fehlerband und Stufe (gemessen/geschätzt/unsicher/unbekannt),
+  z. B. Aufschläge 109 ± 6 und 104 ± 7 km/h (gemessen). An denselben Daten abgestimmt → optimistisch.
 
 ## Offene Punkte / nächste Schritte
 
 1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
-   Mit WASB als Ballerkenner (siehe Punkt 5).
+   Mit WASB als Ballerkenner (siehe Punkt 5) und `rally_events.py`.
+   Bis dahin: Teil B des langen Sand-Videos als **getrennten Testsatz** markieren (`label_sheet.py`) und
+   `rally_events.py` ehrlich daran messen; danach `rally_events.py` in `pipeline.py`/Kontrollvideo einbauen.
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
 4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +

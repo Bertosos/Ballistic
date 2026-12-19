@@ -48,6 +48,42 @@ auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz t
 **große, nahe Bälle** (hohe Lobs vor der Kamera), die WASB verpasst (WASB ist auf kleine TV-Bälle trainiert).
 → WASB als Haupterkenner; für große, nahe Bälle die klassische Erkennung (`ball_candidates.py`) dazunehmen.
 
+## Prüfdatensatz und neue Ereigniserkennung (`rally_events.py`)
+
+**Prüfdatensatz** (`pruefdaten/*.json`): bildgenau markierte Schläge und Aufsprünge, Format
+`{"fps", "range", "ignore": [[lo, hi], …], "events": [{"frame", "kind": "hit"|"bounce", "player"/"side", "tags"}]}`
+(frame = Bild mit Schläger-/Bodenkontakt, ±1 Bild). Stand: 32 Ereignisse (15 Aufsprünge, 17 Schläge) aus dem
+Sand-Video (30 fps); Videos selbst liegen nicht im Repo.
+- Markieren: `label_sheet.py video spur.npy bild.png F1 F2 … [--at x,y]` – je Kandidat eine Bildreihe F±4 um den Ball.
+  Liest **fortlaufend**: Springen per `CAP_PROP_POS_FRAMES` landet bei H.264 teils ±1 Bild daneben.
+- Bewerten: `eval_events.py markierung.json events.json [--verbose]` – 1:1-Abgleich wie im
+  tennis-bounce-hit-benchmark, Toleranz ±0,15 s; Präzision, Trefferquote, F1 je Klasse.
+
+**`rally_events.py <ordner> <fps> [--track wasb.npy] [--cuts …] [--range lo,hi]`** → `events_neu.json`
+1. Spur säubern (Teilspuren mit tempoabhängiger Toleranz; Nachbarplatz-Bälle, stehende Objekte fallen weg).
+2. Kandidaten: Knicke in **m/s statt Pixel** (ferne Ereignisse zählen gleich) + Lücken (Ball am Schläger verdeckt).
+3. **Anker = bestätigte Aufsprünge** (3D-Fit durch den Bodenpunkt, Fenster ≤ 10 Bilder bis zum nächsten starken
+   Knick, Schwelle wächst mit dem Bildtempo).
+4. **Reihenfolge als Regel**: Schlag hinten → Aufsprung vorn → Schlag vorn → Aufsprung hinten → … Fehlendes zwischen
+   zwei Ankern wird aus Kandidaten der richtigen Seite gefüllt (Schlag vorn = tiefster Bildpunkt bzw. Lücke danach;
+   Aufsprung = physikalisch plausibelster Kandidat; Mindestabstände 0,25/0,35 s), sonst zeitlich geschätzt.
+   Aufschlag = Tempo-Sprung 0,25–0,9 s vor dem ersten Aufsprung auf der Seite des Aufschlägers.
+5. **Kennzahlen mit Fehlerband**: ganzer Bogen Schlag → Aufsprung gefittet; Band = mittlere 68 % aus
+   Wiederholungs-Fits mit verrauschten Bildpunkten + Schlagzeit ±1 Bild + Aufsprungzeit ±1 (vorn) bzw. ±3 Bilder
+   (hinten/geschätzt). **Stufe**: *gemessen* (Ø ±≤ 6 km/h), *geschätzt* (±≤ 15 km/h oder Ereignis geschätzt),
+   *unsicher* (mehr, oder Treffpunkt/Tempo unmöglich), *unbekannt* (kein Aufsprung danach).
+
+| Clip (1080p30) | markiert | Aufsprünge F1 vorher → jetzt | Schläge F1 vorher → jetzt |
+|---|---|---|---|
+| Sand-Clip 14 s | 6 A / 6 S | 0,29 → **0,83** | 0,29 → **0,62** |
+| Langes Video, Teil A (33 s, 5 Punkte) | 9 A / 11 S | 0,20 → **0,57** | 0,17 → **0,84** (Präzision 1,0) |
+
+Vorsicht: Die Regeln wurden an genau diesen 32 Ereignissen abgestimmt – die Zahlen sind optimistisch, bis ein
+getrennter Testsatz (z. B. Teil B des langen Videos) markiert ist. Beispiel-Kennzahlen: Aufschläge 109 ± 6 und
+104 ± 7 km/h Abflug (gemessen, Treffpunkt 2,5 bzw. 3,4 m); falsch erkannte Schläge landen über unmögliche
+Treffpunkte als *unsicher*. Schwächen bei 30 fps: Aufsprünge/Schläge hinten (Ball dort winzig, oft Lücken),
+einzelne WASB-Ausreißer nahe der Kamera.
+
 ## Tempo und Einrichtung (Windows-PC)
 
 TrackNet rechnet ~370 GFLOP pro Bild (640x360, 18 Faltungsschichten, volle Auflösung am Anfang und Ende).

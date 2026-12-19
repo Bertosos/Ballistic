@@ -1,0 +1,171 @@
+{
+ "video": "Medenspiel-Video (YouTube, Sandplatz, 1080p30), Ausschnitt 190 s, Teil A (Bild 0-997, Kamerastellung 1)",
+ "fps": 29.96,
+ "range": [
+  95,
+  997
+ ],
+ "ignore": [
+  [
+   209,
+   305
+  ],
+  [
+   405,
+   482
+  ],
+  [
+   565,
+   705
+  ],
+  [
+   740,
+   838
+  ],
+  [
+   964,
+   997
+  ]
+ ],
+ "hinweis": "frame = Bild mit Boden- bzw. Schlaegerkontakt (+-1 Bild, fortlaufend gelesen). ignore = zwischen den Punkten (Ball auftippen, Baelle zuspielen, toter Ball). 'unsicher' = Ball dort von WASB nicht erkannt, Bild aus Nachbarbildern geschaetzt.",
+ "events": [
+  {
+   "frame": 102,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 117,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 131,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 163,
+   "kind": "bounce",
+   "side": "far",
+   "tags": [
+    "unsicher"
+   ]
+  },
+  {
+   "frame": 174,
+   "kind": "hit",
+   "player": "far"
+  },
+  {
+   "frame": 314,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 330,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 346,
+   "kind": "hit",
+   "player": "near",
+   "stroke": "lob"
+  },
+  {
+   "frame": 399,
+   "kind": "bounce",
+   "side": "far"
+  },
+  {
+   "frame": 490,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 505,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 517,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 561,
+   "kind": "bounce",
+   "side": "far",
+   "tags": [
+    "unsicher"
+   ]
+  },
+  {
+   "frame": 712,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 727,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 844,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 857,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 869,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 921,
+   "kind": "bounce",
+   "side": "far"
+  },
+  {
+   "frame": 940,
+   "kind": "hit",
+   "player": "far"
+  }
+ ],
+ "aufruf": "rally_events.py <ordner> 29.96 ... ; eval_events.py pruefdaten/sand_lang_teilA.json <ordner>/events_neu.json"
+}

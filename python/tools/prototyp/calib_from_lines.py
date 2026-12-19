@@ -78,11 +78,11 @@ def main():
           f"{c[2]:.2f} m hoch, seitlich {c[0]:+.1f} m, Bildwinkel {cal.camera.hfov_deg:.0f}°")
     X = np.array([list(COURT_KEYPOINTS[n]) + [0.0] for n in pts]); U = np.array(list(pts.values()))
     e0 = np.hypot(*(cal.camera.project(X) - U).T)
-    print(f"  → 3D-Kamera trifft die Platzpunkte mit max {e0.max():.1f} px (mittel {e0.mean():.1f} px)")
+    print(f"  -> 3D-Kamera trifft die Platzpunkte mit max {e0.max():.1f} px (mittel {e0.mean():.1f} px)")
     print('gespeichert:', a.out)
     if not a.net:
         if e0.max() > 6:
-            print("⚠ 3D-Kamera passt schlecht – Videoausschnitt? Netzpunkte mit --net angeben.")
+            print("Achtung: 3D-Kamera passt schlecht – Videoausschnitt? Netzpunkte mit --net angeben.")
         return
     net = json.load(open(a.net, encoding='utf-8'))
     nn = [n for n in net if n in NET_3D]

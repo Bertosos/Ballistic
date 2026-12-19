@@ -1,0 +1,83 @@
+{
+ "video": "Medenspiel-Video (YouTube, Sandplatz, 1080p30), Ausschnitt 14 s",
+ "fps": 29.9,
+ "range": [
+  88,
+  380
+ ],
+ "ignore": [],
+ "hinweis": "frame = erstes Bild mit Boden- bzw. Schlaegerkontakt (bei 30 fps +-1 Bild). Davor: Ball-Auftippen des Aufschlaegers, danach: Ball nach Punktende.",
+ "events": [
+  {
+   "frame": 94,
+   "kind": "hit",
+   "player": "far",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 114,
+   "kind": "bounce",
+   "side": "near",
+   "tags": [
+    "serve"
+   ]
+  },
+  {
+   "frame": 136,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 169,
+   "kind": "bounce",
+   "side": "far"
+  },
+  {
+   "frame": 188,
+   "kind": "hit",
+   "player": "far"
+  },
+  {
+   "frame": 207,
+   "kind": "bounce",
+   "side": "near"
+  },
+  {
+   "frame": 226,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 252,
+   "kind": "bounce",
+   "side": "far"
+  },
+  {
+   "frame": 268,
+   "kind": "hit",
+   "player": "far",
+   "stroke": "lob"
+  },
+  {
+   "frame": 313,
+   "kind": "bounce",
+   "side": "near"
+  },
+  {
+   "frame": 335,
+   "kind": "hit",
+   "player": "near"
+  },
+  {
+   "frame": 361,
+   "kind": "bounce",
+   "side": "far",
+   "tags": [
+    "winner"
+   ]
+  }
+ ],
+ "aufruf": "rally_events.py <ordner> 29.9 ... ; eval_events.py pruefdaten/sand_clip_14s.json <ordner>/events_neu.json"
+}
