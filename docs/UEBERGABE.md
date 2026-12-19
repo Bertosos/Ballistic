@@ -1,0 +1,80 @@
+# Übergabe – Stand 19.12.2026
+
+Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
+Arbeitsbranch: `claude/clever-bell-tx5c81`. Kommunikation mit dem Nutzer auf Deutsch.
+
+## Ziel
+
+Android-App für das **Samsung Galaxy S23** (SM-S911B, Android 16): Handykamera hinter der Grundlinie
+misst Schlagtempo, In/Out, Platzierung, Schlagart (Vorhand/Rückhand, Topspin/Slice), zählt automatisch
+(Punktbeginn über Aufschlag, 1./2. Aufschlag), führt ATP-ähnliche Statistik und speichert den letzten
+Ballwechsel auf Zuruf/Knopfdruck als Highlight.
+
+## Festgelegte Entscheidungen (gemessen am S23)
+
+| Thema | Entscheidung | Grund |
+|---|---|---|
+| Bildrate | **1080p, 120 fps, Constrained High-Speed, Belichtungskorrektur −2 EV** | Normale Streams für Dritt-Apps max. 30 fps (60 fps wird nicht angeboten) |
+| Belichtung | Automatik mit −2 EV → draußen **1/1108 s, ISO 50** gemessen | Manuelle Belichtung im High-Speed-Modus nicht möglich |
+| Analyse | **Aufnehmen, zwischen den Punkten auswerten** (keine Live-Analyse) | High-Speed-Session erlaubt keinen ImageReader |
+| 240 fps | verworfen | ~25 % Bildlücken auch bei Tageslicht |
+| Rückfallebene | 30 fps live mit manuell 1/1000 s (stabil) | |
+| Kamera-Aufstellung | **≥ 3 m hoch**, mittig, ~6–8 m hinter Grundlinie | Bei ≤ 2 m ist die hintere Hälfte nur ~15 px hoch (Fremdvideo-Test) |
+
+Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUFNAHME.md](AUFNAHME.md).
+
+## Was es gibt
+
+**Python-Kern** (`python/ballistic/`, nur numpy, 30 Tests grün, Vorlage für Kotlin-Port):
+`court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
+`physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
+Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
+`stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV).
+Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`).
+
+**Android-Kamera-Test-App** (`android/`, v0.2.1, reines SDK, APK per GitHub Actions
+„Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
+Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
+
+**Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
+Linien-Kalibrierung automatisch (2–5 px), Objektiv-Entzerrung, klassische Erkennung,
+**TrackNet ohne torch** (Gewichte → ONNX, onnxruntime), Fusion, Auswertung, Kontrollvideo.
+
+## Testdaten (nicht im Repo)
+
+GitHub-Release-**Entwurf** „Testvideo-1“ (Tag `Testvideo-1`, nur für Repo-Besitzer sichtbar; per
+`gh api repos/Bertosos/Ballistic/releases` und `.../releases/assets/<id>` mit
+`Accept: application/octet-stream` ladbar):
+- 3 Fremdvideos (YouTube, nur für private Tests): Hartplatz 26 s + 77 s (gleiche Kamera, 1080p60),
+  Rasen 18 s (1080p50, Weitwinkel, Schnitt bei Bild 64).
+- `model_best.pt` – TrackNet-Gewichte (yastrebksv/TrackNet, Legacy-PyTorch-Format).
+
+Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
+Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt `*.mp4` aus).
+
+## Ergebnisse mit Fremdvideos
+
+- Hartplatz-Video 1: 4 Aufsprünge erkannt (3 vordere Hälfte, 1 hintere an der Aufschlaglinie, Bild
+  für Bild geprüft), Schläge 77–90 km/h, Aufsprung-Tempo 43–72 km/h.
+- Rasen-Video: 2 Aufsprünge vorne (geprüft); ein Schlag nahe am Körper wurde zunächst als Aufsprung
+  erkannt → per Tempo-Filter verworfen.
+- Schwächen: hintere Hälfte bei niedriger Kamera; TrackNet verwechselt weiße Kappen mit dem Ball;
+  Aufsprung vs. Schlag nahe am Spieler; Schlag-Höhe/Tempo für Schläge der hinteren Hälfte oft
+  unplausibel (werden verworfen). Hartplatz-Video 2 (77 s) war beim Schreiben noch in Arbeit.
+
+## Offene Punkte / nächste Schritte
+
+1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
+2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
+3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
+4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
+   „Highlight speichern“; Zähl-/Statistiklogik aus Python nach Kotlin portieren.
+5. TrackNet aufs Handy (ONNX/LiteRT, NPU) – das ONNX-Modell lässt sich mit
+   `load_legacy_pt.py` + `build_onnx.py` jederzeit neu erzeugen.
+
+## Umgebungshinweise für den nächsten Chat
+
+- Kein lokales Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
+- YouTube, Google Drive und Hugging Face sind nicht erreichbar; GitHub-Release-Downloads gehen.
+- Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
+- TrackNet auf der CPU hier: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.

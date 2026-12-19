@@ -5,10 +5,12 @@ In/Out, Platzierung und Schlagart misst, automatisch mitzählt (inkl. 1./2. Aufs
 ATP-ähnliche Statistik führt und den letzten Ballwechsel auf Knopfdruck als
 Highlight speichert.
 
-**Stand:** Der rechnerische Kern ist fertig und auf synthetischen Ballwechseln
-getestet. Die Kamera-Frage für das S23 klärt die Test-App. Was fehlt, ist der
-Balldetektor für echte Videos – dafür werden deine Aufnahmen gebraucht.
+**Stand (19.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
+ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und zwischen den Punkten auswerten**.
+Erste Tests mit echten (Fremd-)Videos laufen: automatische Platz-Kalibrierung, Ballerkennung
+mit TrackNet + klassischer Erkennung, Aufsprünge mit In/Out (`python/tools/prototyp/`).
 
+→ **Übergabe für einen neuen Chat:** [docs/UEBERGABE.md](docs/UEBERGABE.md)
 → Prüfung des ursprünglichen Plans mit Zahlen: [docs/MACHBARKEIT.md](docs/MACHBARKEIT.md)
 → Anleitung für Testaufnahmen: [docs/AUFNAHME.md](docs/AUFNAHME.md)
 
@@ -23,7 +25,8 @@ Balldetektor für echte Videos – dafür werden deine Aufnahmen gebraucht.
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
-| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/` | 🔧 baut in CI, wartet auf dein Gerät |
+| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/` | ✅ am S23 gemessen |
+| Ballerkennung auf echten Videos (TrackNet als ONNX, Fusion, Entzerrung) | `python/tools/prototyp/` | 🔧 Prototyp |
 
 Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 1:1 nach Kotlin portiert werden können – die Tests sind dann die Spezifikation.
