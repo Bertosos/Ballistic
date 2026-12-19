@@ -121,6 +121,8 @@ for s, e in segs:
             serve = first_hit is None and abs(y) > 10.5 and z > 1.9
             if first_hit is None: first_hit = ev
             mt = ev.metrics
+            if mt is not None and not (0.2 <= mt.hit_height_m <= 3.6):
+                report.append(f'   {ev.t:6.2f}s  (Schlag verworfen: Treffpunkt {mt.hit_height_m:.1f} m unplausibel)'); continue
             if mt is not None and mt.net_clearance_m is None:
                 report.append(f'   {ev.t:6.2f}s  (Schlag verworfen: Bahn überquert das Netz nicht – Spurbeginn mitten im Flug)'); continue
             md = None if mt is None else dict(launch=mt.launch_kmh, mean=mt.mean_kmh, landing=mt.landing_kmh, height=mt.hit_height_m,
@@ -134,6 +136,8 @@ for s, e in segs:
             report.append(txt)
         else:
             x, y, z = ev.pos; side = Side.NEAR if y < 0 else Side.FAR
+            if ev.speed_kmh < 35:
+                report.append(f'   {ev.t:6.2f}s  (langsamer Aufsprung {ev.speed_kmh:.0f} km/h – Ball aufgetippt, kein Spielball)'); continue
             if ev.speed_kmh > 160:
                 report.append(f'   {ev.t:6.2f}s  (Aufsprung verworfen: {ev.speed_kmh:.0f} km/h unplausibel, eher Schlag)'); continue
             prev_hits = [h for h in events if h['kind'] == 'hit' and h['t'] < ev.t and s / a.fps <= h['t']]

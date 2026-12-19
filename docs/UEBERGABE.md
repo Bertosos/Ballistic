@@ -64,7 +64,8 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   erkannt → per Tempo-Filter verworfen.
 - Schwächen: hintere Hälfte bei niedriger Kamera; TrackNet verwechselt weiße Kappen mit dem Ball;
   Aufsprung vs. Schlag nahe am Spieler; Schlag-Höhe/Tempo für Schläge der hinteren Hälfte oft
-  unplausibel (werden verworfen). Hartplatz-Video 2 (77 s) war beim Schreiben noch in Arbeit.
+  unplausibel (werden verworfen). Hartplatz-Video 2 (77 s): 8 Schläge mit Kennzahlen (49–119 km/h, meist zurückgerechnet), 11 Aufsprünge;
+  Ball-Auftippen vor dem Aufschlag (< 35 km/h) wird ausgefiltert. Kamera-Schnitte bei Bild 199, 882, 2398, 2632, 2848, 3528.
 
 ## Offene Punkte / nächste Schritte
 
