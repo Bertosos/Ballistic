@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 30 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 32 Tests grün, Vorlage für Kotlin-Port):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -43,6 +43,12 @@ Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
 **Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
 Linien-Kalibrierung automatisch (2–5 px), Objektiv-Entzerrung, klassische Erkennung,
 **TrackNet ohne torch** (Gewichte → ONNX, onnxruntime), Fusion, Auswertung, Kontrollvideo.
+Zweiter Ballerkenner **WASB** (MIT-Lizenz, Tennis-Gewichte) ebenfalls ohne torch als ONNX
+(`build_onnx_wasb.py`, `wasb_infer.py`), Vergleich ohne markierte Wahrheit mit `compare_detectors.py`.
+
+**Recherche Open Source** ([RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md)): keine fertige App zum
+Übernehmen; WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
+Unser jetziges TrackNet (yastrebksv) hat **keine Lizenz** → vor einer Veröffentlichung ersetzen.
 
 ## Testdaten (nicht im Repo)
 
@@ -55,6 +61,10 @@ GitHub-Release-**Entwurf** „Testvideo-1“ (Tag `Testvideo-1`, nur für Repo-B
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
 Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt `*.mp4` aus).
+
+**Auf dem lokalen PC:** Datenordner `D:\Eigene Dateien\Ballistic-Daten\` (außerhalb des Repos) mit
+`videos\`, `modelle\` und `auswertung\<video>\`. Vom Handy kommen Videos per Dropbox in
+`D:\Eigene Dateien\Dropbox\Ballistic-Upload\` und werden von dort nach `videos\` übernommen.
 
 ## Ergebnisse mit Fremdvideos
 
@@ -70,6 +80,7 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 ## Offene Punkte / nächste Schritte
 
 1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
+   Dabei WASB gegen TrackNet vergleichen (WASB-Gewichte liegen auf Google Drive, siehe Recherche).
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
 4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
@@ -79,7 +90,16 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 
 ## Umgebungshinweise für den nächsten Chat
 
-- Kein lokales Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
-- YouTube, Google Drive und Hugging Face sind nicht erreichbar; GitHub-Release-Downloads gehen.
+**Lokaler Windows-PC des Nutzers** (Claude-Desktop-App, Befehle laufen direkt auf dem PC):
+- i7-8700K, 16 GB RAM, **GTX 1080 (8 GB)**. Projekt-Umgebung `.venv` (Python 3.12, nicht im Repo) mit
+  OpenCV, onnx und **onnxruntime-directml** – `tracknet_infer.py` und `wasb_infer.py` nehmen die GPU
+  automatisch (TrackNet ~16 Bilder/s; WASB auf der GPU geprüft, Tempo mit echten Gewichten noch offen).
+  Nicht die neueste `onnxruntime-gpu` installieren (braucht CUDA 13, kein Support für GTX 10xx).
+- `gh` ist nicht installiert; `model_best.pt` und die WASB-Gewichte liegen noch nicht auf dem PC.
+- Remote Control ist an: Der Nutzer steuert die lokale Session auch vom Handy oder von claude.ai/code.
+
+**Frühere Cloud-Umgebung** (falls wieder dort gearbeitet wird):
+- Kein Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
+- YouTube, Google Drive und Hugging Face nicht erreichbar; GitHub-Release-Downloads gehen.
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
-- TrackNet auf der CPU hier: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.
+- TrackNet nur auf der CPU: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.

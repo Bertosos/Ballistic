@@ -12,11 +12,36 @@ Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewi
 4. Ballerkennung:
    - `ball_candidates.py video bg.png cands2.json [scoreX,scoreY]` – 3-Bild-Differenz + Farbe, Spieler-Boxen.
    - TrackNet: `load_legacy_pt.py model_best.pt weights.npz` (eingeschränkter Unpickler, kein torch nötig) →
-     `build_onnx.py weights.npz tracknet.onnx` → `tracknet_infer.py tracknet.onnx video tn.npy`
-     (onnxruntime, CPU ~1 s/Bild; auf dem S23 später per NPU).
+     `build_onnx.py weights.npz tracknet.onnx` → `tracknet_infer.py tracknet.onnx video tn.npy [start] [stop]`
+     (onnxruntime; nimmt automatisch die schnellste Ausführung: CUDA > DirectML > CPU, `--cpu` erzwingt CPU;
+     auf dem S23 später per NPU). Tempo siehe unten.
+   - WASB (MIT-Lizenz, Tennis-Gewichte, siehe [Recherche](../../../docs/RECHERCHE_OPEN_SOURCE.md)):
+     `load_legacy_pt.py` → `build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out [start] [stop]`
+     (gleiche GPU-Auswahl, `--cpu`). Vergleich beider Kenner: `compare_detectors.py a.npy b.npy --names WASB,TrackNet …`.
 5. `pipeline.py <ordner> <video> <fps> [--lens] [--cuts] [--start] [--render]` – Fusion (TrackNet findet,
    klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
    Kontrollvideo.
+
+## Tempo von TrackNet
+
+Das Netz rechnet ~370 GFLOP pro Bild (640x360, 18 Faltungsschichten, volle Auflösung am Anfang und Ende).
+
+| Rechner | Ausführung | Bilder/s | 1 min Video mit 120 fps |
+|---|---|---|---|
+| Windows-PC, GTX 1080 (8 GB) | DirectML, Batch 4, inkl. Dekodieren 1080p | ~16 (reines Netz ~22) | ~7,5 min |
+| Windows-PC, i7-8700K | CPU | ~0,8 | ~2,5 h |
+| Cloud-Umgebung, 4 Kerne | CPU | ~1 | ~2 h |
+
+Daten auf dem Windows-PC (außerhalb des Repos, nie committen): `D:\Eigene Dateien\Ballistic-Daten\`
+mit `videos\`, `modelle\` (model_best.pt, WASB-Gewichte, ONNX-Dateien) und `auswertung\<video>\`.
+Vom Handy kommen Videos über Dropbox in `D:\Eigene Dateien\Dropbox\Ballistic-Upload\`.
+
+Einrichtung Windows: `py -3.12 -m venv .venv` und
+`.venv\Scripts\python -m pip install numpy scipy matplotlib opencv-python-headless onnx onnxruntime-directml`.
+DirectML läuft auf jeder DirectX-12-Grafikkarte ohne CUDA-Installation und nutzt die GTX 1080 schon fast voll
+aus (~8 TFLOP/s) – CUDA brächte kaum mehr. Achtung: `onnxruntime-gpu` ab 1.25 braucht CUDA 13, das
+Pascal-Karten (GTX 10xx) nicht mehr unterstützt; letzte CUDA-12-Version ist 1.24.4. Batch 8 ist langsamer
+als Batch 4.
 
 ## Ergebnisse (19.12.2026)
 | Video | Kamera | Kalibrierung | Ergebnis |

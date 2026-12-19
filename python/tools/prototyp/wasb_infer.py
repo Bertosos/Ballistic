@@ -3,20 +3,23 @@ Vorgehen wie im Original (nttcom/WASB-SBDT, Auswertung mit step=1): jedes Fenste
 3 Heatmaps; alle Blobs > 0,5 werden je Bild gesammelt (heatmap-gewichteter Schwerpunkt, Score = Summe),
 danach wählt der Online-Tracker je Bild den besten Kandidaten nahe der letzten Position.
 Ausgabe: <out>.npy (N x 4: x, y, Fläche, Score – gleiches Format wie tn.npy) und <out>_cands.json.
-Aufruf: wasb_infer.py wasb.onnx video.mp4 out [start] [stop] [--step 1|3]"""
-import sys, json, time, argparse, numpy as np, cv2, onnxruntime as ort
+Aufruf: wasb_infer.py wasb.onnx video.mp4 out [start] [stop] [--step 1|3] [--cpu]
+Ausführung wie tracknet_infer.py: CUDA > DirectML > CPU, --cpu erzwingt die CPU."""
+import sys, json, time, argparse, numpy as np, cv2
+from tracknet_infer import make_session
 
 ap = argparse.ArgumentParser()
 ap.add_argument("model"); ap.add_argument("video"); ap.add_argument("out")
 ap.add_argument("start", type=int, nargs="?", default=0); ap.add_argument("stop", type=int, nargs="?", default=10**9)
 ap.add_argument("--step", type=int, default=1, help="1 = jedes Bild 3x bewertet (genauer), 3 = 3x schneller")
 ap.add_argument("--thr", type=float, default=0.5)
+ap.add_argument("--cpu", action="store_true", help="CPU statt Grafikkarte")
 a = ap.parse_args()
 
 IW, IH = 512, 288
 MEAN = np.array([0.485, 0.456, 0.406], np.float32); STD = np.array([0.229, 0.224, 0.225], np.float32)
-so = ort.SessionOptions(); so.intra_op_num_threads = 4
-sess = ort.InferenceSession(a.model, so, providers=["CPUExecutionProvider"])
+sess, prov = make_session(a.model, a.cpu)
+print("Ausführung:", prov, flush=True)
 cap = cv2.VideoCapture(a.video)
 W, H, N = int(cap.get(3)), int(cap.get(4)), int(cap.get(7))
 # get_affine_transform(center, max(w,h)) aus dem Original: Mitte auf Mitte, einheitlicher Maßstab

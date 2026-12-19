@@ -36,7 +36,7 @@ Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 30 Tests
+python -m pytest -q                       # 32 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
@@ -48,6 +48,16 @@ Mit eigenem Video (sobald eine Ballspur als CSV vorliegt, z. B. aus TrackNet):
 python tools/calibrate.py --video match.mp4 --frame 100 --out calib.json   # Linien anklicken
 python tools/analyze.py --calib calib.json --track ball.csv --fps 60 --video match.mp4 --out kontrolle.mp4
 ```
+
+Videoauswertung mit Grafikkarte (Windows, Projektordner):
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install numpy scipy matplotlib pytest opencv-python-headless onnx onnxruntime-directml
+```
+
+TrackNet (`python/tools/prototyp/tracknet_infer.py`) nimmt die Grafikkarte dann automatisch –
+Details und Messwerte im [Prototyp-README](python/tools/prototyp/README.md).
 
 ## Kamera-Test-App aufs S23
 
