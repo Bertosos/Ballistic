@@ -43,7 +43,7 @@ Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
 **Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
 Linien-Kalibrierung automatisch (2–5 px), Objektiv-Entzerrung, klassische Erkennung,
 **TrackNet ohne torch** (Gewichte → ONNX, onnxruntime), Fusion, Auswertung, Kontrollvideo.
-Zweiter Ballerkenner **WASB** (MIT-Lizenz, Tennis-Gewichte) ebenfalls ohne torch als ONNX
+Zweiter Ballerkenner **WASB** (MIT-Lizenz, Tennis-Gewichte, **jetzt empfohlen**) ebenfalls ohne torch als ONNX
 (`build_onnx_wasb.py`, `wasb_infer.py`), Vergleich ohne markierte Wahrheit mit `compare_detectors.py`.
 
 **Recherche Open Source** ([RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md)): keine fertige App zum
@@ -57,7 +57,8 @@ GitHub-Release-**Entwurf** „Testvideo-1“ (Tag `Testvideo-1`, nur für Repo-B
 `Accept: application/octet-stream` ladbar):
 - 3 Fremdvideos (YouTube, nur für private Tests): Hartplatz 26 s + 77 s (gleiche Kamera, 1080p60),
   Rasen 18 s (1080p50, Weitwinkel, Schnitt bei Bild 64).
-- `model_best.pt` – TrackNet-Gewichte (yastrebksv/TrackNet, Legacy-PyTorch-Format).
+- `model_best.pt` – TrackNet-Gewichte (yastrebksv/TrackNet, Legacy-PyTorch-Format, keine Lizenz).
+- `wasb_tennis_best.pth.tar` – WASB-Tennis-Gewichte (nttcom/WASB-SBDT, MIT) – **empfohlener Ballerkenner**.
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
 Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt `*.mp4` aus).
@@ -80,13 +81,17 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 ## Offene Punkte / nächste Schritte
 
 1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
-   Dabei WASB gegen TrackNet vergleichen (WASB-Gewichte liegen auf Google Drive, siehe Recherche).
+   Mit WASB als Ballerkenner (siehe Punkt 5).
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
 4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
    „Highlight speichern“; Zähl-/Statistiklogik aus Python nach Kotlin portieren.
-5. TrackNet aufs Handy (ONNX/LiteRT, NPU) – das ONNX-Modell lässt sich mit
-   `load_legacy_pt.py` + `build_onnx.py` jederzeit neu erzeugen.
+5. **Ballerkenner: WASB statt TrackNet** (Vergleich 19.12.2026, siehe `python/tools/prototyp/README.md`):
+   findet auf allen drei Fremdvideos mehr Bälle (v. a. hintere Hälfte), keine Kappen-/Schläger-Verwechslung,
+   6× schneller, 6 MB, MIT-Lizenz. Schwäche: große, nahe Bälle → klassische Erkennung ergänzen.
+   Gewichte `wasb_tennis_best.pth.tar` im Release-Entwurf; ONNX per `load_legacy_pt.py` + `build_onnx_wasb.py`.
+   Nächster Schritt: `pipeline.py` mit `wasb.npy` laufen lassen (Kalibrierung neu erzeugen), dann aufs Handy
+   (ONNX/LiteRT, NPU). Überblick über weitere Open-Source-Bausteine: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md).
 
 ## Umgebungshinweise für den nächsten Chat
 
@@ -95,7 +100,8 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   OpenCV, onnx und **onnxruntime-directml** – `tracknet_infer.py` und `wasb_infer.py` nehmen die GPU
   automatisch (TrackNet ~16 Bilder/s; WASB auf der GPU geprüft, Tempo mit echten Gewichten noch offen).
   Nicht die neueste `onnxruntime-gpu` installieren (braucht CUDA 13, kein Support für GTX 10xx).
-- `gh` ist nicht installiert; `model_best.pt` und die WASB-Gewichte liegen noch nicht auf dem PC.
+- `gh` ist nicht installiert. `model_best.pt` und `wasb_tennis_best.pth.tar` liegen in
+  `D:\Eigene Dateien\Ballistic-Daten\modelle\`.
 - Remote Control ist an: Der Nutzer steuert die lokale Session auch vom Handy oder von claude.ai/code.
 
 **Frühere Cloud-Umgebung** (falls wieder dort gearbeitet wird):

@@ -15,16 +15,35 @@ Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewi
      `build_onnx.py weights.npz tracknet.onnx` → `tracknet_infer.py tracknet.onnx video tn.npy [start] [stop]`
      (onnxruntime; nimmt automatisch die schnellste Ausführung: CUDA > DirectML > CPU, `--cpu` erzwingt CPU;
      auf dem S23 später per NPU). Tempo siehe unten.
-   - WASB (MIT-Lizenz, Tennis-Gewichte, siehe [Recherche](../../../docs/RECHERCHE_OPEN_SOURCE.md)):
-     `load_legacy_pt.py` → `build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out [start] [stop]`
-     (gleiche GPU-Auswahl, `--cpu`). Vergleich beider Kenner: `compare_detectors.py a.npy b.npy --names WASB,TrackNet …`.
+   - **WASB (empfohlen)**: siehe Abschnitt „WASB statt TrackNet“ unten.
 5. `pipeline.py <ordner> <video> <fps> [--lens] [--cuts] [--start] [--render]` – Fusion (TrackNet findet,
    klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
    Kontrollvideo.
 
-## Tempo von TrackNet
+### WASB statt TrackNet (empfohlen)
+`load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz` (liest auch das neue ZIP-Format) →
+`build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out/wasb` → `out/wasb.npy` hat dasselbe
+Format wie `tn.npy` und kann direkt als `tn.npy` in `pipeline.py` verwendet werden.
+Ausführung wie bei TrackNet automatisch auf der Grafikkarte (`--cpu` erzwingt CPU).
+Vergleich zweier Erkenner ohne markierte Wahrheit: `compare_detectors.py a.npy b.npy --net-y … --sheet video png`.
 
-Das Netz rechnet ~370 GFLOP pro Bild (640x360, 18 Faltungsschichten, volle Auflösung am Anfang und Ende).
+**Vergleich WASB (nttcom, MIT, 6 MB) vs. TrackNet (yastrebksv, ohne Lizenz, 43 MB)** auf den Fremdvideos:
+
+| Video | Bilder | glatte Bahn WASB / TrackNet | über Netzkante | nur dieses Modell | Rechenzeit (CPU) |
+|---|---|---|---|---|---|
+| Hartplatz 1 | 1573 | **478** / 320 | **235** / 193 | **136** / 53 | 4 / 24 min |
+| Rasen | 880 | **498** / 163 | **345** / 125 | **256** / 47 | 2 / 14 min |
+| Hartplatz 2 (Bild 0–1800) | 1800 | **843** / 568 | **487** / 391 | **193** / 52 | 5 / 29 min |
+
+Keiner der beiden traf das Spielstand-Overlay oder stehende Objekte. Stichproben (Bild für Bild angesehen):
+„nur WASB“ war fast immer der echte Ball, vor allem klein in der hinteren Hälfte und am Netz. „Nur TrackNet“ war
+auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz teils der **Schlägerkopf** – aber auch
+**große, nahe Bälle** (hohe Lobs vor der Kamera), die WASB verpasst (WASB ist auf kleine TV-Bälle trainiert).
+→ WASB als Haupterkenner; für große, nahe Bälle die klassische Erkennung (`ball_candidates.py`) dazunehmen.
+
+## Tempo und Einrichtung (Windows-PC)
+
+TrackNet rechnet ~370 GFLOP pro Bild (640x360, 18 Faltungsschichten, volle Auflösung am Anfang und Ende).
 
 | Rechner | Ausführung | Bilder/s | 1 min Video mit 120 fps |
 |---|---|---|---|
