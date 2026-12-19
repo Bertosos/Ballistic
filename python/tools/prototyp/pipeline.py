@@ -4,7 +4,7 @@ import sys, json, argparse, subprocess, numpy as np, cv2
 import os; _h = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(_h, '..', '..')); sys.path.insert(0, _h)
 from lens import Lens
 from ballistic.io import Calibration
-from ballistic.trajectory import analyze_track, EventKind
+from ballistic.trajectory import analyze_track, EventKind, shot_metrics
 from ballistic.court import COURT_LINES, call_ball, half_court, service_box, Side, CourtHalf
 ap = argparse.ArgumentParser(); ap.add_argument('dir'); ap.add_argument('video'); ap.add_argument('fps', type=float)
 ap.add_argument('--lens'); ap.add_argument('--cuts', default=''); ap.add_argument('--start', type=int, default=0)
@@ -25,6 +25,16 @@ def in_head(i, x, y):
     for bx, by, bw, bh in (boxes[i] if i < len(boxes) else []):
         if bx - 4 <= x <= bx + bw + 4 and by - 8 <= y <= by + 0.22 * bh: return True
     return False
+def player_y(i, far):
+    # Fußpunkt der Spieler-Box -> Platz-y; far=True: Spieler jenseits des Netzes
+    best = None
+    for bx, by, bw, bh in (boxes[i] if 0 <= i < len(boxes) else []):
+        foot = np.array([[bx + bw / 2, by + bh]], float)
+        if lens is not None: foot = lens.undistort(foot)
+        xy = cal.court.to_court(foot)[0]
+        if (xy[1] > 0) == far and abs(xy[0]) < 9 and 8 < abs(xy[1]) < 20:
+            best = xy if best is None or abs(xy[1]) > abs(best[1]) else best
+    return best
 cuts = sorted([int(c) for c in a.cuts.split(',') if c] + [a.start])
 # --- Kandidaten zusammenführen (TrackNet zuerst) ---
 P = []
@@ -101,6 +111,7 @@ for s, e in segs:
     try: res = analyze_track(cam, t, uvu[s:e])
     except Exception as ex: report.append(f'Abschnitt {s/a.fps:.1f}-{e/a.fps:.1f}s: Fehler {ex}'); continue
     report.append(f'Abschnitt {s/a.fps:5.1f}-{e/a.fps:5.1f} s ({int((~np.isnan(uvu[s:e,0])).sum())} Ballbilder)')
+    seg_bounces = {round(c.t, 4): c for c in res.bounce_candidates if c.ok}
     first_hit = None
     for ev in res.events:
         if ev.kind is EventKind.HIT:
@@ -109,8 +120,18 @@ for s, e in segs:
                 report.append(f'   {ev.t:6.2f}s  (Schlag verworfen: Höhe {z:.1f} m / {ev.speed_kmh:.0f} km/h unplausibel)'); continue
             serve = first_hit is None and abs(y) > 10.5 and z > 1.9
             if first_hit is None: first_hit = ev
-            events.append(dict(kind='hit', frame=s + ev.frame if ev.frame is not None else int(round(ev.t * a.fps)), t=ev.t, pos=ev.pos, kmh=ev.speed_kmh, serve=serve, spin=ev.spin_cl))
-            report.append(f'   {ev.t:6.2f}s  {"AUFSCHLAG" if serve else "Schlag   "} {("nah" if y < 0 else "fern")}  Höhe {z:.1f} m  {ev.speed_kmh:4.0f} km/h' + ('' if ev.spin_cl is None else f'  Spin {ev.spin_cl:+.2f}'))
+            mt = ev.metrics
+            if mt is not None and mt.net_clearance_m is None:
+                report.append(f'   {ev.t:6.2f}s  (Schlag verworfen: Bahn überquert das Netz nicht – Spurbeginn mitten im Flug)'); continue
+            md = None if mt is None else dict(launch=mt.launch_kmh, mean=mt.mean_kmh, landing=mt.landing_kmh, height=mt.hit_height_m,
+                behind=mt.behind_baseline_m, net=mt.net_clearance_m, spin=mt.spin_label, flight=mt.flight_time_s, dist=mt.distance_m, apex=mt.apex_height_m)
+            events.append(dict(kind='hit', frame=int(round(ev.t * a.fps)), t=ev.t, pos=ev.pos, kmh=ev.speed_kmh, serve=serve, spin=ev.spin_cl, side='vorn' if y < 0 else 'hinten', m=md))
+            txt = f'   {ev.t:6.2f}s  {"AUFSCHLAG" if serve else "Schlag   "} {("vorn" if y < 0 else "hinten")}'
+            if md:
+                net = '' if md['net'] is None else f", Netz {md['net']:+.2f} m"
+                txt += (f"  Abflug {md['launch']:3.0f} | Ø {md['mean']:3.0f} | Aufsprung {md['landing']:3.0f} km/h  "
+                        f"Treffpunkt {md['height']:.1f} m hoch, {md['behind']:+.1f} m zur Grundlinie{net}, {md['spin']}")
+            report.append(txt)
         else:
             x, y, z = ev.pos; side = Side.NEAR if y < 0 else Side.FAR
             if ev.speed_kmh > 160:
@@ -122,10 +143,53 @@ for s, e in segs:
                 half = CourtHalf.DEUCE if ((hx > 0) == (server_side is Side.NEAR)) else CourtHalf.AD
                 area = service_box(side, half); label = f'Aufschlagfeld {half.value}'
             lc = call_ball(x, y, area)
+            # Kein gültiger Schlag seit dem letzten Ereignis? -> Schlag aus der Anflugbahn zurückrechnen
+            last_ev = [q for q in events if q['t'] < ev.t and q['t'] >= s / a.fps]
+            if not last_ev or last_ev[-1]['kind'] != 'hit':
+                c = seg_bounces.get(round(ev.t, 4))
+                if c is not None and c.incoming is not None:
+                    fl = c.incoming; far_hitter = y < 0  # Aufsprung vorn -> Schlag kam von hinten
+                    ts = np.linspace(ev.t - 2.0, ev.t, 400); Pp, Vv = fl.state_at(ts)
+                    pl = player_y(int(round(ev.t * a.fps)) - 30, far_hitter)
+                    y_hit = pl[1] if pl is not None else (12.5 if far_hitter else -12.5)
+                    k = np.nonzero((Pp[:, 1] >= y_hit) if far_hitter else (Pp[:, 1] <= y_hit))[0]
+                    if len(k):
+                        k = int(k[-1]); zh = float(Pp[k, 2]); th = float(ts[k])
+                        if 0.2 <= zh <= 3.2:
+                            mt = shot_metrics(fl, th, ev.t)
+                            md = dict(launch=mt.launch_kmh, mean=mt.mean_kmh, landing=mt.landing_kmh, height=mt.hit_height_m, behind=mt.behind_baseline_m,
+                                      net=mt.net_clearance_m, spin=mt.spin_label, flight=mt.flight_time_s, dist=mt.distance_m, apex=mt.apex_height_m)
+                            hit = dict(kind='hit', frame=int(round(th * a.fps)), t=th, pos=Pp[k], kmh=mt.launch_kmh, serve=False, spin=fl.spin_cl,
+                                       side='hinten' if far_hitter else 'vorn', m=md, estimated=True)
+                            events.append(hit); events.sort(key=lambda q: q['t'])
+                            net = '' if md['net'] is None else f", Netz {md['net']:+.2f} m"
+                            report.append(f"   {th:6.2f}s  Schlag    {hit['side']} (zurückgerechnet)  Abflug {md['launch']:3.0f} | Ø {md['mean']:3.0f} | Aufsprung {md['landing']:3.0f} km/h  "
+                                          f"Treffpunkt {zh:.1f} m hoch, {md['behind']:+.1f} m zur Grundlinie{net}, {md['spin']}")
+                        else:
+                            report.append(f'   (Rückrechnung verworfen: Treffpunkthöhe {zh:.1f} m)')
             events.append(dict(kind='bounce', frame=int(round(ev.t * a.fps)), t=ev.t, pos=ev.pos, kmh=ev.speed_kmh, is_in=bool(lc.is_in), dist=float(lc.distance_m), label=label))
             report.append(f'   {ev.t:6.2f}s  Aufsprung {("nah" if y < 0 else "fern")}  x={x:+.2f} y={y:+.2f}  {"IN" if lc.is_in else "OUT"} ({label}, {lc.distance_m*100:+.0f} cm)  ankommend {ev.speed_kmh:.0f} km/h')
 print('\n'.join(report))
+for e in events: pass
+
 json.dump([{k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in e.items()} for e in events], open(D + 'events.json', 'w'), default=float)
+# Schlagliste: jeder Schlag mit dem folgenden Aufsprung
+shots = []
+for h in [e for e in events if e['kind'] == 'hit']:
+    nb = next((b for b in events if b['kind'] == 'bounce' and b['t'] > h['t']), None)
+    nh = next((x for x in events if x['kind'] == 'hit' and x['t'] > h['t']), None)
+    if nb is not None and nh is not None and nh['t'] < nb['t']: nb = None
+    shots.append(dict(h=h, b=nb))
+with open(D + 'schlaege.csv', 'w', encoding='utf-8') as f:
+    f.write('zeit_s;art;spieler;abflug_kmh;durchschnitt_kmh;aufsprung_kmh;treffpunkt_hoehe_m;treffpunkt_zur_grundlinie_m;netz_m;spin;flugzeit_s;aufsprung_x_m;aufsprung_y_m;ergebnis\n')
+    for sh in shots:
+        h, b, m = sh['h'], sh['b'], sh['h']['m'] or {}
+        g = lambda k, fmt='{:.1f}': '' if m.get(k) is None else fmt.format(m[k])
+        f.write(';'.join([f"{h['t']:.2f}", ('Aufschlag' if h['serve'] else 'Schlag') + (' (zurückgerechnet)' if h.get('estimated') else ''), h['side'], g('launch', '{:.0f}'), g('mean', '{:.0f}'), g('landing', '{:.0f}'),
+                          g('height', '{:.2f}'), g('behind', '{:.2f}'), g('net', '{:.2f}'), m.get('spin', ''), g('flight', '{:.2f}'),
+                          '' if b is None else f"{b['pos'][0]:.2f}", '' if b is None else f"{b['pos'][1]:.2f}",
+                          '' if b is None else ('IN' if b['is_in'] else 'OUT')]).replace('.', ',') + '\n')
+print('Schlagliste', D + 'schlaege.csv', len(shots), 'Schläge')
 if not a.render: sys.exit()
 # --- Kontrollvideo ---
 W, H = 1280, 720; sc = W / cal.image_size[0]
@@ -150,9 +214,22 @@ while True:
     for j in range(max(0, i - 12), i + 1):
         if not np.isnan(uv[j, 0]):
             cv2.circle(img, (int(uv[j, 0] * sc), int(uv[j, 1] * sc)), 2 if j < i else 5, (0, 255, 255), -1 if j < i else 2, cv2.LINE_AA)
-    hits = [e for e in events if e['kind'] == 'hit' and e['t'] * a.fps <= i and i - e['t'] * a.fps < 120]
-    if hits:
-        h = hits[-1]; put(img, f"{'Aufschlag' if h['serve'] else 'Schlag'}: {h['kmh']:.0f} km/h", (30, H - 60), (255, 255, 255), 0.9)
+    act = [sh for sh in shots if sh['h']['t'] * a.fps <= i and i - sh['h']['t'] * a.fps < 150]
+    if act:
+        sh = act[-1]; h = sh['h']; m = h['m']
+        lines_txt = [(f"{'Aufschlag' if h['serve'] else 'Schlag'} ({h['side']}{', geschaetzt' if h.get('estimated') else ''})" + (f" - {m['spin']}" if m else ''), 0.75, (255, 255, 255))]
+        if m:
+            lines_txt.append((f"Abflug {m['launch']:.0f} km/h", 1.0, (0, 255, 255)))
+            lines_txt.append((f"O {m['mean']:.0f} km/h   Aufsprung {m['landing']:.0f} km/h", 0.65, (255, 255, 255)))
+            beh = m['behind']
+            lines_txt.append((f"Treffpunkt {m['height']:.1f} m hoch, " + (f"{beh:.1f} m hinter Grundlinie" if beh >= 0 else f"{-beh:.1f} m im Feld"), 0.6, (255, 255, 255)))
+            if m['net'] is not None:
+                lines_txt.append((f"Netz: {m['net']:.2f} m drueber" if m['net'] >= 0 else f"Netz: {-m['net']:.2f} m zu tief", 0.6, (255, 255, 255)))
+        x0, y0 = W - 430, 60
+        ov = img.copy(); cv2.rectangle(ov, (x0 - 12, y0 - 30), (W - 10, y0 + 32 * len(lines_txt) - 8), (0, 0, 0), -1)
+        img = cv2.addWeighted(ov, 0.45, img, 0.55, 0)
+        for k, (tx, sz, col) in enumerate(lines_txt):
+            put(img, tx, (x0, y0 + 32 * k), col, sz)
     for b in events:
         if b['kind'] != 'bounce': continue
         age = i - b['t'] * a.fps
@@ -164,4 +241,17 @@ while True:
                 put(img, f"Aufsprung {b['label']}: {'IN' if b['is_in'] else 'OUT'} ({b['dist']*100:+.0f} cm zur Linie)", (30, H - 25), col, 0.7)
     cv2.putText(img, f"Ballistic Test  {i / a.fps:5.1f}s", (W - 260, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
     p.stdin.write(img.tobytes()); i += 1
+summ = np.zeros((H, W, 3), np.uint8); summ[:] = (30, 30, 30)
+put(summ, 'Schlagliste (Abflug = Tempo direkt nach dem Schlaeger, wie Radar/ATP)', (30, 45), (255, 255, 255), 0.7)
+put(summ, 'Zeit   Schlag        Abflug   O    Aufspr.  Treffpunkt         Netz    Spin      Ergebnis', (30, 90), (0, 255, 255), 0.55)
+for k, sh in enumerate(shots[:16]):
+    h, b, m = sh['h'], sh['b'], sh['h']['m']
+    res = '' if b is None else ('IN' if b['is_in'] else 'OUT')
+    if m:
+        net = '   -  ' if m['net'] is None else f"{m['net']:+.2f}"
+        row = f"{h['t']:5.1f}s {('Aufschl.' if h['serve'] else 'Schlag'):8s} {h['side']:6s} {m['launch']:4.0f}  {m['mean']:4.0f}  {m['landing']:4.0f}   {m['height']:.1f} m / {m['behind']:+.1f} m   {net}  {m['spin']:8s}  {res}"
+    else:
+        row = f"{h['t']:5.1f}s {h['side']}  {h['kmh']:.0f} km/h  {res}"
+    put(summ, row, (30, 130 + 32 * k), (255, 255, 255), 0.55)
+for _ in range(int(5 * a.fps)): p.stdin.write(summ.tobytes())
 p.stdin.close(); p.wait(); print('Kontrollvideo', D + 'kontrolle.mp4')

@@ -4,7 +4,7 @@ import pytest
 from ballistic.camera import Camera
 from ballistic.physics import propagate, solve_shot, solve_shot_no_drag, time_to_ground
 from ballistic.synthetic import make_rally, observe, shot_for_speed
-from ballistic.trajectory import EventKind, analyze_track
+from ballistic.trajectory import EventKind, Flight, analyze_track, net_height_at, shot_metrics
 
 
 def test_serve_loses_speed_and_parabola_underestimates():
@@ -59,6 +59,34 @@ def test_rally_hits_speed_and_spin(rally_result):
         if s.spin_cl < -0.1:
             assert h.spin_cl < -0.08
     assert all(e.kind in (EventKind.HIT, EventKind.BOUNCE) for e in res.events)
+
+
+def test_shot_metrics_exact_flight():
+    # Grundschlag: Treffpunkt 1 m hoch, 0,5 m hinter der Grundlinie
+    p0 = np.array([0.0, -12.4, 1.0])
+    v0, T = shot_for_speed(p0, (1.0, 8.0), 120.0, spin_cl=0.2)
+    f = Flight(0.0, p0, v0, 0.2, 0.0, T)
+    m = shot_metrics(f, 0.0, T)
+    P, V = propagate(p0, v0, np.linspace(0, T, 400), 0.2)
+    assert abs(m.launch_kmh - 120) < 0.5
+    assert abs(m.landing_kmh - np.linalg.norm(V[-1]) * 3.6) < 0.5
+    assert m.landing_kmh < m.mean_kmh < m.launch_kmh
+    assert abs(m.hit_height_m - 1.0) < 1e-6 and abs(m.behind_baseline_m - 0.515) < 1e-3
+    assert abs(m.distance_m - np.hypot(1.0, 20.4)) < 0.05
+    i = int(np.argmin(np.abs(P[:, 1])))
+    assert m.net_clearance_m is not None and abs(m.net_clearance_m - (P[i, 2] - net_height_at(P[i, 0]))) < 0.03
+    assert m.spin_label == "Topspin" and m.apex_height_m >= 1.0
+
+
+def test_rally_hits_carry_metrics(rally_result):
+    rally, res = rally_result
+    for h, s in zip(res.hits, rally.shots):
+        m = h.metrics
+        assert m is not None
+        assert abs(m.launch_kmh - s.launch_speed_kmh) / s.launch_speed_kmh < 0.08
+        assert m.landing_kmh < m.launch_kmh
+        assert abs(m.flight_time_s - (s.bounce_time - s.hit_time)) < 0.05
+        assert m.net_clearance_m is not None and m.net_clearance_m > 0  # alle Bälle gingen übers Netz
 
 
 CAM2 = Camera.look_at([0, -18.9, 3.5], [0, 2.0, 0], hfov_deg=70)

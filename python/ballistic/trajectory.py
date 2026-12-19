@@ -33,7 +33,7 @@ from typing import Optional
 import numpy as np
 
 from .camera import Camera
-from .court import BALL_RADIUS, HALF_LENGTH
+from .court import BALL_RADIUS, HALF_LENGTH, NET_HEIGHT_CENTER, NET_HEIGHT_POST
 from .physics import CD, _levenberg_marquardt, propagate
 
 
@@ -281,6 +281,70 @@ class BallEvent:
     spin_cl: Optional[float] = None  # HIT: Spin des Schlags (>0 Topspin, <0 Slice)
     fit_rms_px: Optional[float] = None
     frame: Optional[int] = None
+    metrics: Optional["ShotMetrics"] = None  # nur HIT: Kennzahlen bis zum nächsten Aufsprung
+
+
+@dataclass
+class ShotMetrics:
+    """Kennzahlen eines Schlags vom Treffpunkt bis zum ersten Aufsprung.
+
+    `launch_kmh` ist die Höchstgeschwindigkeit direkt nach dem Schläger – so
+    weisen Radar (Turnier-Anzeige) und Hawk-Eye das Tempo aus. Danach bremst
+    die Luft den Ball; `landing_kmh` ist das Tempo kurz vor dem Aufsprung."""
+
+    launch_kmh: float
+    landing_kmh: float
+    mean_kmh: float
+    flight_time_s: float
+    distance_m: float  # waagerecht vom Treffpunkt zum Aufsprung
+    hit_height_m: float
+    behind_baseline_m: float  # >0: hinter der Grundlinie, <0: im Feld
+    apex_height_m: float
+    net_clearance_m: Optional[float]  # Höhe über der Netzkante beim Überflug (None: kein Überflug)
+    spin_cl: float
+
+    @property
+    def spin_label(self) -> str:
+        if self.spin_cl > 0.06:
+            return "Topspin"
+        if self.spin_cl < -0.06:
+            return "Slice"
+        return "flach"
+
+
+def net_height_at(x: float) -> float:
+    """Netzhöhe über dem Boden (Mitte 0,914 m, an den Pfosten 1,07 m; Durchhang
+    vereinfacht linear)."""
+    return NET_HEIGHT_CENTER + (NET_HEIGHT_POST - NET_HEIGHT_CENTER) * min(abs(x), 6.4) / 6.4
+
+
+def shot_metrics(flight: "Flight", t_hit: float, t_bounce: float, n: int = 120) -> ShotMetrics:
+    """Kennzahlen aus der angepassten Flugbahn zwischen Treffpunkt und Aufsprung."""
+    ts = np.linspace(t_hit, t_bounce, n)
+    P, V = flight.state_at(ts)
+    speed = np.linalg.norm(V, axis=1) * 3.6
+    path = float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum())
+    T = max(t_bounce - t_hit, 1e-6)
+    clearance = None
+    sy = np.sign(P[:, 1])
+    cross = np.nonzero(sy[:-1] * sy[1:] < 0)[0]
+    if len(cross):
+        i = int(cross[0])
+        a = P[i, 1] / (P[i, 1] - P[i + 1, 1])
+        pc = P[i] + a * (P[i + 1] - P[i])
+        clearance = float(pc[2] - net_height_at(pc[0]))
+    return ShotMetrics(
+        launch_kmh=float(speed[0]),
+        landing_kmh=float(speed[-1]),
+        mean_kmh=float(path / T * 3.6),
+        flight_time_s=float(T),
+        distance_m=float(np.linalg.norm(P[-1, :2] - P[0, :2])),
+        hit_height_m=float(P[0, 2]),
+        behind_baseline_m=float(abs(P[0, 1]) - HALF_LENGTH),
+        apex_height_m=float(P[:, 2].max()),
+        net_clearance_m=clearance,
+        spin_cl=float(flight.spin_cl),
+    )
 
 
 @dataclass
@@ -485,7 +549,8 @@ def analyze_track(cam: Camera, t: np.ndarray, uv: np.ndarray) -> TrackAnalysis:
             t_hit = float(t[st])
             P, V = fin.state_at([t_hit])
             events.append(BallEvent(
-                EventKind.HIT, t_hit, P[0], float(np.linalg.norm(V[0]) * 3.6), fin.spin_cl, fin.rms_px, st
+                EventKind.HIT, t_hit, P[0], float(np.linalg.norm(V[0]) * 3.6), fin.spin_cl, fin.rms_px, st,
+                metrics=shot_metrics(fin, t_hit, b.t),
             ))
             continue
         prev = bounces[k - 1]
@@ -517,7 +582,8 @@ def analyze_track(cam: Camera, t: np.ndarray, uv: np.ndarray) -> TrackAnalysis:
             fa, fb, ts_[s_idx - 1] - dt_f, ts_[s_idx] + dt_f, n=40
         )
         events.append(BallEvent(
-            EventKind.HIT, float(t_hit), p_hit, float(np.linalg.norm(v_hit) * 3.6), fb.spin_cl, fb.rms_px
+            EventKind.HIT, float(t_hit), p_hit, float(np.linalg.norm(v_hit) * 3.6), fb.spin_cl, fb.rms_px,
+            metrics=shot_metrics(fb, float(t_hit), b.t),
         ))
     events.sort(key=lambda e: e.t)
     return TrackAnalysis(events, cands, kinks)
