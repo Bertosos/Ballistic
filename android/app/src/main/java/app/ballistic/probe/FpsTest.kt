@@ -177,9 +177,10 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             runCatching { codec.stop() }
             codec.release()
             surface.release()
-            if (muxer != null) {
-                if (track >= 0) runCatching { muxer.stop() }
-                muxer.release()
+            val m = muxer
+            if (m != null) {
+                if (track >= 0) runCatching { m.stop() }
+                m.release()
             }
             val s = synchronized(stamps.t) { stamps.t.toList() }
             val span = if (s.size > 1) (s.last() - s.first()) / 1e9 else 1.0
