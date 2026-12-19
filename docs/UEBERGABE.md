@@ -77,6 +77,13 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   Aufsprung vs. Schlag nahe am Spieler; Schlag-Höhe/Tempo für Schläge der hinteren Hälfte oft
   unplausibel (werden verworfen). Hartplatz-Video 2 (77 s): 8 Schläge mit Kennzahlen (49–119 km/h, meist zurückgerechnet), 11 Aufsprünge;
   Ball-Auftippen vor dem Aufschlag (< 35 km/h) wird ausgefiltert. Kamera-Schnitte bei Bild 199, 882, 2398, 2632, 2848, 3528.
+- **Sand-Video** (Medenspiel, YouTube-Ausschnitt, 1080p30, 14 s, lokal auf der GPU ausgewertet; Ordner
+  `Ballistic-Daten\auswertung\medenspiel_sand\`): Kamera 3,5 m hoch, 7,0 m hinter der Grundlinie – fast unsere
+  Zielaufstellung. Video ist ein **Bildausschnitt** (Hauptpunkt 889/436 statt Bildmitte) → 3D-Kamera aus der
+  Homographie lag bis 80 px daneben; gelöst mit Netzpunkten + freiem Hauptpunkt (`calib_from_lines.py --net`,
+  1,2 px im Mittel). WASB fand den Ball in 347 von 420 Bildern (TrackNet 230). Erkannt: Aufschlag hinten
+  (zurückgerechnet, Treffpunkt 2,5 m, 116 km/h) + Aufsprung im Aufschlagfeld IN; die übrigen ~4 Aufsprünge
+  des Ballwechsels nicht – bei 30 fps zu wenige Bilder pro Flugphase für die Knick-Erkennung.
 
 ## Offene Punkte / nächste Schritte
 
@@ -98,7 +105,7 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 **Lokaler Windows-PC des Nutzers** (Claude-Desktop-App, Befehle laufen direkt auf dem PC):
 - i7-8700K, 16 GB RAM, **GTX 1080 (8 GB)**. Projekt-Umgebung `.venv` (Python 3.12, nicht im Repo) mit
   OpenCV, onnx und **onnxruntime-directml** – `tracknet_infer.py` und `wasb_infer.py` nehmen die GPU
-  automatisch (TrackNet ~16 Bilder/s; WASB auf der GPU geprüft, Tempo mit echten Gewichten noch offen).
+  automatisch (TrackNet ~16, WASB ~27 Bilder/s inkl. Dekodieren). ffmpeg kommt aus `imageio-ffmpeg`.
   Nicht die neueste `onnxruntime-gpu` installieren (braucht CUDA 13, kein Support für GTX 10xx).
 - `gh` ist nicht installiert. `model_best.pt` und `wasb_tennis_best.pth.tar` liegen in
   `D:\Eigene Dateien\Ballistic-Daten\modelle\`.

@@ -12,6 +12,11 @@ ap.add_argument('--render', action='store_true'); ap.add_argument('--maxgap', ty
 a = ap.parse_args()
 D = a.dir.rstrip('/') + '/'
 cal = Calibration.load(D + 'calib.json'); cam = cal.camera
+if os.path.exists(D + 'camera.json'):  # Kamera mit freiem Hauptpunkt (calib_from_lines.py --net), z. B. bei Videoausschnitten
+    from ballistic.camera import Camera
+    _c = json.load(open(D + 'camera.json'))
+    cam = Camera(np.array(_c['K']), np.array(_c['R']), np.array(_c['t']), _c['width'], _c['height'])
+    print(f"Kamera aus camera.json (Hauptpunkt {cam.K[0, 2]:.0f}, {cam.K[1, 2]:.0f})")
 lens = None
 if a.lens:
     k = json.load(open(a.lens)); lens = Lens(k['k1'], k['k2'], *cal.image_size)
@@ -51,7 +56,9 @@ for i in range(N):
 for c in cuts:  # über Schnitte hinweg nichts verknüpfen
     for j in (c - 1, c):
         if 0 <= j < N: pass
-MAXV, TOL, MINV = 90.0, 4.5, 1.5
+# Toleranzen für 50–60 fps; bei weniger fps fliegt der Ball pro Bild weiter (Schritt ~1/fps, Krümmung ~1/fps²)
+_k = max(1.0, 50.0 / a.fps)
+MAXV, TOL, MINV = 90.0 * _k, 4.5 * _k ** 2, 1.5
 cutset = set(cuts)
 def crosses(t0, t1):
     return any(t0 < c <= t1 for c in cutset)
@@ -204,7 +211,14 @@ lines = []
 for (x0, y0), (x1, y1) in COURT_LINES:
     s3 = np.c_[np.linspace(x0, x1, 40), np.linspace(y0, y1, 40), np.zeros(40)]
     lines.append((to_img(s3) * sc).astype(np.int32))
-p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(a.fps), '-i', '-',
+import shutil
+ffmpeg = shutil.which('ffmpeg')
+if ffmpeg is None:  # Windows ohne ffmpeg: mitgeliefertes Programm aus dem Paket imageio-ffmpeg
+    try:
+        import imageio_ffmpeg; ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        sys.exit('ffmpeg fehlt: pip install imageio-ffmpeg')
+p = subprocess.Popen([ffmpeg, '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(a.fps), '-i', '-',
                       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p', D + 'kontrolle.mp4'], stdin=subprocess.PIPE)
 cap = cv2.VideoCapture(a.video); i = 0
 def put(img, txt, org, col, s=0.7):

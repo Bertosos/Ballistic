@@ -6,9 +6,15 @@ Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewi
 ## Ablauf
 1. `find_cuts.py video.mp4 diff.npy` – Schnitte finden (bei fester Kamera nur schwache Ausschläge).
 2. Hintergrund = Median über ~80–120 Bilder (Spieler verschwinden).
-3. `fit_court_lines.py bg.png` – Linien an weiße Pixel fitten, Schnittpunkte → `Calibration.from_points`.
+3. `fit_court_lines.py bg.png [band] --approx approx.json --out ordner [--tophat 15]` – Linien an weiße Pixel
+   fitten (grobe Lage je Linie in `approx.json`; `--tophat` findet auch blasse Linien, z. B. hinten auf Sand) →
+   `calib_from_lines.py lines.json W H calib.json [--net net.json]` – Schnittpunkte → `Calibration.from_points`.
    Bei Weitwinkel (gebogene Linien) zuerst `lens.py` (radiales Modell k1/k2) an die Linienpunkte fitten
-   und alle Punkte entzerren.
+   und alle Punkte entzerren (`--lens`).
+   **Videoausschnitte (Zoom/Crop):** Die 3D-Kamera aus der Homographie nimmt den Hauptpunkt in der Bildmitte an.
+   Liegen die Linien im Kontrollbild verdreht neben den echten (Skript warnt bei > 6 px), Netzpfosten
+   oben/unten und Netzmitte oben in `net.json` eintragen → `--net` fittet die Kamera mit freiem Hauptpunkt
+   und schreibt `camera.json`, die `pipeline.py` automatisch nimmt.
 4. Ballerkennung:
    - `ball_candidates.py video bg.png cands2.json [scoreX,scoreY]` – 3-Bild-Differenz + Farbe, Spieler-Boxen.
    - TrackNet: `load_legacy_pt.py model_best.pt weights.npz` (eingeschränkter Unpickler, kein torch nötig) →
@@ -18,7 +24,8 @@ Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewi
    - **WASB (empfohlen)**: siehe Abschnitt „WASB statt TrackNet“ unten.
 5. `pipeline.py <ordner> <video> <fps> [--lens] [--cuts] [--start] [--render]` – Fusion (TrackNet findet,
    klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
-   Kontrollvideo.
+   Kontrollvideo. Verknüpfungs-Toleranzen wachsen unter 50 fps mit der Bildrate mit. Ohne installiertes
+   ffmpeg wird das aus `pip install imageio-ffmpeg` genommen.
 
 ### WASB statt TrackNet (empfohlen)
 `load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz` (liest auch das neue ZIP-Format) →
@@ -48,6 +55,7 @@ TrackNet rechnet ~370 GFLOP pro Bild (640x360, 18 Faltungsschichten, volle Aufl�
 | Rechner | Ausführung | Bilder/s | 1 min Video mit 120 fps |
 |---|---|---|---|
 | Windows-PC, GTX 1080 (8 GB) | DirectML, Batch 4, inkl. Dekodieren 1080p | ~16 (reines Netz ~22) | ~7,5 min |
+| Windows-PC, GTX 1080 – **WASB** | DirectML, step 1, inkl. Dekodieren 1080p | ~27 | ~4,5 min |
 | Windows-PC, i7-8700K | CPU | ~0,8 | ~2,5 h |
 | Cloud-Umgebung, 4 Kerne | CPU | ~1 | ~2 h |
 
@@ -67,6 +75,7 @@ als Batch 4.
 |---|---|---|---|
 | Hartplatz, 1080p60, 26 s | 1,84 m hoch, 5,1 m hinter Grundlinie | 2–4 px | 3 Aufsprünge nah + 1 fern (an Aufschlaglinie, geprüft), Schläge 77–90 km/h |
 | Rasen, 1080p50, 18 s, Weitwinkel | 2,1 m hoch, 6,7 m hinter Grundlinie | 4,7 px nach Entzerrung | 2 Aufsprünge nah (geprüft), Fehlalarm „Aufsprung“ beim Schlag per Tempo-Filter verworfen |
+| Sand (Medenspiel, YouTube-Ausschnitt), 1080p30, 14 s | 3,5 m hoch, 7,0 m hinter Grundlinie, mittig | 1,2 px im Mittel (16 Punkte inkl. Netz, Hauptpunkt frei) | Aufschlag hinten zurückgerechnet (Treffpunkt 2,5 m, Abflug 116 km/h) + Aufsprung im Aufschlagfeld IN (im Kontrollvideo geprüft); restlicher Ballwechsel (~4 Aufsprünge) bei 30 fps nicht erkannt |
 
 Erkenntnisse:
 - TrackNet (Gewichte yastrebksv, trainiert auf TV-Bildern) findet den Ball auch in der hinteren Hälfte,
@@ -75,3 +84,7 @@ Erkenntnisse:
 - Niedrige Kamera (≤ 2 m): hintere Hälfte nur ~15 px hoch, Aufsprünge dort kaum als Knick sichtbar.
   → Für die App: Kamera ≥ 3 m.
 - Aufsprung vs. Schlag nahe am Spieler wird teils verwechselt → Pose-Erkennung (Schläger/Hand) als nächster Schritt.
+- Sand-Video: Bildausschnitt mit verschobenem Hauptpunkt (889, 436 statt 960, 540) → 3D-Kamera aus der
+  Homographie lag bis 80 px daneben; mit Netzpunkten und freiem Hauptpunkt passt sie. WASB fand 347 von 420 Bildern
+  (TrackNet 230), Ballspur über den ganzen Ballwechsel sauber. Bei 30 fps erkennt `analyze_track` aber nur
+  Teile – die Knick-Erkennung braucht mehr Bilder pro Flugphase → für echte Auswertung 120 fps (S23) nötig.
