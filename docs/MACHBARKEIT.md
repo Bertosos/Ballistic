@@ -52,6 +52,17 @@ teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
 - −2 EV senkt drinnen nur die Verstärkung (ISO 5029 → 125), nicht die Belichtungszeit. Kürzere Zeiten wählt die Automatik erst, wenn der ISO-Wert am unteren Ende ist (helles Tageslicht) → Außentest nötig.
 - Die Kamera-Metadaten kommen im High-Speed-Modus nur für jedes zweite Bild (daher „~55 fps Sensor“), das ist kein echter Bildverlust.
 
+**Außentest v0.2.1 (Tageslicht, Kamera 0):**
+
+| Test | Video-fps | Lücken in 10 s | Belichtung | ISO |
+|---|---|---|---|---|
+| D: 120 fps, −2 EV | **117,8** | 12 (1 %) | **1/1108 s** | 50 |
+| E: 240 fps, Automatik | 179,4 | 152 (~25 %) | 1/348 s | 50 |
+
+→ **Festgelegt: 1080p, 120 fps, −2 EV.** Bei Tageslicht ergibt das ~1/1100 s
+(Ball verschmiert bei 180 km/h nur ~4,5 cm) und kaum Lücken. 240 fps verliert
+auch draußen ein Viertel der Bilder und ist damit vorerst keine Option.
+
 **Fähigkeiten laut Kamera-Treiber (SM-S911B, Android 16):**
 
 | Kamera | Bildwinkel | normaler Strom | High-Speed (nur Aufnahme) | kürzeste Belichtung |

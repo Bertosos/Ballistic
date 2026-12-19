@@ -18,16 +18,17 @@ werden. Die Zahlen hinter den Empfehlungen stehen in [MACHBARKEIT.md](MACHBARKEI
 Prüfen: `python tools/setup_check.py --height <m> --behind <m>` zeigt, ob alle
 Linien sichtbar sind und wie genau welche Stelle wird.
 
-## Kamera-Einstellungen (Samsung Kamera-App → „Pro-Video“)
+## Kamera-Einstellungen
 
-- **1080p, 60 fps** (falls 4K60 angeboten wird: zusätzlich ein Video in 4K60)
-- **Verschlusszeit 1/1000 s** (bei Sonne ruhig 1/2000 s), ISO automatisch
-- Fokus: manuell auf die Platzmitte, oder automatisch und dann sperren
-- Bildstabilisierung **aus** (sie verschiebt das Bild leicht → Kalibrierung driftet)
-- Zoom 1x
+Mit der **Ballistic-Test-App** aufnehmen (nicht mit der Samsung-Kamera-App):
+Auswahl **„Belichtung: −2 EV“**, dann **„● 120-fps-Video aufnehmen“**.
+Das ergibt 1080p mit 120 fps und bei Tageslicht ~1/1100 s Belichtung – genau
+das Format, das die spätere App auswertet. Die Videos landen in der Galerie
+unter *Movies/Ballistic*.
 
-Zusätzlich hilfreich: ein kurzes Video im **Zeitlupe-Modus (120/240 fps)** von
-ein paar Aufschlägen – zum Vergleich der Geschwindigkeitsmessung.
+- Wirkt das Bild zu dunkel (Wolken, Abend): „−1 EV“ verwenden.
+- Bildstabilisierung und Zoom sind in diesem Modus automatisch aus bzw. 1x.
+- Speicherbedarf: ~8 MB pro Sekunde (≈ 480 MB pro Minute).
 
 ## Was aufnehmen
 
