@@ -90,13 +90,26 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   `eval_events.py`): 32 bildgenau markierte Ereignisse. F1 Aufsprünge 0,29/0,20 → 0,83/0,57, Schläge 0,29/0,17 →
   0,62/0,84 (Sand-Clip/Teil A). Kennzahlen mit Fehlerband und Stufe (gemessen/geschätzt/unsicher/unbekannt),
   z. B. Aufschläge 109 ± 6 und 104 ± 7 km/h (gemessen). An denselben Daten abgestimmt → optimistisch.
+- **Getrennter Testsatz Teil B1** (Bild 997–2026, 2 Punkte, 24 Ereignisse, `pruefdaten/sand_lang_teilB.json`,
+  markiert *nach* der Abstimmung): F1 Aufsprünge **0,33**, Schläge **0,21** (Teil A: 0,57/0,84) → die Regeln
+  sind überangepasst. Befunde: Punkt 1 (7 Ereignisse) komplett verpasst, obwohl die gesäuberte Spur ihn enthält;
+  klare Aufsprünge vorn ~4 Bilder zu früh (1509 statt 1513, 1633 statt 1637) bzw. Schlag vorn als Aufsprung
+  (1536/1657); hinten fast nichts (Lücken von 20–40 Bildern, Lob-Bälle). Zwischen den Punkten spielen sich
+  die Spieler Bälle zu bzw. heben sie mit dem Schläger auf – sieht in der Spur wie Ballwechsel aus (`ignore`).
+- **Kontrollvideo** `render_events.py`: Spur, Aufsprünge IN/OUT, Schlag-Infotafel mit Fehlerband/Stufe und – mit
+  `--truth` – je Ereignis RICHTIG / FALSCHE KLASSE / FEHLALARM / VERPASST; Schlusstafel mit Trefferquoten.
+  Langes Video: `auswertung\medenspiel_lang\kontrolle_neu.mp4`.
+- **Neues Video** `medenspiel_lang2` (gleiches Spiel, 107 s, 30 fps, Kamera wie Teil B → deren Kalibrierung;
+  Schnitte 294, 684, 1151, 1606, 1799, 1965, 2447, 3151): WASB auf der GPU, `rally_events.py` → 41 Ereignisse,
+  aber nur 2 Schläge mit Stufe gemessen/geschätzt. Noch nicht markiert – als nächster ehrlicher Testsatz aufheben.
 
 ## Offene Punkte / nächste Schritte
 
 1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
    Mit WASB als Ballerkenner (siehe Punkt 5) und `rally_events.py`.
-   Bis dahin: Teil B des langen Sand-Videos als **getrennten Testsatz** markieren (`label_sheet.py`) und
-   `rally_events.py` ehrlich daran messen; danach `rally_events.py` in `pipeline.py`/Kontrollvideo einbauen.
+   Bis dahin: `rally_events.py` an Teil A + B1 verbessern (Entwicklungsdaten; Ursachen siehe Ergebnisse oben,
+   zuerst der verpasste Punkt 1 und der Versatz vorn) und **ehrlich an Teil B2** (Bild 2026–3091, noch nicht
+   markiert) bzw. am neuen Video `medenspiel_lang2` messen – diese erst nach den Änderungen markieren.
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
 4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +

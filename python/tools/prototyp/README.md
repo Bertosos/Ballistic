@@ -77,12 +77,23 @@ Sand-Video (30 fps); Videos selbst liegen nicht im Repo.
 |---|---|---|---|
 | Sand-Clip 14 s | 6 A / 6 S | 0,29 → **0,83** | 0,29 → **0,62** |
 | Langes Video, Teil A (33 s, 5 Punkte) | 9 A / 11 S | 0,20 → **0,57** | 0,17 → **0,84** (Präzision 1,0) |
+| **Getrennter Testsatz:** langes Video, Teil B1 (34 s, 2 Punkte) | 11 A / 13 S | – → **0,33** | – → **0,21** |
 
-Vorsicht: Die Regeln wurden an genau diesen 32 Ereignissen abgestimmt – die Zahlen sind optimistisch, bis ein
-getrennter Testsatz (z. B. Teil B des langen Videos) markiert ist. Beispiel-Kennzahlen: Aufschläge 109 ± 6 und
-104 ± 7 km/h Abflug (gemessen, Treffpunkt 2,5 bzw. 3,4 m); falsch erkannte Schläge landen über unmögliche
-Treffpunkte als *unsicher*. Schwächen bei 30 fps: Aufsprünge/Schläge hinten (Ball dort winzig, oft Lücken),
-einzelne WASB-Ausreißer nahe der Kamera.
+Vorsicht: Die Regeln wurden an den 32 Ereignissen von Sand-Clip und Teil A abgestimmt. Am erst danach
+markierten Teil B1 (`pruefdaten/sand_lang_teilB.json`) bricht die Erkennung ein – überangepasst.
+Hauptursachen: ein ganzer Punkt ohne Ereignis, klare Aufsprünge vorn ~4 Bilder zu früh, hinten Lücken von
+20–40 Bildern. Teil B1 gilt ab jetzt als Entwicklungsdaten; ehrlich messen nur an Daten, die erst nach einer
+Änderung markiert werden (Teil B2 ab Bild 2026, neues Video `medenspiel_lang2`). Beispiel-Kennzahlen:
+Aufschläge 109 ± 6 und 104 ± 7 km/h Abflug (gemessen, Treffpunkt 2,5 bzw. 3,4 m); falsch erkannte Schläge
+landen über unmögliche Treffpunkte als *unsicher*. Schwächen bei 30 fps: Aufsprünge/Schläge hinten (Ball dort
+winzig, oft Lücken), einzelne WASB-Ausreißer nahe der Kamera.
+
+**Kontrollvideo `render_events.py video fps out.mp4 --teil ordner[@lo-hi] … [--truth pruefdaten/….json …]`**:
+Platzlinien, Ballspur (`uv_clean.npy`), Aufsprünge mit IN/OUT und Abstand zur Linie, Schlag-Infotafel
+(Abflug/Ø ± Fehlerband, Treffpunkt, Stufe in Farbe; unsichere Werte grau). Mit `--truth` steht unten je
+Ereignis RICHTIG / FALSCHE KLASSE / FEHLALARM / VERPASST (gleiche Zuordnung wie `eval_events.py`); am Ende
+eine Tafel mit den Trefferquoten und eine Schlagliste (nur gemessen/geschätzt). Mehrere `--teil` für Videos mit
+mehreren Kamerastellungen.
 
 ## Tempo und Einrichtung (Windows-PC)
 

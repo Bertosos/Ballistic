@@ -1,0 +1,47 @@
+{
+ "video": "Medenspiel-Video (YouTube, Sandplatz, 1080p30), Ausschnitt 190 s, Teil B1 (Bild 997-2026, Kamerastellung 2)",
+ "zweck": "Getrennter Testsatz: markiert NACH der Abstimmung von rally_events.py, Regeln danach nicht mehr daran anpassen.",
+ "fps": 29.96,
+ "range": [
+  1070,
+  2026
+ ],
+ "ignore": [
+  [
+   1215,
+   1497
+  ],
+  [
+   1915,
+   2026
+  ]
+ ],
+ "hinweis": "frame = Bild mit Boden- bzw. Schlaegerkontakt (+-1 Bild, fortlaufend gelesen). ignore = zwischen den Punkten (Ball ins Aus ohne sichtbaren Aufsprung, Baelle zuspielen, Ball mit dem Schlaeger aufheben, Ball im Netz). 'unsicher' = Kontakt verdeckt oder aus Nachbarbildern geschaetzt. Punkt 2 beginnt ohne Aufschlag von oben: der hintere Spieler spielt den Ball aus der Hand bzw. vom Schlaeger an ('start').",
+ "events": [
+  {"frame": 1080, "kind": "hit", "player": "far", "tags": ["serve"]},
+  {"frame": 1096, "kind": "bounce", "side": "near", "tags": ["serve"]},
+  {"frame": 1109, "kind": "hit", "player": "near"},
+  {"frame": 1139, "kind": "bounce", "side": "far"},
+  {"frame": 1150, "kind": "hit", "player": "far", "stroke": "lob"},
+  {"frame": 1192, "kind": "bounce", "side": "near", "tags": ["unsicher"]},
+  {"frame": 1207, "kind": "hit", "player": "near"},
+  {"frame": 1501, "kind": "hit", "player": "far", "tags": ["start"]},
+  {"frame": 1513, "kind": "bounce", "side": "near"},
+  {"frame": 1540, "kind": "hit", "player": "near"},
+  {"frame": 1577, "kind": "bounce", "side": "far"},
+  {"frame": 1593, "kind": "hit", "player": "far", "stroke": "lob"},
+  {"frame": 1637, "kind": "bounce", "side": "near"},
+  {"frame": 1661, "kind": "hit", "player": "near"},
+  {"frame": 1685, "kind": "bounce", "side": "far"},
+  {"frame": 1700, "kind": "hit", "player": "far", "stroke": "lob"},
+  {"frame": 1742, "kind": "bounce", "side": "near"},
+  {"frame": 1759, "kind": "hit", "player": "near"},
+  {"frame": 1780, "kind": "bounce", "side": "far"},
+  {"frame": 1796, "kind": "hit", "player": "far"},
+  {"frame": 1829, "kind": "bounce", "side": "near"},
+  {"frame": 1832, "kind": "hit", "player": "near", "stroke": "lob"},
+  {"frame": 1888, "kind": "bounce", "side": "far", "tags": ["halbvolley", "unsicher"]},
+  {"frame": 1889, "kind": "hit", "player": "far", "tags": ["halbvolley"]}
+ ],
+ "aufruf": "rally_events.py <ordner_B> 29.96 --track <wasb.npy> --cuts 2026,3091,3409,4149,4629,5152,5497,5634 --range 997,5698 ; eval_events.py pruefdaten/sand_lang_teilB.json <ordner_B>/events_neu.json"
+}
