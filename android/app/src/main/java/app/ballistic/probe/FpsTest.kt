@@ -17,6 +17,12 @@ import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.content.ContentValues
+import android.provider.MediaStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
@@ -40,9 +46,15 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
 
     enum class Mode(val title: String) {
         ANALYSIS_AUTO("A: Analyse-Stream 60 fps, Auto-Belichtung"),
+        ANALYSIS_MANUAL("A2: Analyse 60 fps, 1/1000 s, ohne Aufnahme"),
         ANALYSIS_RECORD_MANUAL("B: Analyse + Aufnahme 60 fps, Belichtung 1/1000 s"),
-        HIGH_SPEED("C: High-Speed-Aufnahme 120 fps"),
+        HIGH_SPEED("C: High-Speed 120 fps, Auto-Belichtung"),
+        HIGH_SPEED_EV("D: High-Speed 120 fps, Belichtung −2 EV"),
+        HIGH_SPEED_MAX("E: High-Speed maximale fps (z. B. 240)"),
     }
+
+    /** Stoppsignal für die Dauer-Aufnahme. */
+    val stopRecording = AtomicBoolean(false)
 
     private val mgr = ctx.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera").apply { start() }
@@ -118,13 +130,14 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         return ses ?: error("Diese Kombination wird von der Kamera abgelehnt (onConfigureFailed)")
     }
 
-    /** H.264-Encoder, dessen Ausgabe nur gezählt und verworfen wird. */
-    private inner class CountingEncoder(size: Size, fps: Int) {
+    /** H.264-Encoder; Ausgabe wird gezählt und optional als MP4 gespeichert. */
+    private inner class CountingEncoder(size: Size, fps: Int, private val muxer: MediaMuxer? = null) {
         val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val surface: Surface
         val stamps = Stamps()
         private val running = AtomicBoolean(true)
         private var bytes = 0L
+        private var track = -1
         private val drain: Thread
 
         init {
@@ -141,10 +154,16 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
                 val info = MediaCodec.BufferInfo()
                 while (running.get()) {
                     val idx = codec.dequeueOutputBuffer(info, 10_000)
-                    if (idx >= 0) {
+                    if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && muxer != null && track < 0) {
+                        track = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                    } else if (idx >= 0) {
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
                             stamps.t.add(info.presentationTimeUs * 1000)
                             bytes += info.size
+                            if (muxer != null && track >= 0) {
+                                codec.getOutputBuffer(idx)?.let { muxer.writeSampleData(track, it, info) }
+                            }
                         }
                         codec.releaseOutputBuffer(idx, false)
                     }
@@ -158,6 +177,10 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             runCatching { codec.stop() }
             codec.release()
             surface.release()
+            if (muxer != null) {
+                if (track >= 0) runCatching { muxer.stop() }
+                muxer.release()
+            }
             val s = synchronized(stamps.t) { stamps.t.toList() }
             val span = if (s.size > 1) (s.last() - s.first()) / 1e9 else 1.0
             return "Datenrate %.1f MBit/s".format(bytes * 8 / span / 1e6)
@@ -176,8 +199,11 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         try {
             when (mode) {
                 Mode.ANALYSIS_AUTO -> regular(id, seconds, manual = false, record = false, reportEvery = reportEvery)
+                Mode.ANALYSIS_MANUAL -> regular(id, seconds, manual = true, record = false, reportEvery = reportEvery)
                 Mode.ANALYSIS_RECORD_MANUAL -> regular(id, seconds, manual = true, record = true, reportEvery = reportEvery)
-                Mode.HIGH_SPEED -> highSpeed(id, seconds)
+                Mode.HIGH_SPEED -> highSpeed(id, seconds, evStops = 0.0, maxFps = false)
+                Mode.HIGH_SPEED_EV -> highSpeed(id, seconds, evStops = -2.0, maxFps = false)
+                Mode.HIGH_SPEED_MAX -> highSpeed(id, seconds, evStops = 0.0, maxFps = true)
             }
         } catch (t: Throwable) {
             log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
@@ -248,42 +274,107 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         reader.close()
     }
 
-    private fun highSpeed(id: String, seconds: Int) {
+    /** Belichtungskorrektur in Blendenstufen -> Schritte der Kamera. */
+    private fun evSteps(ch: CameraCharacteristics, stops: Double): Int {
+        if (stops == 0.0) return 0
+        val step = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toDouble() ?: return 0
+        val range = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: return 0
+        return range.clamp((stops / step).roundToInt())
+    }
+
+    private fun highSpeed(
+        id: String,
+        seconds: Int,
+        evStops: Double,
+        maxFps: Boolean,
+        saveName: String? = null,
+    ) {
         val ch = mgr.getCameraCharacteristics(id)
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("keine Stream-Konfiguration")
         val sizes = runCatching { map.highSpeedVideoSizes.toList() }.getOrDefault(emptyList())
         if (sizes.isEmpty()) error("High-Speed-Video ist für Drittanbieter-Apps nicht freigegeben")
-        val size = sizes.firstOrNull { it.width == 1920 && it.height == 1080 } ?: sizes.maxBy { it.width * it.height }
-        val ranges = map.getHighSpeedVideoFpsRangesFor(size)
-        val range = ranges.filter { it.upper >= 120 }.minByOrNull { it.upper }?.let { r ->
-            ranges.firstOrNull { it.lower == r.upper && it.upper == r.upper } ?: r
-        } ?: error("keine ≥120-fps-Bereiche für $size")
-        log("  High-Speed ${size.width}x${size.height} @ [${range.lower},${range.upper}]")
-        val encoder = CountingEncoder(size, range.upper)
+        data class Opt(val size: Size, val range: Range<Int>)
+        val opts = sizes.flatMap { sz -> map.getHighSpeedVideoFpsRangesFor(sz).map { Opt(sz, it) } }
+        val fixed = opts.filter { it.range.lower == it.range.upper }.ifEmpty { opts }
+        val opt = if (maxFps) {
+            fixed.maxWith(compareBy<Opt>({ it.range.upper }, { it.size.width * it.size.height }))
+        } else {
+            fixed.filter { it.range.upper >= 120 }
+                .minWith(compareBy<Opt>({ it.range.upper }, { -it.size.width * it.size.height }))
+        }
+        val (size, range) = opt
+        val steps = evSteps(ch, evStops)
+        log("  High-Speed ${size.width}x${size.height} @ [${range.lower},${range.upper}]" +
+            if (steps != 0) ", Belichtungskorrektur $evStops EV ($steps Schritte)" else "")
+
+        var uri: android.net.Uri? = null
+        var pfd: android.os.ParcelFileDescriptor? = null
+        val muxer = saveName?.let { name ->
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Ballistic")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Video-Datei konnte nicht angelegt werden")
+            val fd = ctx.contentResolver.openFileDescriptor(uri!!, "rw") ?: error("Datei nicht beschreibbar")
+            pfd = fd
+            MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
+
+        val encoder = CountingEncoder(size, range.upper, muxer)
         val results = Results()
+        val sensorStamps = Stamps()
         val dev = open(id)
         try {
             val ses = session(dev, listOf(encoder.surface), highSpeed = true) as CameraConstrainedHighSpeedCaptureSession
             val req = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                 addTarget(encoder.surface)
                 set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+                if (steps != 0) set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, steps)
             }.build()
             ses.setRepeatingBurst(ses.createHighSpeedRequestList(req), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, res: TotalCaptureResult) {
+                    res.get(CaptureResult.SENSOR_TIMESTAMP)?.let { sensorStamps.t.add(it) }
                     res.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { results.exposure.add(it) }
                     res.get(CaptureResult.SENSOR_FRAME_DURATION)?.let { results.frameDuration.add(it) }
+                    res.get(CaptureResult.SENSOR_SENSITIVITY)?.let { results.iso.add(it) }
                 }
             }, handler)
             Thread.sleep(1000)
-            encoder.stamps.t.clear(); results.exposure.clear(); results.frameDuration.clear()
-            Thread.sleep(seconds * 1000L)
+            if (saveName == null) {
+                encoder.stamps.t.clear()
+            }
+            sensorStamps.t.clear(); results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
+            stopRecording.set(false)
+            val end = System.currentTimeMillis() + seconds * 1000L
+            while (System.currentTimeMillis() < end && !stopRecording.get()) Thread.sleep(100)
             ses.stopRepeating()
             ses.close()
         } finally {
             dev.close()
         }
-        log("  " + encoder.stamps.summary("High-Speed-Aufnahme") + ", " + encoder.stop())
-        log("  " + results.summary() + "  (Belichtung hier nur automatisch steuerbar)")
+        log("  " + sensorStamps.summary("Kamera (Sensor)"))
+        log("  " + encoder.stamps.summary("Encoder (Video)") + ", " + encoder.stop())
+        pfd?.close()
+        log("  " + results.summary() + "  (Belichtung hier nur automatisch + Korrektur steuerbar)")
+        uri?.let {
+            ctx.contentResolver.update(it, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            log("  ✓ Video gespeichert: Movies/Ballistic/$saveName (Galerie → Alben)")
+        }
+    }
+
+    /** 120-fps-Video aufnehmen und speichern (bis stopRecording oder maxSeconds). */
+    fun record(id: String, evStops: Double, maxSeconds: Int = 15 * 60) {
+        val name = "ballistic_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.GERMANY).format(Date()) + ".mp4"
+        log("\n● Aufnahme 120 fps, ${if (evStops == 0.0) "Auto-Belichtung" else "$evStops EV"} – Kamera $id, Temperatur: ${thermal()}")
+        try {
+            highSpeed(id, maxSeconds, evStops, maxFps = false, saveName = name)
+        } catch (t: Throwable) {
+            log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
+        }
+        log("  Temperatur danach: ${thermal()}")
     }
 
     fun shutdown() {

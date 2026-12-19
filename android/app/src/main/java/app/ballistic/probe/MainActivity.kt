@@ -30,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var cams: Spinner
     private var tester: FpsTest? = null
     private var busy = false
+    @Volatile private var recording = false
+    private var recordButton: Button? = null
     private val buttons = mutableListOf<Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +58,29 @@ class MainActivity : Activity() {
                 log(CameraReport.build(this))
                 for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
                 log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
+            }
+        }
+        // --- echte 120-fps-Aufnahme für Testvideos
+        val evLabels = listOf("Belichtung: automatisch", "Belichtung: −1 EV", "Belichtung: −2 EV")
+        val evSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, evLabels)
+        }
+        left.addView(evSpinner)
+        recordButton = button("● 120-fps-Video aufnehmen") {
+            if (recording) {
+                tester().stopRecording.set(true)
+            } else if (!busy) {
+                val ev = -evSpinner.selectedItemPosition.toDouble()
+                recording = true
+                recordButton?.text = "■ Aufnahme stoppen"
+                background {
+                    try {
+                        tester().record(selectedCamera(), ev)
+                    } finally {
+                        recording = false
+                        runOnUiThread { recordButton?.text = "● 120-fps-Video aufnehmen" }
+                    }
+                }
             }
         }
         button("Dauertest 30 min (B)") {
@@ -120,7 +145,7 @@ class MainActivity : Activity() {
 
     private fun setBusy(b: Boolean) {
         busy = b
-        buttons.forEach { it.isEnabled = !b || it.text == "Bericht teilen" }
+        buttons.forEach { it.isEnabled = !b || it.text == "Bericht teilen" || (it === recordButton && recording) }
     }
 
     private fun log(s: String) = runOnUiThread {

@@ -9,7 +9,7 @@ teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
 
 | # | Aussage im Plan | Urteil | Korrektur / Ergänzung |
 |---|---|---|---|
-| 1 | Samsung drosselt Drittanbieter-Apps auf 30 fps | ❓ | Nicht pauschal belegbar. Fest steht (Android-Design, nicht Samsung): 120/240 fps gibt es nur als **Aufnahme** („constrained high speed“), nie als Live-Bildstrom zur Analyse. → Kamera-Test-App misst es auf deinem S23. |
+| 1 | Samsung drosselt Drittanbieter-Apps auf 30 fps | ✅ (gemessen) | Auf dem S23 bestätigt: normaler Bildstrom max. **30 fps**, auch mit manueller Frame-Dauer. Dafür gibt es **120 fps als Aufnahme** (High-Speed, 1080p) – allerdings nur mit Automatik-Belichtung. Siehe „Messung am S23“ unten. |
 | 2 | 180 km/h = 50 m/s, 1,67 m / 83 cm pro Frame bei 30 / 60 fps | ✅ | |
 | 3 | Kurze Belichtung (1/1000 s) erzwingen | ✅ | Wichtig. Bei 180 km/h bleiben 5 cm Unschärfe. Geht nur mit `MANUAL_SENSOR` und **nicht** im 120-fps-Modus. In praller Sonne wählt die Automatik oft selbst 1/2000 s; in der Halle wird 1/1000 s verrauscht. |
 | 4 | In/Out-Toleranz 5–15 cm | ⚠️ | Gilt nur für die **nahe** Hälfte. An der fernen Grundlinie ist der Längsfehler ~22 cm **pro Pixel** Detektionsfehler (Kamera 3 m hoch, 6 m hinter der Grundlinie, 1080p). Quer (Seitenlinien) bleibt es bei 2–4 cm. Siehe Tabelle unten. |
@@ -27,6 +27,24 @@ teilweise / mit Einschränkung · ❌ falsch · ❓ nur am Gerät klärbar.
 | 16 | LiteRT + QNN-Delegate auf der NPU | ✅ | Namen/Technik stimmen (LiteRT = umbenanntes TensorFlow Lite). Erst CPU/GPU, NPU-Optimierung zuletzt. |
 | 17 | Erst Python-Prototyp, dann Android | ✅ | So umgesetzt. |
 | 18 | ATP-Statistik | ⚠️ | Alles berechenbar, **außer** Winner vs. Unforced vs. Forced Error – das entscheiden auch bei der ATP Menschen. → Manuell markieren oder später heuristisch. |
+
+## Messung am S23 (Kamera-Test-App v0.1, Kamera 0, drinnen)
+
+| Test | Ergebnis |
+|---|---|
+| A: Analyse-Strom, 60 fps angefordert | **30,0 fps**, kein 60-fps-Bereich angeboten, 0 Aussetzer |
+| B: Analyse + 1080p-Aufnahme, 1/1000 s manuell | 30,0 fps beide Ströme, 0 Aussetzer, **1/1000 s und ISO 800 werden übernommen** |
+| C: High-Speed 1080p @ 120 fps | 105,6 fps im Video (65 Lücken in 10 s, median 8,5 ms), Belichtung automatisch 1/120 s |
+| Temperatur | nach allen Tests „normal“ |
+
+**Folgerung:**
+- Live-Analyse mit 60 fps ist auf dem S23 für Drittanbieter-Apps **nicht** möglich.
+- Die beste Option ist **„120 fps aufnehmen, zwischen den Punkten auswerten“**:
+  doppelt so viele Bilder wie 60 fps, 42 cm statt 83 cm Ballweg pro Bild bei 180 km/h.
+- Offen: 1/120 s Belichtung (drinnen) verschmiert den Ball auf ~40 cm → draußen
+  in der Sonne und mit Belichtungskorrektur (−1/−2 EV) nachmessen (Test D in v0.2).
+- Offen: Die 65 Lücken – Kamera oder Encoder? v0.2 misst beide getrennt.
+- Rückfallebene: 30 fps live mit 1/1000 s funktioniert stabil.
 
 ## Rechnung zur In/Out-Genauigkeit
 
