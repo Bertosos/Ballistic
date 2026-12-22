@@ -660,11 +660,11 @@ def analyze_track(cam: Camera, t: np.ndarray, uv: np.ndarray) -> TrackAnalysis:
             continue
         fa, fb = prev.outgoing, b.incoming
         s_idx = None
-        for _ in range(3):  # Split und Fits abwechselnd verbessern
+        for _ in range(8):  # Split und Fits abwechselnd verbessern, bis sich nichts mehr ändert
             Pa, _ = fa.state_at(ts_)
             Pb, _ = fb.state_at(ts_)
-            ea = np.minimum(np.linalg.norm(cam.project(Pa) - us_, axis=1), 30.0) ** 2
-            eb = np.minimum(np.linalg.norm(cam.project(Pb) - us_, axis=1), 30.0) ** 2
+            ea = np.fmin(np.linalg.norm(cam.project(Pa) - us_, axis=1), 30.0) ** 2  # fmin: entgleiste Bahn (NaN) zählt voll
+            eb = np.fmin(np.linalg.norm(cam.project(Pb) - us_, axis=1), 30.0) ** 2
             cost = np.r_[0.0, np.cumsum(ea)] + np.r_[np.cumsum(eb[::-1])[::-1], 0.0]
             new_idx = int(np.argmin(cost[2:-2])) + 2  # min. 2 Frames je Seite
             if new_idx == s_idx:

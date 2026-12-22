@@ -1,0 +1,162 @@
+package app.ballistic.kern
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sign
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Helligkeitsbild, ein Byte je Pixel. */
+class Graubild(val w: Int, val h: Int, val d: ByteArray) {
+    fun an(u: Double, v: Double): Double {
+        val a = u.coerceIn(0.0, w - 1.001); val b = v.coerceIn(0.0, h - 1.001)
+        val x = a.toInt(); val y = b.toInt()
+        val fx = a - x; val fy = b - y
+        val i = y * w + x
+        fun p(k: Int) = (d[k].toInt() and 255).toDouble()
+        return (p(i) * (1 - fx) + p(i + 1) * fx) * (1 - fy) + (p(i + w) * (1 - fx) + p(i + w + 1) * fx) * fy
+    }
+}
+
+/** Kamera und Objektiv aus dem Standbild und mindestens 5 groben Linienkreuzungen (Port von autocalib.py). */
+class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, val punkte: Int) {
+    companion object {
+        /** Linienmitten; die ITF-Maße gelten für die Außenkanten. */
+        val LINIENMITTEN: List<DoubleArray> = buildList {
+            val h = 0.025
+            val d = Platz.DOPPEL - h; val s = Platz.EINZEL - h; val l = Platz.HALBE_LAENGE - h; val a = Platz.AUFSCHLAGLINIE - h
+            for (sg in listOf(-1, 1)) {
+                add(doubleArrayOf(-d, sg * l, d, sg * l))
+                add(doubleArrayOf(-s, sg * a, s, sg * a))
+                add(doubleArrayOf(0.0, 0.0, 0.0, sg * a))
+                for (sx in listOf(-1, 1)) {
+                    add(doubleArrayOf(sx * s, 0.0, sx * s, sg * l))
+                    add(doubleArrayOf(sx * d, 0.0, sx * d, sg * l))
+                }
+            }
+        }
+
+        private fun drehung(a: Double, b: Double, c: Double): DoubleArray {
+            val th = sqrt(a * a + b * b + c * c)
+            val e = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+            if (th < 1e-12) return e
+            val x = a / th; val y = b / th; val z = c / th
+            val k = doubleArrayOf(0.0, -z, y, z, 0.0, -x, -y, x, 0.0)
+            val kk = M3.mal(k, k)
+            return DoubleArray(9) { e[it] + sin(th) * k[it] + (1 - cos(th)) * kk[it] }
+        }
+
+        /** Punkte auf der hellen Linie nahe der vorhergesagten Lage, in Pixeln des Originalbilds. */
+        private fun linienpunkte(g: Graubild, kam: Kamera, linse: Linse, seg: DoubleArray, band: Int): List<DoubleArray> {
+            val uv = ArrayList<DoubleArray>()
+            for (i in 0 until 400) {
+                val s = 0.02 + 0.96 * i / 399
+                val x = seg[0] + s * (seg[2] - seg[0]); val y = seg[1] + s * (seg[3] - seg[1])
+                if (kam.tiefe(x, y, 0.0) > 0.5) uv += kam.projiziere(x, y).let { linse.verzerre(it[0], it[1]) }
+            }
+            if (uv.size < 5) return emptyList()
+            val bogen = DoubleArray(uv.size)
+            for (i in 1 until uv.size) bogen[i] = bogen[i - 1] + hypot2(uv[i][0] - uv[i - 1][0], uv[i][1] - uv[i - 1][1])
+            val p = ArrayList<DoubleArray>()
+            var q = 0.0
+            var j = 0
+            while (q < bogen.last()) {
+                while (bogen[j + 1] < q) j++
+                val f = if (bogen[j + 1] > bogen[j]) (q - bogen[j]) / (bogen[j + 1] - bogen[j]) else 0.0
+                p += DoubleArray(2) { uv[j][it] + f * (uv[j + 1][it] - uv[j][it]) }
+                q += 12.0
+            }
+            if (p.size < 3) return emptyList()
+            val rand = band + 6
+            val n = 4 * band + 21
+            val prof = DoubleArray(n)
+            val aus = ArrayList<DoubleArray>()
+            for (i in p.indices) {
+                val (u, v) = p[i]
+                if (!(u > rand && u < g.w - rand && v > rand && v < g.h - rand)) continue
+                val a = p[max(0, i - 1)]; val b = p[min(p.size - 1, i + 1)]
+                val l = hypot2(b[0] - a[0], b[1] - a[1])
+                val nu = -(b[1] - a[1]) / l; val nv = (b[0] - a[0]) / l
+                fun weg(k: Int) = -band - 5 + 0.5 * k
+                for (k in 0 until n) prof[k] = g.an(u + weg(k) * nu, v + weg(k) * nv)
+                // Linie muss heller sein als beide Seiten im Abstand von 5 px (Kanten zählen nicht)
+                var c = 10
+                var best = Double.NEGATIVE_INFINITY
+                for (k in 10 until n - 10) {
+                    val x = prof[k] - max(prof[k - 10], prof[k + 10])
+                    if (x > best) { best = x; c = k }
+                }
+                if (best < 10) continue
+                val lo = max(0, c - 6); val hi = min(n, c + 7)
+                val basis = max(prof[lo], prof[hi - 1])
+                var sw = 0.0
+                var s = 0.0
+                for (k in lo until hi) { val w = max(0.0, prof[k] - basis); sw += w; s += w * weg(k) }
+                if (sw > 0) aus += doubleArrayOf(u + s / sw * nu, v + s / sw * nv)
+            }
+            return aus
+        }
+
+        fun ausLinien(g: Graubild, grob: Map<String, DoubleArray>): Kalibrierung {
+            val namen = grob.keys.filter { it in Platz.PUNKTE }
+            require(namen.size >= 5) { "mindestens 5 Linienkreuzungen nötig" }
+            val xy = namen.map { Platz.PUNKTE.getValue(it) }
+            val uv = namen.map { grob.getValue(it) }
+            val k0 = Kamera.ausHomographie(homographie(xy, uv), g.w, g.h)
+                ?: Kamera.blickAuf(doubleArrayOf(0.0, -Platz.HALBE_LAENGE - 7, 3.0), DoubleArray(3), 75.0, g.w, g.h)
+            val c0 = k0.zentrum
+
+            fun kamera(x: DoubleArray): Kamera {
+                val r = M3.mal(drehung(x[1], x[2], x[3]), k0.r)
+                return Kamera(k0.f * exp(x[0]), r, Kamera.verschiebung(r, DoubleArray(3) { c0[it] + x[4 + it] }), g.w, g.h)
+            }
+            fun linse(x: DoubleArray) = Linse(x[7], x[8], g.w, g.h)
+
+            var x = levenbergMarquardt(DoubleArray(7), 60) { q ->
+                val k = kamera(q)
+                val r = DoubleArray(2 * xy.size + 3)
+                for (i in xy.indices) {
+                    k.projiziere(xy[i][0], xy[i][1], 0.0, r, 2 * i)
+                    r[2 * i] -= uv[i][0]; r[2 * i + 1] -= uv[i][1]
+                }
+                for (i in 0..2) r[2 * xy.size + i] = q[4 + i] * 0.01
+                r
+            }.copyOf(9)
+
+            var gefunden: List<Pair<DoubleArray, List<DoubleArray>>> = emptyList()
+            /** Abstand jedes gefundenen Punkts zu seiner angepassten Linie. */
+            fun abstaende(q: DoubleArray): List<DoubleArray> {
+                val k = kamera(q); val l = linse(q)
+                return gefunden.map { (s, p) ->
+                    val a = k.projiziere(s[0], s[1]); val b = k.projiziere(s[2], s[3])
+                    val n = hypot2(b[0] - a[0], b[1] - a[1])
+                    val tu = (b[0] - a[0]) / n; val tv = (b[1] - a[1]) / n
+                    DoubleArray(p.size) { i -> val e = l.entzerre(p[i][0], p[i][1]); (e[1] - a[1]) * tu - (e[0] - a[0]) * tv }
+                }
+            }
+            for (band in intArrayOf(10, 6, 4, 4, 4)) {
+                val k = kamera(x); val l = linse(x)
+                gefunden = LINIENMITTEN.map { it to linienpunkte(g, k, l, it, band) }.filter { it.second.size >= 4 }
+                require(gefunden.size >= 5) { "zu wenige Platzlinien gefunden – bitte die Punkte genauer setzen" }
+                val stufe = max(1.0, band / 4.0)
+                val anzahl = gefunden.sumOf { it.second.size }
+                x = levenbergMarquardt(x, 60) { q ->
+                    val r = DoubleArray(anzahl + 2)
+                    var i = 0
+                    for (d in abstaende(q)) {
+                        val w = stufe / sqrt(d.size.toDouble()) // jede Linie zählt gleich viel
+                        for (e in d) r[i++] = sign(e) * w * sqrt(ln(1 + (e / stufe) * (e / stufe))) // Ausreißer dämpfen
+                    }
+                    r[i] = q[7] * 0.05; r[i + 1] = q[8] * 0.05
+                    r
+                }
+            }
+            val gut = abstaende(x).flatMap { it.asList() }.filter { abs(it) < 3 }
+            return Kalibrierung(kamera(x), linse(x), sqrt(gut.sumOf { it * it } / gut.size), gut.size)
+        }
+    }
+}

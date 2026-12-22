@@ -11,8 +11,9 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
+        testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -50,8 +51,13 @@ android {
     }
 }
 
+// Gezeichneter Platz mit fliegendem Ball: gemeinsam für die Tests des Rechenkerns und den Gerätetest
+android.sourceSets["androidTest"].java.srcDir("../kern/src/szene/kotlin")
+
 dependencies {
-    // Nur für den KI-Geschwindigkeitstest. Nicht einfach aktualisieren: Neuere Fassungen (geprüft: 1.29.0)
+    // Rechenkern ohne Android: Kalibrierung, Ballspur, 3D-Flug, In/Out
+    implementation(project(":kern"))
+    // Ballerkennung (KI). Nicht einfach aktualisieren: Neuere Fassungen (geprüft: 1.29.0)
     // bringen Telemetrie an Microsoft und die Internet-Berechtigung mit, 1.22.0 nicht.
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.22.0")
 }

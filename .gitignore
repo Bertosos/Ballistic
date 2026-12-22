@@ -8,6 +8,7 @@ venv/
 android/.gradle/
 android/build/
 android/app/build/
+android/kern/build/
 android/local.properties
 android/.idea/
 *.iml

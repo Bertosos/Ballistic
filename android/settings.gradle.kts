@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "BallisticProbe"
-include(":app")
+include(":app", ":kern")

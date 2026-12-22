@@ -2,10 +2,13 @@ package app.ballistic.probe
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -51,6 +54,8 @@ class MainActivity : Activity() {
             buttons += this
             left.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
+        button("▶ Video auswerten") { pick(PICK_VIDEO, "video/*") }
+        button("Ausgewertete Videos ansehen") { zeigeAuswertungen() }
         button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
         for (mode in FpsTest.Mode.entries) {
             button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
@@ -85,10 +90,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        button("Dauertest 30 min (B)") {
-            background { tester().run(selectedCamera(), FpsTest.Mode.ANALYSIS_RECORD_MANUAL, 30 * 60, reportEvery = 60) }
-        }
-        button("KI-Test: Modelle laden (ZIP)") { pickModels() }
+        button("KI-Test: Modelle laden (ZIP)") { pick(PICK_MODELS, "*/*") }
         button("KI-Test starten") {
             if (bench.hasModels()) background(needsCamera = false) { bench.run() }
             else log("Bitte zuerst \"KI-Test: Modelle laden (ZIP)\" antippen und ballistic-ki-test.zip auswählen.")
@@ -108,17 +110,15 @@ class MainActivity : Activity() {
 
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         log("Ballistic Kamera-Test v$version. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.\n")
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
-        } else {
-            loadCameras()
-        }
+        if (RECHTE.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) requestPermissions(RECHTE, 1)
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadCameras()
-        else log("Ohne Kamera-Berechtigung kann nichts getestet werden.")
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
+        else log("Ohne Kamera-Berechtigung geht nur „Video auswerten“.")
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) log("Ohne Mikrofon-Berechtigung wird ohne Ton aufgenommen.")
     }
 
     private var cameraIds: List<String> = emptyList()
@@ -133,10 +133,19 @@ class MainActivity : Activity() {
 
     private fun tester(): FpsTest = tester ?: FpsTest(this) { log(it) }.also { tester = it }
 
-    private fun pickModels() {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        startActivityForResult(pick, PICK_MODELS)
+    private fun pick(wofuer: Int, art: String) {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(art)
+        startActivityForResult(pick, wofuer)
     }
+
+    private fun zeigeAuswertungen() {
+        val alle = Ergebnis.alle(this)
+        if (alle.isEmpty()) return log("Noch kein Video ausgewertet.")
+        AlertDialog.Builder(this).setTitle("Ausgewertete Videos")
+            .setItems(alle.map { it.first }.toTypedArray()) { _, i -> oeffneVideo(alle[i].second) }.show()
+    }
+
+    private fun oeffneVideo(uri: Uri) = startActivity(Intent(this, VideoActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -145,12 +154,27 @@ class MainActivity : Activity() {
         if (requestCode == PICK_MODELS && resultCode == RESULT_OK && uri != null) {
             background(needsCamera = false) { bench.import(uri) }
         }
+        if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && uri != null) {
+            // Zugriff behalten, damit sich das Video auch später noch ansehen lässt
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            oeffneVideo(uri)
+        }
+    }
+
+    /** Lauter-Taste (auch die eines Bluetooth-Auslösers) beginnt während der Aufnahme einen neuen Teil. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP || !recording) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            tester().trenne()
+            log("  – neuer Teil –")
+        }
+        return true
     }
 
     private fun background(needsCamera: Boolean = true, block: () -> Unit) {
         if (busy) return
         if (needsCamera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+            requestPermissions(RECHTE, 1)
             return
         }
         setBusy(true)
@@ -190,6 +214,8 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        val RECHTE = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         const val PICK_MODELS = 2
+        const val PICK_VIDEO = 3
     }
 }

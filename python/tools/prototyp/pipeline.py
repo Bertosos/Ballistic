@@ -41,26 +41,40 @@ def scan(video: str, start: int, n_bg: int = 90):
     cap = cv2.VideoCapture(video)
     n, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS)
     want = set(np.linspace(start, max(start, n - 2), n_bg).astype(int).tolist())
-    prev, diff, keep, i = None, [], [], 0
+    prev, diff, strong, keep, i = None, [], [], [], 0
     while cap.grab():
         ok, f = cap.retrieve()
         if not ok:
             break
         g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (320, 180), interpolation=cv2.INTER_AREA)
-        diff.append(0.0 if prev is None else float(cv2.absdiff(g, prev).mean()))
+        a = np.zeros_like(g) if prev is None else cv2.absdiff(g, prev)
+        diff.append(float(a.mean()))
+        strong.append(float((a > 25).mean()))
         prev = g
         if i in want:
             keep.append(f)
         i += 1
-    d = np.array(diff)
-    # Schnitt = einzelner Ausreißer gegenüber der Umgebung (auch bei gleicher Kameraposition)
-    med = np.array([np.median(d[max(0, k - 15) : k + 16]) for k in range(len(d))])
-    cuts = [int(k) for k in np.nonzero(d > np.maximum(4 * med, med + 1.0))[0] if d[k] == d[max(0, k - 3) : k + 4].max()]
+    return dict(frames=i, fps=fps, cuts=find_cuts(np.array(diff), np.array(strong))), background(keep)
+
+
+def find_cuts(d: np.ndarray, strong: np.ndarray) -> list[int]:
+    """Schnitt = einzelner Ausreißer gegenüber der Umgebung (auch bei gleicher Kameraposition), und zwar im Mittel
+    UND im Anteil stark geänderter Pixel. Schlüsselbilder der Kompression ändern alles ein bisschen, aber nichts stark."""
+
+    def around(x):
+        return np.array([np.median(x[max(0, k - 15) : k + 16]) for k in range(len(x))])
+
+    med, ms = around(d), around(strong)
+    hit = (d > np.maximum(4 * med, med + 1.0)) & (strong > np.maximum(3 * ms, ms + 0.006))
+    return [int(k) for k in np.nonzero(hit)[0] if d[k] == d[max(0, k - 3) : k + 4].max()]
+
+
+def background(keep: list) -> np.ndarray:
     st = np.array(keep)
     bg = np.empty(st.shape[1:], np.uint8)
     for y in range(0, bg.shape[0], 60):
         bg[y : y + 60] = np.median(st[:, y : y + 60], axis=0)
-    return dict(frames=i, fps=fps, cuts=cuts), bg
+    return bg
 
 
 def detect(video: str, bg, args, overlay, w: int, h: int):

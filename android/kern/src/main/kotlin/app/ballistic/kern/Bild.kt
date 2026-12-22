@@ -1,0 +1,239 @@
+package app.ballistic.kern
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Videobild, wie es der Decoder liefert: Helligkeit in voller, Farbe in halber Auflösung, dicht gepackt.
+ * Farbumrechnung nach BT.601 mit begrenztem Bereich, damit dieselben Schwellen gelten wie in den
+ * Python-Werkzeugen (OpenCV rechnet immer so).
+ */
+class YuvBild(val w: Int, val h: Int) {
+    val y = ByteArray(w * h)
+    val u = ByteArray((w / 2) * (h / 2))
+    val v = ByteArray((w / 2) * (h / 2))
+
+    /** Helligkeit auf 0..255 gestreckt, für die Kalibrierung. */
+    fun grau(): Graubild {
+        val lut = ByteArray(256) { ((it - 16) * 255 / 219).coerceIn(0, 255).toByte() }
+        return Graubild(w, h, ByteArray(w * h) { lut[y[it].toInt() and 255] })
+    }
+
+    /** Rot, Grün, Blau eines Pixels als 0xRRGGBB. */
+    fun rgb(x: Int, z: Int): Int {
+        val c = min(z / 2, h / 2 - 1) * (w / 2) + min(x / 2, w / 2 - 1)
+        return rgb(y[z * w + x].toInt() and 255, u[c].toInt() and 255, v[c].toInt() and 255)
+    }
+
+    companion object {
+        fun rgb(y: Int, u: Int, v: Int): Int {
+            val c = 298 * (y - 16) + 128
+            val d = u - 128
+            val e = v - 128
+            val r = ((c + 409 * e) shr 8).coerceIn(0, 255)
+            val g = ((c - 100 * d - 208 * e) shr 8).coerceIn(0, 255)
+            val b = ((c + 516 * d) shr 8).coerceIn(0, 255)
+            return (r shl 16) or (g shl 8) or b
+        }
+
+        /** Median je Pixel über mehrere Bilder: Hintergrund ohne Spieler. */
+        fun median(bilder: List<YuvBild>): YuvBild {
+            val aus = YuvBild(bilder[0].w, bilder[0].h)
+            val n = bilder.size
+            fun ebene(ziel: ByteArray, q: Array<ByteArray>) {
+                val z = IntArray(256)
+                for (i in ziel.indices) {
+                    for (b in q) z[b[i].toInt() and 255]++
+                    var s = 0
+                    var k = -1
+                    while (s <= n / 2) s += z[++k]
+                    ziel[i] = k.toByte()
+                    for (b in q) z[b[i].toInt() and 255] = 0
+                }
+            }
+            ebene(aus.y, Array(n) { bilder[it].y })
+            ebene(aus.u, Array(n) { bilder[it].u })
+            ebene(aus.v, Array(n) { bilder[it].v })
+            return aus
+        }
+    }
+}
+
+/** Zusammenhängender Fleck in einer Maske (8er-Nachbarschaft). */
+class Fleck(val x: Int, val y: Int, val b: Int, val h: Int, val flaeche: Int, val mx: Double, val my: Double)
+
+/** Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). */
+class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
+    private val w = hintergrund.w / 2
+    private val h = hintergrund.h / 2
+    private val bg = halb(hintergrund, IntArray(w * h))
+    private var vor2: IntArray? = null
+    private var vor1: IntArray? = null
+    private var frei: IntArray? = null // Puffer zum Wiederverwenden
+    private var kaesten: List<Kasten> = emptyList()
+    private var bild = 0
+    private val maske = ByteArray(w * h)
+    private val stapel = IntArray(w * h)
+
+    /** Halbe Auflösung: Helligkeit gemittelt, Farbe direkt. */
+    private fun halb(b: YuvBild, z: IntArray): IntArray {
+        for (y in 0 until h) {
+            var o = 2 * y * b.w
+            for (x in 0 until w) {
+                val i = y * w + x
+                val s = (b.y[o].toInt() and 255) + (b.y[o + 1].toInt() and 255) +
+                    (b.y[o + b.w].toInt() and 255) + (b.y[o + b.w + 1].toInt() and 255)
+                z[i] = YuvBild.rgb((s + 2) shr 2, b.u[i].toInt() and 255, b.v[i].toInt() and 255)
+                o += 2
+            }
+        }
+        ausblenden?.let { (x0, y0, x1, y1) ->
+            for (y in y0 / 2 until min(h, y1 / 2)) z.fill(0, y * w + x0 / 2, y * w + min(w, x1 / 2))
+        }
+        return z
+    }
+
+    private fun anders(a: Int, b: Int, s: Int) = abs((a shr 16) - (b shr 16)) > s ||
+        abs((a shr 8 and 255) - (b shr 8 and 255)) > s || abs((a and 255) - (b and 255)) > s
+
+    private fun ballfarbe(p: Int): Boolean {
+        val g = p shr 8 and 255
+        return g > 120 && g + 25 >= (p and 255) && g + 25 >= (p shr 16)
+    }
+
+    /** Ergebnis gilt für das VORIGE Bild: (Bälle, Spieler); null beim ersten und zweiten Aufruf. */
+    fun bild(b: YuvBild): Pair<List<DoubleArray>, List<Kasten>>? {
+        val c = halb(b, frei ?: IntArray(w * h))
+        val a = vor2; val m = vor1
+        frei = a
+        vor2 = m
+        vor1 = c
+        bild++
+        return if (a == null || m == null) null else auswerten(a, m, c)
+    }
+
+    private fun auswerten(a: IntArray, m: IntArray, c: IntArray): Pair<List<DoubleArray>, List<Kasten>> {
+        val t = bild - 2
+        if (t % 4 == 0 || t == 1) {
+            maske.fill(0)
+            for (i in m.indices) if (anders(m[i], bg[i], 40)) maske[i] = 1
+            schliesse()
+            kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
+                .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
+        }
+        maske.fill(0)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (ballfarbe(m[i]) && anders(m[i], a[i], 22) && anders(m[i], c[i], 22)) {
+                for (q in max(0, y - 1)..min(h - 1, y + 1)) for (p in max(0, x - 1)..min(w - 1, x + 1)) maske[q * w + p] = 1
+            }
+        }
+        val aus = ArrayList<DoubleArray>()
+        for (f in flecken(maske, w, h, stapel)) {
+            if (f.flaeche < 12 || f.b > 22 || f.h > 22 || max(f.b, f.h) > 3 * min(f.b, f.h)) continue
+            val u = (f.mx + 0.5) * 2 - 0.5
+            val v = (f.my + 0.5) * 2 - 0.5
+            if (kaesten.any { u >= it.x - 6 && u <= it.x + it.b + 6 && v >= it.y - 6 && v <= it.y + it.h + 6 }) continue
+            aus += doubleArrayOf(u, v)
+        }
+        return (if (aus.size <= 12) aus else emptyList<DoubleArray>()) to kaesten // viele Flecken: Kamera wackelt
+    }
+
+    /** Lücken schließen: erst mit einer 7er-Ellipse verbreitern, dann ebenso verschmälern. */
+    private fun schliesse() {
+        val dick = ByteArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) if (maske[y * w + x] != 0.toByte()) {
+            for (dy in -3..3) {
+                val q = y + dy
+                if (q < 0 || q >= h) continue
+                val r = BREITE[dy + 3]
+                dick.fill(1, q * w + max(0, x - r), q * w + min(w - 1, x + r) + 1)
+            }
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            var voll = dick[y * w + x] != 0.toByte()
+            var dy = -3
+            while (voll && dy <= 3) {
+                val q = y + dy
+                if (q in 0 until h) {
+                    val r = BREITE[dy + 3]
+                    for (p in max(0, x - r)..min(w - 1, x + r)) if (dick[q * w + p] == 0.toByte()) { voll = false; break }
+                }
+                dy++
+            }
+            maske[y * w + x] = if (voll) 1 else 0
+        }
+    }
+
+    companion object {
+        private val BREITE = intArrayOf(0, 2, 3, 3, 3, 2, 0)
+
+        /** Alle Flecken einer Maske; die Maske ist danach leer. */
+        fun flecken(m: ByteArray, w: Int, h: Int, stapel: IntArray = IntArray(w * h)): List<Fleck> {
+            val aus = ArrayList<Fleck>()
+            for (start in m.indices) {
+                if (m[start] == 0.toByte()) continue
+                var n = 0
+                stapel[n++] = start
+                m[start] = 0
+                var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
+                var sx = 0L; var sy = 0L; var fl = 0
+                while (n > 0) {
+                    val i = stapel[--n]
+                    val x = i % w; val y = i / w
+                    x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)
+                    sx += x; sy += y; fl++
+                    for (q in max(0, y - 1)..min(h - 1, y + 1)) for (p in max(0, x - 1)..min(w - 1, x + 1)) {
+                        val k = q * w + p
+                        if (m[k] != 0.toByte()) { m[k] = 0; stapel[n++] = k }
+                    }
+                }
+                aus += Fleck(x0, y0, x1 - x0 + 1, y1 - y0 + 1, fl, sx.toDouble() / fl, sy.toDouble() / fl)
+            }
+            return aus
+        }
+
+        /** Schwerpunkt des hellsten, gelbsten Flecks nahe (u, v) in voller Auflösung; unverändert, wenn unklar. */
+        fun verfeinere(b: YuvBild, u: Double, v: Double): DoubleArray {
+            val r = 14
+            val n = 2 * r + 1
+            val x0 = rundeGanz(u) - r; val y0 = rundeGanz(v) - r
+            val gleich = doubleArrayOf(u, v)
+            if (x0 < 0 || y0 < 0 || x0 + n > b.w || y0 + n > b.h) return gleich
+            val s = DoubleArray(n * n) {
+                val p = b.rgb(x0 + it % n, y0 + it / n)
+                (p shr 8 and 255) + 0.5 * (p shr 16) - 0.5 * (p and 255)
+            }
+            val rand = DoubleArray(4 * n) { val k = it % n; s[when (it / n) { 0 -> k; 1 -> (n - 1) * n + k; 2 -> k * n; else -> k * n + n - 1 }] }
+            val basis = median(rand)
+            val m = rand.average()
+            val streu = sqrt(rand.sumOf { (it - m) * (it - m) } / rand.size)
+            var spitze = -1
+            for (i in s.indices) {
+                val dx = i % n - (u - x0); val dy = i / n - (v - y0)
+                if (dx * dx + dy * dy <= 49 && (spitze < 0 || s[i] > s[spitze])) spitze = i
+            }
+            if (s[spitze] - basis < max(25.0, 3 * streu)) return gleich // unruhiger Hintergrund
+            val schwelle = basis + 0.5 * (s[spitze] - basis)
+            val drin = BooleanArray(n * n) { s[it] > schwelle }
+            val stapel = ArrayList<Int>().apply { add(spitze) }
+            drin[spitze] = false
+            var ax = n; var bx = 0; var ay = n; var by = 0
+            var sw = 0.0; var su = 0.0; var sv = 0.0
+            while (stapel.isNotEmpty()) {
+                val i = stapel.removeAt(stapel.size - 1)
+                val x = i % n; val y = i / n
+                ax = min(ax, x); bx = max(bx, x); ay = min(ay, y); by = max(by, y)
+                val g = s[i] - basis
+                sw += g; su += g * x; sv += g * y
+                for (q in max(0, y - 1)..min(n - 1, y + 1)) for (p in max(0, x - 1)..min(n - 1, x + 1)) {
+                    if (drin[q * n + p]) { drin[q * n + p] = false; stapel += q * n + p }
+                }
+            }
+            if (max(bx - ax, by - ay) + 1 > 1.6 * r) return gleich
+            return doubleArrayOf(x0 + su / sw, y0 + sv / sw)
+        }
+    }
+}

@@ -1,4 +1,4 @@
-name: Android Kamera-Test-App
+name: Android-App
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
       - "android/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -20,8 +23,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Rechenkern testen
+        run: ./gradlew --no-daemon :kern:test
       - name: APK bauen
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: APK prüfen (kein Internet, keine Telemetrie, NPU-Bibliotheken dabei)
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -39,3 +44,33 @@ jobs:
           name: ballistic-kamera-test-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geraetetest-apk
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+
+  # Aufnahme in Teilen, Videoauswertung und Player auf einem Android-Emulator (mit gezeichnetem Testvideo)
+  geraetetest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: apk
+          merge-multiple: true
+      - name: Hardware-Beschleunigung für den Emulator freigeben
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis # übersetzt arm64, denn die App enthält nur die Bibliotheken fürs Handy
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash android/geraetetest.sh

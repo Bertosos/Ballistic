@@ -157,15 +157,7 @@ class ModelBench(private val ctx: Context, private val log: (String) -> Unit) {
                     o.setIntraOpNumThreads(1)
                     o.addXnnpack(mapOf("intra_op_num_threads" to "4"))
                 }
-                Chip.NPU -> o.addQnn(
-                    mapOf(
-                        "backend_path" to "libQnnHtp.so",
-                        "htp_performance_mode" to "burst",
-                        "htp_graph_finalization_optimization_mode" to "3",
-                        "enable_htp_fp16_precision" to "1",
-                        "offload_graph_io_quantization" to "0",
-                    ),
-                )
+                Chip.NPU -> o.addQnn(NPU_OPTIONEN)
                 Chip.GPU -> o.addQnn(mapOf("backend_path" to "libQnnGpu.so"))
             }
             // Sonst rechnet stillschweigend der Prozessor, wenn der Chip etwas nicht kann.
@@ -227,17 +219,25 @@ class ModelBench(private val ctx: Context, private val log: (String) -> Unit) {
         }
     }
 
-    private companion object {
-        const val W = 512
-        const val H = 288
-        const val WINDOWS = 315
-        const val MAX_MS = 30_000L
-        const val FP32 = "wasb_fp32.onnx"
-        const val INT8 = "wasb_int8.onnx"
-        const val IMAGES = "testbilder.bin"
-        const val RUNNING = "laeuft"
-        val NAMES = setOf(FP32, INT8, IMAGES)
-        val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
-        val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+    companion object {
+        /** Einstellungen für Qualcomms KI-Chip, auch für die Videoauswertung (Modell.kt). */
+        val NPU_OPTIONEN = mapOf(
+            "backend_path" to "libQnnHtp.so",
+            "htp_performance_mode" to "burst",
+            "htp_graph_finalization_optimization_mode" to "3",
+            "enable_htp_fp16_precision" to "1",
+            "offload_graph_io_quantization" to "0",
+        )
+        private const val W = 512
+        private const val H = 288
+        private const val WINDOWS = 315
+        private const val MAX_MS = 30_000L
+        private const val FP32 = "wasb_fp32.onnx"
+        private const val INT8 = "wasb_int8.onnx"
+        private const val IMAGES = "testbilder.bin"
+        private const val RUNNING = "laeuft"
+        private val NAMES = setOf(FP32, INT8, IMAGES)
+        private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+        private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
     }
 }

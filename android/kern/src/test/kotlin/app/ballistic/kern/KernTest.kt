@@ -1,0 +1,135 @@
+package app.ballistic.kern
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class KernTest {
+    // ------------------------------------------------ gleiche Ergebnisse wie die Python-Vorlage
+    private class Vorlage(val name: String, val fps: Double) {
+        lateinit var kamera: Kamera
+        val bilder = ArrayList<List<Kandidat>>()
+        val spur = ArrayList<DoubleArray>()
+        val ereignisse = ArrayList<List<String>>()
+    }
+
+    private fun zahl(s: String) = if (s == "-") Double.NaN else s.toDouble()
+    private fun punkte(s: String) = s.split(";").filter { it.isNotEmpty() }.map { p -> p.split(",").map(::zahl).toDoubleArray() }
+
+    private fun szenen(): List<Vorlage> {
+        val aus = ArrayList<Vorlage>()
+        for (z in javaClass.getResource("/referenz.txt")!!.readText().lines()) {
+            val (art, rest) = z.split(" ", limit = 2).let { if (it.size < 2) return@let listOf("", "") else it }
+            when (art) {
+                "szene" -> rest.split(" ").let { aus += Vorlage(it[0], it[1].toDouble()) }
+                "kamera" -> rest.split(" ").map { it.toDouble() }.toDoubleArray().let {
+                    aus.last().kamera = Kamera(it[0], it.copyOfRange(1, 10), it.copyOfRange(10, 13), 1920, 1080)
+                }
+                "bild" -> rest.split("|").let { (n, k, s) ->
+                    aus.last().bilder += Verknuepfung.vereine(punkte(n), punkte(k), emptyList())
+                    aus.last().spur += punkte(s)[0]
+                }
+                "ereignis" -> aus.last().ereignisse += rest.split(" ")
+            }
+        }
+        return aus
+    }
+
+    @Test
+    fun `Spur und Ereignisse wie in Python`() {
+        val alle = szenen()
+        assertEquals(3, alle.size)
+        for (s in alle) {
+            val name = "${s.name} ${s.fps}"
+            val spur = Verknuepfung.spur(s.bilder, s.fps, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
+            for ((i, p) in s.spur.withIndex()) {
+                assertEquals("$name Bild $i", p[0], spur.u[i], 2e-4)
+                assertEquals("$name Bild $i", p[1], spur.v[i], 2e-4)
+            }
+            val a = Schlagauswertung(s.kamera)
+            for (g in Verknuepfung.abschnitte(spur, s.fps)) a.abschnitt(spur, s.fps, g.first, g.last + 1)
+            assertEquals("$name: ${a.protokoll}", s.ereignisse.size, a.ereignisse.size)
+            for ((e, k) in s.ereignisse.zip(a.ereignisse)) {
+                val wo = "$name ${beschreibe(k)}"
+                assertEquals(wo, e[0] == "bounce", k.aufsprung)
+                assertEquals(wo, zahl(e[1]), k.t, 0.003)
+                for (q in 0..2) assertEquals(wo, zahl(e[2 + q]), k.ort[q], 0.03)
+                assertEquals(wo, zahl(e[5]), k.kmh, 0.7)
+                k.werte?.let { assertEquals(wo, zahl(e[6]), it.mittelKmh, 0.7) }
+                k.urteil?.let { assertEquals(wo, zahl(e[7]), it.abstandM, 0.03) }
+            }
+        }
+    }
+
+    // ------------------------------------------------ Kalibrierung an einem gezeichneten Platz
+    private val szene = Szene(W, H)
+    private val kamera = szene.kamera
+
+    @Test
+    fun `Kalibrierung findet Kamera aus groben Punkten`() {
+        val linse = Linse(0.04, 0.0, W, H)
+        val grob = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T", "far_service_T")
+            .withIndex().associate { (i, n) ->
+                val q = Platz.PUNKTE.getValue(n)
+                val p = kamera.projiziere(q[0], q[1])
+                val d = linse.verzerre(p[0], p[1])
+                n to doubleArrayOf(d[0] + if (i % 2 == 0) 5 else -5, d[1] + if (i % 3 == 0) 4 else -4)
+            }
+        val k = Kalibrierung.ausLinien(szene.platz(linse).grau(), grob)
+        assertTrue("Linienfehler ${k.fehlerPx}", k.fehlerPx < 0.6)
+        for (i in 0..2) assertEquals("Position $i", kamera.zentrum[i], k.kamera.zentrum[i], 0.12)
+        for ((n, q) in Platz.PUNKTE) {
+            val a = kamera.projiziere(q[0], q[1]); val b = k.kamera.projiziere(q[0], q[1])
+            if (a[0] in 0.0..W.toDouble()) assertEquals(n, 0.0, hypot2(a[0] - b[0], a[1] - b[1]), 1.5)
+        }
+    }
+
+    // ------------------------------------------------ Bildverarbeitung
+    private fun leer(zufall: Random) = YuvBild(W, H).also { b ->
+        for (i in b.y.indices) b.y[i] = (90 + zufall.nextInt(-3, 4)).toByte()
+        b.u.fill(128.toByte()); b.v.fill(128.toByte())
+    }
+
+    @Test
+    fun `Bewegter gelber Ball wird genau gefunden`() {
+        val z = Random(1)
+        val bew = Bewegung(leer(z))
+        var gefunden = 0
+        for (i in 0 until 8) {
+            val r = bew.bild(leer(z).also { Szene.ball(it, 300.0 + 25 * i, 400.0 + 9 * i, 7.0) })
+            if (i < 2) { assertEquals(null, r); continue }
+            val (baelle, spieler) = r!!
+            assertTrue(spieler.isEmpty())
+            assertEquals(1, baelle.size)
+            assertEquals(300.0 + 25 * (i - 1), baelle[0][0], 1.0)
+            assertEquals(400.0 + 9 * (i - 1), baelle[0][1], 1.0)
+            gefunden++
+        }
+        assertEquals(6, gefunden)
+    }
+
+    @Test
+    fun `Lage wird im Vollbild verfeinert`() {
+        val b = leer(Random(2)).also { Szene.ball(it, 641.0, 333.0, 5.0) }
+        val p = Bewegung.verfeinere(b, 637.5, 335.5)
+        assertEquals(641.0, p[0], 0.4)
+        assertEquals(333.0, p[1], 0.4)
+        val leer = Bewegung.verfeinere(leer(Random(3)), 637.5, 335.5)
+        assertEquals(637.5, leer[0], 0.0)
+    }
+
+    /** Ganze Kette: gezeichneter Ball fliegt nach dem Flugmodell, das "Netz" sucht den gelben Fleck. */
+    @Test
+    fun `Vom Bild bis zum Aufsprung`() {
+        val fps = 60.0
+        val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100), Szene.GELB_NETZ)
+        for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { szene.zeichne(it, i / fps) })
+        val e = a.fertig().ereignisse
+        assertEquals(listOf(false, true), e.map { it.aufsprung })
+        assertEquals(null, szene.pruefeAufsprung(e[1].t, e[1].ort[0], e[1].ort[1]))
+        assertEquals(szene.abflugKmh, e[0].kmh, 9.0)
+    }
+
+    private companion object { const val W = 1280; const val H = 720 }
+}
