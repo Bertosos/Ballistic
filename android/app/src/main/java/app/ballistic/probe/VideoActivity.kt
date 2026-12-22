@@ -247,6 +247,7 @@ class VideoActivity : Activity() {
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
             val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
             video.setTransform(Matrix().apply { setScale(l.faktor, l.faktor); postTranslate(p.x0, p.y0) })
+            video.invalidate() // sonst bleibt ein angehaltenes Bild stehen, bis das nächste kommt
             lupenKnopf.setTextColor(if (l.an) Color.rgb(255, 210, 60) else Color.WHITE)
         }
         val uhr = hinweis("")
