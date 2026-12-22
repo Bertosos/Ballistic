@@ -32,7 +32,7 @@ from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
-from ballistic.shots import analyze_segments  # noqa: E402
+from ballistic.shots import analyze_segments, call_text  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
 
 
@@ -119,7 +119,7 @@ def write_shots(path: str, res) -> None:
 
     with open(path, "w", encoding="utf-8") as f:
         f.write("zeit_s;art;spieler;abflug_kmh;durchschnitt_kmh;aufsprung_kmh;treffpunkt_hoehe_m;treffpunkt_zur_grundlinie_m;"
-                "netz_m;spin;flugzeit_s;aufsprung_x_m;aufsprung_y_m;ergebnis;abstand_linie_cm\n")
+                "netz_m;spin;flugzeit_s;aufsprung_x_m;aufsprung_y_m;ergebnis;abstand_linie_cm;unsicherheit_cm\n")
         for h, b in res.shots():
             m = h.metrics
             row = [g(h.t, 2), ("Aufschlag" if h.serve else "Schlag") + (" (zurückgerechnet)" if h.estimated else ""),
@@ -127,8 +127,8 @@ def write_shots(path: str, res) -> None:
             row += ["" for _ in range(8)] if m is None else [
                 g(m.launch_kmh, 0), g(m.mean_kmh, 0), g(m.landing_kmh, 0), g(m.hit_height_m, 2), g(m.behind_baseline_m, 2),
                 g(m.net_clearance_m, 2), m.spin_label, g(m.flight_time_s, 2)]
-            row += ["", "", "", ""] if b is None else [
-                g(b.pos[0], 2), g(b.pos[1], 2), "IN" if b.call.is_in else "OUT", g(b.call.distance_m * 100, 0)]
+            row += ["", "", "", "", ""] if b is None else [
+                g(b.pos[0], 2), g(b.pos[1], 2), call_text(b.call), g(b.call.distance_m * 100, 0), g(b.call.uncertainty_m * 100, 0)]
             f.write(";".join(row) + "\n")
 
 

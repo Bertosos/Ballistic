@@ -5,10 +5,10 @@ In/Out, Platzierung und Schlagart misst, automatisch mitzählt (inkl. 1./2. Aufs
 ATP-ähnliche Statistik führt und den letzten Ballwechsel auf Knopfdruck als
 Highlight speichert.
 
-**Stand (19.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
+**Stand (22.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
 ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und zwischen den Punkten auswerten**.
-Erste Tests mit echten (Fremd-)Videos laufen: automatische Platz-Kalibrierung, Ballerkennung
-mit TrackNet + klassischer Erkennung, Aufsprünge mit In/Out (`python/tools/prototyp/`).
+Die Auswertung echter (Fremd-)Videos läuft in einem Befehl: Platz-Kalibrierung, Ballerkennung mit
+WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP (`python/tools/prototyp/`).
 
 → **Übergabe für einen neuen Chat:** [docs/UEBERGABE.md](docs/UEBERGABE.md)
 → Prüfung des ursprünglichen Plans mit Zahlen: [docs/MACHBARKEIT.md](docs/MACHBARKEIT.md)
@@ -26,7 +26,8 @@ mit TrackNet + klassischer Erkennung, Aufsprünge mit In/Out (`python/tools/prot
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
 | Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/` | ✅ am S23 gemessen |
-| Ballerkennung auf echten Videos (TrackNet als ONNX, Fusion, Entzerrung) | `python/tools/prototyp/` | 🔧 Prototyp |
+| Kalibrierung aus Platzlinien inkl. Objektiv, Ballspur, geprüfte Schläge | `autocalib.py`, `lens.py`, `linking.py`, `shots.py` | ✅ getestet, an 3 echten Videos geprüft |
+| Video → Schlagliste (WASB als ONNX + klassische Erkennung) | `python/tools/prototyp/` | 🔧 Prototyp |
 
 Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 1:1 nach Kotlin portiert werden können – die Tests sind dann die Spezifikation.
@@ -36,13 +37,13 @@ Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 30 Tests
+python -m pytest -q                       # 43 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
 ```
 
-Mit eigenem Video (sobald eine Ballspur als CSV vorliegt, z. B. aus TrackNet):
+Mit eigenem Video (sobald eine Ballspur als CSV vorliegt, z. B. `spur.csv` aus `prototyp/pipeline.py`):
 
 ```bash
 python tools/calibrate.py --video match.mp4 --frame 100 --out calib.json   # Linien anklicken
@@ -74,8 +75,8 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 ## Fahrplan
 
 1. **Jetzt (du):** Kamera-Test laufen lassen; 3–5 Testvideos aufnehmen ([Anleitung](docs/AUFNAHME.md)).
-2. **Balldetektor:** TrackNetV3 auf deinen Videos ausprobieren, Fehlerbilder sammeln,
-   ggf. mit eigenen markierten Frames nachtrainieren. Ausgabe = `ball.csv` → `analyze.py`.
+2. **Balldetektor:** WASB ist eingebaut. Als Nächstes seine Rechenzeit auf der NPU des S23 messen,
+   dann mit eigenen Videos prüfen und ggf. nachtrainieren.
 3. **App-Grundgerüst (unabhängig von KI, sofort nützlich):** Zählung per Tipp /
    Bluetooth-Fernauslöser, Statistik-Anzeige, Ringpuffer-Aufnahme und „Highlight
    speichern“. Die Zähl- und Statistiklogik wird dafür aus Python portiert.

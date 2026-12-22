@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from ballistic.court import COURT_LINES, Side
+from ballistic.shots import call_text
 
 W, H = 1280, 720
 
@@ -61,9 +62,9 @@ def render(video, out, cam, lens, uv, res, fps, start=0, stop=None):
                     _put(img, tx, (x0, y0 + 32 * k), col, sz)
             for b in res.bounces:
                 if 0 <= i / fps - b.t < 2.5:
-                    q, col = img_pt(b.pos)[0].astype(int), (0, 220, 0) if b.call.is_in else (0, 0, 255)
+                    q, col = img_pt(b.pos)[0].astype(int), (0, 200, 255) if b.call.is_close else (0, 220, 0) if b.call.is_in else (0, 0, 255)
                     cv2.ellipse(img, (int(q[0]), int(q[1])), (14, 5), 0, 0, 360, col, 2, cv2.LINE_AA)
-                    word = "IN" if b.call.is_in else "OUT"
+                    word = call_text(b.call)
                     _put(img, word, (int(q[0]) + 16, int(q[1]) + 5), col)
                     if i / fps - b.t < 1.6:
                         _put(img, f"Aufsprung {b.area}: {word} ({b.call.distance_m * 100:+.0f} cm zur Linie)", (30, H - 25), col)

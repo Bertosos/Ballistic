@@ -130,13 +130,15 @@ def service_box(target: Side, half: CourtHalf) -> Rect:
 class LineCall:
     is_in: bool
     distance_m: float  # > 0 im Feld, < 0 im Aus (Abstand zur nächsten Linie)
+    uncertainty_m: float = 0.10  # Messunsicherheit in Richtung dieser Linie
 
     @property
     def is_close(self) -> bool:
-        return abs(self.distance_m) < 0.10
+        """Zu knapp für eine sichere Entscheidung."""
+        return abs(self.distance_m) < self.uncertainty_m
 
 
-def call_ball(x: float, y: float, area: Rect, uncertainty_m: float = 0.0) -> LineCall:
+def call_ball(x: float, y: float, area: Rect, uncertainty_m: float = 0.10) -> LineCall:
     """In/Out für einen Aufsprungpunkt (Ballmitte über dem Boden).
 
     Der Ball deformiert sich beim Aufsprung, die Kontaktfläche ist ein paar
@@ -144,7 +146,7 @@ def call_ball(x: float, y: float, area: Rect, uncertainty_m: float = 0.0) -> Lin
     damit die UI knappe Bälle markieren kann.
     """
     d = area.signed_distance(x, y)
-    return LineCall(is_in=d >= 0.0, distance_m=d)
+    return LineCall(is_in=d >= 0.0, distance_m=d, uncertainty_m=uncertainty_m)
 
 
 # --- Platzierungszonen (für Heatmaps / Statistik) ----------------------------

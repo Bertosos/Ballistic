@@ -10,7 +10,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from .camera import Camera
+from .camera import Camera, ground_error_jacobian
 from .court import CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .trajectory import EventKind, ShotMetrics, analyze_track, shot_metrics
 
@@ -56,6 +56,17 @@ class VideoAnalysis:
                 nxt = self.events[i + 1] if i + 1 < len(self.events) else None
                 out.append((e, nxt if nxt is not None and nxt.kind is EventKind.BOUNCE else None))
         return out
+
+
+POSITION_ERROR_PX = 1.5  # Aufsprungpunkt im Bild inkl. Kalibrierung (Linienfehler 0,6-1 px)
+CONTACT_M = 0.02  # halbe Länge der Kontaktfläche des Balls
+
+
+def call_uncertainty(cam: Camera, x: float, y: float, area) -> float:
+    """Unsicherheit des Abstands zur nächsten Linie [m]; hinten längs viel größer als quer."""
+    ex, ey = np.linalg.norm(ground_error_jacobian(cam, (x, y)), axis=1) * POSITION_ERROR_PX
+    d = area.signed_distance(x, y)
+    return CONTACT_M + max(abs(area.signed_distance(x + a, y + b) - d) for a, b in ((ex, 0), (-ex, 0), (0, ey), (0, -ey)))
 
 
 PlayerY = Callable[[float, Side], Optional[float]]
@@ -134,7 +145,7 @@ def analyze_segments(
                     else:
                         log(f"   (Rückrechnung verworfen: Treffpunkt {ph[2]:.1f} m, {m.launch_kmh:.0f} km/h)")
             seg.append(VideoEvent(EventKind.BOUNCE, ev.t, np.array(ev.pos), float(ev.speed_kmh), side,
-                                  call=call_ball(x, y, area), area=label))
+                                  call=call_ball(x, y, area, call_uncertainty(cam, x, y, area)), area=label))
         for q in seg:
             log("   " + describe(q))
         out.events += seg
@@ -142,12 +153,16 @@ def analyze_segments(
     return out
 
 
+def call_text(c: LineCall) -> str:
+    return "ZU KNAPP" if c.is_close else "IN" if c.is_in else "OUT"
+
+
 def describe(e: VideoEvent) -> str:
     where = "vorn" if e.side is Side.NEAR else "hinten"
     if e.kind is EventKind.BOUNCE:
         c = e.call
-        return (f"{e.t:6.2f}s  Aufsprung {where}  x={e.pos[0]:+.2f} y={e.pos[1]:+.2f}  {'IN' if c.is_in else 'OUT'} "
-                f"({e.area}, {c.distance_m * 100:+.0f} cm)  ankommend {e.speed_kmh:.0f} km/h")
+        return (f"{e.t:6.2f}s  Aufsprung {where}  x={e.pos[0]:+.2f} y={e.pos[1]:+.2f}  {call_text(c)} "
+                f"({e.area}, {c.distance_m * 100:+.0f} ± {c.uncertainty_m * 100:.0f} cm)  ankommend {e.speed_kmh:.0f} km/h")
     m = e.metrics
     txt = f"{e.t:6.2f}s  {'AUFSCHLAG' if e.serve else 'Schlag'} {where}{' (zurückgerechnet)' if e.estimated else ''}"
     if m is None:

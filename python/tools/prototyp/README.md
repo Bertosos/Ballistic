@@ -1,53 +1,65 @@
-# Prototyp: Ballerkennung auf echten Videos (Tests mit Fremdvideos)
+# Prototyp: vom Video zur Schlagliste
 
-Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewichte liegen **nicht** im Repo
-(Release-Entwurf „Testvideo-1“, nur für den Repo-Besitzer sichtbar).
+Videos und Modellgewichte liegen **nicht** im Repo (Release-Entwurf „Testvideo-1“, nur für den Repo-Besitzer sichtbar).
 
 ## Ablauf
-1. `find_cuts.py video.mp4 diff.npy` – Schnitte finden (bei fester Kamera nur schwache Ausschläge).
-2. Hintergrund = Median über ~80–120 Bilder (Spieler verschwinden).
-3. `fit_court_lines.py bg.png` – Linien an weiße Pixel fitten, Schnittpunkte → `Calibration.from_points`.
-   Bei Weitwinkel (gebogene Linien) zuerst `lens.py` (radiales Modell k1/k2) an die Linienpunkte fitten
-   und alle Punkte entzerren.
-4. Ballerkennung:
-   - `ball_candidates.py video bg.png cands2.json [scoreX,scoreY]` – 3-Bild-Differenz + Farbe, Spieler-Boxen.
-   - TrackNet: `load_legacy_pt.py model_best.pt weights.npz` (eingeschränkter Unpickler, kein torch nötig) →
-     `build_onnx.py weights.npz tracknet.onnx` → `tracknet_infer.py tracknet.onnx video tn.npy`
-     (onnxruntime, CPU ~1 s/Bild; auf dem S23 später per NPU).
-5. `pipeline.py <ordner> <video> <fps> [--lens] [--cuts] [--start] [--render]` – Fusion (TrackNet findet,
-   klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
-   Kontrollvideo.
+```bash
+pip install numpy opencv-python-headless onnx onnxruntime
+python load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz && python build_onnx_wasb.py wasb.npz wasb.onnx   # einmalig
+python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json --render
+```
+`punkte.json`: mindestens 5 grob (±10 px) angetippte Linienkreuzungen, optional eingeblendeter Spielstand:
+`{"near_left_singles": [190, 853], …, "overlay": [0, 0, 600, 190]}` (Namen in `ballistic/court.py`).
 
-### WASB statt TrackNet (empfohlen)
-`load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz` (liest auch das neue ZIP-Format) →
-`build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out/wasb` → `out/wasb.npy` hat dasselbe
-Format wie `tn.npy` und kann direkt als `tn.npy` in `pipeline.py` verwendet werden.
-Vergleich zweier Erkenner ohne markierte Wahrheit: `compare_detectors.py a.npy b.npy --net-y … --sheet video png`.
+| Schritt | Code | Ergebnis im Ordner |
+|---|---|---|
+| Schnitte, Hintergrund ohne Spieler | `pipeline.scan` | `scan.json`, `bg.png` |
+| Kamera + Objektiv aus den Platzlinien | `ballistic/autocalib.py`, `lens.py` | `calib.json`, `lens.json` |
+| Ballerkennung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch) | `cands.json` |
+| eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
+| Schläge, Aufsprünge, IN/OUT/ZU KNAPP | `ballistic/trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
+| Kontrollvideo | `render.py` | `kontrolle.mp4` |
 
-**Vergleich WASB (nttcom, MIT, 6 MB) vs. TrackNet (yastrebksv, ohne Lizenz, 43 MB)** auf den Fremdvideos:
+Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). Weitere Werkzeuge:
+`compare_detectors.py` (zwei Erkenner vergleichen), `wasb_infer.py`/`tracknet_infer.py` (Erkenner einzeln),
+`quantize_wasb.py` (INT8 fürs Handy), `../bench_fit.py` (3D-Fit gegen bekannte Wahrheit).
 
-| Video | Bilder | glatte Bahn WASB / TrackNet | über Netzkante | nur dieses Modell | Rechenzeit (CPU) |
+## Ergebnisse (22.12.2026)
+Alle 26 gemeldeten Aufsprünge wurden Bild für Bild angesehen, **alle 26 sind echt**. Wie viele fehlen, ist nicht
+gezählt. Die Tempowerte sind an echten Videos **nicht** überprüft (keine Radar-Referenz).
+
+| Video | Kalibrierfehler | Aufsprünge (davon hinten) | früher | Schläge | früher |
 |---|---|---|---|---|---|
-| Hartplatz 1 | 1573 | **478** / 320 | **235** / 193 | **136** / 53 | 4 / 24 min |
-| Rasen | 880 | **498** / 163 | **345** / 125 | **256** / 47 | 2 / 14 min |
-| Hartplatz 2 (Bild 0–1800) | 1800 | **843** / 568 | **487** / 391 | **193** / 52 | 5 / 29 min |
+| Hartplatz 1, 26 s | 0,6 px (früher 2–4) | 5 (2) | 4 | 3 | – |
+| Rasen, 18 s | 1,0 px (früher 4,7) | 4 (1) | 2 | 2 | – |
+| Hartplatz 2, 77 s | 0,6 px | 17 (6) | 11 | 16 | 8 |
 
-Keiner der beiden traf das Spielstand-Overlay oder stehende Objekte. Stichproben (Bild für Bild angesehen):
-„nur WASB“ war fast immer der echte Ball, vor allem klein in der hinteren Hälfte und am Netz. „Nur TrackNet“ war
-auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz teils der **Schlägerkopf** – aber auch
-**große, nahe Bälle** (hohe Lobs vor der Kamera), die WASB verpasst (WASB ist auf kleine TV-Bälle trainiert).
-→ WASB als Haupterkenner; für große, nahe Bälle die klassische Erkennung (`ball_candidates.py`) dazunehmen.
+Gleiche Auswertung, anderer Erkenner (Hartplatz 2 nur Bild 0–1800):
 
-## Ergebnisse (19.12.2026)
-| Video | Kamera | Kalibrierung | Ergebnis |
+| Erkenner | Aufsprünge zusammen | hinten | Schläge |
 |---|---|---|---|
-| Hartplatz, 1080p60, 26 s | 1,84 m hoch, 5,1 m hinter Grundlinie | 2–4 px | 3 Aufsprünge nah + 1 fern (an Aufschlaglinie, geprüft), Schläge 77–90 km/h |
-| Rasen, 1080p50, 18 s, Weitwinkel | 2,1 m hoch, 6,7 m hinter Grundlinie | 4,7 px nach Entzerrung | 2 Aufsprünge nah (geprüft), Fehlalarm „Aufsprung“ beim Schlag per Tempo-Filter verworfen |
+| TrackNet + klassisch | 10 | 2 | 6 |
+| WASB allein | 12 | 4 | 9 |
+| **WASB + klassisch** | **14** | **5** | **10** |
 
-Erkenntnisse:
-- TrackNet (Gewichte yastrebksv, trainiert auf TV-Bildern) findet den Ball auch in der hinteren Hälfte,
-  verwechselt ihn aber mit weißen Kappen/Objekten → Kopf-Filter + Mindestbewegung nötig.
-- TrackNet-Position (640x360-Heatmap) ist gröber als der klassische Schwerpunkt → Fusion.
-- Niedrige Kamera (≤ 2 m): hintere Hälfte nur ~15 px hoch, Aufsprünge dort kaum als Knick sichtbar.
-  → Für die App: Kamera ≥ 3 m.
-- Aufsprung vs. Schlag nahe am Spieler wird teils verwechselt → Pose-Erkennung (Schläger/Hand) als nächster Schritt.
+### Sparvarianten von WASB
+Anteil der Ballbilder, gemessen an der gemeinsamen Spur aller Erkenner (keine markierte Wahrheit):
+
+| Variante | findet | Rechenaufwand |
+|---|---|---|
+| jedes Bild 3× bewertet | 90 % | 3 |
+| jedes Bild 1×, benachbarte Bilder | 79 % | 1 |
+| **jedes Bild 1×, Bildabstand 2 (Standard bei 60 fps)** | **83 %** | **1** |
+| nur jedes 2. Bild | 84 % (der bewerteten) | 0,5 |
+| TrackNet | 66 % | ~7 |
+
+Der Bildabstand entspricht 30 fps wie im Trainingsmaterial, bei 120 fps also 4. INT8: 1,7 statt 6 MB,
+auf einem nicht zum Kalibrieren benutzten Video bleiben 67 von 77 Treffern (87 %), Lage median 0,12 px daneben
+(512er Bild). Verlustfreier ist FP16; welche Fassung sich lohnt, entscheidet die Messung am Handy.
+
+## Erkenntnisse
+- WASB verpasst große, nahe Bälle; TrackNet verwechselt Kappen und Schlägerköpfe mit dem Ball.
+- Kappen fallen durch die Schwerkraft-Prüfung: Ein fliegender Ball beschleunigt im Bild immer nach unten.
+- Bei tiefer Kamera sind „fliegt weg“ und „kommt zurück“ kaum zu unterscheiden. Die Aufsprung-Physik
+  (`BOUNCE_KEEP`) löst das; in der Simulation 27/27 statt 24/27 Aufsprünge.
+- Hinten bleibt In/Out längs ungenau (± 6–16 cm bei 1,8–2,1 m Kamerahöhe) → Kamera ≥ 3 m.

@@ -67,3 +67,16 @@ def test_cap_on_running_player_is_not_the_ball():
     assert not np.isnan(link_track(fuse_candidates(cap), 60.0)).any()
     # auch ohne Spieler-Box: gleitet ohne Schwerkraft
     assert np.isnan(link_track(fuse_candidates(cap), 60.0, min_gravity_px=gravity_px(CAM))).all()
+
+
+def test_line_call_reports_uncertainty():
+    from ballistic.court import half_court
+    from ballistic.shots import call_text, call_uncertainty
+    from ballistic.court import call_ball
+
+    far, near = half_court(Side.FAR), half_court(Side.NEAR)
+    long_far = call_uncertainty(CAM, 0.0, 11.8, far)
+    assert long_far > 3 * call_uncertainty(CAM, 0.0, -11.8, near)  # hinten längs ist die Schwachstelle
+    assert call_text(call_ball(0.0, 11.8, far, long_far)) == "ZU KNAPP"
+    assert call_text(call_ball(0.0, 8.0, far, call_uncertainty(CAM, 0.0, 8.0, far))) == "IN"
+    assert call_text(call_ball(4.6, -8.0, near, call_uncertainty(CAM, 4.6, -8.0, near))) == "OUT"

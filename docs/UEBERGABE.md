@@ -1,7 +1,7 @@
-# Übergabe – Stand 19.12.2026
+# Übergabe – Stand 22.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
-Arbeitsbranch: `claude/clever-bell-tx5c81`. Kommunikation mit dem Nutzer auf Deutsch.
+Arbeitsbranch: `claude/awesome-pascal-w65lxt`. Kommunikation mit dem Nutzer auf Deutsch.
 
 ## Ziel
 
@@ -25,24 +25,26 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 30 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 43 Tests grün, Vorlage für Kotlin-Port):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
-`stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV).
+`stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV), `lens.py` (Objektiv), `autocalib.py`
+(Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
+`shots.py` (geprüfte Schläge/Aufsprünge, IN/OUT/ZU KNAPP).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
-Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Prototyp-Pipeline schreibt zusätzlich `schlaege.csv` und
+Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
 rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
-Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`).
+Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Android-Kamera-Test-App** (`android/`, v0.2.1, reines SDK, APK per GitHub Actions
 „Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
 Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
 
-**Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
-Linien-Kalibrierung automatisch (2–5 px), Objektiv-Entzerrung, klassische Erkennung,
-**TrackNet ohne torch** (Gewichte → ONNX, onnxruntime), Fusion, Auswertung, Kontrollvideo.
+**Auswertung echter Videos** (`python/tools/prototyp/`, siehe README dort): `pipeline.py` macht in einem Befehl
+aus Video + groben Linienpunkten eine Schlagliste und ein Kontrollvideo. Ballerkenner ist **WASB** (MIT, ONNX),
+ergänzt um eine klassische Erkennung für große, nahe Bälle. TrackNet wird nicht mehr gebraucht.
 
 ## Testdaten (nicht im Repo)
 
@@ -59,32 +61,43 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 
 ## Ergebnisse mit Fremdvideos
 
-- Hartplatz-Video 1: 4 Aufsprünge erkannt (3 vordere Hälfte, 1 hintere an der Aufschlaglinie, Bild
-  für Bild geprüft), Schläge 77–90 km/h, Aufsprung-Tempo 43–72 km/h.
-- Rasen-Video: 2 Aufsprünge vorne (geprüft); ein Schlag nahe am Körper wurde zunächst als Aufsprung
-  erkannt → per Tempo-Filter verworfen.
-- Schwächen: hintere Hälfte bei niedriger Kamera; TrackNet verwechselt weiße Kappen mit dem Ball;
-  Aufsprung vs. Schlag nahe am Spieler; Schlag-Höhe/Tempo für Schläge der hinteren Hälfte oft
-  unplausibel (werden verworfen). Hartplatz-Video 2 (77 s): 8 Schläge mit Kennzahlen (49–119 km/h, meist zurückgerechnet), 11 Aufsprünge;
-  Ball-Auftippen vor dem Aufschlag (< 35 km/h) wird ausgefiltert. Kamera-Schnitte bei Bild 199, 882, 2398, 2632, 2848, 3528.
+26 Aufsprünge (9 hinten) und 21 Schläge auf drei Videos, früher 17 Aufsprünge. Alle 26 im Bild geprüft, alle echt.
+Tabellen und Vergleich mit TrackNet: `python/tools/prototyp/README.md`. Nicht geprüft: Tempowerte (keine Referenz)
+und wie viele Aufsprünge fehlen.
+
+## Weg aufs Handy
+
+Rechnung für einen Punkt von 8 s (118 fps, 944 Bilder), Pause zwischen Punkten ~20–25 s:
+
+| Baustein | Aufwand | Einschätzung |
+|---|---|---|
+| WASB, jedes Bild einmal | 315 Fenster à 28 GMAC | **Engpass**; NPU-Zeit muss gemessen werden (Ziel < 40 ms je Fenster) |
+| WASB, jedes 2. Bild (= 60 fps, so getestet) | 158 Fenster | Reserve, halbiert die Zeit |
+| klassische Erkennung + Verfeinern | ~14 ms je Bild am PC inkl. Dekodieren | auf der GPU in halber Auflösung unkritisch |
+| 3D-Auswertung | 0,3–0,5 s je Sekunde Ballwechsel in Python | in Kotlin erwartbar deutlich schneller |
+
+Anhaltspunkt: Das verwandte HRNet-Pose braucht laut Qualcomm AI Hub auf der NPU des S23 2,9 ms (FP16) bzw. ~1 ms (INT8),
+bei kleinerer Eingabe (256x192). Für WASB gibt es keinen Messwert.
+
+Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
+kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 ## Offene Punkte / nächste Schritte
 
-1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
-2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
-3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
-4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
-   „Highlight speichern“; Zähl-/Statistiklogik aus Python nach Kotlin portieren.
-5. **Ballerkenner: WASB statt TrackNet** (Vergleich 19.12.2026, siehe `python/tools/prototyp/README.md`):
-   findet auf allen drei Fremdvideos mehr Bälle (v. a. hintere Hälfte), keine Kappen-/Schläger-Verwechslung,
-   6× schneller, 6 MB, MIT-Lizenz. Schwäche: große, nahe Bälle → klassische Erkennung ergänzen.
-   Gewichte `wasb_tennis_best.pth.tar` im Release-Entwurf; ONNX per `load_legacy_pt.py` + `build_onnx_wasb.py`.
-   Nächster Schritt: `pipeline.py` mit `wasb.npy` laufen lassen (Kalibrierung neu erzeugen), dann aufs Handy
-   (ONNX/LiteRT, NPU). Überblick über weitere Open-Source-Bausteine: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md).
+1. **NPU-Messung in der Test-App**: WASB (FP16 und INT8, `quantize_wasb.py`) auf CPU/GPU/NPU des S23 stoppen.
+   Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.
+2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.
+3. Markierte Wahrheit für einige Videos (Aufsprünge, Schläge), damit auch Verpasstes gezählt wird.
+4. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
+5. Punkt-Segmentierung und Zählung auf echten Videos (`rally.py` + `scoring.py`); Volleys und Netzbälle fehlen.
+6. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Highlight-Ringpuffer;
+   dann Kern nach Kotlin portieren (Tests = Spezifikation).
+7. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
 ## Umgebungshinweise für den nächsten Chat
 
 - Kein lokales Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
 - YouTube, Google Drive und Hugging Face sind nicht erreichbar; GitHub-Release-Downloads gehen.
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
-- TrackNet auf der CPU hier: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.
+- WASB auf der CPU hier: ~0,15 s pro Bild (4 Kerne) → Videos über 1 min im Hintergrund laufen lassen.
+- `cap.set(POS_FRAMES)` springt auf den Hartplatz-Videos 1 Bild daneben → zum Prüfen von vorn lesen.
