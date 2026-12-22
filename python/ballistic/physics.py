@@ -255,11 +255,13 @@ def solve_shot(
     flight_time: float,
     spin_cl: float = 0.0,
     cd: float = CD,
+    end_z: float = BALL_RADIUS,
 ) -> ShotEstimate:
     """Abschlaggeschwindigkeit aus Treffpunkt (3D), Aufsprungpunkt (Boden) und
-    Flugzeit. 3 Gleichungen, 3 Unbekannte (v0)."""
+    Flugzeit. 3 Gleichungen, 3 Unbekannte (v0). end_z: Höhe am Ende, falls der
+    Ball vorher aus der Luft genommen wird."""
     p0 = np.asarray(hit_pos, float)
-    target = np.array([bounce_xy[0], bounce_xy[1], BALL_RADIUS])
+    target = np.array([bounce_xy[0], bounce_xy[1], end_z])
     T = float(flight_time)
     if T <= 0:
         raise ValueError("Flugzeit muss > 0 sein")

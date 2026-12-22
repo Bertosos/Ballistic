@@ -113,16 +113,17 @@ def detect(video: str, bg, args, overlay, w: int, h: int):
                 players=[mot.players.get(j, []) for j in range(i)])
 
 
-def player_locator(players, cal: Calibration, lens: Lens, fps: float):
-    """Längsposition des Spielers aus dem Fußpunkt seiner Box."""
+def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: float = 0.2):
+    """Längsposition des Spielers aus dem Fußpunkt seiner Box, Median über ein kurzes Zeitfenster."""
 
     def f(t: float, side: Side):
-        i, best = int(round(t * fps)), None
-        for x, y, bw, bh in players[i] if 0 <= i < len(players) else []:
-            px, py = cal.court.to_court(lens.undistort([[x + bw / 2, y + bh]]))[0]
-            if (py > 0) == (side is Side.FAR) and abs(px) < 9 and 8 < abs(py) < 20 and (best is None or abs(py) > abs(best)):
-                best = float(py)
-        return best
+        ys = []
+        for i in range(max(0, round((t - window_s) * fps)), min(len(players), round((t + window_s) * fps) + 1)):
+            for x, y, bw, bh in players[i]:
+                px, py = cal.court.to_court(lens.undistort([[x + bw / 2, y + bh]]))[0]
+                if (py > 0) == (side is Side.FAR) and abs(px) < 9 and 3 < abs(py) < 19:
+                    ys.append(float(py))
+        return float(np.median(ys)) if ys else None
 
     return f
 
@@ -136,7 +137,7 @@ def write_shots(path: str, res) -> None:
                 "netz_m;spin;flugzeit_s;aufsprung_x_m;aufsprung_y_m;ergebnis;abstand_linie_cm;unsicherheit_cm\n")
         for h, b in res.shots():
             m = h.metrics
-            row = [g(h.t, 2), ("Aufschlag" if h.serve else "Schlag") + (" (zurückgerechnet)" if h.estimated else ""),
+            row = [g(h.t, 2), ("Aufschlag" if h.serve else "Schlag") + (" (geschätzt)" if h.estimated else ""),
                    "vorn" if h.side is Side.NEAR else "hinten"]
             row += ["" for _ in range(8)] if m is None else [
                 g(m.launch_kmh, 0), g(m.mean_kmh, 0), g(m.landing_kmh, 0), g(m.hit_height_m, 2), g(m.behind_baseline_m, 2),
