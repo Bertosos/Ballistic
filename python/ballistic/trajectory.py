@@ -43,11 +43,12 @@ FIT_FTOL = 1e-4  # Fit beenden, wenn ein Schritt den Fehler um < 0,01 % senkt
 # Bildrate zeitlich gleich lang gehalten. Sonst wären sie bei 120 fps nur halb so lang:
 # doppelt so viel Rauschen in der Steigung, viele falsche Knicke.
 REF_FPS = 60.0
+MIN_RATE_FACTOR = 0.6  # bei 30 fps mindestens 3 Bilder je Seite
 
 
 def rate_factor(t: np.ndarray) -> float:
     dt = float(np.median(np.diff(t))) if len(t) > 1 else 1.0 / REF_FPS
-    return max(1.0, 1.0 / (dt * REF_FPS))
+    return max(MIN_RATE_FACTOR, 1.0 / (dt * REF_FPS))
 
 
 # ----------------------------------------------------------------- Bereinigung
@@ -82,7 +83,12 @@ def clean_track(t: np.ndarray, uv: np.ndarray, outlier_px: float = 40.0, win: in
             # Robust: bestes Nachbarpaar auf einer Seite (linear extrapoliert).
             # Ein einzelner Ausreißer kann so seine Nachbarn nicht verdächtig machen.
             best = np.inf
-            for side in ([j for j in idx if j < i], [j for j in idx if j > i]):
+            left, right = [j for j in idx if j < i], [j for j in idx if j > i]
+            if left and right:  # kurze Stücke zwischen Lücken: auch zwischen den Nachbarn prüfen
+                ja, jb = left[-1], right[0]
+                f = (t[i] - t[ja]) / (t[jb] - t[ja])
+                best = float(np.hypot(*(uv[ja] + f * (uv[jb] - uv[ja]) - uv[i])))
+            for side in (left, right):
                 for a in range(len(side)):
                     for b in range(a + 1, len(side)):
                         ja, jb = side[a], side[b]
@@ -402,7 +408,7 @@ def _fit_adaptive(cam, t, uv, idx, tb, pb, direction: int, rms_limit_px: float,
     Schlag; ein zu kleines ist wegen der Tiefen-Mehrdeutigkeit ungenau."""
     fits: list[tuple[int, Flight]] = []
     rf = rate_factor(t)
-    for n in sorted(int(round(x * rf)) for x in sizes):
+    for n in sorted({max(4, int(round(x * rf))) for x in sizes}):
         if direction < 0:
             tw, uw = _window(t, uv, idx - n, idx)
             sel = tw < tb
@@ -452,6 +458,40 @@ def _restitution(v_in, v_out) -> tuple[float, float]:
 
 
 def refine_bounce(cam: Camera, fin: Flight, fout: Flight, tb: float, pb: np.ndarray):
+    """Gemeinsamer Fit; einzelne grobe Ausreißer am Aufsprung (Kompression lässt den Ball dort manchmal
+    ein, zwei Bilder stehen) werden erkannt, weggelassen und der Fit wiederholt."""
+    res = _refine_bounce(cam, fin, fout, tb, pb)
+    a, b = res[2], res[3]
+    if a.obs_t is None or b.obs_t is None or max(a.rms_px, b.rms_px) < 1.0:
+        return res
+
+    def err(f):
+        return np.linalg.norm(cam.project(f.state_at(f.obs_t)[0]) - f.obs_uv, axis=1)
+
+    ea, eb = err(a), err(b)
+    limit = max(2.0, 3.0 * float(np.median(np.r_[ea, eb])))
+    # nur direkt am Aufsprung und nur, wenn genug übrig bleibt
+    ka, kb = np.ones(len(ea), bool), np.ones(len(eb), bool)
+    ka[-2:], kb[:2] = ea[-2:] <= limit, eb[:2] <= limit
+    best, best_noise = res, float(np.sqrt(np.mean(np.r_[ea, eb] ** 2)))
+    options = [(ka, kb)] if not (ka.all() and kb.all()) else []
+    for i, j in ((0, 1), (0, 2), (1, 0), (1, 1)):
+        options.append((np.arange(len(ea)) < len(ea) - i, np.arange(len(eb)) >= j))
+    for sa, sb in options:
+        if sa.sum() < 5 or sb.sum() < 3:
+            continue
+        fa = Flight(a.t_anchor, a.p_anchor, a.v_anchor, a.spin_cl, a.t_lo, a.t_hi, obs_t=a.obs_t[sa], obs_uv=a.obs_uv[sa])
+        fb = Flight(b.t_anchor, b.p_anchor, b.v_anchor, b.spin_cl, b.t_lo, b.t_hi, obs_t=b.obs_t[sb], obs_uv=b.obs_uv[sb])
+        cand = _refine_bounce(cam, fa, fb, res[0], res[1])
+        if cand[2].v_anchor is a.v_anchor:
+            continue
+        noise = float(np.sqrt(np.mean(np.r_[err(cand[2]), err(cand[3])] ** 2)))
+        if noise < 0.5 * best_noise:
+            best, best_noise = cand, noise
+    return best
+
+
+def _refine_bounce(cam: Camera, fin: Flight, fout: Flight, tb: float, pb: np.ndarray):
     """Aufsprungpunkt, -zeit, An- und Absprung gemeinsam anpassen.
 
     Der Bildknick allein ist bei schnellen Bällen nah an der Kamera um einige
@@ -528,6 +568,8 @@ def test_bounce(
         reasons.append("weit außerhalb des Platzes")
     if fin.rms_px > rms_limit_px:
         reasons.append(f"Anflug passt nicht ({fin.rms_px:.1f}px)")
+    if np.linalg.norm(fin.v_anchor) > MAX_BOUNCE_SPEED:
+        reasons.append("unmöglich schnell")
     if fin.v_anchor[2] > -MIN_FALL_SPEED:
         reasons.append("Ball kommt nicht von oben")
     if fout is not None:
@@ -584,9 +626,12 @@ def analyze_track(cam: Camera, t: np.ndarray, uv: np.ndarray) -> TrackAnalysis:
             # Rauschniveau aus allen bestätigten Aufsprung-Fits schätzen
             sigma = float(np.median([c.incoming.rms_px for c in bounces]))
             limit = max(1.3 * sigma, sigma + 0.4)
-            starts = [int(np.searchsorted(t, valid_t[0]))] + [
-                i for i in kinks if t[i] < b.t - 0.05 and i not in bounce_frames
-            ]
+            # auch hinter Lücken: davor war oft nur der Ballwurf oder ein Fehltreffer zu sehen
+            resumed = valid_t[1:][np.diff(valid_t) > 0.12]
+            starts = [int(np.searchsorted(t, valid_t[0]))] + sorted(
+                {i for i in kinks if t[i] < b.t - 0.05 and i not in bounce_frames}
+                | {int(np.searchsorted(t, x)) for x in resumed if x < b.t - 0.15}
+            )
             chosen = None
             for st in starts:
                 tw, uw = _window(t, uv, st, b.frame)

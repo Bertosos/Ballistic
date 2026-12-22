@@ -80,3 +80,30 @@ def test_line_call_reports_uncertainty():
     assert call_text(call_ball(0.0, 11.8, far, long_far)) == "ZU KNAPP"
     assert call_text(call_ball(0.0, 8.0, far, call_uncertainty(CAM, 0.0, 8.0, far))) == "IN"
     assert call_text(call_ball(4.6, -8.0, near, call_uncertainty(CAM, 4.6, -8.0, near))) == "OUT"
+
+
+def test_lob_flying_away_over_camera_is_kept():
+    # sinkt im Bild schnell und fast gleichmäßig -> darf nicht als "Kappe" gelten
+    lob = [[(1500.0 - 12 * i, 20.0 + 11.0 * i)] for i in range(40)]
+    uv = link_track(fuse_candidates(lob), 30.0, min_gravity_px=gravity_px(CAM))
+    assert not np.isnan(uv).any()
+
+
+def test_three_frames_between_occlusion_and_bounce_are_used():
+    # 30 fps: Spieler verdeckt den Ball bis kurz vor dem Aufsprung
+    down = [(1580.0, 552.0), (1618.0, 599.0), (1657.0, 650.0)]
+    up = [(1691.0, 626.0), (1728.0, 597.0), (1769.0, 567.0), (1810.0, 540.0), (1857.0, 508.0)]
+    before = [(960.0 + 18 * i, 434.0 - 5 * i) for i in range(12)]
+    uv = link_track(fuse_candidates([[p] for p in before] + [[]] * 9 + [[p] for p in down + up]), 30.0)
+    np.testing.assert_allclose(uv[21:24], down)
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_30_fps_rally_finds_bounces(seed):
+    from ballistic.trajectory import analyze_track
+
+    rally = make_rally([0.5, -11.9, 2.7], [((-1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2)], fps=30.0)
+    res = analyze_track(CAM, rally.t, observe(CAM, rally, noise_px=0.7, seed=seed))
+    assert len(res.bounces) == 2
+    for b, s in zip(res.bounces, rally.shots):
+        assert np.linalg.norm(b.pos[:2] - s.bounce_pos[:2]) < 0.4

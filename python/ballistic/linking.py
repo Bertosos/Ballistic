@@ -47,15 +47,17 @@ def gravity_px(cam, far_y: float = 20.0) -> float:
     return 9.81 * float(np.linalg.norm(p[1] - p[0]))
 
 
-def _glides(t: np.ndarray, v: np.ndarray, limit: float, window_s: float = 0.28) -> bool:
-    """True, wenn die senkrechte Bildbewegung überwiegend unbeschleunigt ist (kein freier Flug)."""
+def _glides(t: np.ndarray, v: np.ndarray, limit: float, window_s: float = 0.28, max_speed: float = 100.0) -> bool:
+    """True, wenn die Spur überwiegend auf fast gleicher Bildhöhe dahingleitet, ohne zu fallen (kein freier
+    Flug). Schnell und gleichmäßig sinken kann ein Ball dagegen: ein Lob, der über die Kamera wegfliegt."""
     flat = total = 0
     for a in np.arange(t[0], t[-1] - window_s + 1e-9, window_s / 4):
         sel = (t >= a - 1e-9) & (t <= a + window_s + 1e-9)
         if sel.sum() < 8:
             continue
         total += 1
-        flat += abs(2 * np.polyfit(t[sel] - a, v[sel], 2)[0]) < limit
+        c = np.polyfit(t[sel] - t[sel].mean(), v[sel], 2)
+        flat += abs(2 * c[0]) < limit and abs(c[1]) < max_speed
     return total > 0 and flat > 0.5 * total
 
 
@@ -78,7 +80,8 @@ def link_track(
     n = len(cands)
     r = REF_FPS / fps  # Weg pro Bild relativ zu 60 fps
     vmax, vmin, mean_min = max_step_px * r, min_step_px * r, min_mean_step_px * r
-    lmin, gap = max(min_len, int(round(min_len / r))), max(2, int(round(max_gap / r)))
+    lmin, gap = max(3, int(round(min_len / r))), max(2, int(round(max_gap / r)))
+    tol_px *= max(1.0, r)  # unter 60 fps krümmt sich die Bahn von Bild zu Bild stärker
     cut = sorted(cuts)
 
     def crosses(a: int, b: int) -> bool:  # Schnitt in (a, b]?
@@ -199,7 +202,7 @@ def _best_chain(scored, P, r, crosses):
         for q in range(far, bisect.bisect_right(done_end, start + trim)):
             j = done[q]
             cut = int(np.searchsorted(tms[k], ends[j], side="right"))
-            if length - cut < max(4, length // 2) or tms[j][0] >= start:
+            if (cut and length - cut < max(4, length // 2)) or tms[j][0] >= start:
                 continue
             val = best[j] + s0 * (length - cut) / length
             if val > best[k]:

@@ -32,6 +32,15 @@ def windows(video: str, n: int, stride: int = 2) -> list[np.ndarray]:
     return out
 
 
+def simplify(model: str, out: str) -> None:
+    """Feste Eingabegröße 1x9x288x512 (Pflicht für die NPU) und Normalisierung in die Faltungen einrechnen."""
+    so = ort.SessionOptions()
+    so.add_free_dimension_override_by_name("N", 1)
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    so.optimized_model_filepath = out
+    ort.InferenceSession(model, so, providers=["CPUExecutionProvider"])
+
+
 class Reader(CalibrationDataReader):
     def __init__(self, data):
         self.it = iter(data)
@@ -54,7 +63,8 @@ def main() -> None:
     a = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         pre = os.path.join(tmp, "pre.onnx")
-        quant_pre_process(a.model, pre, skip_symbolic_shape=True)
+        simplify(a.model, pre)
+        quant_pre_process(pre, pre, skip_symbolic_shape=True)
         data = [w for v in a.calib for w in windows(v, 7)]
         quantize_static(pre, a.out, Reader(data), quant_format=QuantFormat.QDQ, per_channel=True,
                         activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8)

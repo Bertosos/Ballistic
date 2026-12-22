@@ -202,6 +202,10 @@ def main() -> None:
     write_shots(path("schlaege.csv"), res)
     print(f"{len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge -> {path('schlaege.csv')}")
 
+    if res.events:
+        from render import court_map
+
+        cv2.imwrite(path("karte.png"), court_map(res, float("inf"), scale=30.0))
     if args.render:
         from render import render
 

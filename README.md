@@ -37,7 +37,7 @@ Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 43 Tests
+python -m pytest -q                       # 47 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
@@ -75,7 +75,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 ## Fahrplan
 
 1. **Jetzt (du):** Kamera-Test laufen lassen; 3–5 Testvideos aufnehmen ([Anleitung](docs/AUFNAHME.md)).
-2. **Balldetektor:** WASB ist eingebaut. Als Nächstes seine Rechenzeit auf der NPU des S23 messen,
+2. **Balldetektor:** WASB ist eingebaut. Der KI-Test in der Kamera-Test-App misst seine Rechenzeit auf dem S23,
    dann mit eigenen Videos prüfen und ggf. nachtrainieren.
 3. **App-Grundgerüst (unabhängig von KI, sofort nützlich):** Zählung per Tipp /
    Bluetooth-Fernauslöser, Statistik-Anzeige, Ringpuffer-Aufnahme und „Highlight

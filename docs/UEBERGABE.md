@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 43 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 47 Tests grün, Vorlage für Kotlin-Port):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -38,9 +38,12 @@ Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlae
 rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
-**Android-Kamera-Test-App** (`android/`, v0.2.1, reines SDK, APK per GitHub Actions
+**Android-Kamera-Test-App** (`android/`, v0.3.0, APK per GitHub Actions
 „Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
-Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
+Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`. Neu: **KI-Test** (`ModelBench.kt`) misst WASB
+auf Prozessor, Grafikchip und NPU (ONNX Runtime 1.22.0 mit Qualcomm QNN). Die Modelle kommen als `ballistic-ki-test.zip`
+über die Dateiauswahl (`handy_paket.py` baut sie), nicht ins Repo. ONNX Runtime nicht blind aktualisieren: 1.29.0 bringt
+Telemetrie und Internet-Berechtigung mit; der CI-Build prüft das.
 
 **Auswertung echter Videos** (`python/tools/prototyp/`, siehe README dort): `pipeline.py` macht in einem Befehl
 aus Video + groben Linienpunkten eine Schlagliste und ein Kontrollvideo. Ballerkenner ist **WASB** (MIT, ONNX),
@@ -65,6 +68,19 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 Tabellen und Vergleich mit TrackNet: `python/tools/prototyp/README.md`. Nicht geprüft: Tempowerte (keine Referenz)
 und wie viele Aufsprünge fehlen.
 
+**Eigenes Hallenvideo** (SwingVision-Export, 30 fps, Kamera nur 1,30 m hoch, 9,7 s): 3 von 4 Aufsprüngen gefunden.
+
+| | Ballistic: Abflug / Ø | SwingVision | Aufsprung Ballistic | Kartenpunkt SwingVision |
+|---|---|---|---|---|
+| Aufschlag (hinten) | 97 / 84 | 100 | −3,3 / −5,2 IN | −3,8 / −4,6 |
+| Schlag vorn | 96 / 75 | 69 | −0,5 / +9,7 IN (± 72 cm) | −0,4 / +7,7 |
+| Schlag hinten | 75 / 56 (zurückgerechnet) | 60 | +4,5 / −10,3 OUT | +3,2 / −10,5 (Ring) |
+| Schlag vorn | – | 49 | nicht gefunden | +0,5 / +8,1 |
+
+Der OUT-Ball liegt im Bild klar im Doppelkorridor. Schwächen: Unser Aufschlag startet 2,7 m vor der Grundlinie, was nicht
+sein kann (Tiefe bei so tiefer Kamera zu unsicher, Tempo daher eher zu niedrig); beim letzten Ball verdecken Netzkante und
+Spieler den Aufsprung.
+
 ## Weg aufs Handy
 
 Rechnung für einen Punkt von 8 s (118 fps, 944 Bilder), Pause zwischen Punkten ~20–25 s:
@@ -84,9 +100,10 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 ## Offene Punkte / nächste Schritte
 
-1. **NPU-Messung in der Test-App**: WASB (FP16 und INT8, `quantize_wasb.py`) auf CPU/GPU/NPU des S23 stoppen.
+1. **KI-Test auf dem S23 laufen lassen** (eingebaut, noch kein Messwert) und den Bericht auswerten.
    Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.
 2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.
+   Aufschlag erkennen und den Treffpunkt hinter die Grundlinie zwingen.
 3. Markierte Wahrheit für einige Videos (Aufsprünge, Schläge), damit auch Verpasstes gezählt wird.
 4. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 5. Punkt-Segmentierung und Zählung auf echten Videos (`rally.py` + `scoring.py`); Volleys und Netzbälle fehlen.

@@ -22,6 +22,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: APK bauen
         run: ./gradlew --no-daemon assembleDebug
+      - name: APK prüfen (kein Internet, keine Telemetrie, NPU-Bibliotheken dabei)
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions "$apk" | tee rechte.txt
+          unzip -l "$apk" | grep '\.so$' | tee libs.txt
+          ! grep -q INTERNET rechte.txt
+          for lib in libonnxruntime.so libQnnHtp.so libQnnHtpPrepare.so libQnnHtpV73Skel.so libQnnHtpV73Stub.so libQnnSystem.so libQnnGpu.so; do
+            grep -q "/$lib" libs.txt || { echo "fehlt: $lib"; exit 1; }
+          done
+          mkdir entpackt && unzip -q "$apk" -d entpackt
+          ! grep -rqa "events.data.microsoft.com" entpackt
       - uses: actions/upload-artifact@v4
         with:
           name: ballistic-kamera-test-apk
