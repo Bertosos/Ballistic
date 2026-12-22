@@ -40,7 +40,7 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
             zeichneLinien(c, e, erg.kamera, erg.linse, strich)
         }
         if (spur) spur(c, e, bild)
-        for (m in erg.marken) if (m.aufsprung && jetzt >= m.t && jetzt < m.t + 1.5) aufsprung(c, e, m, breite)
+        for (m in erg.marken) if (m.aufsprung && jetzt >= m.t && jetzt < m.t + 1.5) aufsprung(c, e, m, breite, hoehe)
         if (karte) karte(c, jetzt)
         erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt && jetzt < it.t + 3 }?.let {
             tafel(c, (if (karte) RAND + KARTE_B + 1.5f else RAND) * p, RAND * p, it, Color.WHITE)
@@ -62,7 +62,7 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
         }
     }
 
-    private fun aufsprung(c: Canvas, e: Einpassung, m: Marke, bildbreite: Int) {
+    private fun aufsprung(c: Canvas, e: Einpassung, m: Marke, bildbreite: Int, bildhoehe: Int) {
         val q = erg.kamera.projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
         val x = e.x(q[0]); val y = e.y(q[1])
         strich.color = farbeFuer(m.urteil)
@@ -72,7 +72,8 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
         c.drawOval(x - rx, y - rx * 0.4f, x + rx, y + rx * 0.4f, strich)
         val b = tafelbreite(m); val h = tafelhoehe(m)
         val links = (x - b / 2).coerceIn(p, maxOf(p, bildbreite - b - p))
-        tafel(c, links, if (y > h + 5 * p) y - h - 3 * p else y + 3 * p, m, farbeFuer(m.urteil))
+        // Darunter, denn nach dem Aufsprung steigt der Ball und wäre sonst verdeckt
+        tafel(c, links, if (y + h + 4 * p < bildhoehe) y + 3 * p else y - h - 3 * p, m, farbeFuer(m.urteil))
     }
 
     private fun tafelbreite(m: Marke) = maxOf(gross.measureText(m.titel), klein.measureText(m.zusatz)) + 2.8f * p

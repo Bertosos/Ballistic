@@ -16,12 +16,12 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Platz
@@ -241,6 +241,21 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
+    /** Eintrag oder Knopf im offenen Dialog antippen. */
+    private fun klicke(text: String) {
+        val n = warte("Eintrag $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
+        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
+        waitForIdleSync()
+    }
+
+    /** Ist oben links die dunkle Tafel der Karte zu sehen? Der Platz im Testvideo ist dort heller. */
+    private fun karteZuSehen(v: View): Boolean {
+        val ort = IntArray(2)
+        runOnMainSync { v.getLocationOnScreen(ort) }
+        val f = uiAutomation.takeScreenshot().getPixel(ort[0] + v.height * 3 / 100, ort[1] + v.height * 6 / 100)
+        return Color.red(f) + Color.green(f) + Color.blue(f) < 3 * 60
+    }
+
     private fun player() {
         val e = ergebnis ?: error("keine Auswertung")
         val a = oeffne(VideoActivity::class.java, video)
@@ -271,15 +286,16 @@ class Geraetetest : Instrumentation() {
             repeat(22) { tippe(a, "+1") }
             bei(i + 22)
             foto("player")
+            check(karteZuSehen(sicht)) { "Karte fehlt" }
             tippe(a, "Anzeige")
             val auswahl = warte("Auswahl der Einblendungen") { if (!a.hasWindowFocus()) true else null }
             check(auswahl)
             Thread.sleep(500)
             foto("anzeige")
-            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            for (k in listOf("Ballspur", "Platzkarte", "Platzlinien", "OK")) klicke(k)
             warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
-            runOnMainSync { sicht.anzeige.spur = false; sicht.anzeige.karte = false; sicht.anzeige.linien = true; sicht.invalidate() }
-            Thread.sleep(300)
+            check(sicht.anzeige.run { !spur && !karte && linien }) { "Häkchen wirken nicht" }
+            warte("Karte verschwindet") { if (!karteZuSehen(sicht)) true else null }
             foto("nur_linien")
             val t = System.nanoTime()
             tippe(a, "▶")
