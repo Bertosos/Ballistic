@@ -16,7 +16,7 @@ Ballwechsel auf Zuruf/Knopfdruck als Highlight.
 |---|---|---|
 | Bildrate | **1080p, 120 fps, Constrained High-Speed, Belichtungskorrektur −2 EV** | Normale Streams für Dritt-Apps max. 30 fps (60 fps wird nicht angeboten) |
 | Belichtung | Automatik mit −2 EV → draußen **1/1108 s, ISO 50** gemessen | Manuelle Belichtung im High-Speed-Modus nicht möglich |
-| Analyse | **Aufnehmen, zwischen den Punkten auswerten** (keine Live-Analyse) | High-Speed-Session erlaubt keinen ImageReader |
+| Analyse | **Aufnehmen, nach dem Match auswerten** (keine Live-Analyse) | High-Speed-Session erlaubt keinen ImageReader |
 | 240 fps | verworfen | ~25 % Bildlücken auch bei Tageslicht |
 | Rückfallebene | 30 fps live mit manuell 1/1000 s (stabil) | |
 | Kamera-Aufstellung | **≥ 3 m hoch**, mittig, ~6–8 m hinter Grundlinie | Bei ≤ 2 m ist die hintere Hälfte nur ~15 px hoch (Fremdvideo-Test) |
@@ -77,11 +77,15 @@ und wie viele Aufsprünge fehlen.
 | Schlag hinten | 75 / 56 (zurückgerechnet) | 60 | +4,5 / −10,3 OUT | +3,2 / −10,5 (Ring) |
 | Schlag vorn | – | 49 | nicht gefunden | +0,5 / +8,1 |
 
-Der OUT-Ball liegt im Bild klar im Doppelkorridor. Schwächen: Unser Aufschlag startet 2,7 m vor der Grundlinie, was nicht
-sein kann (Tiefe bei so tiefer Kamera zu unsicher, Tempo daher eher zu niedrig); beim letzten Ball verdecken Netzkante und
+Der OUT-Ball liegt im Bild klar im Doppelkorridor. SwingVision zeigt laut eigener Hilfe den Durchschnitt (gerade Strecke
+durch Flugzeit). Schwächen: Unser Aufschlag startet 2,7 m vor der Grundlinie, was nicht sein kann; mit Treffpunkt an der
+Grundlinie ergeben sich 94–100 km/h Durchschnitt statt 84, passend zu SwingVision; beim letzten Ball verdecken Netzkante und
 Spieler den Aufsprung.
 
 ## Weg aufs Handy
+
+**Neue Grundentscheidung: Auswertung nach dem Match**, Phasen und Rechenbudget in [PLAN.md](PLAN.md). Die folgende Rechnung
+zwischen den Punkten gilt nur noch für ein späteres Live-Extra.
 
 Rechnung für einen Punkt von 8 s (118 fps, 944 Bilder), Pause zwischen Punkten ~20–25 s:
 
@@ -99,6 +103,8 @@ Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540)
 kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 ## Offene Punkte / nächste Schritte
+
+Reihenfolge und Ziele: [PLAN.md](PLAN.md). Als Nächstes Phase 0: Ton in die 120-fps-Aufnahme, Dauertest über 75 min.
 
 1. **KI-Test auf dem S23 laufen lassen** (eingebaut, noch kein Messwert) und den Bericht auswerten.
    Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.

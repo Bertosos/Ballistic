@@ -27,6 +27,7 @@ das Format, das die spätere App auswertet. Die Videos landen in der Galerie
 unter *Movies/Ballistic*.
 
 - Wirkt das Bild zu dunkel (Wolken, Abend): „−1 EV“ verwenden.
+- Die App nimmt bis v0.3.0 **keinen Ton** auf. Er soll noch dazukommen, weil er bei der Trefferzeit hilft.
 - Bildstabilisierung und Zoom sind in diesem Modus automatisch aus bzw. 1x.
 - Speicherbedarf: ~8 MB pro Sekunde (≈ 480 MB pro Minute).
 

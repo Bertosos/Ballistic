@@ -6,10 +6,11 @@ ATP-ähnliche Statistik führt und den letzten Ballwechsel auf Knopfdruck als
 Highlight speichert.
 
 **Stand (22.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
-ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und zwischen den Punkten auswerten**.
+ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und nach dem Match auswerten**.
 Die Auswertung echter (Fremd-)Videos läuft in einem Befehl: Platz-Kalibrierung, Ballerkennung mit
 WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP (`python/tools/prototyp/`).
 
+→ **Entwicklungsplan:** [docs/PLAN.md](docs/PLAN.md)
 → **Übergabe für einen neuen Chat:** [docs/UEBERGABE.md](docs/UEBERGABE.md)
 → Prüfung des ursprünglichen Plans mit Zahlen: [docs/MACHBARKEIT.md](docs/MACHBARKEIT.md)
 → Anleitung für Testaufnahmen: [docs/AUFNAHME.md](docs/AUFNAHME.md)
@@ -74,12 +75,13 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 
 ## Fahrplan
 
-1. **Jetzt (du):** Kamera-Test laufen lassen; 3–5 Testvideos aufnehmen ([Anleitung](docs/AUFNAHME.md)).
-2. **Balldetektor:** WASB ist eingebaut. Der KI-Test in der Kamera-Test-App misst seine Rechenzeit auf dem S23,
-   dann mit eigenen Videos prüfen und ggf. nachtrainieren.
-3. **App-Grundgerüst (unabhängig von KI, sofort nützlich):** Zählung per Tipp /
-   Bluetooth-Fernauslöser, Statistik-Anzeige, Ringpuffer-Aufnahme und „Highlight
-   speichern“. Die Zähl- und Statistiklogik wird dafür aus Python portiert.
-4. **Analyse in der App:** Balldetektor auf dem Handy, Auswertung zwischen den
-   Punkten, Vorschläge in der Zählung bestätigen/korrigieren.
-5. **Später:** Spieler-Pose (Vorhand/Rückhand), Volleys/Netzbälle, Heatmaps, NPU-Optimierung.
+Auswertung nach dem Match statt live. Phasen, Ziele und Begründung: **[docs/PLAN.md](docs/PLAN.md)**.
+
+0. Messen: KI-Test, Aufnahme mit Ton, Dauertest über ein ganzes Match
+1. Aufnahme-App mit Matchabfrage und Ausrichthilfe
+2. Player mit Zeitlupe und Einzelbild, Punkte von Hand
+3. Automatischer Schnitt auf die Ballwechsel
+4. Schläge, Tempo und In/Out auf dem Handy
+5. Spielstand und Spieler
+6. Statistik, Karten (Aufschlag-Platzierung), Filter
+7. Vorhand/Rückhand, Highlights, Doppel
