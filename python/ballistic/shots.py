@@ -1,7 +1,7 @@
 """Ballspur -> geprüfte Schläge und Aufsprünge mit In/Out (ein Video, beliebig viele Ballwechsel).
 
-`analyze_track` liefert rohe Ereignisse; hier werden unplausible verworfen (mit Begründung im
-Protokoll) und Schläge, die selbst nicht zu sehen waren, aus der Anflugbahn zurückgerechnet.
+Aufsprünge kommen aus `analyze_track` (unplausible werden mit Begründung im Protokoll verworfen), Schläge aus
+der Flugrichtung (`arcs.find_hits`). Das Tempo folgt aus Treffpunkt, Aufsprung und Flugzeit.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import numpy as np
 from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, find_hits
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
-from .physics import propagate, solve_shot
-from .trajectory import EventKind, ShotMetrics, analyze_track, clean_track, fit_anchored, net_height_at
+from .physics import solve_shot
+from .trajectory import EventKind, Flight, ShotMetrics, analyze_track, clean_track, fit_anchored, shot_metrics
 
 HIT_HEIGHT = (0.2, 3.6)  # m
 MAX_HIT_KMH = 260.0
@@ -91,27 +91,6 @@ def _hit_point(p: np.ndarray, side: int, serve: bool, depth: Optional[float]) ->
     return q
 
 
-def _flight_metrics(state, th: float, te: float, spin: float, hit: np.ndarray) -> ShotMetrics:
-    """Kennzahlen vom Schlag bis te. `state(t)` liefert Ort und Tempo, `hit` ist der Treffpunkt."""
-    ts = np.linspace(th, te, 120)
-    P, V = state(ts)
-    speed = np.linalg.norm(V, axis=1) * 3.6
-    chord = float(np.linalg.norm(P[-1] - P[0]))
-    # Umweg des Bogens gegenüber der geraden Strecke; Strecke selbst aus dem begrenzten Treffpunkt
-    detour = float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()) / max(chord, 1e-6)
-    mean = float(np.linalg.norm(P[-1] - hit)) * min(detour, 1.3) / max(te - th, 1e-6) * 3.6
-    own = max(float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()) / max(te - th, 1e-6) * 3.6, 1e-6)
-    k = mean / own  # Abflug und Aufsprung im selben Verhältnis anpassen
-    clearance = None
-    cross = np.nonzero(P[:-1, 1] * P[1:, 1] < 0)[0]
-    if len(cross):
-        i = int(cross[0])
-        c = P[i] + P[i, 1] / (P[i, 1] - P[i + 1, 1]) * (P[i + 1] - P[i])
-        clearance = float(c[2] - net_height_at(c[0]))
-    return ShotMetrics(float(speed[0]) * k, float(speed[-1]), mean, float(te - th), float(np.linalg.norm(P[-1, :2] - hit[:2])), float(hit[2]),
-                       float(abs(hit[1]) - HALF_LENGTH), float(P[:, 2].max()), clearance, spin)
-
-
 def _landing(arcs: list[Arc], t_next: float) -> Optional[tuple[float, np.ndarray]]:
     """Aufsprung nicht zu sehen: Bahn bis zum Boden verlängern. Ein Flug kann in mehrere Stücke zerfallen,
     das erste, das vor dem nächsten Stück unten ankommt, zählt."""
@@ -141,14 +120,12 @@ def _on_court(p: np.ndarray, side: int) -> bool:
     return abs(float(p[0])) < 9 and -1 < side * float(p[1]) < HALF_LENGTH + 4
 
 
-def _ballistic(hit: np.ndarray, target: np.ndarray, T: float, spin: float) -> Optional[ShotMetrics]:
+def _ballistic(t_hit: float, hit: np.ndarray, t_end: float, target: np.ndarray, spin: float) -> Optional[ShotMetrics]:
     """Kennzahlen aus Treffpunkt, Aufsprung und Flugzeit allein."""
-    e = solve_shot(hit, target[:2], T, spin, end_z=float(target[2]))
+    e = solve_shot(hit, target[:2], t_end - t_hit, spin, end_z=float(target[2]))
     if not e.launch_speed_kmh <= MAX_HIT_KMH:  # auch NaN
         return None
-    ts = np.linspace(0, T, 120)
-    P, V = propagate(hit, e.v0, ts, spin)
-    return _flight_metrics(lambda _: (P, V), 0.0, T, spin, hit)
+    return shot_metrics(Flight(t_hit, hit, e.v0, spin, t_hit, t_end, 0.0), t_hit, t_end)
 
 
 def analyze_segments(
@@ -231,7 +208,7 @@ def analyze_segments(
                 p = _hit_point(start[0], h.side, True, None)
                 if np.linalg.norm(goal[1] - p) / T * 3.6 >= SERVE_MIN_KMH and (depth is None or depth > HALF_LENGTH - 2):
                     hit, ev.serve = p, True
-            m = _ballistic(hit, goal[1], T, spin)
+            m = _ballistic(h.t, hit, goal[0], goal[1], spin)
             if m is not None and m.mean_kmh >= MIN_SHOT_KMH:
                 ev.metrics, ev.pos, ev.speed_kmh = m, hit, m.launch_kmh
         out.events.append(ev)

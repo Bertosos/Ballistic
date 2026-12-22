@@ -39,7 +39,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(3, alle.size)
+        assertEquals(4, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -48,15 +48,15 @@ class KernTest {
                 assertEquals("$name Bild $i", p[1], spur.v[i], 2e-4)
             }
             val a = Schlagauswertung(s.kamera)
-            for (g in Verknuepfung.abschnitte(spur, s.fps)) a.abschnitt(spur, s.fps, g.first, g.last + 1)
-            assertEquals("$name: ${a.protokoll}", s.ereignisse.size, a.ereignisse.size)
-            for ((e, k) in s.ereignisse.zip(a.ereignisse)) {
+            val ereignisse = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps))
+            assertEquals("$name: ${a.protokoll}", s.ereignisse.size, ereignisse.size)
+            for ((e, k) in s.ereignisse.zip(ereignisse)) {
                 val wo = "$name ${beschreibe(k)}"
                 assertEquals(wo, e[0] == "bounce", k.aufsprung)
                 assertEquals(wo, zahl(e[1]), k.t, 0.003)
                 for (q in 0..2) assertEquals(wo, zahl(e[2 + q]), k.ort[q], 0.03)
                 assertEquals(wo, zahl(e[5]), k.kmh, 0.7)
-                k.werte?.let { assertEquals(wo, zahl(e[6]), it.mittelKmh, 0.7) }
+                assertEquals(wo, zahl(e[6]), k.werte?.mittelKmh ?: Double.NaN, 0.7)
                 k.urteil?.let { assertEquals(wo, zahl(e[7]), it.abstandM, 0.03) }
             }
         }

@@ -86,8 +86,8 @@ class Auswerter(
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kal.kamera, doppel, ::spielerY)
-        for (s in Verknuepfung.abschnitte(gerade, fps, schnitte)) a.abschnitt(gerade, fps, s.first, s.last + 1)
-        return Ergebnis(roh, a.ereignisse, a.protokoll, schnitte)
+        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte)
+        return Ergebnis(roh, ereignisse, a.protokoll, schnitte)
     }
 
     private fun leere() {
@@ -194,15 +194,15 @@ class Auswerter(
         }
     }
 
+    /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
     private fun spielerY(t: Double, seite: Seite): Double? {
-        var best: Double? = null
-        for (k in spieler.getOrNull(rundeGanz(t * fps)).orEmpty()) {
+        val y = ArrayList<Double>()
+        for (i in max(0, rundeGanz((t - 0.2) * fps))..minOf(spieler.size - 1, rundeGanz((t + 0.2) * fps))) for (k in spieler[i]) {
             val p = kal.linse.entzerre(k.x + k.b / 2, k.y + k.h)
-            val (x, y) = kal.kamera.aufHoehe(p[0], p[1], 0.0)
-            val b = best
-            if ((y > 0) == (seite == Seite.HINTEN) && Math.abs(x) < 9 && Math.abs(y) in 8.0..20.0 && (b == null || Math.abs(y) > Math.abs(b))) best = y
+            val o = kal.kamera.aufHoehe(p[0], p[1], 0.0)
+            if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]
         }
-        return best
+        return if (y.isEmpty()) null else median(y.toDoubleArray())
     }
 
     companion object {

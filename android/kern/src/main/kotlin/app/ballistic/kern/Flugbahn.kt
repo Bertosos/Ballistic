@@ -87,6 +87,7 @@ fun schlagwerte(f: Flugbahn, tTreff: Double, tAufsprung: Double): Schlagwerte {
 
 class Rohereignis(
     val aufsprung: Boolean, val t: Double, val ort: DoubleArray, val kmh: Double, val werte: Schlagwerte? = null,
+    val zwischen: Boolean = false, // Schlag zwischen zwei Aufsprüngen: Schnittpunkt zweier 3D-Bahnen, sehr genau
 )
 
 class AufsprungTest(
@@ -97,7 +98,7 @@ class AufsprungTest(
 
 /** Bildspur -> Aufsprünge und Schläge über den "Aufsprung-Anker" (Port von trajectory.py, dort ausführlich erklärt). */
 class Flugsuche(private val kam: Kamera) {
-    class Ergebnis(val ereignisse: List<Rohereignis>, val tests: List<AufsprungTest>)
+    class Ergebnis(val ereignisse: List<Rohereignis>, val tests: List<AufsprungTest>, val bereinigt: Reihe)
 
     // ------------------------------------------------------------ Bereinigung und Knicke
     fun bereinige(r: Reihe, ausreisserPx: Double = 40.0, win: Int = 3): Reihe {
@@ -365,7 +366,7 @@ class Flugsuche(private val kam: Kamera) {
     // ------------------------------------------------------------ Ereignisse
     private fun treffer(f: Flugbahn, t: Double, tb: Double, ort: DoubleArray? = null): Rohereignis {
         val z = f.zustand(t)
-        return Rohereignis(false, t, ort ?: z.copyOf(3), betrag(z.copyOfRange(3, 6)) * 3.6, schlagwerte(f, t, tb))
+        return Rohereignis(false, t, ort ?: z.copyOf(3), betrag(z.copyOfRange(3, 6)) * 3.6, schlagwerte(f, t, tb), ort != null)
     }
 
     private fun ersterIndex(t: DoubleArray, x: Double): Int = t.indexOfFirst { it >= x }.let { if (it < 0) t.size else it }
@@ -427,7 +428,7 @@ class Flugsuche(private val kam: Kamera) {
             val i = ts.indices.minBy { q -> (0..2).sumOf { val d = za[6 * q + it] - zb[6 * q + it]; d * d } }
             aus += treffer(fb, ts[i], b.t, DoubleArray(3) { (za[6 * i + it] + zb[6 * i + it]) / 2 })
         }
-        return Ergebnis(aus.sortedBy { it.t }, tests)
+        return Ergebnis(aus.sortedBy { it.t }, tests, r)
     }
 
     private companion object {

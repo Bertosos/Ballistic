@@ -211,7 +211,7 @@ def main() -> None:
     flat, ok = uv.copy(), ~np.isnan(uv[:, 0])
     flat[ok] = lens.undistort(uv[ok])
     t1 = time.time()
-    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps))
+    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps), cuts=cuts)
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
     text = "\n".join(res.log)
     print(text)

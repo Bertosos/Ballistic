@@ -22,7 +22,7 @@ from ballistic.linking import fuse_candidates, gravity_px, link_track, split_seg
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.synthetic import make_rally, observe  # noqa: E402
 
-SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1)]
+SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
 CAMS = {"hoch": Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70),
         "tief": Camera.look_at([0.3, -HALF_LENGTH - 6.3, 1.6], [0, 1.0, 0], hfov_deg=74)}
 
@@ -31,9 +31,14 @@ def f(x) -> str:
     return "-" if np.isnan(x) else f"{x:.4f}"
 
 
-def scene(name: str, fps: float, seed: int) -> list[str]:
+def scene(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]:
+    """hide: so lange [s] vor und nach jedem Aufsprung hinten ist der Ball verdeckt."""
     cam = CAMS[name]
-    uv = observe(cam, make_rally([0.5, -11.9, 2.7], SHOTS, fps=fps), noise_px=0.6, seed=seed)
+    rally = make_rally([0.5, -11.9, 2.7], SHOTS, fps=fps)
+    uv = observe(cam, rally, noise_px=0.6, seed=seed)
+    for s in rally.shots:
+        if s.bounce_pos[1] > 0:
+            uv[np.abs(rally.t - s.bounce_time) < hide] = np.nan
     rng = np.random.default_rng(seed)
     net, classic = [], []
     for p in np.round(uv, 4):
@@ -56,7 +61,7 @@ def scene(name: str, fps: float, seed: int) -> list[str]:
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    lines = [x for s in (("hoch", 60.0, 1), ("hoch", 120.0, 2), ("tief", 30.0, 3)) for x in scene(*s)]
+    lines = [x for s in (("hoch", 60.0, 1), ("hoch", 120.0, 2), ("tief", 30.0, 3), ("tief", 30.0, 4, 0.12)) for x in scene(*s)]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print(len(lines), "Zeilen,", sum(x.startswith("ereignis") for x in lines), "Ereignisse")
