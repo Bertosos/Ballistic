@@ -5,7 +5,8 @@ In/Out, Platzierung und Schlagart misst, automatisch mitzählt (inkl. 1./2. Aufs
 ATP-ähnliche Statistik führt und den letzten Ballwechsel auf Knopfdruck als
 Highlight speichert.
 
-**Stand (19.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
+**Stand (22.12.2026):** Es gibt eine erste App, die von Hand (Tipp oder Fernauslöser) zählt und
+die Statistik führt. Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
 ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und zwischen den Punkten auswerten**.
 Erste Tests mit echten (Fremd-)Videos laufen: automatische Platz-Kalibrierung, Ballerkennung
 mit TrackNet + klassischer Erkennung, Aufsprünge mit In/Out (`python/tools/prototyp/`).
@@ -25,7 +26,9 @@ mit TrackNet + klassischer Erkennung, Aufsprünge mit In/Out (`python/tools/prot
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
-| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/` | ✅ am S23 gemessen |
+| App „Ballistic“: Zählung per Tipp/Fernauslöser, Ansage, Statistik, Verlauf | `android/ballistic/` | 🔧 gebaut, am S23 noch nicht ausprobiert |
+| Zählung + Statistik in Kotlin, gegen Python geprüft | `android/core/` | ✅ getestet |
+| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/app/` | ✅ am S23 gemessen |
 | Ballerkennung auf echten Videos (TrackNet als ONNX, Fusion, Entzerrung) | `python/tools/prototyp/` | 🔧 Prototyp |
 
 Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
@@ -36,7 +39,7 @@ Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 32 Tests
+python -m pytest -q                       # 33 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
@@ -59,9 +62,22 @@ py -3.12 -m venv .venv
 TrackNet (`python/tools/prototyp/tracknet_infer.py`) nimmt die Grafikkarte dann automatisch –
 Details und Messwerte im [Prototyp-README](python/tools/prototyp/README.md).
 
+## Die App aufs S23
+
+1. Auf GitHub unter **Actions → „Android-Apps“** den letzten Lauf öffnen und unten das
+   Artefakt `ballistic-apk` herunterladen (ZIP mit `ballistic-debug.apk`).
+2. APK aufs Handy kopieren und installieren. Kamera-Test-App und Ballistic sind zwei
+   getrennte Apps und stören sich nicht.
+3. **Neues Match** anlegen, auf den Spieler tippen, der den Punkt gewinnt. Wer mag, gibt danach
+   an, wie der Punkt endete – nur dann füllen sich Asse, Winner und Fehler in der Statistik.
+
+Vom Platz aus zählen (beim Anlegen oder über das Lautsprecher-Symbol einschalten): Bluetooth-Auslöser
+oder Lautstärketaste, 1× = Punkt Spieler 1, 2× = Punkt Spieler 2, 3× = Aufschlagfehler, lang = zurück.
+Die Ansage liest den Stand vor.
+
 ## Kamera-Test-App aufs S23
 
-1. Auf GitHub unter **Actions → „Android Kamera-Test-App“** den letzten Lauf öffnen,
+1. Auf GitHub unter **Actions → „Android-Apps“** den letzten Lauf öffnen,
    unten das Artefakt `ballistic-kamera-test-apk` herunterladen (ZIP mit `app-debug.apk`).
 2. APK aufs Handy kopieren und installieren („Installation aus unbekannten Quellen“
    für den Dateimanager einmalig erlauben).
@@ -86,9 +102,8 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 1. **Jetzt (du):** Kamera-Test laufen lassen; 3–5 Testvideos aufnehmen ([Anleitung](docs/AUFNAHME.md)).
 2. **Balldetektor:** TrackNetV3 auf deinen Videos ausprobieren, Fehlerbilder sammeln,
    ggf. mit eigenen markierten Frames nachtrainieren. Ausgabe = `ball.csv` → `analyze.py`.
-3. **App-Grundgerüst (unabhängig von KI, sofort nützlich):** Zählung per Tipp /
-   Bluetooth-Fernauslöser, Statistik-Anzeige, Ringpuffer-Aufnahme und „Highlight
-   speichern“. Die Zähl- und Statistiklogik wird dafür aus Python portiert.
+3. **App-Grundgerüst:** Zählung per Tipp / Bluetooth-Fernauslöser und Statistik sind da
+   (`android/ballistic/`). Als Nächstes: Ringpuffer-Aufnahme und „Highlight speichern“.
 4. **Analyse in der App:** Balldetektor auf dem Handy, Auswertung zwischen den
    Punkten, Vorschläge in der Zählung bestätigen/korrigieren.
 5. **Später:** Spieler-Pose (Vorhand/Rückhand), Volleys/Netzbälle, Heatmaps, NPU-Optimierung.

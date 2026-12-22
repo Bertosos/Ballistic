@@ -1,7 +1,7 @@
-# Übergabe – Stand 19.12.2026
+# Übergabe – Stand 22.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
-Arbeitsbranch: `claude/clever-bell-tx5c81`. Kommunikation mit dem Nutzer auf Deutsch.
+Arbeitsbranch: `claude/relaxed-hypatia-7ulnse` (enthält alles aus `claude/clever-bell-tx5c81`). Kommunikation mit dem Nutzer auf Deutsch.
 
 ## Ziel
 
@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 32 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 33 Tests grün, Vorlage für Kotlin-Port):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -36,8 +36,29 @@ Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Prototyp-Pipeline schreibt zu
 rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`).
 
-**Android-Kamera-Test-App** (`android/`, v0.2.1, reines SDK, APK per GitHub Actions
-„Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
+**Die App „Ballistic“** (`android/ballistic/`, v0.1.0, Jetpack Compose, `applicationId` `app.ballistic`) – zählt
+von Hand, noch ohne Kamera. APK per GitHub Actions („Android-Apps“, Artefakt `ballistic-apk`):
+- Start (laufende/gespielte Matches), neues Match (Namen, 5 Formate, No-Ad, Aufschläger und Seite), Anzeigetafel
+  mit zwei großen Punktflächen, Platz in Kameraperspektive (wer steht wo, Zielfeld), Break-/Satz-/Matchball,
+  Seitenwechsel, Statistik (Zahlen je Satz, Punktevorsprung, Verlauf je Spiel), Teilen als Text, hell/dunkel,
+  Hoch-/Querformat.
+- Art des Punkts (Ass, Winner, leichter/erzwungener Fehler …) wird **nach** dem Punkt freiwillig nachgetragen.
+- Zählen vom Platz: Bluetooth-Auslöser/Lautstärketaste (1× Spieler 1, 2× Spieler 2, 3× Aufschlagfehler, lang =
+  zurück) und Ansage des Stands per Sprachausgabe; beides ab Werk aus.
+- Gespeichert werden je Match nur Konfiguration + Eingaben (`files/matches/<id>.json`), der Rest wird nachgespielt –
+  Rückgängig geht deshalb auch nach einem Neustart.
+- **Noch nicht am echten S23 ausprobiert**: Fernauslöser (welche Taste sendet er?), Sprachausgabe, Lesbarkeit in
+  der Sonne. Bisher nur Tests auf dem PC (Robolectric).
+
+**Kotlin-Kern** (`android/core/`, reine JVM, keine Android-Abhängigkeit): Port von `scoring.py`, `stats.py` und der
+Platzgeometrie aus `court.py` (ohne Homographie). `Match` ist unveränderlich, `undo()` liefert den Vorgänger.
+Dazu Ansagetexte (`Announcer`), Klick-Deutung (`ClickDecoder`), Dateiformat (`SavedMatch`).
+**Parität mit Python:** `python/tools/export_golden_matches.py` erzeugt 20 Zufalls-Matches (4011 Eingaben),
+`GoldenMatchTest` vergleicht jeden Zwischenstand und die Statistik. Wer `scoring.py`/`stats.py` ändert, muss die
+Datei neu erzeugen und Kotlin nachziehen – sonst schlagen die Tests fehl.
+
+**Android-Kamera-Test-App** (`android/app/`, v0.2.1, reines SDK, APK per GitHub Actions
+„Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
 Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
 
 **Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
@@ -112,8 +133,10 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
    markiert) bzw. am neuen Video `medenspiel_lang2` messen – diese erst nach den Änderungen markieren.
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
-4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
-   „Highlight speichern“; Zähl-/Statistiklogik aus Python nach Kotlin portieren.
+4. App-Grundgerüst: Zählung, Bluetooth-Auslöser, Ansage und Statistik sind **fertig** (siehe oben), müssen aber
+   am S23 ausprobiert werden. Es fehlt der **Ringpuffer + „Highlight speichern“**: 120-fps-Aufnahme aus der
+   Kamera-Test-App (`FpsTest.record`) übernehmen, laufend in kurze Stücke schreiben, auf Knopfdruck die letzten
+   behalten. Punktgenaue Zeitstempel liegen schon in jeder Eingabe (`MatchAction.atMs`). Nur am Gerät prüfbar.
 5. **Ballerkenner: WASB statt TrackNet** (Vergleich 19.12.2026, siehe `python/tools/prototyp/README.md`):
    findet auf allen drei Fremdvideos mehr Bälle (v. a. hintere Hälfte), keine Kappen-/Schläger-Verwechslung,
    6× schneller, 6 MB, MIT-Lizenz. Schwäche: große, nahe Bälle → klassische Erkennung ergänzen.
@@ -132,8 +155,14 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   `D:\Eigene Dateien\Ballistic-Daten\modelle\`.
 - Remote Control ist an: Der Nutzer steuert die lokale Session auch vom Handy oder von claude.ai/code.
 
-**Frühere Cloud-Umgebung** (falls wieder dort gearbeitet wird):
-- Kein Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
+**Cloud-Umgebung** (claude.ai/code):
+- `dl.google.com` ist in der Umgebung „Standard“ seit 22.12.2026 freigegeben → die Apps lassen sich dort bauen und
+  testen. Das SDK muss je Sitzung geladen werden (Command-line Tools von
+  `https://dl.google.com/android/repository/`, dann `sdkmanager "platforms;android-35" "build-tools;34.0.0"`),
+  `ANDROID_HOME` setzen, dann in `android/`: `gradle :core:test :ballistic:testDebugUnitTest assembleDebug`.
+  Bilder aller Bildschirme liegen danach in `android/ballistic/build/outputs/roborazzi/`.
+- Maven Central (`repo1.maven.org`) antwortet dort oft mit 429; Googles Spiegel
+  `https://maven-central.storage-download.googleapis.com/maven2/` funktioniert (per Init-Skript, nicht im Repo).
 - YouTube, Google Drive und Hugging Face nicht erreichbar; GitHub-Release-Downloads gehen.
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
 - TrackNet nur auf der CPU: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.

@@ -12,5 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "BallisticProbe"
-include(":app")
+rootProject.name = "Ballistic"
+include(":core") // Zählung, Statistik (reines Kotlin)
+include(":ballistic") // die App
+include(":app") // Kamera-Test-App
