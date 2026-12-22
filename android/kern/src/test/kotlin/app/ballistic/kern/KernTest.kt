@@ -105,6 +105,21 @@ class KernTest {
         for (i in 3 until v.size) assertEquals("Bild $i", v[i], s.v[i], 1e-6)
     }
 
+    @Test
+    fun `Einzelner falscher Punkt faellt weg, Knicke bleiben`() {
+        val t = DoubleArray(16) { it / 30.0 }
+        val suche = Flugsuche(kamera)
+        // Aufschlag fliegt vor dem Kopf vorbei, in Bild 6 liegt der Treffer daneben
+        val auf = suche.bereinige(Reihe(t, DoubleArray(16) { 594 + 1.2 * it + 0.12 * it * it - if (it == 6) 3.0 else 0.0 },
+            DoubleArray(16) { 245 + 1.5 * it + 0.42 * it * it + if (it == 6) 3.8 else 0.0 }))
+        assertEquals(listOf(6), (0 until 16).filter { auf.u[it].isNaN() })
+        for (z in 0..10) { // Aufsprung zwischen zwei Bildern
+            val x0 = 7.5 + z / 10.0
+            val r = suche.bereinige(Reihe(t, DoubleArray(16) { 600 + 5.0 * it }, DoubleArray(16) { 360 + (if (it < x0) 12.0 else -8.0) * (it - x0) }))
+            assertTrue("Aufsprung bei $x0", r.u.none { it.isNaN() })
+        }
+    }
+
     // ------------------------------------------------ Kalibrierung an einem gezeichneten Platz
     private val szene = Szene(W, H)
     private val kamera = szene.kamera

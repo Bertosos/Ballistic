@@ -57,3 +57,16 @@ def test_ball_toss_is_not_a_shot():
     t = np.arange(0, 1.2, 1 / 30)
     pos = np.c_[np.full_like(t, 0.4), np.full_like(t, -12.0), 1.0 + 5.5 * t - 4.905 * t * t]
     assert find_hits(LOW, t, LOW.project(pos)) == []
+
+
+def test_single_misplaced_point_is_dropped_but_kinks_stay():
+    t = np.arange(16) / 30
+    k = np.arange(16.0)
+    serve = np.c_[594 + 1.2 * k + 0.12 * k**2, 245 + 1.5 * k + 0.42 * k**2]  # Aufschlag fliegt vor dem Kopf vorbei
+    seen = serve + np.random.default_rng(1).normal(0, 0.2, serve.shape)
+    seen[6] += (-3.0, 3.8)
+    lost = np.isnan(clean_track(t, seen)[:, 0])
+    assert lost[6] and lost.sum() == 1
+    for x0 in np.linspace(7.5, 8.5, 11):  # Aufsprung zwischen zwei Bildern: kein Punkt darf fehlen
+        bounce = np.c_[600 + 5 * k, 360 + np.where(k < x0, 12.0, -8.0) * (k - x0)]
+        assert not np.isnan(clean_track(t, bounce + np.random.default_rng(2).normal(0, 0.2, bounce.shape))).any()

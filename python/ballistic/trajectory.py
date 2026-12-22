@@ -103,7 +103,33 @@ def clean_track(t: np.ndarray, uv: np.ndarray, outlier_px: float = 40.0, win: in
         if not bad:
             break
         uv[bad] = np.nan
+    uv[_glitches(t, uv, win)] = np.nan
     return uv
+
+
+def _glitches(t: np.ndarray, uv: np.ndarray, win: int, min_px: float = 3.0, factor: float = 10.0) -> list[int]:
+    """Einzelne Punkte, die ein paar Pixel neben einer sonst glatten Bahn liegen, z. B. wenn der Ball vor dem Kopf eines
+    Spielers vorbeifliegt. Schon ein solcher Punkt kann eine ganze Flugbahn zerreißen.
+
+    factor: An einem echten Knick (Aufsprung, Schlag) streuen auch die Nachbarn um die Parabel. Dort weicht der Punkt
+    höchstens 8,5-mal so weit ab wie sie, darüber ist es ein Fehler."""
+    ok, out = ~np.isnan(uv[:, 0]), []
+    for i in np.nonzero(ok)[0]:
+        j = np.array([k for k in range(max(0, i - win), min(len(t), i + win + 1)) if k != i and ok[k]], int)
+        k = int((j < i).sum())
+        if len(j) < 5 or k < 2 or len(j) - k < 2:
+            continue
+        x = (t[j] - t[i]) / (t[j[-1]] - t[j[0]])
+        A = np.c_[np.ones(len(j)), x, x**2]
+        c, *_ = np.linalg.lstsq(A, uv[j], rcond=None)
+        rms = np.sqrt(np.sum((A @ c - uv[j]) ** 2) / (2 * (len(j) - 3)))
+        if np.hypot(*(uv[i] - c[0])) <= max(min_px, factor * rms):
+            continue
+        # Ein Knickpunkt liegt außerdem auf der Verlängerung einer Seite
+        sides = (j[k - 2], j[k - 1]), (j[k + 1], j[k])
+        if all(np.hypot(*(uv[b] + (uv[b] - uv[a]) * (t[i] - t[b]) / (t[b] - t[a]) - uv[i])) > min_px for a, b in sides):
+            out.append(int(i))
+    return out
 
 
 def _lin_slope(t, y):

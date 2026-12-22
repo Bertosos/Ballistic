@@ -124,7 +124,39 @@ class Flugsuche(private val kam: Kamera) {
             if (raus.isEmpty()) break
             for (i in raus) { u[i] = Double.NaN; v[i] = Double.NaN }
         }
+        for (i in einzelfehler(Reihe(t, u, v), win)) { u[i] = Double.NaN; v[i] = Double.NaN }
         return Reihe(t, u, v)
+    }
+
+    /**
+     * Einzelne Punkte, die ein paar Pixel neben einer sonst glatten Bahn liegen, z. B. wenn der Ball vor dem Kopf eines
+     * Spielers vorbeifliegt. Schon ein solcher Punkt kann eine ganze Flugbahn zerreißen.
+     *
+     * faktor: An einem echten Knick (Aufsprung, Schlag) streuen auch die Nachbarn um die Parabel. Dort weicht der Punkt
+     * höchstens 8,5-mal so weit ab wie sie, darüber ist es ein Fehler.
+     */
+    private fun einzelfehler(r: Reihe, win: Int, minPx: Double = 3.0, faktor: Double = 10.0): List<Int> {
+        val t = r.t; val n = t.size
+        return (0 until n).filter { i ->
+            if (r.u[i].isNaN()) return@filter false
+            val j = (max(0, i - win)..min(n - 1, i + win)).filter { it != i && !r.u[it].isNaN() }
+            val k = j.count { it < i }
+            if (j.size < 5 || k < 2 || j.size - k < 2) return@filter false
+            val ts = DoubleArray(j.size) { t[j[it]] }
+            val cu = ausgleich(ts, DoubleArray(j.size) { r.u[j[it]] }, t[i], 2)
+            val cv = ausgleich(ts, DoubleArray(j.size) { r.v[j[it]] }, t[i], 2)
+            val quadrate = j.sumOf {
+                val d = t[it] - t[i]
+                val a = cu[0] + d * (cu[1] + d * cu[2]) - r.u[it]; val b = cv[0] + d * (cv[1] + d * cv[2]) - r.v[it]
+                a * a + b * b
+            }
+            if (hypot2(r.u[i] - cu[0], r.v[i] - cv[0]) <= max(minPx, faktor * sqrt(quadrate / (2 * (j.size - 3))))) return@filter false
+            // Ein Knickpunkt liegt außerdem auf der Verlängerung einer Seite
+            listOf(j[k - 2] to j[k - 1], j[k + 1] to j[k]).all { (a, b) ->
+                val f = (t[i] - t[b]) / (t[b] - t[a])
+                hypot2(r.u[b] + f * (r.u[b] - r.u[a]) - r.u[i], r.v[b] + f * (r.v[b] - r.v[a]) - r.v[i]) > minPx
+            }
+        }
     }
 
     private fun abstandMedian(t: DoubleArray) = median(DoubleArray(t.size - 1) { t[it + 1] - t[it] })
