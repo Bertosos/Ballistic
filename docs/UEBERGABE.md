@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 47 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 48 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -38,9 +38,21 @@ Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlae
 rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
-**Android-Kamera-Test-App** (`android/`, v0.3.0, APK per GitHub Actions
-„Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
-Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`. Neu: **KI-Test** (`ModelBench.kt`) misst WASB
+**Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
+In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
+
+**Android-App** (`android/app/`, v0.4.0, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
+Debug-Schlüssel). Neu in v0.4.0, **auf dem S23 noch nicht getestet**:
+- `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf NPU,
+  sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte.
+  Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
+- Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste.
+- **Gerätetest** (`Geraetetest.kt`, `geraetetest.sh`) auf dem Emulator in der CI, mit gezeichnetem Platz und bekanntem Ballflug
+  (`kern/src/szene`). Das neuronale Netz ist dort ersetzt, NPU und Kamera werden nicht geprüft. Bildschirmfotos stehen
+  als Base64 im Protokoll (Zeilen `FOTO …`).
+
+Schon länger drin: Tests A/A2/B/C/D/E, EV-Wahl, Speicherort `Movies/Ballistic`, **KI-Test** (`ModelBench.kt`) misst WASB
 auf Prozessor, Grafikchip und NPU (ONNX Runtime 1.22.0 mit Qualcomm QNN). Die Modelle kommen als `ballistic-ki-test.zip`
 über die Dateiauswahl (`handy_paket.py` baut sie), nicht ins Repo. ONNX Runtime nicht blind aktualisieren: 1.29.0 bringt
 Telemetrie und Internet-Berechtigung mit; der CI-Build prüft das.
@@ -82,6 +94,14 @@ durch Flugzeit). Schwächen: Unser Aufschlag startet 2,7 m vor der Grundlinie, w
 Grundlinie ergeben sich 94–100 km/h Durchschnitt statt 84, passend zu SwingVision; beim letzten Ball verdecken Netzkante und
 Spieler den Aufsprung.
 
+**Sechs weitere Hallenvideos** (22.12.2026, SwingVision-Exporte, 30 fps, gleiche Halle, Kamera 1,30 m hoch): 24 Schläge,
+29 Aufsprünge. Durchschnittstempo gegen SwingVision: 21 Grundschläge im Median 8 km/h auseinander (größte Abweichung 30),
+drei Aufschläge 23–43 km/h. Sieben auffällige Aufsprünge im Bild angesehen, alle echt. Bei einem davon zeigt das Bild
+unseren Ort (2,8 m hinter dem Netz); SwingVision zeichnet ihn etwa 3 m weiter hinten ein. Bekannte Fehler:
+Aufschläge von hinten starten bis 7,6 m im Feld; ein Aufsprung mit unplausiblen 149 km/h Ankunft; hintere Grundlinie bei
+dieser Kamerahöhe teils nur auf ± 1 m genau. In Video 968 stand die Kamera anders: eigene Punkte nötig (Kalibrierung meldet
+das jetzt über `CalibrationFit.ok`).
+
 ## Weg aufs Handy
 
 **Neue Grundentscheidung: Auswertung nach dem Match**, Phasen und Rechenbudget in [PLAN.md](PLAN.md). Die folgende Rechnung
@@ -104,8 +124,10 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 ## Offene Punkte / nächste Schritte
 
-Reihenfolge und Ziele: [PLAN.md](PLAN.md). Als Nächstes Phase 0: Ton in die 120-fps-Aufnahme, Dauertest über 75 min.
+Reihenfolge und Ziele: [PLAN.md](PLAN.md). Dauertest über 75 min erst, wenn wieder Tennis ansteht (keine frischen Aufnahmen
+möglich). Bis dahin: vorhandene Videos auf dem S23 auswerten.
 
+0. **v0.4.0 auf dem S23 ausprobieren** (Video auswerten, Player, kurze Aufnahme mit Ton) und Bericht auswerten.
 1. **KI-Test auf dem S23 laufen lassen** (eingebaut, noch kein Messwert) und den Bericht auswerten.
    Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.
 2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.
@@ -113,14 +135,17 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md). Als Nächstes Phase 0: Ton in die 120
 3. Markierte Wahrheit für einige Videos (Aufsprünge, Schläge), damit auch Verpasstes gezählt wird.
 4. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 5. Punkt-Segmentierung und Zählung auf echten Videos (`rally.py` + `scoring.py`); Volleys und Netzbälle fehlen.
-6. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Highlight-Ringpuffer;
-   dann Kern nach Kotlin portieren (Tests = Spezifikation).
+6. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik; dafür `scoring.py`, `rally.py` und
+   `stats.py` nach Kotlin übertragen. Auswertung als Hintergrunddienst.
 7. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
 ## Umgebungshinweise für den nächsten Chat
 
 - Kein lokales Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
-- YouTube, Google Drive und Hugging Face sind nicht erreichbar; GitHub-Release-Downloads gehen.
+- App trotzdem lokal kompilieren: Kotlin-JVM-Projekt gegen `org.robolectric:android-all` und `classes.jar` aus dem
+  ONNX-Runtime-AAR (Fehler zu `CameraManager?`, `PowerManager?`, `AudioManager?` sind dabei harmlos).
+- Maven Central drosselt manchmal; Googles Spiegel `maven-central.storage-download.googleapis.com/maven2` geht.
+- YouTube, Google Drive und Hugging Face sind nicht erreichbar; GitHub-Release-Downloads gehen, Uploads dorthin nicht.
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
 - WASB auf der CPU hier: ~0,15 s pro Bild (4 Kerne) → Videos über 1 min im Hintergrund laufen lassen.
 - `cap.set(POS_FRAMES)` springt auf den Hartplatz-Videos 1 Bild daneben → zum Prüfen von vorn lesen.

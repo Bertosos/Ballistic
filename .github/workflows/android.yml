@@ -23,6 +23,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false # auch auf Arbeitsbranches zwischenspeichern
       - name: Rechenkern testen
         run: ./gradlew --no-daemon :kern:test
       - name: APK bauen
