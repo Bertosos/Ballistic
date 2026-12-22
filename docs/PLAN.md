@@ -62,12 +62,12 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Ausrichthilfe für die Kamera | Kalibrierung aus groben Linienpunkten, Genauigkeitsrechnung | Live-Bild mit Platzschablone und Ampel | 1 |
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
-| Zeitlupe | Player mit 0,05× bis 2× und Einzelbild (v0.4.0) | Lupe, Wischen | 2 |
+| Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe (v0.5.1) | Wischen | 2 |
 | Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
 | Punktliste mit Sprung ins Video | `PointRecord` mit Start- und Endzeit | Oberfläche | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
-| In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0) | Lupe auf den Aufsprung | 4 |
+| In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Seitenwechsel aus der Zählung | Bilderauswahl zur Bestätigung | 5 |
 | Automatischer Spielstand | Zählung, Ballwechsel-Deutung (Vorschlag) | Volley, Netzball, Abgleich über mehrere Punkte | 5 |
 | Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |

@@ -17,7 +17,7 @@ python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json 
 | Kamera + Objektiv aus den Platzlinien | `ballistic/autocalib.py`, `lens.py` | `calib.json`, `lens.json` |
 | Ballerkennung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch) | `cands.json` |
 | eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
-| Schläge, Aufsprünge, IN/OUT/ZU KNAPP | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
+| Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
 | Kontrollvideo mit Minikarte, Platzkarte | `render.py` | `kontrolle.mp4`, `karte.png` |
 
 Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). Weitere Werkzeuge:

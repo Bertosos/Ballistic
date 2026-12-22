@@ -8,7 +8,7 @@ Highlight speichert.
 **Stand (22.12.2026):** Der rechnerische Kern ist fertig und getestet. Die Kamera-Frage
 ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und nach dem Match auswerten**.
 Die Auswertung echter (Fremd-)Videos läuft in einem Befehl: Platz-Kalibrierung, Ballerkennung mit
-WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP (`python/tools/prototyp/`).
+WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP/UNKLAR (`python/tools/prototyp/`).
 
 → **Entwicklungsplan:** [docs/PLAN.md](docs/PLAN.md)
 → **Übergabe für einen neuen Chat:** [docs/UEBERGABE.md](docs/UEBERGABE.md)
