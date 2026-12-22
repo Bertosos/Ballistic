@@ -26,7 +26,7 @@ import android.widget.TextView
  *  - Funktioniert 1/1000 s Belichtung bei 60 fps?
  *  - Geht Analyse-Stream + Videoaufnahme gleichzeitig?
  *  - Wird das Handy nach 30 min zu heiß?
- *  - Wie schnell läuft die Ballerkennung auf Prozessor, Grafikchip und NPU? (ModelBench)
+ *  - Wie schnell läuft die Ballerkennung auf Prozessor und KI-Chip? (ModelBench)
  */
 class MainActivity : Activity() {
 
@@ -57,10 +57,10 @@ class MainActivity : Activity() {
 
         button("▶ Video auswerten") { pick(PICK_VIDEO, "video/*") }
         button("Ausgewertete Videos ansehen") { zeigeAuswertungen() }
-        button("KI-Test: Modelle laden (ZIP)") { pick(PICK_MODELS, "*/*") }
+        button("Ballmodell laden (ZIP)") { pick(PICK_MODELS, "*/*") }
         button("KI-Test starten") {
-            if (bench.hasModels()) background(needsCamera = false) { bench.run() }
-            else log("Bitte zuerst \"KI-Test: Modelle laden (ZIP)\" antippen und ballistic-ki-test.zip auswählen.")
+            if (Modell.vorhanden(this)) background(needsCamera = false) { bench.run() }
+            else log("Bitte zuerst „Ballmodell laden (ZIP)“ antippen und ${Modell.ZIP} auswählen.")
         }
         button("Bericht teilen") { share() }
 
@@ -159,7 +159,10 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == PICK_MODELS && resultCode == RESULT_OK && uri != null) {
-            background(needsCamera = false) { bench.import(uri) }
+            background(needsCamera = false) {
+                Modell.importiere(this, uri)
+                log("✓ Ballmodell geladen.")
+            }
         }
         if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && uri != null) {
             // Zugriff behalten, damit sich das Video auch später noch ansehen lässt

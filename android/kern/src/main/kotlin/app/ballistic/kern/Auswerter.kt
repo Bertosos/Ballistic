@@ -66,6 +66,8 @@ class Auswerter(
     private val spalten = Stuetzstellen(B, w, versatzX)
     private val zeilen = Stuetzstellen(H, h, versatzY)
     @Volatile var fensterzahl = 0; private set
+    @Volatile var verkleinernNs = 0L; private set
+    @Volatile var bewegungNs = 0L; private set
 
     // nur im Bewegungs-Thread
     private val bewegung = Bewegung(hintergrund, ausblenden)
@@ -96,16 +98,20 @@ class Auswerter(
         val u = Unterwegs(b)
         auf(netzfaden) { netzschritt(i, u) }
         auf(bewegungsfaden) {
+            val t = System.nanoTime()
             val r = bewegung.bild(b)
             if (r != null) { klassisch += r.first; spieler += r.second } else if (i == 0) { klassisch += emptyList<DoubleArray>(); spieler += emptyList<Kasten>() }
             miss(b)
+            bewegungNs += System.nanoTime() - t
             u.fertig()
         }
     }
 
     private fun netzschritt(i: Int, u: Unterwegs) {
         halten[i] = u
+        val t = System.nanoTime()
         eingaben[i] = netzeingabe(u.bild, freieEingaben.removeLastOrNull() ?: ByteArray(3 * B * H))
+        verkleinernNs += System.nanoTime() - t
         if (jedesBildDreimal) {
             if (i >= 2 * abstand) {
                 rechne(listOf(i - 2 * abstand, i - abstand, i))

@@ -11,8 +11,8 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.5.0"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -29,6 +29,10 @@ android {
     }
 
     buildTypes {
+        // Nicht als "debuggable" bauen: Android führt solche Apps deutlich langsamer aus.
+        debug {
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = false
         }

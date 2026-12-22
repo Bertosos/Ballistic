@@ -14,7 +14,9 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -26,6 +28,7 @@ import app.ballistic.kern.Platz
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.hypot2
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -55,6 +58,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
+        pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
         melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
@@ -158,7 +162,7 @@ class Geraetetest : Instrumentation() {
     }
 
     // ------------------------------------------------------------ Auswertung und Anzeige
-    private val video by lazy { schreibe("geraetetest_ganz", mitTon = false, trenneBei = -1).single() }
+    private val video by lazy { schreibe("geraetetest_ganz", mitTon = true, trenneBei = -1).single() }
     private var ergebnis: Ergebnis? = null
 
     private fun grob() = PUNKTE.withIndex().associate { (i, n) ->
@@ -173,7 +177,7 @@ class Geraetetest : Instrumentation() {
         val k = Kalibrierung.ausLinien(bg.grau(), grob())
         melde("  Kamera %.2f m hoch (richtig: 3,00), Linien %.2f px".format(k.kamera.zentrum[2], k.fehlerPx))
         check(kotlin.math.abs(k.kamera.zentrum[2] - 3) < 0.15) { "Kamerahöhe ${k.kamera.zentrum[2]}" }
-        val e = VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", false, false, false, nein) { }
+        val e = VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { }
         melde("  " + e.bericht.replace("\n", "\n  "))
         check(e.zeitenUs.size == szene.bilder(FPS.toDouble())) { "${e.zeitenUs.size} Bilder" }
         val b = e.marken.first { it.aufsprung }
@@ -255,7 +259,7 @@ class Geraetetest : Instrumentation() {
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
             warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
-            for (k in listOf("⏮ Aufsprung", "1×", "Bericht")) mitte(a, k)
+            for (k in listOf("⏮ Aufsprung", "1×", "Bericht", "Export")) mitte(a, k)
             tippe(a, "Aufsprung ⏭")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
@@ -266,9 +270,17 @@ class Geraetetest : Instrumentation() {
             tippe(a, "−1"); bei(i)
             repeat(22) { tippe(a, "+1") }
             bei(i + 22)
-            tippe(a, "Linien")
-            Thread.sleep(300)
             foto("player")
+            tippe(a, "Anzeige")
+            val auswahl = warte("Auswahl der Einblendungen") { if (!a.hasWindowFocus()) true else null }
+            check(auswahl)
+            Thread.sleep(500)
+            foto("anzeige")
+            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
+            runOnMainSync { sicht.anzeige.spur = false; sicht.anzeige.karte = false; sicht.anzeige.linien = true; sicht.invalidate() }
+            Thread.sleep(300)
+            foto("nur_linien")
             val t = System.nanoTime()
             tippe(a, "▶")
             warte("Ende des Videos") { if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null }
@@ -277,6 +289,52 @@ class Geraetetest : Instrumentation() {
         } finally {
             runOnMainSync { a.finish() }
         }
+    }
+
+    private fun export() {
+        val e = ergebnis ?: error("keine Auswertung")
+        val t = System.nanoTime()
+        val uri = Export(ctx, e, Anzeige(e, spur = false), AtomicBoolean(false)) { }.schreibe()
+        melde("  %d Bilder in %.1f s gespeichert".format(e.zeitenUs.size, (System.nanoTime() - t) / 1e9))
+        val x = MediaExtractor().apply { setDataSource(ctx, uri, null) }
+        val ton = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+        x.selectTrack(ton ?: error("Kein Ton im exportierten Video"))
+        var tonUs = 0L
+        while (x.sampleTime >= 0) { tonUs = x.sampleTime; x.advance() }
+        x.release()
+        check(tonUs > e.zeitenUs.last() - 500_000) { "Ton endet nach $tonUs µs, Bild nach ${e.zeitenUs.last()} µs" }
+        val gezeichnet = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        Dekoder(ctx, uri, null).use { d ->
+            val z = d.zeiten()
+            check(z.size == e.zeitenUs.size) { "${z.size} Bilder statt ${e.zeitenUs.size}" }
+            for (i in z.indices) check(kotlin.math.abs((z[i] - z[0]) - (e.zeitenUs[i] - e.zeitenUs[0])) < 100) { "Bild $i hat eine falsche Zeit" }
+            val b = YuvBild(W, H)
+            for (i in z.indices) {
+                val o = d.naechstes()
+                check(o >= 0) { "Bild $i fehlt" }
+                if (i % 20 != 0) { d.zeige(o, false); continue }
+                d.kopiere(o, b)
+                val bild = bitmap(b)
+                val p = szene.ballBei(i / FPS.toDouble())
+                val um = Rect((p[0] - 25).toInt(), (p[1] - 25).toInt(), (p[0] + 25).toInt(), (p[1] + 25).toInt())
+                // Die Karte oben links zeichnet selbst Gelbes
+                if (um.intersect(0, 0, W, H) && !(um.left < 0.25 * W && um.top < 0.45 * H)) {
+                    val g = gelb(Bitmap.createBitmap(bild, um.left, um.top, um.width(), um.height()))
+                    if (g != null) check(hypot2(g[0] + um.left - p[0], g[1] + um.top - p[1]) < 4) { "Bild $i: Ball bei ${g[0] + um.left}, ${g[1] + um.top} statt ${p.toList()}" }
+                    else check(e.u[i].isNaN()) { "Bild $i: kein Ball zu sehen" }
+                }
+                // Die Karte muss da liegen, wo sie auch im Player liegt: oben links dunkel, darunter unverändert
+                val hell = { x1: Int, y1: Int -> bild.getPixel(x1, y1).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 } }
+                val vorher = szene.leer.rgb(24, 40).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+                check(hell(24, 40) < 0.6 * vorher + 20) { "Bild $i: keine Karte zu sehen (${hell(24, 40)} statt vorher $vorher)" }
+                if (i == z.size / 20 / 2 * 20) android.graphics.Canvas(gezeichnet).drawBitmap(bild, 0f, 0f, null)
+            }
+        }
+        foto("export", gezeichnet)
+        ctx.contentResolver.delete(uri, null, null)
+        // Abbrechen darf keine halbe Datei hinterlassen
+        val r = runCatching { Export(ctx, e, Anzeige(e), AtomicBoolean(true)) { }.schreibe() }
+        check(r.isFailure) { "Abbruch wurde ignoriert" }
     }
 
     /** Schwerpunkt der gelben Pixel. */
@@ -314,7 +372,7 @@ class Geraetetest : Instrumentation() {
             Thread.sleep(500)
             foto("start")
             mitte(a, "▶ Video auswerten")
-            mitte(a, "KI-Test: Modelle laden (ZIP)")
+            mitte(a, "Ballmodell laden (ZIP)")
             tippe(a, "Ausgewertete Videos ansehen")
             warte("Liste der Videos") { if (!a.hasWindowFocus()) true else null }
         } finally {
@@ -322,11 +380,12 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Bildschirmfoto in den Speicher der App; die CI holt es mit run-as ab. */
-    private fun foto(name: String) {
-        val b = uiAutomation.takeScreenshot() ?: return
-        val k = Bitmap.createScaledBitmap(b, 960, 960 * b.height / b.width, true)
-        ctx.openFileOutput("foto_$name.jpg", Context.MODE_PRIVATE).use { k.compress(Bitmap.CompressFormat.JPEG, 70, it) }
+    /** Bildschirmfoto verkleinert als Base64 ins Protokoll. */
+    private fun foto(name: String, b: Bitmap? = uiAutomation.takeScreenshot()) {
+        if (b == null) return
+        val aus = ByteArrayOutputStream()
+        Bitmap.createScaledBitmap(b, 960, 960 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 70, aus)
+        sendStatus(0, Bundle().apply { putString("stream", "FOTO foto_$name.jpg " + Base64.encodeToString(aus.toByteArray(), Base64.NO_WRAP) + "\n") })
     }
 
     private companion object {

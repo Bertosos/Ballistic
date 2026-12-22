@@ -1,6 +1,5 @@
 package app.ballistic.probe
 
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
@@ -8,7 +7,6 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.provider.MediaStore
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -111,14 +109,7 @@ class Teilschreiber(
 
     private fun oeffne(startUs: Long): Teil {
         val name = "%s_%03d.mp4".format(basisname, ++teile)
-        val werte = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Ballistic")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, werte)
-            ?: error("Video-Datei konnte nicht angelegt werden")
+        val uri = Galerie.neu(ctx, name)
         val fd = ctx.contentResolver.openFileDescriptor(uri, "rw") ?: error("Datei nicht beschreibbar")
         val m = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         return Teil(uri, fd, m, name, startUs).apply {
@@ -135,7 +126,7 @@ class Teilschreiber(
                 t.muxer.stop()
                 t.muxer.release()
                 t.fd.close()
-                ctx.contentResolver.update(t.uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                Galerie.fertig(ctx, t.uri)
                 synchronized(fertigeTeile) { fertigeTeile += t.uri }
                 log("  ✓ ${t.name}: ${t.bilder} Bilder, ${t.bytes / 1_000_000} MB")
             } catch (e: Throwable) {

@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class VideoActivity : Activity() {
     private lateinit var uri: Uri
     private val abbruch = AtomicBoolean(false)
+    private val exportAbbruch = AtomicBoolean(false)
     private var spieler: Abspieler? = null
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
@@ -56,6 +57,7 @@ class VideoActivity : Activity() {
 
     override fun onDestroy() {
         abbruch.set(true)
+        exportAbbruch.set(true)
         super.onDestroy()
     }
 
@@ -181,7 +183,7 @@ class VideoActivity : Activity() {
             val k = ansicht.kalibrierung ?: return@knopf
             if (!Modell.vorhanden(this)) {
                 AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
-                    .setMessage("Zum Auswerten braucht die App einmalig die Datei ballistic-ki-test.zip.")
+                    .setMessage("Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.")
                     .setPositiveButton("ZIP auswählen") { _, _ ->
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
                     }.setNegativeButton("Abbrechen", null).show()
@@ -206,7 +208,7 @@ class VideoActivity : Activity() {
         val zip = data?.data
         if (requestCode != MODELL || resultCode != RESULT_OK || zip == null) return
         Thread {
-            val meldung = runCatching { ModelBench(this) { }.import(zip) }
+            val meldung = runCatching { Modell.importiere(this, zip) }
                 .fold({ "Ballmodell geladen. Jetzt „Auswerten“ antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
             runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setMessage(meldung).setPositiveButton("OK", null).show() }
         }.start()
@@ -214,7 +216,7 @@ class VideoActivity : Activity() {
 
     // ------------------------------------------------------------ Schritt 2: auswerten
     private fun werteAus(bg: YuvBild, k: Kalibrierung, swing: Boolean, gruendlich: Boolean, doppel: Boolean) {
-        val text = hinweis("Modell wird geladen …")
+        val text = hinweis("Modell wird geladen …\nBeim ersten Mal dauert das bis zu einer Minute.")
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -222,8 +224,9 @@ class VideoActivity : Activity() {
             addView(knopf("Abbrechen") { finish() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         })
         imHintergrund {
-            val e = Modell(this).use { m ->
-                werteVideoAus(this, uri, dateiname(), bg, k, m, m.chip, swing, gruendlich, doppel, abbruch) { s -> runOnUiThread { text.text = s } }
+            val e = Modell.lade(this).use { m ->
+                val chip = m.chip + if (m.hinweis.isEmpty()) "" else "\n(${m.hinweis})"
+                werteVideoAus(this, uri, dateiname(), bg, k, m, chip, m.schnell, swing, gruendlich, doppel, abbruch) { s -> runOnUiThread { text.text = s } }
             }
             e.speichere(this)
             runOnUiThread { if (!isDestroyed) zeigePlayer(e) }
@@ -232,7 +235,8 @@ class VideoActivity : Activity() {
 
     // ------------------------------------------------------------ Schritt 3: ansehen
     private fun zeigePlayer(e: Ergebnis) {
-        val einblendung = Einblendung(this, e)
+        val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false))
+        val einblendung = Einblendung(this, anzeige)
         val uhr = hinweis("")
         val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
         lateinit var play: Button
@@ -308,9 +312,51 @@ class VideoActivity : Activity() {
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf,
-                knopf("Linien") { einblendung.linien = !einblendung.linien }, knopf("Bericht") { zeigeBericht(e) },
+                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e) },
+                knopf("Export") { spieler?.spiele(false); play.text = "▶"; exportiere(e, anzeige) },
             ))
         })
+    }
+
+    private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
+        AlertDialog.Builder(this).setTitle("Einblenden")
+            .setMultiChoiceItems(arrayOf("Ballspur", "Platzkarte", "Platzlinien"), booleanArrayOf(a.spur, a.karte, a.linien)) { _, i, an ->
+                when (i) { 0 -> a.spur = an; 1 -> a.karte = an; else -> a.linien = an }
+                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien).apply()
+                einblendung.invalidate()
+            }.setPositiveButton("OK", null).show()
+    }
+
+    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. */
+    private fun exportiere(e: Ergebnis, a: Anzeige) {
+        exportAbbruch.set(false)
+        val stand = AlertDialog.Builder(this).setTitle("Video wird gespeichert").setMessage("0 %")
+            .setNegativeButton("Abbrechen") { _, _ -> exportAbbruch.set(true) }.setCancelable(false).show()
+        val start = SystemClock.elapsedRealtime()
+        Thread {
+            // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
+            val r = runCatching {
+                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien), exportAbbruch) { p ->
+                    val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
+                    runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
+                }.schreibe()
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                stand.dismiss()
+                val neu = r.getOrNull()
+                if (neu != null) {
+                    AlertDialog.Builder(this).setTitle("Gespeichert").setMessage("Das Video liegt in der Galerie im Ordner „Ballistic“.")
+                        .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
+                            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, neu)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Video teilen"))
+                        }.show()
+                } else if (!exportAbbruch.get()) {
+                    AlertDialog.Builder(this).setTitle("Speichern hat nicht geklappt")
+                        .setMessage(r.exceptionOrNull()?.let { it.message ?: it.toString() }).setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
     }
 
     private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
@@ -360,7 +406,7 @@ class VideoActivity : Activity() {
 
         /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. */
         fun werteVideoAus(
-            ctx: Context, uri: Uri, name: String, bg: YuvBild, k: Kalibrierung, netz: Ballnetz, chip: String,
+            ctx: Context, uri: Uri, name: String, bg: YuvBild, k: Kalibrierung, netz: Ballnetz, chip: String, schnell: Boolean,
             swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, fortschritt: (String) -> Unit,
         ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
             val zeiten = d.zeiten()
@@ -368,34 +414,38 @@ class VideoActivity : Activity() {
             var netzNs = 0L
             var lesenNs = 0L
             val gemessen = Ballnetz { x -> val a = System.nanoTime(); netz.rechne(x).also { netzNs += System.nanoTime() - a } }
+            // Auf dem KI-Chip ist Zeit genug, jedes Bild dreimal zu bewerten; bei vielen Bildern je Sekunde bringt das wenig
+            val dreimal = gruendlich || (schnell && fps < 70)
             // SwingVision blendet oben rechts Karte und Tempo ein; dort nichts suchen
             val ausblenden = if (swing) intArrayOf((0.846 * bg.w).toInt(), 0, bg.w, (0.44 * bg.h).toInt()) else null
-            val a = Auswerter(fps, bg, k, gemessen, ausblenden, gruendlich, doppel)
+            val a = Auswerter(fps, bg, k, gemessen, ausblenden, dreimal, doppel)
             val start = SystemClock.elapsedRealtime()
             var n = 0
-            while (true) {
-                if (abbruch.get()) error("abgebrochen")
-                val t0 = System.nanoTime()
-                val o = d.naechstes()
-                if (o < 0) break
-                val b = a.leeresBild()
-                d.kopiere(o, b)
-                lesenNs += System.nanoTime() - t0
-                a.bild(b)
-                n++
-                if (n % 10 == 0) {
-                    val s = (SystemClock.elapsedRealtime() - start) / 1000.0
-                    fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %.0f s", n, zeiten.size, chip, n / s, (zeiten.size - n) * s / n))
+            val r = a.use {
+                while (true) {
+                    if (abbruch.get()) error("abgebrochen")
+                    val t0 = System.nanoTime()
+                    val o = d.naechstes()
+                    if (o < 0) break
+                    val b = a.leeresBild()
+                    d.kopiere(o, b)
+                    lesenNs += System.nanoTime() - t0
+                    a.bild(b)
+                    n++
+                    if (n % 10 == 0) {
+                        val s = (SystemClock.elapsedRealtime() - start) / 1000.0
+                        fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %.0f s", n, zeiten.size, chip, n / s, (zeiten.size - n) * s / n))
+                    }
                 }
+                fortschritt("Flugbahnen werden berechnet …")
+                a.fertig()
             }
-            fortschritt("Flugbahnen werden berechnet …")
-            val r = a.fertig()
             val s = (SystemClock.elapsedRealtime() - start) / 1000.0
             val kopf = String.format(
                 Locale.GERMANY,
-                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s: Netz %.1f ms je Durchlauf (%d), Lesen %.1f ms und Rest %.1f ms je Bild%s\n",
-                name, bg.w, bg.h, fps, n / fps, s, chip, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
-                (s * 1e9 - netzNs - lesenNs) / 1e6 / n,
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f ms%s\n",
+                name, bg.w, bg.h, fps, n / fps, s, chip, n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
+                a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n,
                 if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "",
             )
             Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k, r, kopf)

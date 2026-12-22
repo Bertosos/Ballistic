@@ -17,7 +17,10 @@ import java.util.Locale
 class Marke(
     val aufsprung: Boolean, val t: Double, val x: Double, val y: Double, val z: Double,
     val titel: String, val zusatz: String, val urteil: String,
-)
+) {
+    /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
+    val ortBekannt get() = x != 0.0 || y != 0.0
+}
 
 /** Auswertung eines Videos, als JSON im privaten Speicher der App. */
 class Ergebnis(
@@ -90,7 +93,7 @@ class Ergebnis(
                 } else {
                     val art = if (q.aufschlag) "Aufschlag" else "Schlag"
                     val zusatz = if (m == null) "" else s("Abflug %.0f km/h, %s", m.abflugKmh, m.spinText) + if (q.geschaetzt) ", geschätzt" else ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], s("%s %s  Ø %.0f km/h", art, wo, m?.mittelKmh ?: q.kmh), zusatz, "")
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "$art $wo" else s("%s %s  Ø %.0f km/h", art, wo, m.mittelKmh), zusatz, "")
                 }
             }
             val text = kopf + "\n" + e.protokoll.joinToString("\n") +
