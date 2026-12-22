@@ -248,11 +248,11 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
-    /** Ist oben links die dunkle Tafel der Karte zu sehen? Der Platz im Testvideo ist dort heller. */
+    /** Ist links die dunkle Tafel der Karte zu sehen? Gemessen unterhalb des Schlag-Schilds, das ohne Karte in die Ecke rückt. */
     private fun karteZuSehen(v: View): Boolean {
         val ort = IntArray(2)
         runOnMainSync { v.getLocationOnScreen(ort) }
-        val f = uiAutomation.takeScreenshot().getPixel(ort[0] + v.height * 3 / 100, ort[1] + v.height * 6 / 100)
+        val f = uiAutomation.takeScreenshot().getPixel(ort[0] + v.height * 3 / 100, ort[1] + v.height * 25 / 100)
         return Color.red(f) + Color.green(f) + Color.blue(f) < 3 * 60
     }
 
