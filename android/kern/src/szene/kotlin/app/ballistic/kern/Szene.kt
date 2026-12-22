@@ -80,9 +80,9 @@ class Szene(private val w: Int, private val h: Int) {
         /** Ersatz für das neuronale Netz: Rot minus Blau, nur der gelbe Ball hebt sich vom grauen Bild ab. */
         val GELB_NETZ = Ballnetz { e ->
             val n = Auswerter.B * Auswerter.H
-            FloatArray(3 * n) {
+            ByteArray(3 * n) {
                 val q = it / n * 3 * n + it % n
-                if (e[q] * 0.229f + 0.485f - e[q + 2 * n] * 0.225f - 0.406f > 0.2f) 1f else 0f
+                if ((e[q].toInt() and 255) - (e[q + 2 * n].toInt() and 255) > 60) -1 else 0
             }
         }
     }

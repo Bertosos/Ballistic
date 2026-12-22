@@ -50,23 +50,29 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
             RICHTUNGEN.map { passe(t, uu, ww, it) }
         })
         val aus = ArrayList<Richtungsschlag>()
-        var vor: Flugstueck? = null
+        var vor: Flugstueck? = null // Stück davor
+        var letztes: Flugstueck? = null // letztes Stück mit klarer Richtung
         for (b in stuecke) {
             val a = vor
             vor = b
             if (b.richtung == 0) continue
-            val nah = a != null && b.von - a.bis < 1.5
-            if (a != null && a.richtung == b.richtung) {
-                val sprung = b.richtung * (a.ort(a.bis, 1) - b.ort(b.von, 1))
-                if (sprung > 8 && b.von - a.bis > 0.4) { // Rückflug nicht gesehen: zwei Schläge dazwischen
-                    val t1 = min(schlagzeit(a, null, a.richtung), b.von - 0.3)
-                    aus += Richtungsschlag(t1, a.richtung, a, ArrayList(), true)
-                    aus += Richtungsschlag(max(schlagzeit(null, b, -b.richtung), t1 + 0.3), -b.richtung, b, arrayListOf(b), true)
+            val m = letztes
+            letztes = b
+            if (m != null && m.richtung == b.richtung && b.von - m.bis < NEUER_PUNKT) {
+                val luecke = b.von - m.bis
+                if (luecke > 1.5 || (luecke > 0.4 && b.richtung * (m.ort(m.bis, 1) - b.ort(b.von, 1)) > 8)) {
+                    // Rückflug nicht gesehen: zwei Schläge dazwischen
+                    val t2 = schlagzeit(null, b, -b.richtung)
+                    val frueh = schlagzeit(m, null, m.richtung)
+                    val t1 = (frueh + max(frueh, t2 - MIN_FLUGZEIT)) / 2
+                    aus += Richtungsschlag(t1, m.richtung, m, ArrayList(), true)
+                    aus += Richtungsschlag(max(t2, t1 + 0.3), -b.richtung, b, arrayListOf(b), true)
                 } else {
                     aus.lastOrNull()?.danach?.add(b)
                 }
                 continue
             }
+            val nah = a != null && b.von - a.bis < 1.5
             val t = when {
                 a == null -> b.von
                 nah && a.richtung == 0 -> (a.bis + b.von) / 2
@@ -301,7 +307,7 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
             }
             val v = 1 / (1 / va + 1 / vb) // Schlag: muss auf der Seite liegen, zu der der Ball flog
             val d = max(0.0, 4 - s * (ya / va + yb / vb) * v)
-            return KOSTEN_SCHLAG + min(d * d / (4 + v), 16.0)
+            return KOSTEN_SCHLAG + min(d * d / (4 + v), KOSTEN_RUECK)
         }
 
         var summe: DoubleArray? = null
@@ -363,6 +369,8 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
         private const val KOSTEN_RUECK = 9.0
         private const val FALSCHE_RICHTUNG = 15.0
         private const val SCHLAGTIEFE = 11.0
+        private const val NEUER_PUNKT = 3.5 // s; danach darf derselbe Spieler wieder schlagen (nächster Aufschlag)
+        private const val MIN_FLUGZEIT = 0.7 // s; schneller kommt kein Ball von Spieler zu Spieler
         private const val MIN_FLUG = 0.3
     }
 }

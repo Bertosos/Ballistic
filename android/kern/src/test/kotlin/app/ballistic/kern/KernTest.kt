@@ -135,11 +135,20 @@ class KernTest {
     fun `Vom Bild bis zum Aufsprung`() {
         val fps = 60.0
         val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ)
-        for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { szene.zeichne(it, i / fps) })
-        val e = a.fertig().ereignisse
+        val e = a.use {
+            for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { szene.zeichne(it, i / fps) })
+            a.fertig().ereignisse
+        }
         assertEquals(listOf(false, true), e.map { it.aufsprung })
         assertEquals(null, szene.pruefeAufsprung(e[1].t, e[1].ort[0], e[1].ort[1]))
         assertEquals(szene.abflugKmh, e[0].kmh, 9.0)
+    }
+
+    @Test
+    fun `Fehler im Netz kommt beim Aufrufer an`() {
+        val a = Auswerter(60.0, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), { error("Netz kaputt") })
+        val f = runCatching { a.use { repeat(200) { i -> a.bild(a.leeresBild().also { szene.zeichne(it, i / 60.0) }) }; a.fertig() } }.exceptionOrNull()
+        assertEquals("Netz kaputt", f?.message)
     }
 
     private companion object { const val W = 1280; const val H = 720 }

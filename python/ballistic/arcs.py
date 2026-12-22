@@ -34,6 +34,8 @@ COST_ARC, COST_SKIP, CLIP = 22.0, 11.0, 4.0  # neues Stück, ausgelassener Punkt
 COST_HIT, COST_SLOW, COST_CAP, COST_RESET = 3.0, 3.0, 30.0, 9.0
 WRONG_WAY = 15.0  # Aufschlag auf die Kosten, wenn die Bahn der behaupteten Richtung widerspricht
 HIT_DEPTH = 11.0  # m; Standort des Spielers, wenn er nicht zu sehen ist
+NEW_RALLY = 3.5  # s; danach darf derselbe Spieler wieder schlagen (nächster Aufschlag)
+MIN_FLIGHT = 0.7  # s; schneller kommt kein Ball von Spieler zu Spieler
 MIN_SUPPORT = 0.3  # s Flug, den der erste und letzte Schlag mindestens haben muss
 
 
@@ -258,7 +260,7 @@ def _best_directions(options: list[dict[int, Optional[Arc]]]) -> list[Arc]:
         if s == b.direction:  # weiter in dieselbe Richtung, darf nicht zurückspringen
             return min(max(0.0, s * (ya - yb) - 4) ** 2 / (va + vb), COST_RESET)
         v = 1 / (1 / va + 1 / vb)  # Schlag: muss auf der Seite liegen, zu der der Ball flog
-        return COST_HIT + min(max(0.0, 4 - s * (ya / va + yb / vb) * v) ** 2 / (4 + v), 16.0)
+        return COST_HIT + min(max(0.0, 4 - s * (ya / va + yb / vb) * v) ** 2 / (4 + v), COST_RESET)
 
     total, back = None, []
     for i, o in enumerate(options):
@@ -307,22 +309,26 @@ def find_hits(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), depth_of: Opt
         return float(x[np.argmin(c)])
 
     hits: list[DirectionHit] = []
-    before: Optional[Arc] = None
+    before: Optional[Arc] = None  # Stück davor
+    last: Optional[Arc] = None  # letztes Stück mit klarer Richtung
     for b in arcs:
-        a = before
-        before = b
+        a, before = before, b
         if not b.direction:
             continue
-        near = a is not None and b.t_lo - a.t_hi < 1.5
-        if a is not None and a.direction == b.direction:
-            jump = b.direction * (a.pos(a.t_hi)[0, 1] - b.pos(b.t_lo)[0, 1])
-            if jump > 8 and b.t_lo - a.t_hi > 0.4:  # Rückflug nicht gesehen: zwei Schläge dazwischen
-                t1 = min(hit_time(a, None, a.direction), b.t_lo - 0.3)
-                hits.append(DirectionHit(t1, a.direction, a, [], a, True))
-                hits.append(DirectionHit(max(hit_time(None, b, -b.direction), t1 + 0.3), -b.direction, b, [b], None, True))
+        m, last = last, b
+        if m is not None and m.direction == b.direction and b.t_lo - m.t_hi < NEW_RALLY:
+            gap = b.t_lo - m.t_hi
+            if gap > 1.5 or (gap > 0.4 and b.direction * (m.pos(m.t_hi)[0, 1] - b.pos(b.t_lo)[0, 1]) > 8):
+                # Rückflug nicht gesehen: zwei Schläge dazwischen
+                t2 = hit_time(None, b, -b.direction)
+                t1 = hit_time(m, None, m.direction)  # frühestens; spätestens MIN_FLIGHT vor dem zweiten
+                t1 = (t1 + max(t1, t2 - MIN_FLIGHT)) / 2
+                hits.append(DirectionHit(t1, m.direction, m, [], m, True))
+                hits.append(DirectionHit(max(t2, t1 + 0.3), -b.direction, b, [b], None, True))
             elif hits:
                 hits[-1].after.append(b)
             continue
+        near = a is not None and b.t_lo - a.t_hi < 1.5
         if a is None:
             th = b.t_lo
         elif near and not a.direction:
