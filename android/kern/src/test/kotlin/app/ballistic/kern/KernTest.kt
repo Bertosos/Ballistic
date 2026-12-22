@@ -62,6 +62,19 @@ class KernTest {
         }
     }
 
+    @Test
+    fun `Flecken am nahen Spieler verlaengern nur die Spur`() {
+        val ball = Array(40) { doubleArrayOf(600.0 + 9 * it, 300 + 0.15 * (it - 20) * (it - 20)) }
+        val s = Spur(DoubleArray(40) { if (it in 25..32) Double.NaN else ball[it][0] }, DoubleArray(40) { if (it in 25..32) Double.NaN else ball[it][1] })
+        val stoerung = listOf(doubleArrayOf(620.0, 420.0), doubleArrayOf(655.0, 390.0)) // Arm und Schläger
+        val nah = List(40) { stoerung + if (it in 25..32) listOf(doubleArrayOf(ball[it][0] + 0.4, ball[it][1] + 0.4)) else emptyList() }
+        Verknuepfung.fuelleAmSpieler(s, nah, 60.0)
+        for (i in 0 until 40) assertEquals("Bild $i", 0.0, hypot2(s.u[i] - ball[i][0], s.v[i] - ball[i][1]), 1.0)
+        val leer = Spur(DoubleArray(40) { Double.NaN }, DoubleArray(40) { Double.NaN })
+        Verknuepfung.fuelleAmSpieler(leer, nah, 60.0)
+        assertEquals(0, leer.anzahl())
+    }
+
     // ------------------------------------------------ Kalibrierung an einem gezeichneten Platz
     private val szene = Szene(W, H)
     private val kamera = szene.kamera
@@ -110,8 +123,8 @@ class KernTest {
         for (i in 0 until 8) {
             val r = bew.bild(leer(z).also { Szene.ball(it, 300.0 + 25 * i, 400.0 + 9 * i, 7.0) })
             if (i < 2) { assertEquals(null, r); continue }
-            val (baelle, spieler) = r!!
-            assertTrue(spieler.isEmpty())
+            val baelle = r!!.baelle
+            assertTrue(r.spieler.isEmpty())
             assertEquals(1, baelle.size)
             assertEquals(300.0 + 25 * (i - 1), baelle[0][0], 1.0)
             assertEquals(400.0 + 9 * (i - 1), baelle[0][1], 1.0)

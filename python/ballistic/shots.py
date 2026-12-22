@@ -5,7 +5,7 @@ kommt, je nachdem was zu sehen war, aus (1) zwei 3D-Bahnen (`analyze_track`, auf
 Bildspur (`image_bounce`) oder (3) der Flugbahn ab dem Standort des Spielers (`flight_from_player`, nur für das Tempo).
 
 Warum (2) und (3): Hinten entspricht ein Bild Verspätung mehreren Metern. Früher wurde der Aufsprung dort zu spät
-angesetzt und das Tempo der Schläge von vorn deshalb rund 11 km/h zu niedrig (20 Schläge von Hand nachgemessen).
+angesetzt und das Tempo der Schläge von vorn deshalb im Mittel rund 8 km/h zu niedrig (17 Schläge von Hand nachgemessen).
 """
 from __future__ import annotations
 
@@ -385,8 +385,8 @@ def analyze_segments(
         gap = h.before is None or h.arc.t_lo - h.before.t_hi > 0.35
         if gap and h.after and h.arc is h.after[0]:  # Schläger nicht gesehen: gleich vor dem ersten Ballbild
             h.t = h.t if h.side > 0 else min(h.t, _follow(t, clean, h.arc.t_lo, cam.height / 720, -1) - 0.5 / fps)
-        q = image_hit(cam, t, clean, h.t, h.side)
-        h.t = q if q is not None and not gap else h.t
+        q = None if gap else image_hit(cam, t, clean, h.t, h.side)
+        h.t = h.t if q is None else q
 
     landings = [(float(c.t), np.asarray(c.pos), kmh, POSITION_ERROR_PX) for c, kmh in bounces]
     for k, h in enumerate(found):

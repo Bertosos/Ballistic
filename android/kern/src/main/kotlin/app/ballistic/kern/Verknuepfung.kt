@@ -8,7 +8,9 @@ import kotlin.math.min
 /** Möglicher Ball in einem Bild. netz: vom neuronalen Netz gefunden, kopf: liegt im Kopfbereich eines fernen Spielers. */
 class Kandidat(var u: Double, var v: Double, val netz: Boolean, var kopf: Boolean = false)
 
-class Kasten(val x: Double, val y: Double, val b: Double, val h: Double)
+class Kasten(val x: Double, val y: Double, val b: Double, val h: Double) {
+    companion object { const val NAH = 200.0 } // px; ab dieser Höhe ist es der Spieler vor der Kamera
+}
 
 /** Bildspur des Balls; NaN, wo er nicht gefunden wurde. */
 class Spur(val u: DoubleArray, val v: DoubleArray) {
@@ -37,7 +39,7 @@ object Verknuepfung {
             }
         }
         for (q in p) q.kopf = spieler.any { // nahe Spieler auslassen: Kasten samt Schläger zu groß
-            it.h < 200 && q.u >= it.x - 4 && q.u <= it.x + it.b + 4 && q.v >= it.y - 4 && q.v <= it.y + 0.25 * it.h
+            it.h < Kasten.NAH && q.u >= it.x - 4 && q.u <= it.x + it.b + 4 && q.v >= it.y - 4 && q.v <= it.y + 0.25 * it.h
         }
         return p
     }
@@ -148,6 +150,51 @@ object Verknuepfung {
             for (q in ab until s.t.size) { aus.u[s.t[q]] = s.u[q]; aus.v[s.t[q]] = s.v[q] }
         }
         return aus
+    }
+
+    /**
+     * Verlängert die fertige Spur in ihre Lücken hinein, mit Flecken aus dem Kasten des nahen Spielers. Dort bewegen sich
+     * auch Arme, Beine und Schläger; deshalb beginnt mit ihnen nie eine Spur, und sie müssen genau auf die Kurve passen.
+     */
+    fun fuelleAmSpieler(s: Spur, nah: List<List<DoubleArray>>, fps: Double, schnitte: List<Int> = emptyList()) {
+        val n = s.groesse
+        val r = REF_FPS / fps
+        val luecke = max(2, rundeGanz(4 / r)); val fenster = max(7, rundeGanz(14 / r))
+        val tol = 4.5 * max(1.0, r)
+        val schnitt = schnitte.toHashSet()
+        for (d in intArrayOf(1, -1)) for (i in (0 until n).filter { s.da(it) && it + d in 0 until n && !s.da(it + d) }) {
+            val weg = ArrayDeque(listOf(i)) // die letzten Punkte vor der Lücke, zeitlich in Richtung d
+            while (weg.size < fenster && weg.first() - d in 0 until n) {
+                val a = weg.first()
+                val k = if (s.da(a - d)) a - d else a - 2 * d
+                if (k !in 0 until n || !s.da(k) || (min(k, a) + 1..max(k, a)).any { it in schnitt }) break
+                weg.addFirst(k)
+            }
+            while (weg.size >= 4) {
+                val b = weg.last()
+                val letzte = weg.takeLast(fenster)
+                val x = DoubleArray(letzte.size) { (letzte[it] - b).toDouble() }
+                val grad = if (x.size >= 5) 2 else 1
+                val cu = ausgleich(x, DoubleArray(x.size) { s.u[letzte[it]] }, 0.0, grad)
+                val cv = ausgleich(x, DoubleArray(x.size) { s.v[letzte[it]] }, 0.0, grad)
+                val tempo = hypot2(cu[1], cv[1])
+                fun bei(c: DoubleArray, q: Double) = c[0] + q * (c[1] + if (grad == 2) q * c[2] else 0.0)
+                var neu = -1
+                for (k in 1..luecke) {
+                    val t = b + d * k
+                    if (t !in 0 until n || s.da(t) || (if (d > 0) t else t + 1) in schnitt) break
+                    val q = (d * k).toDouble()
+                    val p = nah.getOrNull(t)?.minByOrNull { hypot2(it[0] - bei(cu, q), it[1] - bei(cv, q)) } ?: continue
+                    if (1.7 * hypot2(p[0] - bei(cu, q), p[1] - bei(cv, q)) < tol + 2.0 * k * r + 0.08 * tempo * k) {
+                        s.u[t] = p[0]; s.v[t] = p[1]
+                        neu = t
+                        break
+                    }
+                }
+                if (neu < 0) break
+                weg.addLast(neu)
+            }
+        }
     }
 
     /** Folge zeitlich getrennter Stücke mit der größten Gesamtwertung; Ergebnis: (Stück, erster Punkt). */

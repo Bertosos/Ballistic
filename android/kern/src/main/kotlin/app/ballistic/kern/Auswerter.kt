@@ -71,8 +71,7 @@ class Auswerter(
 
     // nur im Bewegungs-Thread
     private val bewegung = Bewegung(hintergrund, ausblenden)
-    private val klassisch = ArrayList<List<DoubleArray>>()
-    private val spieler = ArrayList<List<Kasten>>()
+    private val bewegt = ArrayList<Bewegt>()
     private val unterschied = ArrayList<Double>()
     private val stark = ArrayList<Double>()
     private var klein: IntArray? = null
@@ -100,7 +99,7 @@ class Auswerter(
         auf(bewegungsfaden) {
             val t = System.nanoTime()
             val r = bewegung.bild(b)
-            if (r != null) { klassisch += r.first; spieler += r.second } else if (i == 0) { klassisch += emptyList<DoubleArray>(); spieler += emptyList<Kasten>() }
+            if (r != null) bewegt += r else if (i == 0) bewegt += Bewegt.NICHTS
             miss(b)
             bewegungNs += System.nanoTime() - t
             u.fertig()
@@ -137,11 +136,12 @@ class Auswerter(
         }.get()
         bewegungsfaden.submit { }.get()
         pruefe()
-        while (klassisch.size < n) { klassisch += emptyList<DoubleArray>(); spieler += emptyList<Kasten>() }
+        while (bewegt.size < n) bewegt += Bewegt.NICHTS
 
         val schnitte = schnitte()
-        val kand = List(n) { Verknuepfung.vereine(kandidaten[it], klassisch[it], spieler[it]) }
+        val kand = List(n) { Verknuepfung.vereine(kandidaten[it], bewegt[it].baelle, bewegt[it].spieler) }
         val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kal.kamera))
+        Verknuepfung.fuelleAmSpieler(roh, bewegt.map { it.amSpieler }, fps, schnitte)
         val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
         for (i in 0 until n) if (gerade.da(i)) {
             val p = kal.linse.entzerre(gerade.u[i], gerade.v[i])
@@ -283,7 +283,7 @@ class Auswerter(
     /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
     private fun spielerY(t: Double, seite: Seite): Double? {
         val y = ArrayList<Double>()
-        for (i in max(0, rundeGanz((t - 0.2) * fps))..min(spieler.size - 1, rundeGanz((t + 0.2) * fps))) for (k in spieler[i]) {
+        for (i in max(0, rundeGanz((t - 0.2) * fps))..min(bewegt.size - 1, rundeGanz((t + 0.2) * fps))) for (k in bewegt[i].spieler) {
             val p = kal.linse.entzerre(k.x + k.b / 2, k.y + k.h)
             val o = kal.kamera.aufHoehe(p[0], p[1], 0.0)
             if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]

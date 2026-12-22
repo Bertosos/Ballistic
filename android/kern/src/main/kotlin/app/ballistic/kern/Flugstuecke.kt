@@ -26,9 +26,9 @@ class Flugstueck(
     fun varY(t: Double): Double { val s = t - t0; return max(0.0, streuung[0] + 2 * s * streuung[1] + s * s * streuung[2]) }
 }
 
-/** Schlag aus der Umkehr der Flugrichtung. */
+/** Schlag aus der Umkehr der Flugrichtung. davor: Stück vor dem Schlag, falls gesehen. */
 class Richtungsschlag(
-    var t: Double, val seite: Int, val stueck: Flugstueck, val danach: ArrayList<Flugstueck>, val erschlossen: Boolean = false,
+    var t: Double, val seite: Int, var stueck: Flugstueck, val danach: ArrayList<Flugstueck>, val davor: Flugstueck?, var erschlossen: Boolean = false,
 )
 
 /** Ballspur in freie Flugstücke zerlegen; wo sich die Richtung umkehrt, war ein Schlag (Port von arcs.py, dort erklärt). */
@@ -65,8 +65,8 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
                     val t2 = schlagzeit(null, b, -b.richtung)
                     val frueh = schlagzeit(m, null, m.richtung)
                     val t1 = (frueh + max(frueh, t2 - MIN_FLUGZEIT)) / 2
-                    aus += Richtungsschlag(t1, m.richtung, m, ArrayList(), true)
-                    aus += Richtungsschlag(max(t2, t1 + 0.3), -b.richtung, b, arrayListOf(b), true)
+                    aus += Richtungsschlag(t1, m.richtung, m, ArrayList(), m, true)
+                    aus += Richtungsschlag(max(t2, t1 + 0.3), -b.richtung, b, arrayListOf(b), null, true)
                 } else {
                     aus.lastOrNull()?.danach?.add(b)
                 }
@@ -78,7 +78,7 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
                 nah && a.richtung == 0 -> (a.bis + b.von) / 2
                 else -> schlagzeit(if (nah) a else null, b, -b.richtung)
             }
-            aus += Richtungsschlag(t, -b.richtung, b, arrayListOf(b))
+            aus += Richtungsschlag(t, -b.richtung, b, arrayListOf(b), if (nah) a else null)
         }
         fun halt(h: Richtungsschlag) = h.danach.sumOf { it.bis - it.von }
         while (aus.isNotEmpty() && halt(aus.first()) < MIN_FLUG) aus.removeAt(0) // Ballwurf, Kappen: am Rand nicht glauben

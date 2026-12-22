@@ -64,6 +64,14 @@ class YuvBild(val w: Int, val h: Int) {
 /** Zusammenhängender Fleck in einer Maske (8er-Nachbarschaft). */
 class Fleck(val x: Int, val y: Int, val b: Int, val h: Int, val flaeche: Int, val mx: Double, val my: Double)
 
+/**
+ * Was sich in einem Bild bewegt hat. amSpieler: ballfarbene Flecken im Kasten des nahen Spielers. Der reicht samt Schläger
+ * weit über ihn hinaus, der Ball fliegt oft mittendurch; es sind viele falsche dabei (siehe [Verknuepfung.fuelleAmSpieler]).
+ */
+class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpieler: List<DoubleArray>) {
+    companion object { val NICHTS = Bewegt(emptyList(), emptyList(), emptyList()) }
+}
+
 /** Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). */
 class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
     private val w = hintergrund.w / 2
@@ -103,8 +111,8 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
         return g > 120 && g + 25 >= (p and 255) && g + 25 >= (p shr 16)
     }
 
-    /** Ergebnis gilt für das VORIGE Bild: (Bälle, Spieler); null beim ersten und zweiten Aufruf. */
-    fun bild(b: YuvBild): Pair<List<DoubleArray>, List<Kasten>>? {
+    /** Ergebnis gilt für das VORIGE Bild; null beim ersten und zweiten Aufruf. */
+    fun bild(b: YuvBild): Bewegt? {
         val c = halb(b, frei ?: IntArray(w * h))
         val a = vor2; val m = vor1
         frei = a
@@ -114,7 +122,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
         return if (a == null || m == null) null else auswerten(a, m, c)
     }
 
-    private fun auswerten(a: IntArray, m: IntArray, c: IntArray): Pair<List<DoubleArray>, List<Kasten>> {
+    private fun auswerten(a: IntArray, m: IntArray, c: IntArray): Bewegt {
         val t = bild - 2
         if (t % 4 == 0 || t == 1) {
             maske.fill(0)
@@ -131,14 +139,17 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
             }
         }
         val aus = ArrayList<DoubleArray>()
+        val nah = ArrayList<DoubleArray>()
         for (f in flecken(maske, w, h, stapel)) {
             if (f.flaeche < 12 || f.b > 22 || f.h > 22 || max(f.b, f.h) > 3 * min(f.b, f.h)) continue
             val u = (f.mx + 0.5) * 2 - 0.5
             val v = (f.my + 0.5) * 2 - 0.5
-            if (kaesten.any { u >= it.x - 6 && u <= it.x + it.b + 6 && v >= it.y - 6 && v <= it.y + it.h + 6 }) continue
-            aus += doubleArrayOf(u, v)
+            val drin = kaesten.filter { u >= it.x - 6 && u <= it.x + it.b + 6 && v >= it.y - 6 && v <= it.y + it.h + 6 }
+            if (drin.isEmpty()) aus += doubleArrayOf(u, v)
+            else if (drin.all { it.h >= Kasten.NAH }) nah += doubleArrayOf(u, v)
         }
-        return (if (aus.size <= 12) aus else emptyList<DoubleArray>()) to kaesten // viele Flecken: Kamera wackelt
+        if (aus.size > 12) return Bewegt(emptyList(), kaesten, emptyList()) // viele Flecken: Kamera wackelt
+        return Bewegt(aus, kaesten, if (nah.size <= 40) nah else emptyList())
     }
 
     /** Lücken schließen: erst mit einer 7er-Ellipse verbreitern, dann ebenso verschmälern. */
