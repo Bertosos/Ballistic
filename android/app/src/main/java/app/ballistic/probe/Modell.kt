@@ -4,6 +4,8 @@ import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -106,7 +108,7 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
 
         /**
          * Eine bestimmte Art öffnen. Ein Fehler im Treiber beendet die ganze App; deshalb steht vorher ein Merker im
-         * Speicher. Nach zwei Abstürzen derselben App-Version wird die Art nicht mehr versucht.
+         * Speicher. Nach einem Absturz versucht dieselbe App-Version die Art nicht noch einmal.
          */
         fun oeffne(ctx: Context, a: Art, hinweis: String = ""): Modell {
             val env = OrtEnvironment.getEnvironment()
@@ -115,10 +117,10 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
 
             val prefs = ctx.getSharedPreferences("modell", Context.MODE_PRIVATE)
             val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
-            val merker = "abstuerze_${a.name}_$version"
-            val bisher = prefs.getInt(merker, 0)
-            check(bisher < 2) { "die App ist dabei abgestürzt" }
-            prefs.edit().putInt(merker, bisher + 1).commit()
+            val merker = "versuch_${a.name}_$version"
+            val letzter = prefs.getLong(merker, 0)
+            check(letzter == 0L || !abgestuerztSeit(ctx, letzter)) { "die App ist dabei abgestürzt" }
+            prefs.edit().putLong(merker, System.currentTimeMillis()).commit()
             try {
                 // Hier suchen Qualcomms Bibliotheken den Teil, der auf dem Chip selbst läuft.
                 Os.setenv("ADSP_LIBRARY_PATH", ctx.applicationInfo.nativeLibraryDir, true)
@@ -126,8 +128,15 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
                 runCatching { m.rechne(ByteArray(9 * N)) }.onFailure { m.close(); throw it }
                 return m
             } finally {
-                prefs.edit().putInt(merker, 0).commit()
+                prefs.edit().remove(merker).commit()
             }
+        }
+
+        /** Unterscheidet einen Absturz davon, dass jemand die App beim Laden einfach geschlossen hat. */
+        private fun abgestuerztSeit(ctx: Context, zeit: Long): Boolean {
+            if (Build.VERSION.SDK_INT < 30) return true
+            val art = setOf(ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_SIGNALED)
+            return ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).any { it.timestamp >= zeit && it.reason in art }
         }
 
         /** Das Übersetzen für den Chip dauert rund 20 s, deshalb das Ergebnis aufheben. Es gilt nur für genau dieses System. */

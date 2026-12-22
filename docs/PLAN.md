@@ -63,6 +63,7 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
 | Zeitlupe | Player mit 0,05× bis 2× und Einzelbild (v0.4.0) | Lupe, Wischen | 2 |
+| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
 | Punktliste mit Sprung ins Video | `PointRecord` mit Start- und Endzeit | Oberfläche | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
@@ -86,7 +87,8 @@ Jede Phase liefert etwas, das man auf dem Platz benutzen kann. Neue Verfahren en
 nach Kotlin übertragen, wenn sie an echten Videos bestehen. Die Python-Tests sind dabei die Vorgabe.
 
 ### Phase 0 – Grundlagen messen
-- KI-Test auf dem S23: Zeit je Durchlauf auf Prozessor, Grafikchip und NPU.
+- KI-Test auf dem S23: gemessen (Prozessor 903 ms, INT8 248 ms, KI-Chip teilweise 41 ms je Durchlauf). Seit v0.5.0 gibt es ein
+  Modell, das ganz auf dem KI-Chip laufen soll; dessen Messung steht aus.
 - 120-fps-Aufnahme **mit Ton** in Teilen (eingebaut in v0.4.0). Dauertest über 75 min beim nächsten Tennis: Hitze, Lücken,
   Akku, Dateigröße.
 - Bis dahin: vorhandene Videos auf dem Handy auswerten und Rechenzeit, Bedienung und Ergebnisse prüfen.

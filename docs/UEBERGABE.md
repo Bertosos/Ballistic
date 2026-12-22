@@ -25,30 +25,34 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 48 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 54 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
 `stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV), `lens.py` (Objektiv), `autocalib.py`
 (Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
-`shots.py` (geprüfte Schläge/Aufsprünge, IN/OUT/ZU KNAPP).
+`arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
-rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
+markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; manche haben gar kein messbares Tempo.
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
 In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Android-App** (`android/app/`, v0.4.1, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
-Debug-Schlüssel). Seit v0.4.0, **Videoauswertung auf dem S23 noch nicht getestet**:
-- `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf NPU,
-  sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte.
+**Android-App** (`android/app/`, v0.5.0, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
+Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
+- `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
+  sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.5.0** (auf dem S23 noch nicht getestet): 16-Bit-Modell für den KI-Chip, sonst 8 Bit, sonst Prozessor; das übersetzte Modell wird
+  aufgehoben (`fertig_*.onnx`), damit das Laden nur beim ersten Mal rund 20 s dauert. Der Bericht nennt den Grund, wenn der Chip nicht geht.
+  Netz und Bewegungserkennung laufen parallel zum Lesen. `Export.kt` legt die Einblendungen per OpenGL übers Video, Ton wird kopiert.
+  Schriftgrößen hängen jetzt an der Bildhöhe (`Anzeige`). Gebaut wird ohne `debuggable`, sonst bremst Android die App.
 - v0.4.1: Ab Android 15 zeichnen Apps unter Titel- und Navigationsleiste; „Video auswerten“ war deshalb auf dem S23
   verdeckt. `haltAbstand()` (`Rand.kt`) hält jede Ansicht frei. Der Gerätetest läuft jetzt mit Android 16 und S23-Maßen.
 - **120 fps mit Energiesparmodus:** drinnen nur 106–112 statt 118,5 fps, 3–6 Aussetzer je Sekunde, mit Ton nicht mehr als ohne. Vermutlich
@@ -58,7 +62,7 @@ Debug-Schlüssel). Seit v0.4.0, **Videoauswertung auf dem S23 noch nicht geteste
   als Base64 im Protokoll (Zeilen `FOTO …`).
 
 Schon länger drin: Tests A/A2/B/C/D/E, EV-Wahl, Speicherort `Movies/Ballistic`, **KI-Test** (`ModelBench.kt`) misst WASB
-auf Prozessor, Grafikchip und NPU (ONNX Runtime 1.22.0 mit Qualcomm QNN). Die Modelle kommen als `ballistic-ki-test.zip`
+auf Prozessor und KI-Chip (ONNX Runtime 1.22.0 mit Qualcomm QNN). Die Modelle kommen als `ballistic-modell-2.zip`
 über die Dateiauswahl (`handy_paket.py` baut sie), nicht ins Repo. ONNX Runtime nicht blind aktualisieren: 1.29.0 bringt
 Telemetrie und Internet-Berechtigung mit; der CI-Build prüft das.
 
@@ -81,9 +85,12 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 
 ## Ergebnisse mit Fremdvideos
 
-26 Aufsprünge (9 hinten) und 21 Schläge auf drei Videos, früher 17 Aufsprünge. Alle 26 im Bild geprüft, alle echt.
+26 Aufsprünge (9 hinten) und 65 Schläge auf drei Videos, früher 17 und 21. Alle 26 im Bild geprüft, alle echt.
 Tabellen und Vergleich mit TrackNet: `python/tools/prototyp/README.md`. Nicht geprüft: Tempowerte (keine Referenz)
 und wie viele Aufsprünge fehlen.
+
+**Schlagerkennung gegen SwingVision** (sieben Hallenvideos): 71 von 74 Schlägen, 6 zusätzliche. Die beiden folgenden Absätze
+sind mit der **alten** Schlagerkennung entstanden und beschreiben vor allem die Kamera- und Aufschlagprobleme.
 
 **Eigenes Hallenvideo** (SwingVision-Export, 30 fps, Kamera nur 1,30 m hoch, 9,7 s): 3 von 4 Aufsprüngen gefunden.
 
@@ -122,7 +129,10 @@ Rechnung für einen Punkt von 8 s (118 fps, 944 Bilder), Pause zwischen Punkten 
 | 3D-Auswertung | 0,3–0,5 s je Sekunde Ballwechsel in Python | in Kotlin erwartbar deutlich schneller |
 
 Anhaltspunkt: Das verwandte HRNet-Pose braucht laut Qualcomm AI Hub auf der NPU des S23 2,9 ms (FP16) bzw. ~1 ms (INT8),
-bei kleinerer Eingabe (256x192). Für WASB gibt es keinen Messwert.
+bei kleinerer Eingabe (256x192).
+
+**Gemessen auf dem S23 (v0.4.1), je Durchlauf mit 3 Bildern:** Prozessor 903 ms, Prozessor INT8 248 ms, KI-Chip INT8 41 ms (nur
+teilweise auf dem Chip, Laden 19 s), KI-Chip FP16 stürzt ab, Grafikchip geht nicht. Mit v0.5.0 steht die Messung aus.
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
 kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
@@ -132,9 +142,8 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 Reihenfolge und Ziele: [PLAN.md](PLAN.md). Dauertest über 75 min erst, wenn wieder Tennis ansteht (keine frischen Aufnahmen
 möglich). Bis dahin: vorhandene Videos auf dem S23 auswerten.
 
-0. **v0.4.1 auf dem S23 ausprobieren** (Video auswerten, Player, kurze Aufnahme mit Ton) und Bericht auswerten.
-1. **KI-Test auf dem S23 laufen lassen** (eingebaut, noch kein Messwert) und den Bericht auswerten.
-   Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.
+0. **v0.5.0 auf dem S23 ausprobieren**: neues Modell laden, KI-Test, ein Video neu auswerten, Export. Der Bericht zeigt, was bremst.
+1. **Aufschlagtempo**: noch die größten Abweichungen (Median 19 km/h zu SwingVision); mehr Beispiele nötig.
 2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.
    Aufschlag erkennen und den Treffpunkt hinter die Grundlinie zwingen.
 3. Markierte Wahrheit für einige Videos (Aufsprünge, Schläge), damit auch Verpasstes gezählt wird.

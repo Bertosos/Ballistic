@@ -68,11 +68,13 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 
 ## Vorhandene Videos am Handy auswerten
 
-1. Einmalig **„KI-Test: Modelle laden (ZIP)“** und `ballistic-ki-test.zip` auswählen (enthält das Ballmodell).
+1. Einmalig **„Ballmodell laden (ZIP)“** und `ballistic-modell-2.zip` auswählen (die alte `ballistic-ki-test.zip` passt nicht mehr).
 2. **„▶ Video auswerten“**, Video wählen. Die fünf Kreise auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
    Die App sagt, wenn die Linien nicht zum Platz passen.
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
 4. Im Player: Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
+   **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
+5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“).
 
 ## Was der Kamera-Test entscheidet
 
