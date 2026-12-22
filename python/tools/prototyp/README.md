@@ -71,6 +71,7 @@ Je 1,7 statt 6 MB, Farbbytes hinein, Wahrscheinlichkeit als Byte heraus. Gemeins
 Gemessen auf dem S23 mit der **vorigen** 8-Bit-Fassung: 41 ms je Durchlauf, aber nur teilweise auf dem Chip, weil dieser das
 Hochskalieren mit `round_prefer_floor` nicht kann. Die neuen Fassungen nutzen `asymmetric/floor` und lassen sich am PC vollständig für
 den Chip übersetzen (HTP v73, onnxruntime-qnn 2.9.0). Kommazahlen (FP16) stürzen auf dem Chip des S23 ab.
+Mit den neuen Fassungen läuft auf dem S23 alles auf dem Chip: 14,5 ms (16 Bit) und 6,5 ms (8 Bit) je Durchlauf.
 
 ## Erkenntnisse
 - Schläge aus der Flugrichtung zu lesen (weg/her) ist robuster als aus einzelnen Knicken: Innerhalb eines Ballwechsels müssen

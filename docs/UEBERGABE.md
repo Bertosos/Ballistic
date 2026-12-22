@@ -49,7 +49,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.0** (auf dem S23 noch nicht getestet): 16-Bit-Modell für den KI-Chip, sonst 8 Bit, sonst Prozessor; das übersetzte Modell wird
+- **v0.5.0** (KI-Test und Videoauswertung auf dem S23 bestanden, Rückmeldung zu Export und Anzeige steht aus): 16-Bit-Modell für den KI-Chip, sonst 8 Bit, sonst Prozessor; das übersetzte Modell wird
   aufgehoben (`fertig_*.onnx`), damit das Laden nur beim ersten Mal rund 20 s dauert. Der Bericht nennt den Grund, wenn der Chip nicht geht.
   Netz und Bewegungserkennung laufen parallel zum Lesen. `Export.kt` legt die Einblendungen per OpenGL übers Video, Ton wird kopiert.
   Schriftgrößen hängen jetzt an der Bildhöhe (`Anzeige`). Gebaut wird ohne `debuggable`, sonst bremst Android die App.
@@ -132,7 +132,18 @@ Anhaltspunkt: Das verwandte HRNet-Pose braucht laut Qualcomm AI Hub auf der NPU 
 bei kleinerer Eingabe (256x192).
 
 **Gemessen auf dem S23 (v0.4.1), je Durchlauf mit 3 Bildern:** Prozessor 903 ms, Prozessor INT8 248 ms, KI-Chip INT8 41 ms (nur
-teilweise auf dem Chip, Laden 19 s), KI-Chip FP16 stürzt ab, Grafikchip geht nicht. Mit v0.5.0 steht die Messung aus.
+teilweise auf dem Chip, Laden 19 s), KI-Chip FP16 stürzt ab, Grafikchip geht nicht.
+
+**Gemessen auf dem S23 (v0.5.0), vollständig auf dem KI-Chip:** 16 Bit **14,5 ms** (12 von 12 Bällen wie am PC), 8 Bit 6,5 ms
+(10 von 12, wie am PC), Prozessor 8 Bit 194 ms. Laden 0,2 s, sobald das Modell einmal übersetzt ist. 300 Durchläufe ohne Erwärmung.
+
+**Ganzes Video** (1080p, 30 fps, 46 s, jedes Bild 3× bewertet): 29,4 s = 47 Bilder/s, vorher 3 Bilder/s. Je Bild: Netz 13,3 + Verkleinern
+5,5 ms (ein Thread), Bewegung 18,0 ms (eigener Thread), Lesen 20,8 ms (enthält das Warten auf die beiden anderen). Die drei
+Stufen sind also etwa gleich lang; ein schnelleres Netz allein bringt nichts mehr. Bei 120 fps wird jedes Bild nur 1× bewertet, dann bremst
+die Bewegungserkennung: grob 2,2–2,5 s Rechenzeit je Sekunde Video.
+
+**Schläge dieses Videos gegen SwingVision:** 23 von 24 erkannt, 2 zusätzliche. Durchschnittstempo (20 Schläge) im Mittel 9,5 km/h zu niedrig:
+Schläge von vorn 15, von hinten 4. Drei Schläge ohne messbares Tempo.
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
 kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
@@ -142,8 +153,9 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 Reihenfolge und Ziele: [PLAN.md](PLAN.md). Dauertest über 75 min erst, wenn wieder Tennis ansteht (keine frischen Aufnahmen
 möglich). Bis dahin: vorhandene Videos auf dem S23 auswerten.
 
-0. **v0.5.0 auf dem S23 ausprobieren**: neues Modell laden, KI-Test, ein Video neu auswerten, Export. Der Bericht zeigt, was bremst.
-1. **Aufschlagtempo**: noch die größten Abweichungen (Median 19 km/h zu SwingVision); mehr Beispiele nötig.
+0. **Tempo der Schläge von vorn** ist zu niedrig (siehe oben), vermutlich weil ihr Aufsprung hinten oft nicht zu sehen ist und die
+   geschätzte Flugzeit zu lang wird. Danach **Aufschlagtempo** (Median 19 km/h zu SwingVision, wenige Beispiele).
+1. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
 2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.
    Aufschlag erkennen und den Treffpunkt hinter die Grundlinie zwingen.
 3. Markierte Wahrheit für einige Videos (Aufsprünge, Schläge), damit auch Verpasstes gezählt wird.

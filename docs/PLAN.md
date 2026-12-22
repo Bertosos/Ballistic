@@ -87,8 +87,8 @@ Jede Phase liefert etwas, das man auf dem Platz benutzen kann. Neue Verfahren en
 nach Kotlin übertragen, wenn sie an echten Videos bestehen. Die Python-Tests sind dabei die Vorgabe.
 
 ### Phase 0 – Grundlagen messen
-- KI-Test auf dem S23: gemessen (Prozessor 903 ms, INT8 248 ms, KI-Chip teilweise 41 ms je Durchlauf). Seit v0.5.0 gibt es ein
-  Modell, das ganz auf dem KI-Chip laufen soll; dessen Messung steht aus.
+- KI-Test auf dem S23: gemessen (Prozessor 903 ms, INT8 248 ms, KI-Chip teilweise 41 ms je Durchlauf). Mit dem
+  neuen Modell in v0.5.0 läuft alles auf dem KI-Chip: **14,5 ms**.
 - 120-fps-Aufnahme **mit Ton** in Teilen (eingebaut in v0.4.0). Dauertest über 75 min beim nächsten Tennis: Hitze, Lücken,
   Akku, Dateigröße.
 - Bis dahin: vorhandene Videos auf dem Handy auswerten und Rechenzeit, Bedienung und Ergebnisse prüfen.
