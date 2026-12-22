@@ -79,7 +79,7 @@ class VideoActivity : Activity() {
         textSize = 14f
         minWidth = 0
         minimumWidth = 0
-        val p = (12 * resources.displayMetrics.density).toInt()
+        val p = (9 * resources.displayMetrics.density).toInt()
         setPadding(p, paddingTop, p, paddingBottom)
         setOnClickListener { tu() }
     }
