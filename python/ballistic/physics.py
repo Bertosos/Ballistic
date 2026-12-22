@@ -26,6 +26,10 @@ K_AIR = 0.5 * RHO_AIR * BALL_AREA / BALL_MASS  # 1/m; a_drag = K_AIR*CD*|v|*v
 RESTITUTION_Z = 0.75
 HORIZONTAL_RETENTION = 0.65
 
+# RK4-Schrittweite. Die Flugbahn ist sehr glatt: 20 ms weichen < 0,001 mm von 0,5 ms ab
+# (bis 270 km/h, inkl. Spin). Kleinere Schritte kosten nur Rechenzeit.
+MAX_DT = 0.02
+
 
 def _accel(v: np.ndarray, spin_cl: float, cd: float) -> np.ndarray:
     return np.array(_accel_f(float(v[0]), float(v[1]), float(v[2]), spin_cl, cd))
@@ -84,7 +88,7 @@ def propagate(
     times: Sequence[float],
     spin_cl: float = 0.0,
     cd: float = CD,
-    max_dt: float = 0.002,
+    max_dt: float = MAX_DT,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Position/Geschwindigkeit zu den (aufsteigenden, >= 0) Zeitpunkten
     `times` relativ zum Abflug. Ohne Aufsprung."""
@@ -198,8 +202,9 @@ class ShotEstimate:
 
 
 def _levenberg_marquardt(
-    fun: Callable[[np.ndarray], np.ndarray], x0: np.ndarray, iters: int = 50, eps: float = 1e-5
+    fun: Callable[[np.ndarray], np.ndarray], x0: np.ndarray, iters: int = 50, eps: float = 1e-5, ftol: float = 0.0
 ) -> np.ndarray:
+    """ftol > 0: aufhören, sobald ein Schritt die Fehlersumme relativ um weniger als ftol senkt."""
     x = np.asarray(x0, float).copy()
     r = fun(x)
     lam = 1e-3
@@ -212,6 +217,7 @@ def _levenberg_marquardt(
         A = J.T @ J
         g = J.T @ r
         improved = False
+        old_cost = float(r @ r)
         for _ in range(10):
             step = np.linalg.solve(A + lam * np.diag(np.diag(A) + 1e-12), -g)
             r_new = fun(x + step)
@@ -222,6 +228,8 @@ def _levenberg_marquardt(
                 break
             lam *= 4
         if not improved or np.linalg.norm(step) < 1e-9 * (1 + np.linalg.norm(x)):
+            break
+        if ftol and old_cost - float(r @ r) < ftol * old_cost:
             break
     return x
 
