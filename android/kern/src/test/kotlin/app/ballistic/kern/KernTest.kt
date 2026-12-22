@@ -97,6 +97,14 @@ class KernTest {
         assertTrue((0 until 12).all { s.da(it) } && (13 until 30).none { s.da(it) })
     }
 
+    @Test
+    fun `Langsame Flecken am Spieler verderben keine gute Spur`() {
+        val v = doubleArrayOf(244.0, Double.NaN, 246.0, 248.0, 250.0, 254.0, 257.0, 262.0, 266.0, 272.0, 279.0, 289.0)
+        val kand = List(v.size) { Verknuepfung.vereine(if (it >= 3) listOf(doubleArrayOf(666.0, v[it])) else emptyList(), emptyList(), emptyList()) }
+        val s = Verknuepfung.spur(kand, 30.0, amSpieler = List(v.size) { if (it == 0 || it == 2) listOf(doubleArrayOf(666.0, v[it])) else emptyList() })
+        for (i in 3 until v.size) assertEquals("Bild $i", v[i], s.v[i], 1e-6)
+    }
+
     // ------------------------------------------------ Kalibrierung an einem gezeichneten Platz
     private val szene = Szene(W, H)
     private val kamera = szene.kamera

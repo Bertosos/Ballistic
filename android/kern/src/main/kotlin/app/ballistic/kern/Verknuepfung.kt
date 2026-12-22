@@ -147,12 +147,13 @@ object Verknuepfung {
             val p = tr.map { kand[it[0]][it[1]] }
             val zeit = IntArray(tr.size) { tr[it][0] }
             val u = DoubleArray(p.size) { p[it].u }; val v = DoubleArray(p.size) { p[it].v }
-            val schritt = (1 until p.size).sumOf { hypot2(u[it] - u[it - 1], v[it] - v[it - 1]) } / (zeit.last() - zeit.first())
-            if (schritt < mittelMin || p.count { it.kopf } > 0.5 * p.size) continue // steht oder wandert mit einer Kappe mit
-            if (minSchwerkraft > 0 && gleitet(DoubleArray(p.size) { zeit[it] / fps }, v, 0.4 * minSchwerkraft)) continue
+            // Nur echte Kandidaten entscheiden, ob es ein Ball ist: Flecken am Spieler dürfen eine gute Spur nicht verderben
+            val e = p.indices.filter { tr[it][1] < eigene[zeit[it]].size }
+            val schritt = (1 until e.size).sumOf { hypot2(u[e[it]] - u[e[it - 1]], v[e[it]] - v[e[it - 1]]) } / (zeit[e.last()] - zeit[e.first()])
+            if (schritt < mittelMin || e.count { p[it].kopf } > 0.5 * e.size) continue // steht oder wandert mit einer Kappe mit
+            if (minSchwerkraft > 0 && gleitet(DoubleArray(e.size) { zeit[e[it]] / fps }, DoubleArray(e.size) { v[e[it]] }, 0.4 * minSchwerkraft)) continue
             val netz = p.count { it.netz }
-            val echt = tr.count { it[1] < eigene[it[0]].size }
-            val zaehlt = echt + min(tr.size - echt, netz) // ohne Netz-Treffer war es eher ein Schuh des Spielers
+            val zaehlt = e.size + min(p.size - e.size, netz) // ohne Netz-Treffer war es eher ein Schuh des Spielers
             val wert = (zaehlt + 0.5 * netz) * r * min(1.0, schritt / (3.0 * r))
             if (wert >= 4) stuecke += Stueck(zeit, u, v, wert)
         }

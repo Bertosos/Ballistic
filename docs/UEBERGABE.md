@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 62 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 63 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -43,14 +43,17 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Android-App** (`android/app/`, v0.5.2, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
+**Android-App** (`android/app/`, v0.5.3, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.2** (auf dem S23 noch nicht gelaufen): Platz einpassen mit **vier** Kreisen, die gelben Linien laufen genau durch ihre Mitte, der Kreis
+- **v0.5.3** (auf dem S23 noch nicht gelaufen): behebt einen Fehler aus 0.5.2. Langsame Flecken am nahen Spieler konnten eine gute Spur unter die
+  Mindestgeschwindigkeit ziehen, dann fiel sie ganz weg (Video 964: zwei Schläge bei 31,8 und 33,2 s verloren). Ob eine Spur ein Ball ist,
+  entscheiden jetzt nur die echten Kandidaten.
+- **v0.5.2** (Gerätetest auf dem Emulator bestanden): Platz einpassen mit **vier** Kreisen, die gelben Linien laufen genau durch ihre Mitte, der Kreis
   folgt dem Finger 1:1 (vorher Ausgleich über fünf Punkte und halbe Fingerbewegung, das verwirrte). Flecken am nahen Spieler verlängern
   die Ballspur schon beim Verknüpfen (`spur(..., amSpieler)`), zählen aber höchstens so viel wie die KI-Treffer der Spur. Ein Aufsprung ohne
   gesehenen Absprung gilt nicht, wenn der Ball danach weiter fällt. Damit ist der letzte Ball von Video 964 auch mit dem Handy-Modell OUT.

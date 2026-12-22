@@ -153,6 +153,14 @@ def test_shoe_does_not_become_the_ball():
     assert not np.isnan(uv[:12]).any() and np.isnan(uv[13:]).all()
 
 
+def test_slow_blobs_do_not_spoil_a_good_track():
+    v = [244.0, None, 246, 248, 250, 254, 257, 262, 266, 272, 279, 289]  # Ball kommt hinter dem Spieler hervor
+    net = [[(666.0, y)] if j >= 3 else [] for j, y in enumerate(v)]
+    near = [[(666.0, y)] if j in (0, 2) else [] for j, y in enumerate(v)]
+    uv = link_track(fuse_candidates(net), 30.0, near=near)
+    np.testing.assert_allclose(uv[3:, 1], v[3:])
+
+
 def test_ball_that_keeps_falling_did_not_bounce():
     from ballistic.shots import _keeps_falling
 

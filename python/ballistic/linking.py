@@ -141,17 +141,19 @@ def link_track(
                 tracks[(tr[0], tr[-1], len(tr))] = tr
 
     def score(tr):
-        pts = np.array([P[t][i] for t, i in tr])
-        step = np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() / (tr[-1][0] - tr[0][0])
+        # Nur echte Kandidaten entscheiden, ob es ein Ball ist: Flecken am Spieler dürfen eine gute Spur nicht verderben.
+        eig = [(t, i) for t, i in tr if i < own[t]]
+        pts = np.array([P[t][i] for t, i in eig])
+        step = np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() / (eig[-1][0] - eig[0][0])
         if step < mean_min:
             return 0.0
-        info = np.array([cands[t][i, 2:4] if i < own[t] else (0.0, 0.0) for t, i in tr])
+        info = np.array([cands[t][i, 2:4] for t, i in eig])
         if info[:, 1].mean() > 0.5:
             return 0.0  # wandert mit einem Spieler mit: Kappe
-        if min_gravity_px and _glides(np.array([t for t, _ in tr]) / fps, pts[:, 1], 0.4 * min_gravity_px):
+        if min_gravity_px and _glides(np.array([t for t, _ in eig]) / fps, pts[:, 1], 0.4 * min_gravity_px):
             return 0.0
-        net, real = info[:, 0].sum(), sum(i < own[t] for t, i in tr)
-        size = real + min(len(tr) - real, net)  # ohne Netz-Treffer war es eher ein Schuh des Spielers
+        net = info[:, 0].sum()
+        size = len(eig) + min(len(tr) - len(eig), net)  # ohne Netz-Treffer war es eher ein Schuh des Spielers
         return (size + 0.5 * net) * r * min(1.0, step / (3.0 * r))
 
     pool = sorted((tr for tr in tracks.values()), key=lambda tr: (tr[0][0], tr[-1][0]))
