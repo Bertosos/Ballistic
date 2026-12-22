@@ -16,13 +16,32 @@ import app.ballistic.kern.homographie
 import app.ballistic.kern.hypot2
 
 /**
- * Standbild mit Platzschablone. Fünf Punkte lassen sich verschieben; die gelben Linien zeigen sofort,
- * wie der Platz dann läge. Nach dem automatischen Anpassen erscheinen die gefundenen Linien grün.
+ * Standbild mit Platzschablone. Vier Ecken lassen sich verschieben und legen den Platz genau fest; die gelben Linien
+ * laufen deshalb immer durch die Kreismitten. Die Mitte der Aufschlaglinie ergibt sich daraus. Nach dem automatischen
+ * Anpassen erscheinen die gefundenen Linien grün.
  */
 @SuppressLint("ViewConstructor")
 class KalibrierAnsicht(ctx: Context, private val bild: Bitmap, start: Map<String, DoubleArray>, private val geaendert: () -> Unit) : View(ctx) {
     /** Bildpunkte (Pixel im Video) der Linienkreuzungen. */
     val punkte: LinkedHashMap<String, DoubleArray> = start.entries.associateTo(LinkedHashMap()) { it.key to it.value.copyOf() }
+    private val ecken get() = punkte.filterKeys { it != MITTE }
+    private lateinit var lage: DoubleArray // Platz (Meter) -> Bild, durch die vier Ecken
+
+    init { richteAus() }
+
+    private fun richteAus() {
+        lage = homographie(ecken.keys.map { Platz.PUNKTE.getValue(it) }, ecken.values.toList())
+        val q = Platz.PUNKTE.getValue(MITTE)
+        ort(q[0], q[1])?.copyInto(punkte.getValue(MITTE))
+    }
+
+    /** Bildpunkt einer Stelle auf dem Platz, wie er bei den jetzigen Ecken läge (ohne Objektivkrümmung). */
+    private fun ort(x: Double, y: Double): DoubleArray? {
+        val w = lage[6] * x + lage[7] * y + lage[8]
+        if (w < 0.02) return null
+        return doubleArrayOf((lage[0] * x + lage[1] * y + lage[2]) / w, (lage[3] * x + lage[4] * y + lage[5]) / w)
+    }
+
     var kalibrierung: Kalibrierung? = null
         set(k) {
             field = k
@@ -74,20 +93,17 @@ class KalibrierAnsicht(ctx: Context, private val bild: Bitmap, start: Map<String
             schablone(c, e)
         }
         griff.strokeWidth = 2 * dichte / lupe
-        for (p in punkte.values) c.drawCircle(e.x(p[0]), e.y(p[1]), 11 * dichte / lupe, griff)
+        for (p in ecken.values) {
+            val x = e.x(p[0]); val y = e.y(p[1])
+            c.drawCircle(x, y, 11 * dichte / lupe, griff)
+            c.drawCircle(x, y, 1.5f * dichte / lupe, griff) // die Mitte zählt
+        }
     }
 
-    /** Platz, wie er bei den jetzigen Punkten läge (ohne Objektivkrümmung). */
     private fun schablone(c: Canvas, e: Einpassung) {
-        val h = homographie(punkte.keys.map { Platz.PUNKTE.getValue(it) }, punkte.values.toList())
-        fun p(x: Double, y: Double): DoubleArray? {
-            val w = h[6] * x + h[7] * y + h[8]
-            if (w < 0.02) return null
-            return doubleArrayOf((h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w)
-        }
         for (l in Platz.LINIEN) for (i in 0 until 12) {
-            val a = p(l[0] + (l[2] - l[0]) * i / 12, l[1] + (l[3] - l[1]) * i / 12) ?: continue
-            val b = p(l[0] + (l[2] - l[0]) * (i + 1) / 12, l[1] + (l[3] - l[1]) * (i + 1) / 12) ?: continue
+            val a = ort(l[0] + (l[2] - l[0]) * i / 12, l[1] + (l[3] - l[1]) * i / 12) ?: continue
+            val b = ort(l[0] + (l[2] - l[0]) * (i + 1) / 12, l[1] + (l[3] - l[1]) * (i + 1) / 12) ?: continue
             c.drawLine(e.x(a[0]), e.y(a[1]), e.x(b[0]), e.y(b[1]), linie)
         }
     }
@@ -98,13 +114,13 @@ class KalibrierAnsicht(ctx: Context, private val bild: Bitmap, start: Map<String
         val e = passung()
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                aktiv = punkte.entries.minByOrNull { hypot2(e.x(it.value[0]).toDouble() - ev.x, e.y(it.value[1]).toDouble() - ev.y) }
+                aktiv = ecken.entries.minByOrNull { hypot2(e.x(it.value[0]).toDouble() - ev.x, e.y(it.value[1]).toDouble() - ev.y) }
                     ?.takeIf { hypot2(e.x(it.value[0]).toDouble() - ev.x, e.y(it.value[1]).toDouble() - ev.y) < 60 * dichte }?.key ?: return false
             }
             MotionEvent.ACTION_MOVE -> punkte[aktiv]?.let { p ->
-                // Halbe Fingerbewegung: genauer, und der Finger verdeckt den Punkt nicht
-                p[0] = (p[0] + 0.5 * (ev.x - fx) / e.m).coerceIn(-0.2 * bild.width, 1.2 * bild.width)
-                p[1] = (p[1] + 0.5 * (ev.y - fy) / e.m).coerceIn(0.0, 1.2 * bild.height)
+                p[0] = (p[0] + (ev.x - fx) / e.m).coerceIn(-0.2 * bild.width, 1.2 * bild.width)
+                p[1] = (p[1] + (ev.y - fy) / e.m).coerceIn(0.0, 1.2 * bild.height)
+                richteAus()
                 if (kalibrierung != null) kalibrierung = null
                 geaendert()
             }
@@ -116,5 +132,5 @@ class KalibrierAnsicht(ctx: Context, private val bild: Bitmap, start: Map<String
         return true
     }
 
-    private companion object { const val LUPE = 3f }
+    private companion object { const val LUPE = 3f; const val MITTE = "near_service_T" }
 }

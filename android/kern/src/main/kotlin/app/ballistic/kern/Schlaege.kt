@@ -97,6 +97,15 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         if (abs(b.t - h.t) < 0.15) { h.t = v.von; h.erschlossen = true; h.danach.clear() }
     }
 
+    /** Fällt der Ball im Bild nach tb einfach weiter? Dann war dort kein Aufsprung. */
+    private fun faelltWeiter(t: DoubleArray, u: DoubleArray, v: DoubleArray, tb: Double): Boolean {
+        val da = t.indices.filter { !u[it].isNaN() && t[it] > tb - 0.12 && t[it] < tb + 0.15 }
+        val (a, b) = da.partition { t[it] <= tb }
+        if (a.size < 2 || b.size < 2) return false
+        fun tempo(k: List<Int>) = (v[k.last()] - v[k.first()]) / (t[k.last()] - t[k.first()])
+        return tempo(a) > 0 && tempo(b) > 0.5 * tempo(a)
+    }
+
     /** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). */
     private fun verfolge(s: Reihe, start: Double, d: Int): Double {
         val r = s.nur { true }
@@ -141,7 +150,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             genau += erg.ereignisse.filter { it.zwischen }
             for (b in erg.tests) if (b.ok) {
                 val kmh = kmh(b)
-                if (kmh in 35.0..160.0) spruenge += b
+                if (b.ab == null && faelltWeiter(t, u, v, b.t)) protokoll += "   %.2f s (Aufsprung verworfen: Ball fällt danach weiter)".de(b.t)
+                else if (kmh in 35.0..160.0) spruenge += b
                 else protokoll += "   %.2f s (Aufsprung verworfen: %.0f km/h, %s)".de(b.t, kmh, if (kmh < 35) "aufgetippt" else "eher Schlag")
             }
         }

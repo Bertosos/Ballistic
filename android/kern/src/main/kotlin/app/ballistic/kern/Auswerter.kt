@@ -140,8 +140,9 @@ class Auswerter(
 
         val schnitte = schnitte()
         val kand = List(n) { Verknuepfung.vereine(kandidaten[it], bewegt[it].baelle, bewegt[it].spieler) }
-        val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kal.kamera))
-        Verknuepfung.fuelleAmSpieler(roh, bewegt.map { it.amSpieler }, fps, schnitte)
+        val amSpieler = bewegt.map { it.amSpieler }
+        val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kal.kamera), amSpieler)
+        Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
         val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
         for (i in 0 until n) if (gerade.da(i)) {
             val p = kal.linse.entzerre(gerade.u[i], gerade.v[i])

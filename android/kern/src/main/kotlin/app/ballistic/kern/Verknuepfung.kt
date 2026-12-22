@@ -23,6 +23,7 @@ class Spur(val u: DoubleArray, val v: DoubleArray) {
 object Verknuepfung {
     private const val REF_FPS = 60.0
     private const val SPRUNGKOSTEN = 14.0
+    private const val NAH_FAKTOR = 1.7 // so viel genauer muss ein Fleck am nahen Spieler auf der Bahn liegen
 
     fun vereine(netz: List<DoubleArray>, klassisch: List<DoubleArray>, spieler: List<Kasten>, naehe: Double = 9.0): List<Kandidat> {
         val p = netz.mapTo(ArrayList()) { Kandidat(it[0], it[1], true) }
@@ -70,7 +71,15 @@ object Verknuepfung {
 
     private class Stueck(val t: IntArray, val u: DoubleArray, val v: DoubleArray, val wert: Double)
 
-    fun spur(kand: List<List<Kandidat>>, fps: Double, schnitte: List<Int> = emptyList(), minSchwerkraft: Double = 0.0): Spur {
+    /**
+     * amSpieler: Flecken aus dem Kasten des nahen Spielers. Dort bewegen sich auch Arme und Schläger, deshalb beginnt mit
+     * ihnen nie eine Spur. Sie verlängern nur eine, die schon da ist, und müssen dafür genauer passen.
+     */
+    fun spur(
+        eigene: List<List<Kandidat>>, fps: Double, schnitte: List<Int> = emptyList(), minSchwerkraft: Double = 0.0,
+        amSpieler: List<List<DoubleArray>> = emptyList(),
+    ): Spur {
+        val kand = eigene.mapIndexed { t, e -> e + amSpieler.getOrNull(t).orEmpty().map { Kandidat(it[0], it[1], false) } }
         val n = kand.size
         val r = REF_FPS / fps
         val vmax = 90.0 * r; val vmin = 1.5 * r; val mittelMin = 2.2 * r
@@ -95,7 +104,7 @@ object Verknuepfung {
                     var k = 0
                     var e = Double.MAX_VALUE
                     kand[t].forEachIndexed { i, p ->
-                        val x = hypot2(p.u - (pb.u + vu * d * s), p.v - (pb.v + vv * d * s))
+                        val x = hypot2(p.u - (pb.u + vu * d * s), p.v - (pb.v + vv * d * s)) * if (i < eigene[t].size) 1.0 else NAH_FAKTOR
                         if (x < e) { e = x; k = i }
                     }
                     if (e < tol + 2.0 * s * r + 0.08 * hypot2(vu, vv) * s) {
@@ -109,17 +118,17 @@ object Verknuepfung {
         }
 
         for (t in 1 until n - 1) {
-            if (kand[t - 1].isEmpty() || kand[t].isEmpty() || kand[t + 1].isEmpty() || trennt(t - 1, t + 1)) continue
-            for ((j, b) in kand[t].withIndex()) for ((i, a) in kand[t - 1].withIndex()) {
+            if (eigene[t - 1].isEmpty() || eigene[t].isEmpty() || eigene[t + 1].isEmpty() || trennt(t - 1, t + 1)) continue
+            for ((j, b) in eigene[t].withIndex()) for ((i, a) in eigene[t - 1].withIndex()) {
                 val da = hypot2(a.u - b.u, a.v - b.v)
                 if (da >= vmax) continue
                 var k = 0
                 var e = Double.MAX_VALUE
-                kand[t + 1].forEachIndexed { q, p ->
+                eigene[t + 1].forEachIndexed { q, p ->
                     val x = hypot2(p.u - (2 * b.u - a.u), p.v - (2 * b.v - a.v))
                     if (x < e) { e = x; k = q }
                 }
-                val c = kand[t + 1][k]
+                val c = eigene[t + 1][k]
                 if (e >= tol || max(da, hypot2(c.u - b.u, c.v - b.v)) <= vmin) continue
                 if (listOf(t, i, j, k) in gesehen) continue
                 val tr = ArrayDeque(listOf(intArrayOf(t - 1, i), intArrayOf(t, j), intArrayOf(t + 1, k)))
@@ -141,7 +150,10 @@ object Verknuepfung {
             val schritt = (1 until p.size).sumOf { hypot2(u[it] - u[it - 1], v[it] - v[it - 1]) } / (zeit.last() - zeit.first())
             if (schritt < mittelMin || p.count { it.kopf } > 0.5 * p.size) continue // steht oder wandert mit einer Kappe mit
             if (minSchwerkraft > 0 && gleitet(DoubleArray(p.size) { zeit[it] / fps }, v, 0.4 * minSchwerkraft)) continue
-            val wert = (p.size + 0.5 * p.count { it.netz }) * r * min(1.0, schritt / (3.0 * r))
+            val netz = p.count { it.netz }
+            val echt = tr.count { it[1] < eigene[it[0]].size }
+            val zaehlt = echt + min(tr.size - echt, netz) // ohne Netz-Treffer war es eher ein Schuh des Spielers
+            val wert = (zaehlt + 0.5 * netz) * r * min(1.0, schritt / (3.0 * r))
             if (wert >= 4) stuecke += Stueck(zeit, u, v, wert)
         }
         val aus = Spur(DoubleArray(n) { Double.NaN }, DoubleArray(n) { Double.NaN })
@@ -185,7 +197,7 @@ object Verknuepfung {
                     if (t !in 0 until n || s.da(t) || (if (d > 0) t else t + 1) in schnitt) break
                     val q = (d * k).toDouble()
                     val p = nah.getOrNull(t)?.minByOrNull { hypot2(it[0] - bei(cu, q), it[1] - bei(cv, q)) } ?: continue
-                    if (1.7 * hypot2(p[0] - bei(cu, q), p[1] - bei(cv, q)) < tol + 2.0 * k * r + 0.08 * tempo * k) {
+                    if (NAH_FAKTOR * hypot2(p[0] - bei(cu, q), p[1] - bei(cv, q)) < tol + 2.0 * k * r + 0.08 * tempo * k) {
                         s.u[t] = p[0]; s.v[t] = p[1]
                         neu = t
                         break

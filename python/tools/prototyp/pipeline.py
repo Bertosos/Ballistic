@@ -206,7 +206,7 @@ def main() -> None:
 
     t0 = time.time()
     uv = link_track(fuse_candidates(det["net"], None if args.no_motion else det["motion"], players=det["players"]), fps, cuts,
-                    min_gravity_px=gravity_px(cal.camera))
+                    min_gravity_px=gravity_px(cal.camera), near=None if args.no_motion else det.get("near"))
     if not args.no_motion:
         uv = fill_near_player(uv, det.get("near", []), fps, cuts)
     write_track_csv(path("spur.csv"), range(len(uv)), uv)

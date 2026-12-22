@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 59 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 62 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -43,14 +43,18 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Android-App** (`android/app/`, v0.5.1, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
+**Android-App** (`android/app/`, v0.5.2, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.1** (auf dem S23 noch nicht gelaufen): Tempo steht gleich groß immer oben links bis zum nächsten Schlag, ohne „vorn/hinten“.
+- **v0.5.2** (auf dem S23 noch nicht gelaufen): Platz einpassen mit **vier** Kreisen, die gelben Linien laufen genau durch ihre Mitte, der Kreis
+  folgt dem Finger 1:1 (vorher Ausgleich über fünf Punkte und halbe Fingerbewegung, das verwirrte). Flecken am nahen Spieler verlängern
+  die Ballspur schon beim Verknüpfen (`spur(..., amSpieler)`), zählen aber höchstens so viel wie die KI-Treffer der Spur. Ein Aufsprung ohne
+  gesehenen Absprung gilt nicht, wenn der Ball danach weiter fällt. Damit ist der letzte Ball von Video 964 auch mit dem Handy-Modell OUT.
+- **v0.5.1** (Gerätetest auf dem Emulator bestanden): Tempo steht gleich groß immer oben links bis zum nächsten Schlag, ohne „vorn/hinten“.
   Schalter „In/Out“ unter „Anzeige“, gilt auch für den Export. **Lupe** (`Lupe` in `Zeichnen.kt`): Knopf hält an und zeigt den nächstgelegenen
   Aufsprung groß, Ring = Messgenauigkeit im Bild; zwei Finger zoomen, einer schiebt, Doppeltippen schaltet um, „Aufsprung ⏮ ⏭“ springt dabei
   von Aufsprung zu Aufsprung. UNKLAR statt ZU KNAPP ab ± 50 cm. Gespeicherte Auswertungen älterer Fassungen werden nicht mehr gelesen
@@ -160,9 +164,10 @@ zu lang geschätzt; und Bälle dicht am vorderen Spieler gingen verloren. Seit v
 | 13 Schläge, an denen verbessert wurde | −3,4 km/h | 3,0 km/h |
 | 7 Kontrollschläge aus anderen Videos | +2,3 km/h | 3,1 km/h |
 
+Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Treffern und leichtem Zittern: im Mittel rund 71 von 74 Schlägen, Tempo gleich genau.
 Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
 ein Video mitten im Ballwechsel, gilt der erste Schlag als Aufschlag, sein Tempo ist dann bis etwa 15 % daneben.
-Aufsprünge mit In/Out auf dem langen Hartplatz-Video: 24 statt 17, die 7 neuen im Bild geprüft, alle echt.
+**Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus.
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
 kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.

@@ -69,7 +69,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 ## Vorhandene Videos am Handy auswerten
 
 1. Einmalig **„Ballmodell laden (ZIP)“** und `ballistic-modell-2.zip` auswählen (die alte `ballistic-ki-test.zip` passt nicht mehr).
-2. **„▶ Video auswerten“**, Video wählen. Die fünf Kreise auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
+2. **„▶ Video auswerten“**, Video wählen. Die vier Kreise mit ihrer Mitte auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
    Die App sagt, wenn die Linien nicht zum Platz passen.
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
 4. Im Player: Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.

@@ -318,6 +318,16 @@ def _follow(t: np.ndarray, uv: np.ndarray, start: float, px: float, d: int) -> f
     return float(t[idx[path[-1]]])
 
 
+def _keeps_falling(t: np.ndarray, uv: np.ndarray, tb: float) -> bool:
+    """Fällt der Ball im Bild nach tb einfach weiter? Dann war dort kein Aufsprung."""
+    have = ~np.isnan(uv[:, 0])
+    a, b = np.nonzero(have & (t > tb - 0.12) & (t <= tb))[0], np.nonzero(have & (t > tb) & (t < tb + 0.15))[0]
+    if len(a) < 2 or len(b) < 2:
+        return False
+    before, after = ((uv[k[-1], 1] - uv[k[0], 1]) / (t[k[-1]] - t[k[0]]) for k in (a, b))
+    return bool(before > 0 and after > 0.5 * before)
+
+
 def _on_court(p: np.ndarray, side: int) -> bool:
     """Grob: Aufsprung auf dieser Seite, höchstens ein paar Meter im Aus."""
     return abs(float(p[0])) < 9 and -1 < side * float(p[1]) < HALF_LENGTH + 4
@@ -363,7 +373,9 @@ def analyze_segments(
             if not c.ok:
                 continue
             kmh = float(np.linalg.norm(c.incoming.v_anchor) * 3.6)
-            if MIN_BOUNCE_KMH <= kmh <= MAX_BOUNCE_KMH:
+            if c.outgoing is None and _keeps_falling(t, clean, c.t):
+                log(f"   {c.t:6.2f}s  (Aufsprung verworfen: Ball fällt danach weiter)")
+            elif MIN_BOUNCE_KMH <= kmh <= MAX_BOUNCE_KMH:
                 bounces.append((c, kmh))
             else:
                 log(f"   {c.t:6.2f}s  (Aufsprung verworfen: {kmh:.0f} km/h, {'aufgetippt' if kmh < MIN_BOUNCE_KMH else 'unplausibel, eher Schlag'})")

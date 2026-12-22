@@ -173,7 +173,7 @@ class VideoActivity : Activity() {
                     text.text = if (k != null && gut) {
                         String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
                     } else {
-                        "Die Linien passen noch nicht. Zieh die 5 Kreise auf die Linienkreuzungen, dann „Linien anpassen“."
+                        "Die Linien passen noch nicht. Zieh die 4 Kreise mit ihrer Mitte auf die Linienkreuzungen, dann „Linien anpassen“."
                     }
                 }
             }.start()
@@ -409,7 +409,7 @@ class VideoActivity : Activity() {
         private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 
-        /** Ungefähre Lage der 5 Punkte, wenn noch nie eingepasst wurde (Anteil an Breite und Höhe). */
+        /** Ungefähre Lage der Punkte, wenn noch nie eingepasst wurde (Anteil an Breite und Höhe). */
         private val VORGABE = linkedMapOf(
             "near_left_singles" to floatArrayOf(0.05f, 0.64f),
             "near_right_singles" to floatArrayOf(0.91f, 0.66f),

@@ -75,6 +75,28 @@ class KernTest {
         assertEquals(0, leer.anzahl())
     }
 
+    @Test
+    fun `Flecken am nahen Spieler helfen gegen falsche Spur`() {
+        val ball = Array(24) { doubleArrayOf(600.0 - 4 * it, 460 - 26 * it + 0.7 * it * it) }
+        val hinten = Array(24) { doubleArrayOf(690.0 - 5 * it, 320 - 9 * it + 0.6 * it * it) } // Schläger des hinteren Spielers
+        val kand = List(24) {
+            Verknuepfung.vereine(if (it in setOf(6, 7, 11, 12, 13)) listOf(ball[it]) else emptyList(), if (it in 9..17) listOf(hinten[it]) else emptyList(), emptyList())
+        }
+        val s = Verknuepfung.spur(kand, 30.0, amSpieler = List(24) { listOf(doubleArrayOf(ball[it][0] + 0.4, ball[it][1] + 0.4)) })
+        for (i in 4 until 18) assertEquals("Bild $i", 0.0, hypot2(s.u[i] - ball[i][0], s.v[i] - ball[i][1]), 1.0)
+    }
+
+    @Test
+    fun `Schuh des nahen Spielers wird nicht zum Ball`() {
+        val schuh = Array(30) { doubleArrayOf(1100.0 - 20 * it, 770 + 0.3 * (it - 20) * (it - 20)) }
+        val kand = List(30) {
+            val netz = if (it < 12) listOf(doubleArrayOf(300.0 + 12 * it, 200 + 0.7 * (it - 6) * (it - 6))) else emptyList()
+            Verknuepfung.vereine(netz, if (it in 15..17) listOf(schuh[it]) else emptyList(), emptyList())
+        }
+        val s = Verknuepfung.spur(kand, 30.0, amSpieler = List(30) { if (it >= 18) listOf(schuh[it]) else emptyList() })
+        assertTrue((0 until 12).all { s.da(it) } && (13 until 30).none { s.da(it) })
+    }
+
     // ------------------------------------------------ Kalibrierung an einem gezeichneten Platz
     private val szene = Szene(W, H)
     private val kamera = szene.kamera

@@ -12,6 +12,7 @@ import bisect
 import numpy as np
 
 REF_FPS = 60.0
+NEAR_FACTOR = 1.7  # so viel genauer muss ein Fleck am nahen Spieler auf der Bahn liegen
 
 
 def fuse_candidates(net: list, classic: list | None = None, merge_px: float = 9.0, players: list | None = None) -> list[np.ndarray]:
@@ -72,11 +73,15 @@ def link_track(
     min_len: int = 5,
     max_gap: int = 4,
     min_gravity_px: float = 0.0,
+    near: list | None = None,
 ) -> np.ndarray:
     """Ballspur (N, 2) mit NaN, wo kein Ball gefunden wurde. cuts: erste Bilder nach einem Schnitt.
 
     min_gravity_px: kleinste Bildbeschleunigung [px/s²], die ein frei fliegender Ball haben kann (siehe
-    `gravity_px`). Längere Spuren, die fast ohne Beschleunigung dahingleiten, sind Kappen oder Schuhe."""
+    `gravity_px`). Längere Spuren, die fast ohne Beschleunigung dahingleiten, sind Kappen oder Schuhe.
+
+    near: je Bild Flecken (u, v) aus dem Kasten des nahen Spielers. Dort bewegen sich auch Arme und Schläger, deshalb
+    beginnt mit ihnen nie eine Spur. Sie verlängern nur eine, die schon da ist, und müssen dafür genauer passen."""
     n = len(cands)
     r = REF_FPS / fps  # Weg pro Bild relativ zu 60 fps
     vmax, vmin, mean_min = max_step_px * r, min_step_px * r, min_mean_step_px * r
@@ -89,6 +94,9 @@ def link_track(
         return k < len(cut) and cut[k] <= b
 
     P = [c[:, :2] if len(c) else np.zeros((0, 2)) for c in cands]
+    own = [len(p) for p in P]  # ab hier folgen die Flecken am nahen Spieler
+    if near is not None:
+        P = [np.vstack([p, np.asarray(near[t], float).reshape(-1, 2)]) if t < len(near) and len(near[t]) else p for t, p in enumerate(P)]
     seen: set[tuple[int, int, int, int]] = set()  # Bildpaare, die schon in einer Spur stecken
     tracks: dict[tuple, list[tuple[int, int]]] = {}
 
@@ -103,6 +111,7 @@ def link_track(
                 if not len(P[t]):
                     continue
                 e = np.linalg.norm(P[t] - (P[t2][i2] + v * d * s), axis=1)
+                e[own[t] :] *= NEAR_FACTOR
                 k = int(np.argmin(e))
                 if e[k] < tol_px + 2.0 * s * r + 0.08 * np.linalg.norm(v) * s:
                     if d > 0:
@@ -114,12 +123,12 @@ def link_track(
                 return tr
 
     for t in range(1, n - 1):
-        if not (len(P[t - 1]) and len(P[t]) and len(P[t + 1])) or crosses(t - 1, t + 1):
+        if not (own[t - 1] and own[t] and own[t + 1]) or crosses(t - 1, t + 1):
             continue
-        for j, b in enumerate(P[t]):
-            da = np.linalg.norm(P[t - 1] - b, axis=1)
+        for j, b in enumerate(P[t][: own[t]]):
+            da = np.linalg.norm(P[t - 1][: own[t - 1]] - b, axis=1)
             for i in np.nonzero(da < vmax)[0]:
-                e = np.linalg.norm(P[t + 1] - (2 * b - P[t - 1][i]), axis=1)
+                e = np.linalg.norm(P[t + 1][: own[t + 1]] - (2 * b - P[t - 1][i]), axis=1)
                 k = int(np.argmin(e))
                 if e[k] >= tol_px or max(da[i], np.linalg.norm(P[t + 1][k] - b)) <= vmin:
                     continue
@@ -136,13 +145,14 @@ def link_track(
         step = np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() / (tr[-1][0] - tr[0][0])
         if step < mean_min:
             return 0.0
-        info = np.array([cands[t][i, 2:4] for t, i in tr])
+        info = np.array([cands[t][i, 2:4] if i < own[t] else (0.0, 0.0) for t, i in tr])
         if info[:, 1].mean() > 0.5:
             return 0.0  # wandert mit einem Spieler mit: Kappe
         if min_gravity_px and _glides(np.array([t for t, _ in tr]) / fps, pts[:, 1], 0.4 * min_gravity_px):
             return 0.0
-        net = info[:, 0].sum()
-        return (len(tr) + 0.5 * net) * r * min(1.0, step / (3.0 * r))
+        net, real = info[:, 0].sum(), sum(i < own[t] for t, i in tr)
+        size = real + min(len(tr) - real, net)  # ohne Netz-Treffer war es eher ein Schuh des Spielers
+        return (size + 0.5 * net) * r * min(1.0, step / (3.0 * r))
 
     pool = sorted((tr for tr in tracks.values()), key=lambda tr: (tr[0][0], tr[-1][0]))
     scored = [(score(tr), tr) for tr in pool if len(tr) >= lmin]
@@ -185,7 +195,7 @@ def fill_near_player(uv: np.ndarray, near: list, fps: float, cuts=(), max_gap: i
                     p = np.asarray(near[t], float).reshape(-1, 2)
                     e = np.linalg.norm(p - sum(q * (d * s) ** m for m, q in enumerate(c[::-1])), axis=1)
                     k = int(np.argmin(e))
-                    if 1.7 * e[k] < tol + 2.0 * s * r + 0.08 * speed * s:
+                    if NEAR_FACTOR * e[k] < tol + 2.0 * s * r + 0.08 * speed * s:
                         uv[t], ok[t] = p[k], True
                         tr.append(t)
                         break

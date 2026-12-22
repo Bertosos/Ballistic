@@ -429,7 +429,20 @@ class Geraetetest : Instrumentation() {
             warte("Linien gefunden", 60_000) { suche<Button>(a) { it.text.startsWith("Auswerten") && it.isEnabled } }
             Thread.sleep(300)
             foto("einpassen")
-            mitte(a, "Linien anpassen")
+            // Kreis ziehen: Er muss dem Finger genau folgen, und danach findet die App die Linien wieder
+            val sicht = suche<KalibrierAnsicht>(a)!!
+            val e = Einpassung(sicht.width, sicht.height, W, H)
+            val ecke = sicht.punkte.getValue("near_left_singles")
+            val von = floatArrayOf(e.x(ecke[0]), e.y(ecke[1]))
+            val nach = floatArrayOf(von[0] + 12 * e.m, von[1] - 8 * e.m)
+            ziehe(sicht, von to nach)
+            check(kotlin.math.abs(e.x(ecke[0]) - nach[0]) < 2 && kotlin.math.abs(e.y(ecke[1]) - nach[1]) < 2) {
+                "Kreis bei ${e.x(ecke[0])}, ${e.y(ecke[1])} statt beim Finger (${nach.toList()})"
+            }
+            check(sicht.kalibrierung == null) { "Alte Linien gelten noch" }
+            foto("gezogen")
+            tippe(a, "Linien anpassen")
+            warte("Linien wieder gefunden", 60_000) { sicht.kalibrierung }
             // Ohne Ballmodell muss die App anbieten, es gleich zu laden
             tippe(a, "Auswerten ▶")
             warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }

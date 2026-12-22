@@ -124,6 +124,47 @@ def test_near_player_blobs_only_extend_the_track():
     assert np.isnan(fill_near_player(empty, near, 60.0)).all()  # allein ergeben sie keine Spur
 
 
+def _rising_past_player():
+    """Ball steigt am nahen Spieler vorbei; das Netz sieht ihn dort nur ab und zu, die Flecken am Spieler immer."""
+    i = np.arange(24)
+    ball = np.c_[600.0 - 4 * i, 460.0 - 26 * i + 0.7 * i**2]
+    seen = {6, 7, 11, 12, 13}
+    return ball, [[tuple(ball[k])] if k in seen else [] for k in i], [[tuple(ball[k] + 0.4)] for k in i]
+
+
+def test_near_player_blobs_help_against_wrong_track():
+    ball, net, near = _rising_past_player()
+    k = np.arange(24)
+    racket = np.c_[690.0 - 5 * k, 320.0 - 9 * k + 0.6 * k**2]  # hinterer Spieler: bewegt sich ähnlich, aber nie vom Netz gesehen
+    moving = [[tuple(racket[j])] if 9 <= j < 18 else [] for j in k]
+    assert np.isnan(link_track(fuse_candidates(net, moving), 30.0)[7, 0])  # ohne die Flecken gewinnt der Schläger
+    uv = link_track(fuse_candidates(net, moving), 30.0, near=near)
+    assert np.linalg.norm(uv[4:18] - ball[4:18], axis=1).max() < 1
+
+
+def test_shoe_does_not_become_the_ball():
+    k = np.arange(30)
+    ball = np.c_[300.0 + 12 * k, 200.0 + 0.7 * (k - 6.0) ** 2]
+    shoe = np.c_[1100.0 - 20 * k, 770.0 + 0.3 * (k - 20.0) ** 2]
+    net = [[tuple(ball[j])] if j < 12 else [] for j in k]
+    moving = [[tuple(shoe[j])] if 15 <= j < 18 else [] for j in k]
+    near = [[tuple(shoe[j])] if j >= 18 else [] for j in k]
+    uv = link_track(fuse_candidates(net, moving), 30.0, near=near)
+    assert not np.isnan(uv[:12]).any() and np.isnan(uv[13:]).all()
+
+
+def test_ball_that_keeps_falling_did_not_bounce():
+    from ballistic.shots import _keeps_falling
+
+    t = np.arange(20) / 30
+    falling = np.c_[500.0 - 90 * t, 100.0 + 900 * t]
+    assert _keeps_falling(t, falling, 0.35)
+    assert not _keeps_falling(t, falling, t[-1])  # danach nichts mehr zu sehen
+    bounce = falling.copy()
+    bounce[11:, 1] = bounce[10, 1] - 600 * (t[11:] - t[10])
+    assert not _keeps_falling(t, bounce, 0.35)
+
+
 @pytest.mark.parametrize("hide", [0.0, 0.1])
 def test_far_bounce_from_image_kink(hide):
     """Hinten entspricht ein Bild Verspätung Metern; der Knick im Bild trifft es auch durch eine Lücke."""
