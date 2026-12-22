@@ -213,7 +213,6 @@ class VideoActivity : Activity() {
         video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, b: Int, h: Int) {
                 val s = Abspieler(this@VideoActivity, e.uri, e.zeitenUs, Surface(st),
-                    beiBild = { }, // die Anzeige folgt dem Bild, das wirklich zu sehen ist (onSurfaceTextureUpdated)
                     beiPause = { runOnUiThread { play.text = "▶" } },
                     beiFehler = { runOnUiThread { fehler(it) } })
                 s.tempo = tempo
@@ -226,8 +225,8 @@ class VideoActivity : Activity() {
                 return true
             }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                val k = e.zeitenUs.binarySearch(st.timestamp / 1000)
-                zeigeStand(if (k >= 0) k else spieler?.bild?.coerceAtLeast(0) ?: 0)
+                // st.timestamp gehört hier noch zum vorigen Bild, deshalb zählt der Abspieler mit
+                spieler?.let { zeigeStand(it.gezeigt) }
             }
         }
         play = knopf("▶") {

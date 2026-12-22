@@ -5,6 +5,7 @@ set -eu
 adb install -r -g apk/app-debug.apk
 adb install -r -g apk/app-debug-androidTest.apk
 adb logcat -c
+adb shell settings put global hide_error_dialogs 1 # träge System-Apps des Emulators sollen nichts verdecken
 adb shell am instrument -w app.ballistic.probe.test/app.ballistic.probe.Geraetetest | tee ergebnis.txt
 for f in $(adb shell run-as app.ballistic.probe ls files | tr -d '\r' | grep '^foto_.*jpg$' || true); do
   echo "FOTO $f $(adb exec-out run-as app.ballistic.probe cat "files/$f" | base64 -w 0)"

@@ -94,7 +94,7 @@ class Ergebnis(
                 }
             }
             val text = kopf + "\n" + e.protokoll.joinToString("\n") +
-                s("\n\n%d Schläge, %d Aufsprünge", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufsprung })
+                s("\n\nSchläge: %d, Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufsprung })
             return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text)
         }
     }

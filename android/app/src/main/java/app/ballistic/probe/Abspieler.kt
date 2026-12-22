@@ -10,14 +10,17 @@ import android.view.Surface
  */
 class Abspieler(
     private val ctx: Context, private val uri: Uri, private val zeiten: LongArray, private val flaeche: Surface,
-    private val beiBild: (Int) -> Unit, private val beiPause: () -> Unit, private val beiFehler: (Throwable) -> Unit,
+    private val beiPause: () -> Unit, private val beiFehler: (Throwable) -> Unit,
 ) {
     private val sperre = Object()
     private var ziel = 0 // gewünschtes Bild; -1 = keines
     private var laeuft = false
     private var ende = false
     @Volatile var tempo = 1.0
-    @Volatile var bild = -1; private set
+    @Volatile private var bild = -1 // zuletzt gelesen
+
+    /** Zuletzt an die Anzeige geschicktes Bild. */
+    @Volatile var gezeigt = 0; private set
 
     val spielt get() = synchronized(sperre) { laeuft }
 
@@ -91,9 +94,9 @@ class Abspieler(
             }
             // Mehr als 60 Bilder je Sekunde zeigt der Bildschirm kaum: verspätete Bilder überspringen
             val sichtbar = System.nanoTime() - uhr < 12_000_000 || i == zeiten.size - 1
+            if (sichtbar) gezeigt = i
             d.zeige(o, sichtbar)
             bild = i
-            if (sichtbar) beiBild(i)
         }
     }
 
@@ -105,9 +108,10 @@ class Abspieler(
             if (o < 0) return
             val i = nummer(d.zeitUs)
             val da = i >= z
+            if (da) gezeigt = i
             d.zeige(o, da)
             bild = i
-            if (da) { beiBild(i); return }
+            if (da) return
         }
     }
 }
