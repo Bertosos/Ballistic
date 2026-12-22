@@ -28,12 +28,12 @@ jobs:
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$aapt2" dump permissions "$apk" | tee rechte.txt
           unzip -l "$apk" | grep '\.so$' | tee libs.txt
-          ! grep -q INTERNET rechte.txt
+          if grep -q INTERNET rechte.txt; then echo "Internet-Berechtigung gefunden"; exit 1; fi
           for lib in libonnxruntime.so libQnnHtp.so libQnnHtpPrepare.so libQnnHtpV73Skel.so libQnnHtpV73Stub.so libQnnSystem.so libQnnGpu.so; do
             grep -q "/$lib" libs.txt || { echo "fehlt: $lib"; exit 1; }
           done
           mkdir entpackt && unzip -q "$apk" -d entpackt
-          ! grep -rqa "events.data.microsoft.com" entpackt
+          if grep -rqa "events.data.microsoft.com" entpackt; then echo "Telemetrie gefunden"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ballistic-kamera-test-apk
