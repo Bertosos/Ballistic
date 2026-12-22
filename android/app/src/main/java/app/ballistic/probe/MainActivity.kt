@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -45,8 +46,6 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 16, 16, 16) }
-        cams = Spinner(this)
-        left.addView(cams)
         fun button(text: String, action: () -> Unit) = Button(this).apply {
             this.text = text
             isAllCaps = false
@@ -54,20 +53,20 @@ class MainActivity : Activity() {
             buttons += this
             left.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
+        fun abschnitt(name: String) = left.addView(TextView(this).apply { text = name; setPadding(16, 32, 16, 8) })
+
         button("▶ Video auswerten") { pick(PICK_VIDEO, "video/*") }
         button("Ausgewertete Videos ansehen") { zeigeAuswertungen() }
-        button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
-        for (mode in FpsTest.Mode.entries) {
-            button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
+        button("KI-Test: Modelle laden (ZIP)") { pick(PICK_MODELS, "*/*") }
+        button("KI-Test starten") {
+            if (bench.hasModels()) background(needsCamera = false) { bench.run() }
+            else log("Bitte zuerst \"KI-Test: Modelle laden (ZIP)\" antippen und ballistic-ki-test.zip auswählen.")
         }
-        button("Alle Tests nacheinander") {
-            background {
-                log(CameraReport.build(this))
-                for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
-                log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
-            }
-        }
-        // --- echte 120-fps-Aufnahme für Testvideos
+        button("Bericht teilen") { share() }
+
+        abschnitt("Aufnehmen")
+        cams = Spinner(this)
+        left.addView(cams)
         val evLabels = listOf("Belichtung: automatisch", "Belichtung: −1 EV", "Belichtung: −2 EV")
         val evSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, evLabels)
@@ -90,12 +89,19 @@ class MainActivity : Activity() {
                 }
             }
         }
-        button("KI-Test: Modelle laden (ZIP)") { pick(PICK_MODELS, "*/*") }
-        button("KI-Test starten") {
-            if (bench.hasModels()) background(needsCamera = false) { bench.run() }
-            else log("Bitte zuerst \"KI-Test: Modelle laden (ZIP)\" antippen und ballistic-ki-test.zip auswählen.")
+
+        abschnitt("Kamera-Tests")
+        button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
+        for (mode in FpsTest.Mode.entries) {
+            button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
         }
-        button("Bericht teilen") { share() }
+        button("Alle Tests nacheinander") {
+            background {
+                log(CameraReport.build(this))
+                for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
+                log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
+            }
+        }
 
         out = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -106,6 +112,7 @@ class MainActivity : Activity() {
         scroll = ScrollView(this).apply { addView(out) }
         root.addView(ScrollView(this).apply { addView(left) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         root.addView(scroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
+        root.haltAbstand()
         setContentView(root)
 
         val version = packageManager.getPackageInfo(packageName, 0).versionName
@@ -178,6 +185,9 @@ class MainActivity : Activity() {
             return
         }
         setBusy(true)
+        if (getSystemService(PowerManager::class.java).isPowerSaveMode) {
+            log("⚠ Der Energiesparmodus ist an. Er bremst das Handy: Für Aufnahmen und Messungen bitte ausschalten.")
+        }
         Thread {
             try {
                 block()

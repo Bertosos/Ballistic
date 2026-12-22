@@ -27,7 +27,7 @@ WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP (`python/tools/prototyp/`).
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
 | Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/app/` | ✅ am S23 gemessen |
-| Aufnahme 120 fps mit Ton in nummerierten Teilen | `android/app/` | 🔧 auf dem S23 noch nicht getestet |
+| Aufnahme 120 fps mit Ton in nummerierten Teilen | `android/app/` | 🔧 auf dem S23 kurz geprüft, Dauertest offen |
 | Rechenkern in Kotlin (gleiche Ergebnisse wie Python) | `android/kern/` | ✅ getestet |
 | Videos am Handy auswerten und in Zeitlupe ansehen | `android/app/` (`VideoActivity`) | 🔧 auf dem S23 noch nicht getestet |
 | Kalibrierung aus Platzlinien inkl. Objektiv, Ballspur, geprüfte Schläge | `autocalib.py`, `lens.py`, `linking.py`, `shots.py` | ✅ getestet, an 3 echten Videos geprüft |

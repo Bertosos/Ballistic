@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.Gravity
@@ -21,6 +22,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -57,19 +59,38 @@ class VideoActivity : Activity() {
         super.onDestroy()
     }
 
+    override fun setContentView(view: View) {
+        view.haltAbstand()
+        super.setContentView(view)
+    }
+
     // ------------------------------------------------------------ kleine Bausteine
     private fun knopf(text: String, tu: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
+        // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
+        textSize = 14f
         minWidth = 0
         minimumWidth = 0
+        val p = (12 * resources.displayMetrics.density).toInt()
+        setPadding(p, paddingTop, p, paddingBottom)
         setOnClickListener { tu() }
     }
 
-    private fun zeile(vararg v: View) = LinearLayout(this).apply {
+    /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
+    private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 4, 12, 4)
+            v.forEach { addView(it) }
+        })
+    }
+
+    /** Eine dehnbare Ansicht und feste daneben. */
+    private fun geteilt(dehnbar: View, vararg fest: View) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(12, 4, 12, 4)
-        v.forEach { addView(it) }
+        addView(dehnbar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        fest.forEach { addView(it) }
     }
 
     private fun hinweis(s: String) = TextView(this).apply { text = s; setTextColor(Color.WHITE); textSize = 15f; setPadding(20, 8, 20, 8) }
@@ -159,9 +180,11 @@ class VideoActivity : Activity() {
         los = knopf("Auswerten ▶") {
             val k = ansicht.kalibrierung ?: return@knopf
             if (!Modell.vorhanden(this)) {
-                AlertDialog.Builder(this).setTitle("Modell fehlt")
-                    .setMessage("Bitte einmal im Hauptmenü „KI-Test: Modelle laden (ZIP)“ antippen und ballistic-ki-test.zip auswählen.")
-                    .setPositiveButton("OK", null).show()
+                AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
+                    .setMessage("Zum Auswerten braucht die App einmalig die Datei ballistic-ki-test.zip.")
+                    .setPositiveButton("ZIP auswählen") { _, _ ->
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
+                    }.setNegativeButton("Abbrechen", null).show()
                 return@knopf
             }
             merkePunkte(ansicht.punkte, bg.w, bg.h)
@@ -170,11 +193,23 @@ class VideoActivity : Activity() {
         }.apply { isEnabled = false }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text)
+            addView(geteilt(text, anpassen, los))
             addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(zeile(anpassen, los, swing, gruendlich, doppel))
+            addView(zeile(swing, gruendlich, doppel))
         })
         passeAn()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val zip = data?.data
+        if (requestCode != MODELL || resultCode != RESULT_OK || zip == null) return
+        Thread {
+            val meldung = runCatching { ModelBench(this) { }.import(zip) }
+                .fold({ "Ballmodell geladen. Jetzt „Auswerten“ antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
+            runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setMessage(meldung).setPositiveButton("OK", null).show() }
+        }.start()
     }
 
     // ------------------------------------------------------------ Schritt 2: auswerten
@@ -269,11 +304,11 @@ class VideoActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(rahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(balken, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(geteilt(balken, uhr))
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf,
-                knopf("Linien") { einblendung.linien = !einblendung.linien }, knopf("Bericht") { zeigeBericht(e) }, uhr,
+                knopf("Linien") { einblendung.linien = !einblendung.linien }, knopf("Bericht") { zeigeBericht(e) },
             ))
         })
     }
@@ -291,6 +326,7 @@ class VideoActivity : Activity() {
 
     companion object {
         private const val BG_BILDER = 31
+        private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 
         /** Ungefähre Lage der 5 Punkte, wenn noch nie eingepasst wurde (Anteil an Breite und Höhe). */
@@ -357,9 +393,10 @@ class VideoActivity : Activity() {
             val s = (SystemClock.elapsedRealtime() - start) / 1000.0
             val kopf = String.format(
                 Locale.GERMANY,
-                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s: Netz %.1f ms je Durchlauf (%d), Lesen %.1f ms und Rest %.1f ms je Bild\n",
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s: Netz %.1f ms je Durchlauf (%d), Lesen %.1f ms und Rest %.1f ms je Bild%s\n",
                 name, bg.w, bg.h, fps, n / fps, s, chip, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
                 (s * 1e9 - netzNs - lesenNs) / 1e6 / n,
+                if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "",
             )
             Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k, r, kopf)
         }

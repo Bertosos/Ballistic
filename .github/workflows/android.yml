@@ -70,7 +70,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 36 # wie das S23; ab 35 zeichnen Apps unter die System-Leisten
           target: google_apis # übersetzt arm64, denn die App enthält nur die Bibliotheken fürs Handy
           arch: x86_64
           profile: pixel_6

@@ -6,16 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Button
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Platz
@@ -203,9 +207,34 @@ class Geraetetest : Instrumentation() {
         error("Zeit abgelaufen: $was")
     }
 
+    /** Mitte des Knopfs auf dem Bildschirm; er muss ganz zu sehen und frei von System-Leisten und Kameraloch sein. */
+    private fun mitte(a: Activity, text: String): FloatArray {
+        val b = warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }
+        val teil = Rect(); val ganz = Rect(); val frei = Rect()
+        val ort = IntArray(2)
+        runOnMainSync {
+            if (!b.getGlobalVisibleRect(teil)) teil.setEmpty()
+            b.getLocationInWindow(ort)
+            ganz.set(ort[0], ort[1], ort[0] + b.width, ort[1] + b.height)
+            val decor = a.window.decorView
+            val r = decor.rootWindowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            frei.set(r.left, r.top, decor.width - r.right, decor.height - r.bottom)
+            b.getLocationOnScreen(ort)
+        }
+        check(teil == ganz && frei.contains(ganz)) { "Knopf „$text“ verdeckt: Lage $ganz, sichtbar $teil, frei $frei" }
+        return floatArrayOf(ort[0] + ganz.width() / 2f, ort[1] + ganz.height() / 2f)
+    }
+
+    /** Echte Berührung, damit auch auffällt, wenn etwas über dem Knopf liegt. */
     private fun tippe(a: Activity, text: String) {
-        val b = warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text } }
-        runOnMainSync { b.performClick() }
+        val (x, y) = mitte(a, text)
+        val t = SystemClock.uptimeMillis()
+        for (art in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), art, x, y, 0)
+            sendPointerSync(e)
+            e.recycle()
+        }
+        waitForIdleSync()
     }
 
     private fun player() {
@@ -225,7 +254,8 @@ class Geraetetest : Instrumentation() {
                 val g = gelb(b) ?: error("Bild $i: kein Ball zu sehen")
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
-            warte("erstes Bild") { if (tv.isAvailable) true else null }
+            warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
+            for (k in listOf("⏮ Aufsprung", "1×", "Bericht")) mitte(a, k)
             tippe(a, "Aufsprung ⏭")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
@@ -267,6 +297,11 @@ class Geraetetest : Instrumentation() {
             warte("Linien gefunden", 60_000) { suche<Button>(a) { it.text.startsWith("Auswerten") && it.isEnabled } }
             Thread.sleep(300)
             foto("einpassen")
+            mitte(a, "Linien anpassen")
+            // Ohne Ballmodell muss die App anbieten, es gleich zu laden
+            tippe(a, "Auswerten ▶")
+            warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }
+            foto("modell")
         } finally {
             runOnMainSync { a.finish() }
         }
@@ -275,9 +310,13 @@ class Geraetetest : Instrumentation() {
     private fun start0() {
         val a = oeffne(MainActivity::class.java, null)
         try {
-            warte("Knopf") { suche<Button>(a) { it.text == "▶ Video auswerten" } }
+            warte("Fenster") { if (a.hasWindowFocus()) true else null }
             Thread.sleep(500)
             foto("start")
+            mitte(a, "▶ Video auswerten")
+            mitte(a, "KI-Test: Modelle laden (ZIP)")
+            tippe(a, "Ausgewertete Videos ansehen")
+            warte("Liste der Videos") { if (!a.hasWindowFocus()) true else null }
         } finally {
             runOnMainSync { a.finish() }
         }

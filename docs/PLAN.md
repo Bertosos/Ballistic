@@ -78,6 +78,8 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Topspin/flach/Slice | aus der Flugkurve | Prüfung an echten Schlägen | 7 |
 | Automatische Highlights | – | Auswahlregel (Länge, Tempo, Gewinnschlag) | 7 |
 
+**Reihenfolge:** Gespielt wird hauptsächlich Einzel. Doppel bleibt deshalb in Phase 7.
+
 ## Phasen
 
 Jede Phase liefert etwas, das man auf dem Platz benutzen kann. Neue Verfahren entstehen zuerst in Python am PC und werden
@@ -139,7 +141,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 Vorhand/Rückhand/Volley über die Körperhaltung (vorn zuerst, hinten ist der Spieler sehr klein), Drall prüfen, automatische
 Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller und Volleys, später Live-In/Out.
 
-### Idee für später – Garmin-Uhr
+### Idee für später – Garmin-Uhr (Ziel: fēnix 7S Pro, Connect IQ API 5.2)
 Spielstand am Handgelenk zählen und die Aufnahme steuern. Ein Datenfeld in der normalen Tennis-Aktivität reicht
 voraussichtlich nicht: Es darf nicht frei mit dem Handy sprechen. Gangbar scheint eine eigene Connect-IQ-Uhr-App, die die
 Tennis-Aktivität selbst aufzeichnet und über das Connect IQ Mobile SDK mit der Handy-App spricht. In Garmins Forum wird

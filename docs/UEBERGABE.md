@@ -42,12 +42,17 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Android-App** (`android/app/`, v0.4.0, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
-Debug-Schlüssel). Neu in v0.4.0, **auf dem S23 noch nicht getestet**:
+**Android-App** (`android/app/`, v0.4.1, APK per GitHub Actions „Android-App“, Artefakt `ballistic-kamera-test-apk`, fester
+Debug-Schlüssel). Seit v0.4.0, **Videoauswertung auf dem S23 noch nicht getestet**:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf NPU,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
-- Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste.
+- Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
+  5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- v0.4.1: Ab Android 15 zeichnen Apps unter Titel- und Navigationsleiste; „Video auswerten“ war deshalb auf dem S23
+  verdeckt. `haltAbstand()` (`Rand.kt`) hält jede Ansicht frei. Der Gerätetest läuft jetzt mit Android 16 und S23-Maßen.
+- **120 fps mit Energiesparmodus:** in der Halle/Wohnung nur 106–112 statt 118,5 fps, 5–6 Aussetzer je Sekunde. Vermutlich
+  bremst der Energiesparmodus (war an, Akku 25 %); Gegenprobe ohne ihn steht aus. Die App warnt jetzt davor.
 - **Gerätetest** (`Geraetetest.kt`, `geraetetest.sh`) auf dem Emulator in der CI, mit gezeichnetem Platz und bekanntem Ballflug
   (`kern/src/szene`). Das neuronale Netz ist dort ersetzt, NPU und Kamera werden nicht geprüft. Bildschirmfotos stehen
   als Base64 im Protokoll (Zeilen `FOTO …`).
@@ -127,7 +132,7 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 Reihenfolge und Ziele: [PLAN.md](PLAN.md). Dauertest über 75 min erst, wenn wieder Tennis ansteht (keine frischen Aufnahmen
 möglich). Bis dahin: vorhandene Videos auf dem S23 auswerten.
 
-0. **v0.4.0 auf dem S23 ausprobieren** (Video auswerten, Player, kurze Aufnahme mit Ton) und Bericht auswerten.
+0. **v0.4.1 auf dem S23 ausprobieren** (Video auswerten, Player, kurze Aufnahme mit Ton) und Bericht auswerten.
 1. **KI-Test auf dem S23 laufen lassen** (eingebaut, noch kein Messwert) und den Bericht auswerten.
    Davon hängt ab, ob jedes oder nur jedes 2. Bild ausgewertet wird.
 2. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo.

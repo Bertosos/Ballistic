@@ -4,6 +4,13 @@
 set -eu
 adb install -r -g apk/app-debug.apk
 adb install -r -g apk/app-debug-androidTest.apk
+# Wie auf dem S23: Auflösung, Pixeldichte, drei Navigationstasten, Kameraloch, etwas größere Schrift
+adb shell wm size 1080x2340
+adb shell wm density 480
+adb shell settings put system font_scale 1.15
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
+adb shell cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.hole || true
+sleep 5
 adb logcat -c
 adb shell settings put global hide_error_dialogs 1 # träge System-Apps des Emulators sollen nichts verdecken
 adb shell am instrument -w app.ballistic.probe.test/app.ballistic.probe.Geraetetest | tee ergebnis.txt
