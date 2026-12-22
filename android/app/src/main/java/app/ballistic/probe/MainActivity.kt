@@ -22,6 +22,7 @@ import android.widget.TextView
  *  - Funktioniert 1/1000 s Belichtung bei 60 fps?
  *  - Geht Analyse-Stream + Videoaufnahme gleichzeitig?
  *  - Wird das Handy nach 30 min zu heiß?
+ *  - Wie schnell läuft die Ballerkennung auf Prozessor, Grafikchip und NPU? (ModelBench)
  */
 class MainActivity : Activity() {
 
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var cams: Spinner
     private var tester: FpsTest? = null
+    private val bench by lazy { ModelBench(this) { log(it) } }
     private var busy = false
     @Volatile private var recording = false
     private var recordButton: Button? = null
@@ -86,6 +88,11 @@ class MainActivity : Activity() {
         button("Dauertest 30 min (B)") {
             background { tester().run(selectedCamera(), FpsTest.Mode.ANALYSIS_RECORD_MANUAL, 30 * 60, reportEvery = 60) }
         }
+        button("KI-Test: Modelle laden (ZIP)") { pickModels() }
+        button("KI-Test starten") {
+            if (bench.hasModels()) background(needsCamera = false) { bench.run() }
+            else log("Bitte zuerst \"KI-Test: Modelle laden (ZIP)\" antippen und ballistic-ki-test.zip auswählen.")
+        }
         button("Bericht teilen") { share() }
 
         out = TextView(this).apply {
@@ -126,9 +133,23 @@ class MainActivity : Activity() {
 
     private fun tester(): FpsTest = tester ?: FpsTest(this) { log(it) }.also { tester = it }
 
-    private fun background(block: () -> Unit) {
+    private fun pickModels() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        startActivityForResult(pick, PICK_MODELS)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == PICK_MODELS && resultCode == RESULT_OK && uri != null) {
+            background(needsCamera = false) { bench.import(uri) }
+        }
+    }
+
+    private fun background(needsCamera: Boolean = true, block: () -> Unit) {
         if (busy) return
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        if (needsCamera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
             return
         }
@@ -166,5 +187,9 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         tester?.shutdown()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val PICK_MODELS = 2
     }
 }
