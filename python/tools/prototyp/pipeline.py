@@ -31,7 +31,7 @@ from ballistic.autocalib import calibrate_from_lines  # noqa: E402
 from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
-from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.shots import analyze_segments, call_text  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
 
@@ -110,7 +110,7 @@ def detect(video: str, bg, args, overlay, w: int, h: int):
     n = max(1, len(out_net))
     print(f"Erkennung: {total:.0f} s für {n} Bilder ({1000 * t_net / n:.0f} ms WASB + {1000 * (total - t_net) / n:.0f} ms Rest je Bild, {net.windows} Fenster)")
     return dict(net=[out_net.get(j, []) for j in range(i)], motion=[mot.hits.get(j, []) for j in range(i)],
-                players=[mot.players.get(j, []) for j in range(i)])
+                near=[mot.near.get(j, []) for j in range(i)], players=[mot.players.get(j, []) for j in range(i)])
 
 
 def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: float = 0.2):
@@ -207,6 +207,8 @@ def main() -> None:
     t0 = time.time()
     uv = link_track(fuse_candidates(det["net"], None if args.no_motion else det["motion"], players=det["players"]), fps, cuts,
                     min_gravity_px=gravity_px(cal.camera))
+    if not args.no_motion:
+        uv = fill_near_player(uv, det.get("near", []), fps, cuts)
     write_track_csv(path("spur.csv"), range(len(uv)), uv)
     flat, ok = uv.copy(), ~np.isnan(uv[:, 0])
     flat[ok] = lens.undistort(uv[ok])

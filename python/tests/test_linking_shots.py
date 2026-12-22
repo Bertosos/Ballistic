@@ -3,8 +3,8 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, Side
-from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments
-from ballistic.shots import analyze_segments
+from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments
+from ballistic.shots import analyze_segments, image_bounce
 from ballistic.synthetic import make_rally, observe
 
 CAM = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
@@ -107,3 +107,51 @@ def test_30_fps_rally_finds_bounces(seed):
     assert len(res.bounces) == 2
     for b, s in zip(res.bounces, rally.shots):
         assert np.linalg.norm(b.pos[:2] - s.bounce_pos[:2]) < 0.4
+
+
+def test_near_player_blobs_only_extend_the_track():
+    i = np.arange(40)
+    ball = np.c_[600.0 + 9 * i, 300.0 + 0.15 * (i - 20.0) ** 2]
+    uv = ball.copy()
+    uv[25:33] = np.nan
+    junk = [(620.0, 420.0), (655.0, 390.0)]  # Arm und Schläger, immer an derselben Stelle
+    near = [junk + ([tuple(ball[k] + 0.4)] if 25 <= k < 33 else []) for k in range(40)]
+    out = fill_near_player(uv, near, 60.0)
+    assert np.linalg.norm(out - ball, axis=1).max() < 1
+    np.testing.assert_array_equal(out[:25], uv[:25])  # vorhandene Punkte bleiben
+    empty = np.full_like(uv, np.nan)
+    assert np.isnan(fill_near_player(empty, near, 60.0)).all()  # allein ergeben sie keine Spur
+
+
+@pytest.mark.parametrize("hide", [0.0, 0.1])
+def test_far_bounce_from_image_kink(hide):
+    """Hinten entspricht ein Bild Verspätung Metern; der Knick im Bild trifft es auch durch eine Lücke."""
+    rally = make_rally([0.5, -11.9, 1.2], [((1.5, 8.0), 95, 0.1), ((-2.0, -9.0), 90, 0.1)], fps=30.0)
+    s = rally.shots[0]
+    uv = observe(CAM, rally, noise_px=0.5, seed=2)
+    uv[np.abs(rally.t - s.bounce_time) < hide] = np.nan
+    t, pos, err = image_bounce(CAM, rally.t, uv, 0.2, s.bounce_time + 0.6, 1)
+    assert t == pytest.approx(s.bounce_time, abs=0.02)
+    assert abs(pos[1] - s.bounce_pos[1]) < (0.8 if hide == 0 else 1.5) and abs(pos[0] - s.bounce_pos[0]) < 0.2
+    assert (err > 5) == (hide > 0)
+
+
+def test_ball_dropping_into_net_is_no_bounce():
+    t = np.arange(40) / 60
+    v = np.where(t < 0.33, 500 + 300 * (t - 0.33), 500 - 20 * (t - 0.33))  # bleibt im Netz hängen
+    assert image_bounce(CAM, t, np.c_[960 + 40 * t, v], 0.0, 0.66, 1) is None
+
+
+def test_speed_of_near_shot_without_visible_bounce():
+    """Aufsprung hinten verdeckt: Das Tempo kommt aus der Bahn ab dem Spieler und darf nicht systematisch zu klein sein.
+    Der erste Schlag gilt immer als Aufschlag, deshalb wird der zweite geprüft."""
+    ratio = []
+    for seed, (y, kmh) in enumerate([(7.0, 80), (8.5, 95), (8.0, 110), (5.0, 70)]):
+        rally = make_rally([0.5, 11.9, 2.7], [((-1.5, -5.0), 150, 0.05), ((1.5, y), kmh, 0.1), ((-2.0, -9.0), 90, 0.1)], fps=30.0)
+        s = rally.shots[1]
+        uv = observe(CAM, rally, noise_px=0.5, seed=seed)
+        uv[np.abs(rally.t - s.bounce_time) < 0.12] = np.nan
+        feet = {Side.NEAR: s.hit_pos[1] - 0.6, Side.FAR: 12.5}
+        hits = analyze_segments(CAM, uv, 30.0, [(0, len(uv))], player_y=lambda t, side: feet[side]).hits
+        ratio.append(next(h for h in hits if abs(h.t - s.hit_time) < 0.1).speed_kmh / s.launch_speed_kmh)
+    assert np.mean(ratio) == pytest.approx(1, abs=0.04) and max(np.abs(np.array(ratio) - 1)) < 0.08

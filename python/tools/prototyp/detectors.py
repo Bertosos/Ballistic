@@ -97,14 +97,21 @@ def _ball_colour(bgr):
                            cv2.bitwise_and(cv2.compare(cv2.add(g, 25), b, cv2.CMP_GE), cv2.compare(cv2.add(g, 25), r, cv2.CMP_GE)))
 
 
+NEAR_BOX = 200  # px; ab dieser Höhe ist es der Spieler vor der Kamera
+
+
 class MotionDetector:
-    """Bewegte ballfarbene Flecken; Spieler (große Flecken gegen den Hintergrund) werden ausgespart."""
+    """Bewegte ballfarbene Flecken; Spieler (große Flecken gegen den Hintergrund) werden ausgespart.
+
+    near: Flecken im Kasten eines nahen Spielers. Der Kasten reicht samt Schläger weit über ihn hinaus, der Ball fliegt
+    oft mittendurch. Es sind viele falsche dabei, deshalb nur zum Verlängern einer Spur geeignet."""
 
     def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5):
         self.sc, self.overlay, self.every = scale, overlay, player_every
         self.bg = self._small(background)
         self.prev: list = []
         self.hits: dict[int, list] = {}
+        self.near: dict[int, list] = {}
         self.players: dict[int, list] = {}
         self._boxes: list = []
         self.K = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
@@ -136,16 +143,19 @@ class MotionDetector:
         self.players[t] = self._boxes
         mask = cv2.bitwise_and(cv2.bitwise_and(self._diff(m, a, 22), self._diff(m, c, 22)), _ball_colour(m))
         n, _, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((3, 3), np.uint8)))
-        out = []
+        out, near = [], []
         for k in range(1, n):
             w, h, area = st[k, 2], st[k, 3], st[k, 4]
             if area < 12 or w > 22 or h > 22 or max(w, h) > 3 * min(w, h):
                 continue
             u, v = (cen[k] + 0.5) / self.sc - 0.5
-            if any(x - 6 <= u <= x + bw + 6 and y - 6 <= v <= y + bh + 6 for x, y, bw, bh in self._boxes):
-                continue
-            out.append((float(u), float(v)))
+            inside = [bh for x, y, bw, bh in self._boxes if x - 6 <= u <= x + bw + 6 and y - 6 <= v <= y + bh + 6]
+            if not inside:
+                out.append((float(u), float(v)))
+            elif min(inside) >= NEAR_BOX:
+                near.append((float(u), float(v)))
         self.hits[t] = out if len(out) <= 12 else []  # viele Flecken = Kamera wackelt oder Schnitt
+        self.near[t] = near if len(out) <= 12 and len(near) <= 40 else []
 
 
 def refine(bgr, u: float, v: float, r: int = 14):

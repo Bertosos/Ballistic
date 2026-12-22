@@ -153,6 +153,49 @@ def link_track(
     return uv
 
 
+def fill_near_player(uv: np.ndarray, near: list, fps: float, cuts=(), max_gap: int = 4) -> np.ndarray:
+    """Verlängert die fertige Spur in ihre Lücken hinein, mit Flecken aus dem Kasten des nahen Spielers.
+
+    near: je Bild Liste von (u, v). Dort bewegen sich auch Arme, Beine und Schläger, deshalb beginnt mit diesen
+    Flecken nie eine Spur, und sie müssen genau auf die verlängerte Kurve der letzten Punkte passen."""
+    uv, n, r = uv.copy(), len(uv), REF_FPS / fps
+    gap, tol, window = max(2, int(round(max_gap / r))), 4.5 * max(1.0, r), max(7, int(round(14 / r)))
+    cut = set(cuts)
+    ok = ~np.isnan(uv[:, 0])
+    for d in (1, -1):
+        for i in [i for i in range(n) if ok[i] and 0 <= i + d < n and not ok[i + d]]:
+            tr = [i]
+            while len(tr) < window and 0 <= tr[-1] - d < n and any(ok[k] for k in (tr[-1] - d, tr[-1] - 2 * d) if 0 <= k < n):
+                k = tr[-1] - d if ok[tr[-1] - d] else tr[-1] - 2 * d
+                if any(q in cut for q in range(min(k, tr[-1]) + 1, max(k, tr[-1]) + 1)):
+                    break
+                tr.append(k)
+            tr.reverse()
+            while len(tr) >= 4:
+                x = np.array(tr[-window:]) - tr[-1]
+                c = np.polyfit(x, uv[tr[-window:]], 2 if len(x) >= 5 else 1)
+                speed = float(np.linalg.norm(c[-2]))
+                for s in range(1, gap + 1):
+                    t = tr[-1] + d * s
+                    if not 0 <= t < n or ok[t] or (t if d > 0 else t + 1) in cut:
+                        s = 0
+                        break
+                    if t >= len(near) or not len(near[t]):
+                        continue
+                    p = np.asarray(near[t], float).reshape(-1, 2)
+                    e = np.linalg.norm(p - sum(q * (d * s) ** m for m, q in enumerate(c[::-1])), axis=1)
+                    k = int(np.argmin(e))
+                    if 1.7 * e[k] < tol + 2.0 * s * r + 0.08 * speed * s:
+                        uv[t], ok[t] = p[k], True
+                        tr.append(t)
+                        break
+                else:
+                    s = 0
+                if not s:
+                    break
+    return uv
+
+
 JUMP_PENALTY = 14.0  # so viele Ballbilder muss eine Spur wert sein, um einen Sprung zu rechtfertigen
 
 

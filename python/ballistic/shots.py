@@ -1,7 +1,11 @@
 """Ballspur -> geprüfte Schläge und Aufsprünge mit In/Out (ein Video, beliebig viele Ballwechsel).
 
-Aufsprünge kommen aus `analyze_track` (unplausible werden mit Begründung im Protokoll verworfen), Schläge aus
-der Flugrichtung (`arcs.find_hits`). Das Tempo folgt aus Treffpunkt, Aufsprung und Flugzeit.
+Schläge kommen aus der Flugrichtung (`arcs.find_hits`), das Tempo aus Treffpunkt, Aufsprung und Flugzeit. Der Aufsprung
+kommt, je nachdem was zu sehen war, aus (1) zwei 3D-Bahnen (`analyze_track`, auf Zentimeter genau), (2) dem Knick der
+Bildspur (`image_bounce`) oder (3) der Flugbahn ab dem Standort des Spielers (`flight_from_player`, nur für das Tempo).
+
+Warum (2) und (3): Hinten entspricht ein Bild Verspätung mehreren Metern. Früher wurde der Aufsprung dort zu spät
+angesetzt und das Tempo der Schläge von vorn deshalb rund 11 km/h zu niedrig (20 Schläge von Hand nachgemessen).
 """
 from __future__ import annotations
 
@@ -11,10 +15,10 @@ from typing import Callable, Optional
 import numpy as np
 
 from .camera import Camera, ground_error_jacobian
-from .arcs import Arc, find_hits
+from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
-from .physics import solve_shot
-from .trajectory import EventKind, Flight, ShotMetrics, analyze_track, clean_track, fit_anchored, shot_metrics
+from .physics import G, propagate, solve_shot
+from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
 HIT_HEIGHT = (0.2, 3.6)  # m
 MAX_HIT_KMH = 260.0
@@ -61,12 +65,13 @@ class VideoAnalysis:
 
 
 POSITION_ERROR_PX = 1.5  # Aufsprungpunkt im Bild inkl. Kalibrierung (Linienfehler 0,6-1 px)
+MAX_CALL_ERROR = 3.0  # m; ungenauere Aufsprünge zählen nur für das Tempo
 CONTACT_M = 0.02  # halbe Länge der Kontaktfläche des Balls
 
 
-def call_uncertainty(cam: Camera, x: float, y: float, area) -> float:
+def call_uncertainty(cam: Camera, x: float, y: float, area, error_px: float = POSITION_ERROR_PX) -> float:
     """Unsicherheit des Abstands zur nächsten Linie [m]; hinten längs viel größer als quer."""
-    ex, ey = np.linalg.norm(ground_error_jacobian(cam, (x, y)), axis=1) * POSITION_ERROR_PX
+    ex, ey = np.linalg.norm(ground_error_jacobian(cam, (x, y)), axis=1) * error_px
     d = area.signed_distance(x, y)
     return CONTACT_M + max(abs(area.signed_distance(x + a, y + b) - d) for a, b in ((ex, 0), (-ex, 0), (0, ey), (0, -ey)))
 
@@ -77,18 +82,174 @@ SERVE_PAUSE = 3.0  # s ohne Schlag davor
 SERVE_MIN_KMH = 70.0
 MAX_DEPTH = 15.0  # m; weiter hinten steht beim Schlag niemand
 REACH = (1.5, 0.3)  # m; so weit vor/hinter den Füßen wird getroffen
+HIT_DEPTH = 11.5  # m; Standort des Spielers, wenn er nicht zu sehen ist
 MAX_SPIN = 0.25
 MIN_SHOT_KMH = 25.0  # Ø; langsamer: Schlagzeit oder Aufsprung falsch zugeordnet
 
 
-def _hit_point(p: np.ndarray, side: int, serve: bool, depth: Optional[float]) -> np.ndarray:
-    """Die Bahn ist bis zum Schläger nur verlängert, nicht gesehen: auf Stellen begrenzen, an denen ein Spieler
-    treffen kann. depth: |y| der Füße, falls der Spieler zu sehen ist."""
+def _hit_point(cam: Camera, p: np.ndarray, side: int, serve: bool, depth: Optional[float]) -> np.ndarray:
+    """Die Bahn ist bis zum Schläger nur verlängert, nicht gesehen: entlang des Sehstrahls dorthin schieben, wo ein
+    Spieler treffen kann. depth: |y| der Füße, falls der Spieler zu sehen ist."""
     lo, hi = (SERVE_POINT[0], SERVE_POINT[0] + 0.6) if serve else (-3.0, MAX_DEPTH) if depth is None else (depth - REACH[0], depth + REACH[1])
-    q = p.copy()
-    q[1] = side * float(np.clip(side * p[1], lo, hi))
-    q[2] = SERVE_POINT[1] if serve else float(np.clip(p[2], *HIT_HEIGHT))
+    c = cam.center
+    y = side * float(np.clip(side * p[1], lo, hi))
+    q = c + (p - c) * ((y - c[1]) / (p[1] - c[1])) if p[1] - c[1] > 0.5 else np.array([p[0], y, p[2]])
+    q[2] = SERVE_POINT[1] if serve else float(np.clip(q[2], *HIT_HEIGHT))
     return q
+
+
+@dataclass(eq=False)
+class Kink:
+    t: float
+    uv: np.ndarray
+    before: np.ndarray  # Bildgeschwindigkeit [px/s bei 720 Zeilen]
+    after: np.ndarray
+    cost: float
+    error_px: float  # Unsicherheit des Orts; wächst mit der Lücke in der Spur
+    turn: tuple[float, np.ndarray]  # Zeit und Ort, wo sich nur die Höhen treffen (genauer beim Aufsprung)
+
+
+def image_kinks(cam: Camera, t: np.ndarray, uv: np.ndarray, t_from: float, t_to: float, side: int) -> list[Kink]:
+    """Stellen, an denen die Bildspur einen Knick hat (Schlag oder Aufsprung), auf Bruchteile eines Bildes genau: Schnitt
+    zweier kurzer Kurven davor und danach, auch über kleine Lücken. side: ungefähre Entfernung (+1 hinten)."""
+    px = cam.height / 720
+    idx = np.nonzero(~np.isnan(uv[:, 0]) & (t > t_from) & (t < t_to))[0]
+    if len(idx) < 7:
+        return []
+    dt = float(np.min(np.diff(t[idx])))
+    fall = 0.5 * G * cam.focal_px / abs(side * 7.0 - cam.center[1])  # halbe Bildbeschleunigung, falls zu wenige Punkte
+
+    def fit(k, t0):
+        x, bent = t[k] - t0, len(k) >= 6 and t[k[-1]] - t[k[0]] > 0.12
+        cv = np.polyfit(x, uv[k, 1], 2) if bent else np.r_[fall, np.polyfit(x, uv[k, 1] - fall * x * x, 1)]
+        cu = np.polyfit(x, uv[k, 0], 2) if bent else np.r_[0.0, np.polyfit(x, uv[k, 0], 1)]
+        r2 = (np.polyval(cu, x) - uv[k, 0]) ** 2 + (np.polyval(cv, x) - uv[k, 1]) ** 2
+        return np.c_[cu, cv], float(np.sqrt(r2.mean())) / px
+
+    def value(c, x):
+        return c[0] * x * x + c[1] * x + c[2]
+
+    out = []
+    for m in range(4, len(idx) - 2):
+        i = idx[m - 1]
+        a = idx[:m][t[idx[:m]] > t[i] - 0.22]
+        if len(a) < 4:
+            continue
+        for skip in range(4):  # gleich nach dem Knick liegen manchmal falsche Punkte (Netz, Linie, Schuh)
+            j = idx[min(m + skip, len(idx) - 1)]
+            b = idx[m + skip :][t[idx[m + skip :]] < t[j] + 0.18]
+            if t[j] - t[i] > 0.35 or len(b) < 3:
+                break
+            t0 = (t[i] + t[j]) / 2
+            (ca, ra), (cb, rb) = fit(a, t0), fit(b, t0)
+            if max(ra, rb) > 1.8:
+                continue
+            xs = np.linspace(t[i] - dt - t0, t[j] + dt - t0, 60)
+            best = min((float(np.linalg.norm(value(ca - cb, x))), float(x)) for x in xs)
+            miss, x = best[0] / px, best[1]
+            blind = max(0.0, float(t[j] - t[i]) - 2 * dt)
+            if miss > 6 + 60 * blind:
+                continue
+            high = np.array([value(ca - cb, z)[1] for z in xs])
+            cross = [xs[k] + (xs[k + 1] - xs[k]) * high[k] / (high[k] - high[k + 1]) for k in range(len(xs) - 1) if high[k] * high[k + 1] < 0]
+            z = float(min(cross, key=lambda q: abs(q - x), default=x))
+            out.append(Kink(x + t0, (value(ca, x) + value(cb, x)) / 2, (2 * ca[0] * x + ca[1]) / px, (2 * cb[0] * x + cb[1]) / px,
+                            ra + rb + miss / 3 + 8 * float(t[j] - t[i]) + skip / 2, (2.5 + 150 * blind) * px,
+                            (z + t0, (value(ca, z) + value(cb, z)) / 2)))
+            break
+    return out
+
+
+def _bounces(cam: Camera, kinks: list[Kink], side: int) -> list[tuple[Kink, np.ndarray]]:
+    """Knicke, die Aufsprünge auf dieser Seite sein können (Bild-Höhe wächst nach unten), mit dem Ort am Boden."""
+    out = []
+    for k in kinks:
+        p = np.append(cam.backproject_to_height(k.turn[1], BALL_RADIUS).ravel()[:2], BALL_RADIUS)
+        if not np.all(np.isfinite(p)) or not _on_court(p, side):
+            continue
+        metre = cam.focal_px / float(np.linalg.norm(p - cam.center)) / (cam.height / 720)  # Bildpunkte je Meter dort
+        # Wer übers Netz kam, fällt schneller als 2,5 m/s. Steigt er danach kaum, fiel er ins Netz.
+        if k.before[1] >= 2.5 * metre and k.after[1] <= -max(30.0, 0.35 * k.before[1]):
+            out.append((k, p))
+    return out
+
+
+def image_bounce(cam: Camera, t: np.ndarray, uv: np.ndarray, t_from: float, t_to: float, side: int) -> Optional[tuple[float, np.ndarray, float]]:
+    """Aufsprung als Knick der Bildspur: Der Ball fällt und steigt sofort wieder. Braucht keine Tiefe und ist deshalb
+    weit hinten viel genauer als eine 3D-Bahn; dort entspricht ein Bild Verspätung mehreren Metern.
+
+    side: Seite, auf der er aufspringt. Ergebnis: Zeit, Ort (Knick im Bild, auf den Boden gerechnet), Fehler [px]."""
+    k = min(_bounces(cam, image_kinks(cam, t, uv, t_from, t_to, side), side), key=lambda q: q[0].cost, default=None)
+    return None if k is None else (k[0].turn[0], k[1], k[0].error_px)
+
+
+def image_hit(cam: Camera, t: np.ndarray, uv: np.ndarray, t_hit: float, side: int) -> Optional[float]:
+    """Genaue Schlagzeit nahe t_hit, falls der Ball davor und danach zu sehen war. Liegt dort in Wahrheit der Aufsprung
+    kurz vor dem Schlag, zählt der nächste Knick."""
+    ks = image_kinks(cam, t, uv, t_hit - 0.45, t_hit + 0.8, side)
+    ground = [k for k, _ in _bounces(cam, ks, side)]
+    first = min((k.t for k in ground if abs(k.t - t_hit) < 0.15), default=None)
+    lo, hi = (t_hit - 0.2, t_hit + 0.2) if first is None else (first + 0.1, first + 0.6)
+    jumps = [(float(np.linalg.norm(k.after - k.before)), k) for k in ks if lo < k.t < hi and k not in ground]
+    good = [(k.cost - min(j, 3000.0) / 300, k.t) for j, k in jumps if j > 150]  # im Zweifel der schärfere Knick
+    return min(good)[1] if good else None
+
+
+def flight_from_player(cam: Camera, t: np.ndarray, uv: np.ndarray, hit: DirectionHit, depth: float, serve: bool,
+                       t_end: float, bounce: Optional[tuple] = None) -> Optional[Flight]:
+    """Flugbahn ab dem Schlag. Wo der Spieler steht, ist bekannt; das legt die Entfernung viel besser fest als die
+    Krümmung eines kurzen Bahnstücks. bounce: gesehener Aufsprung (Zeit, Ort)."""
+    sel = (t > hit.t + 1e-6) & (t <= t_end) & ~np.isnan(uv[:, 0])
+    T, P, px, c0 = t[sel] - hit.t, uv[sel], cam.height / 720, cam.center
+    if len(T) < 5:
+        return None
+    y, sd_y = hit.side * (SERVE_POINT[0] + 0.3 if serve else depth - 0.6), 0.4 if serve else 0.7
+    z, sd_z = (SERVE_POINT[1], 0.25) if serve else (1.1, 0.7)
+    U, W = level_rays(cam, P[:6])
+    ku, kw, d = np.polyfit(T[:6], U, 1), np.polyfit(T[:6], W, 1), y - c0[1]
+    if d < 0.5:
+        return None
+    times = np.r_[T, [bounce[0] - hit.t] if bounce else []]
+    grid = np.arange(0.1, 1.6, 0.05)
+    big = np.full(2 * len(T) + 7, 1e3)
+
+    def under_net(x) -> float:
+        """So weit [m] flöge der Ball unter der Netzkante durch: Bei tiefer Kamera verrät erst das die Entfernung."""
+        pos, _ = propagate(x[:3], x[3:6], grid, x[6])
+        over = np.nonzero(hit.side * pos[:, 1] <= 0)[0]
+        if not len(over) or over[0] == 0:
+            return 0.0
+        a, b = pos[over[0] - 1], pos[over[0]]
+        q = a + (b - a) * (a[1] / (a[1] - b[1]))
+        return max(0.0, net_height_at(float(q[0])) + BALL_RADIUS - float(q[2]))
+
+    def resid(x):
+        pos, _ = propagate(x[:3], x[3:6], times, x[6])
+        if not np.all(np.isfinite(pos)) or np.any(cam.depth(pos) < 0.5):
+            return big
+        e = (cam.project(pos[: len(T)]) - P) / px
+        n = np.maximum(np.hypot(e[:, 0], e[:, 1]), 1e-9)
+        e = e * np.where(n > 2.5, np.sqrt(np.maximum(5 * n - 6.25, 0)) / n, 1.0)[:, None]  # Huber ab 2,5 px
+        know = [(x[1] - y) / sd_y, (x[2] - z) / sd_z, x[6] / 0.15, (np.linalg.norm(x[3:6]) - 22) / 12,
+                (pos[-1, 2] - BALL_RADIUS) / 0.05 if bounce else 0.0, under_net(x) / 0.05,
+                max(0.0, BALL_RADIUS - float(pos[: len(T), 2].min())) / 0.02]  # bis zum letzten Bild noch in der Luft
+        return np.r_[e.ravel(), know]
+
+    best = None
+    for v in (15.0, 28.0):
+        vy = -hit.side * v
+        x = np.r_[c0[0] + ku[1] * d, y, np.clip(c0[2] + kw[1] * d, 0.3, 3.0), ku[0] * d + ku[1] * vy, vy,
+                  np.clip(kw[0] * d + kw[1] * vy, -8, 12), 0.0]
+        x = _levenberg_marquardt(resid, x, iters=40, ftol=1e-5)
+        cost = float(np.sum(resid(x) ** 2))
+        if best is None or cost < best[0]:
+            best = cost, x
+    x = best[1]
+    e = cam.project(propagate(x[:3], x[3:6], T, x[6])[0]) - P
+    rms = float(np.sqrt(np.median(np.sum(e**2, axis=1)))) / px
+    if not rms < 3 or hit.side * x[4] > -5:
+        return None
+    return Flight(hit.t, x[:3], x[3:6], float(x[6]), hit.t, float(t[sel][-1]), rms)
 
 
 def _landing(arcs: list[Arc], t_next: float) -> Optional[tuple[float, np.ndarray]]:
@@ -102,17 +263,59 @@ def _landing(arcs: list[Arc], t_next: float) -> Optional[tuple[float, np.ndarray
     return None
 
 
-def _arc_bounce(cam: Camera, arcs: list[Arc]) -> Optional[tuple[float, np.ndarray]]:
-    """Aufsprung zwischen zwei Flugstücken gleicher Richtung: erst fällt der Ball, dann steigt er. Der Ort ist
-    der Schnittpunkt beider Bahnen im Bild, auf den Boden gerechnet; für das Tempo genau genug, für In/Out nicht."""
+def _first_flight(arcs: list[Arc]) -> tuple[float, float]:
+    """(Ende des Flugs bis zum Aufsprung, Beginn des nächsten Stücks), soweit gesehen."""
     for a, b in zip(arcs, arcs[1:]):
-        if b.t_lo - a.t_hi > 0.35 or a.state_at(a.t_hi)[1][0, 2] > -1 or b.state_at(b.t_lo)[1][0, 2] < 1:
-            continue
-        ts = np.linspace(a.t_hi - 0.03, b.t_lo + 0.03, 40)
-        pa, pb = cam.project(a.pos(ts)), cam.project(b.pos(ts))
-        k = int(np.argmin(np.linalg.norm(pa - pb, axis=1)))
-        return float(ts[k]), np.append(cam.backproject_to_height((pa[k] + pb[k]) / 2, BALL_RADIUS).ravel()[:2], BALL_RADIUS)
-    return None
+        if b.t_lo - a.t_hi > 0.3 or (a.state_at(a.t_hi)[1][0, 2] < -1 and b.state_at(b.t_lo)[1][0, 2] > 1):
+            return a.t_hi, b.t_lo
+    return (arcs[-1].t_hi if arcs else -np.inf), np.inf
+
+
+def _after_toss(cam: Camera, h: DirectionHit) -> None:
+    """Aufschlag: Der fallende Ballwurf sieht aus wie das erste Flugstück. Knickt die Bahn über Kamerahöhe ab, kann das
+    kein Aufsprung sein, sondern erst dort wurde geschlagen."""
+    if len(h.after) < 2:
+        return
+    a, b = h.after[:2]
+    if b.t_lo - a.t_hi > 0.35 or a.t_hi - h.t > 0.8:
+        return
+    e = 0.01
+    pa, pb = cam.project(a.pos([a.t_hi - e, a.t_hi])), cam.project(b.pos([b.t_lo, b.t_lo + e]))
+    jump = np.linalg.norm((pb[1] - pb[0]) - (pa[1] - pa[0])) / e / (cam.height / 720)
+    if jump > 400 and min(level_rays(cam, pa[1:])[1][0], level_rays(cam, pb[:1])[1][0]) > 0:
+        x = np.linspace(a.t_hi, b.t_lo, 40)
+        h.t = float(x[np.argmin(np.linalg.norm(cam.project(a.pos(x)) - cam.project(b.pos(x)), axis=1))])
+        h.arc, h.after = b, h.after[1:]
+
+
+def _late_start(cam: Camera, t: np.ndarray, uv: np.ndarray, h: DirectionHit) -> None:
+    """Beginnt die Spur erst mitten im Aufschlag, sieht dessen Aufsprung wie der Schlag aus. Der Schlag war dann vor
+    Beginn der Spur; wann genau, ist nicht zu sehen, also gibt es kein Tempo."""
+    if h.before is None or h.before.direction:
+        return
+    b = image_bounce(cam, t, uv, h.before.t_lo - 0.01, h.arc.t_hi, -h.side)
+    if b is not None and abs(b[0] - h.t) < 0.15:
+        h.t, h.unseen, h.after = h.before.t_lo, True, []
+
+
+def _follow(t: np.ndarray, uv: np.ndarray, start: float, px: float, d: int) -> float:
+    """Zeit des letzten Punkts, der von `start` aus ohne Lücke und ohne Knick erreichbar ist (ein einzelner Ausreißer
+    wird übersprungen). d: +1 vorwärts, -1 zurück."""
+    idx = np.nonzero(~np.isnan(uv[:, 0]))[0]
+    k = int(np.argmin(np.abs(t[idx] - start)))
+    path = [i for i in (k - 3 * d, k) if 0 <= i < len(idx)]
+    while len(path) > 1:
+        b, c = idx[path[-1]], idx[path[-2] if path[-1] - path[-2] != d or len(path) < 3 else path[-3]]
+        v = (uv[b] - uv[c]) / (t[b] - t[c])
+        for m in (path[-1] + d, path[-1] + 2 * d):
+            if 0 <= m < len(idx):
+                dt = t[idx[m]] - t[b]
+                if abs(dt) < 0.08 and np.linalg.norm(uv[idx[m]] - uv[b] - v * dt) < 3 * px + 0.3 * np.linalg.norm(v) * abs(dt):
+                    path.append(m)
+                    break
+        else:
+            break
+    return float(t[idx[path[-1]]])
 
 
 def _on_court(p: np.ndarray, side: int) -> bool:
@@ -176,6 +379,17 @@ def analyze_segments(
             h.t = float(min(same, key=lambda x: abs(x.t - h.t)).t)
 
     for k, h in enumerate(found):
+        if k == 0 or h.t - found[k - 1].t > SERVE_PAUSE:
+            _after_toss(cam, h)
+            _late_start(cam, t, clean, h)
+        gap = h.before is None or h.arc.t_lo - h.before.t_hi > 0.35
+        if gap and h.after and h.arc is h.after[0]:  # Schläger nicht gesehen: gleich vor dem ersten Ballbild
+            h.t = h.t if h.side > 0 else min(h.t, _follow(t, clean, h.arc.t_lo, cam.height / 720, -1) - 0.5 / fps)
+        q = image_hit(cam, t, clean, h.t, h.side)
+        h.t = q if q is not None and not gap else h.t
+
+    landings = [(float(c.t), np.asarray(c.pos), kmh, POSITION_ERROR_PX) for c, kmh in bounces]
+    for k, h in enumerate(found):
         side = Side.FAR if h.side > 0 else Side.NEAR
         t_next = found[k + 1].t if k + 1 < len(found) else float("inf")
         serve = k == 0 or h.t - found[k - 1].t > SERVE_PAUSE
@@ -185,7 +399,7 @@ def analyze_segments(
         depth = depth_of(h.t, h.side)
         start, _ = h.arc.state_at(h.t)
         spin = float(np.clip(h.arc.q[6], -MAX_SPIN, MAX_SPIN))
-        near = _arc_bounce(cam, h.after)
+        goal = seen = None
         if b is not None:
             sel = (t > h.t) & (t < b.t) & ~np.isnan(clean[:, 0])
             f = fit_anchored(cam, t[sel], clean[sel], b.t, b.pos, init=b.incoming) if sel.sum() >= 6 else None
@@ -194,37 +408,55 @@ def analyze_segments(
             p, _ = f.state_at(np.array([h.t]))
             start = p if np.all(np.isfinite(p)) else start
             goal, spin = (b.t, np.asarray(b.pos)), f.spin_cl
-        elif near is not None and _on_court(near[1], -h.side):
-            goal = near
-        else:
+        elif h.after:
+            goal = seen = image_bounce(cam, t, clean, h.t + 0.15, t_next - 0.05, -h.side)
+            end, again = _first_flight(h.after)
+            end = min(_follow(t, clean, end, cam.height / 720, 1), again)
+            f = flight_from_player(cam, t, clean, h, depth or HIT_DEPTH, serve and (depth is None or depth > HALF_LENGTH - 2),
+                                   goal[0] if goal else end, goal)
+            if f is not None:
+                start, spin = f.p_anchor[None], float(np.clip(f.spin_cl, -MAX_SPIN, MAX_SPIN))
+                if goal is None:
+                    ts = np.arange(h.t + 0.15, min(t_next, again + 0.05, end + 1.0), 0.005)
+                    ps, _ = f.state_at(ts)
+                    down = np.nonzero(ps[:, 2] <= BALL_RADIUS)[0]
+                    if len(down):
+                        goal = float(ts[down[0]]), ps[down[0]]
+                    elif t_next - end < 0.4 and not guess_next:  # aus der Luft genommen
+                        goal = t_next, f.state_at(np.array([t_next]))[0][0]
+        if goal is None:
             goal = _landing(h.after, found[k + 1].arc.t_lo if guess_next else t_next)
-            if goal is None and h.after and 0 < t_next - h.after[-1].t_hi < 0.4 and not guess_next:  # aus der Luft genommen
+            if goal is None and h.after and 0 < t_next - h.after[-1].t_hi < 0.4 and not guess_next:
                 goal = t_next, h.after[-1].pos(t_next)[0]
         ev.estimated = ev.estimated or b is None
-        if goal is not None and not h.unseen and goal[0] - h.t > 0.15 and _on_court(goal[1], -h.side):
+        if goal is not None and h.after and goal[0] - h.t > 0.15 and _on_court(goal[1], -h.side):
             T = goal[0] - h.t
-            hit = _hit_point(start[0], h.side, False, depth)
+            hit = _hit_point(cam, start[0], h.side, False, depth)
             if serve:
-                p = _hit_point(start[0], h.side, True, None)
+                p = _hit_point(cam, start[0], h.side, True, None)
                 if np.linalg.norm(goal[1] - p) / T * 3.6 >= SERVE_MIN_KMH and (depth is None or depth > HALF_LENGTH - 2):
                     hit, ev.serve = p, True
             m = _ballistic(h.t, hit, goal[0], goal[1], spin)
             if m is not None and m.mean_kmh >= MIN_SHOT_KMH:
                 ev.metrics, ev.pos, ev.speed_kmh = m, hit, m.launch_kmh
+                # Nur im Bild gesehen: ungenauer als eine 3D-Bahn, sagt die Unsicherheit. Direkt am Netz bleibt die Seite offen.
+                if seen is not None and -h.side * seen[1][1] > 0:
+                    landings.append((seen[0], seen[1], m.landing_kmh, seen[2]))
         out.events.append(ev)
 
-    for c, kmh in bounces:
-        x, y = float(c.pos[0]), float(c.pos[1])
+    for tb, pos, kmh, error_px in sorted(landings, key=lambda q: q[0]):
+        x, y = float(pos[0]), float(pos[1])
         side = Side.NEAR if y < 0 else Side.FAR
         area, label = half_court(side, doubles), "Feld"
-        last = max((e for e in out.hits if e.t < c.t), key=lambda e: e.t, default=None)
-        first = last is not None and not any(last.t < d.t < c.t for d, _ in bounces)
+        last = max((e for e in out.hits if e.t < tb), key=lambda e: e.t, default=None)
+        first = last is not None and not any(last.t < q[0] < tb for q in landings)
         if first and last.serve and last.side is not side:
             deuce = (last.pos[0] > 0) == (last.side is Side.NEAR)
             half = CourtHalf.DEUCE if deuce else CourtHalf.AD
             area, label = service_box(side, half), f"Aufschlagfeld {half.value}"
-        out.events.append(VideoEvent(EventKind.BOUNCE, c.t, np.array(c.pos), kmh, side,
-                                     call=call_ball(x, y, area, call_uncertainty(cam, x, y, area)), area=label))
+        error = call_uncertainty(cam, x, y, area, error_px)
+        if error < MAX_CALL_ERROR:
+            out.events.append(VideoEvent(EventKind.BOUNCE, tb, np.array(pos), kmh, side, call=call_ball(x, y, area, error), area=label))
     out.events.sort(key=lambda q: q.t)
     for q in out.events:
         log("   " + describe(q))
