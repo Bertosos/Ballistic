@@ -82,7 +82,8 @@ fun aufschlagfeld(ziel: Seite, h: Haelfte): Rechteck {
 class Linienurteil(val abstandM: Double, val unsicherM: Double) {
     val drin get() = abstandM >= 0
     val knapp get() = abs(abstandM) < unsicherM
-    val text get() = if (knapp) "ZU KNAPP" else if (drin) "IN" else "OUT"
+    /** UNKLAR: Aufsprung zu ungenau gesehen; ZU KNAPP: gut gesehen, aber näher an der Linie, als sich messen lässt. */
+    val text get() = if (!knapp) (if (drin) "IN" else "OUT") else if (unsicherM < 0.5) "ZU KNAPP" else "UNKLAR"
 }
 
 /** H (3x3) mit ziel ~ H·quelle aus mindestens 4 Punktpaaren (DLT mit Normalisierung). */

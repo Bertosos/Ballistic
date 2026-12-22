@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Bundle
@@ -26,12 +27,14 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.YuvBild
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /** Ein vorhandenes Video am Handy auswerten und ansehen: Platz einpassen, auswerten, Player. */
 class VideoActivity : Activity() {
@@ -47,7 +50,9 @@ class VideoActivity : Activity() {
         window.decorView.setBackgroundColor(Color.BLACK)
         uri = intent.data ?: return finish()
         val fertig = Ergebnis.lade(this, uri)
-        if (fertig != null) zeigePlayer(fertig) else bereiteVor()
+        if (fertig != null) return zeigePlayer(fertig)
+        if (Ergebnis.gibtEs(this, uri)) Toast.makeText(this, "Die Auswertung wurde verbessert. Bitte dieses Video neu auswerten.", Toast.LENGTH_LONG).show()
+        bereiteVor()
     }
 
     override fun onPause() {
@@ -235,8 +240,15 @@ class VideoActivity : Activity() {
 
     // ------------------------------------------------------------ Schritt 3: ansehen
     private fun zeigePlayer(e: Ergebnis) {
-        val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false))
-        val einblendung = Einblendung(this, anzeige)
+        val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
+            prefs.getBoolean("zeige_inout", true))
+        val video = TextureView(this)
+        lateinit var lupenKnopf: Button
+        val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
+            val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
+            video.setTransform(Matrix().apply { setScale(l.faktor, l.faktor); postTranslate(p.x0, p.y0) })
+            lupenKnopf.setTextColor(if (l.an) Color.rgb(255, 210, 60) else Color.WHITE)
+        }
         val uhr = hinweis("")
         val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
         lateinit var play: Button
@@ -248,7 +260,6 @@ class VideoActivity : Activity() {
             uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
         }
 
-        val video = TextureView(this)
         video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, b: Int, h: Int) {
                 val s = Abspieler(this@VideoActivity, e.uri, e.zeitenUs, Surface(st),
@@ -272,13 +283,33 @@ class VideoActivity : Activity() {
             spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
         }
         fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
-        /** Kurz vor den nächsten oder vorigen Aufsprung. */
+        /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
+        fun nah(m: Marke) {
+            spieler?.spiele(false)
+            play.text = "▶"
+            spieler?.springe((m.t * e.fps).roundToInt())
+            fun bild(x: Double) = e.kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
+            val q = bild(m.x)
+            val meter = bild(m.x + 0.5)[0] - bild(m.x - 0.5)[0] // Bildpunkte je Meter dort
+            // Rund 2 m Platz zeigen, ganz hinten etwas mehr, sonst wird es zu grob
+            einblendung.lupe { stelle(q[0].toFloat(), q[1].toFloat(), (e.breite / (2.1 * meter)).toFloat().coerceIn(4f, 12f)) }
+        }
+        fun lupe() {
+            val jetzt = einblendung.bild / e.fps
+            // Meist geht es um den Aufsprung, der gerade zu sehen war, deshalb zählt der Abstand zurück nur halb
+            fun fern(m: Marke) = if (m.t <= jetzt) (jetzt - m.t) / 2 else m.t - jetzt
+            val m = e.marken.filter { it.aufsprung }.minByOrNull(::fern)
+            if (einblendung.lupe.an) einblendung.lupe { aus() }
+            else if (m != null && fern(m) < 2) nah(m)
+            else einblendung.lupe { stelle(e.breite / 2f, e.hoehe / 2f, 3f) }
+        }
+        /** Kurz vor den nächsten oder vorigen Aufsprung; mit Lupe genau dorthin. */
         fun aufsprung(d: Int) {
-            val vorlauf = 0.3
+            val vorlauf = if (einblendung.lupe.an) 0.0 else 0.3
             val jetzt = einblendung.bild / e.fps + vorlauf
-            val a = e.marken.filter { it.aufsprung }.map { it.t }
-            val t = (if (d > 0) a.firstOrNull { it > jetzt + 0.05 } else a.lastOrNull { it < jetzt - 0.05 }) ?: return
-            spieler?.springe(((t - vorlauf) * e.fps).toInt())
+            val a = e.marken.filter { it.aufsprung }
+            val m = (if (d > 0) a.firstOrNull { it.t > jetzt + 0.05 } else a.lastOrNull { it.t < jetzt - 0.05 }) ?: return
+            if (einblendung.lupe.an) nah(m) else spieler?.springe(((m.t - vorlauf) * e.fps).toInt())
         }
         lateinit var tempoKnopf: Button
         tempoKnopf = knopf("1×") {
@@ -288,6 +319,7 @@ class VideoActivity : Activity() {
                 tempoKnopf.text = tempoText(tempo)
             }.show()
         }
+        lupenKnopf = knopf("Lupe") { lupe() }
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
             override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
@@ -311,7 +343,7 @@ class VideoActivity : Activity() {
             addView(geteilt(balken, uhr))
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
-                knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf,
+                knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e) },
                 knopf("Export") { spieler?.spiele(false); play.text = "▶"; exportiere(e, anzeige) },
             ))
@@ -320,9 +352,10 @@ class VideoActivity : Activity() {
 
     private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
         AlertDialog.Builder(this).setTitle("Einblenden")
-            .setMultiChoiceItems(arrayOf("Ballspur", "Platzkarte", "Platzlinien"), booleanArrayOf(a.spur, a.karte, a.linien)) { _, i, an ->
-                when (i) { 0 -> a.spur = an; 1 -> a.karte = an; else -> a.linien = an }
-                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien).apply()
+            .setMultiChoiceItems(arrayOf("Ballspur", "Platzkarte", "Platzlinien", "In/Out"), booleanArrayOf(a.spur, a.karte, a.linien, a.inOut)) { _, i, an ->
+                when (i) { 0 -> a.spur = an; 1 -> a.karte = an; 2 -> a.linien = an; else -> a.inOut = an }
+                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
+                    .putBoolean("zeige_inout", a.inOut).apply()
                 einblendung.invalidate()
             }.setPositiveButton("OK", null).show()
     }
@@ -336,7 +369,7 @@ class VideoActivity : Activity() {
         Thread {
             // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
             val r = runCatching {
-                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien), exportAbbruch) { p ->
+                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut), exportAbbruch) { p ->
                     val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
                     runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
                 }.schreibe()

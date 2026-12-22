@@ -6,17 +6,16 @@ import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
-import app.ballistic.kern.Seite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 
-/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild. */
+/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild, zusatz kann mehrere Zeilen haben. */
 class Marke(
     val aufsprung: Boolean, val t: Double, val x: Double, val y: Double, val z: Double,
-    val titel: String, val zusatz: String, val urteil: String,
+    val titel: String, val zusatz: String, val urteil: String, val fehlerPx: Double, // Aufsprung: Messgenauigkeit im Bild
 ) {
     /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -29,14 +28,14 @@ class Ergebnis(
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
 ) {
     fun speichere(ctx: Context) {
-        val j = JSONObject()
+        val j = JSONObject().put("format", FORMAT)
             .put("uri", uri.toString()).put("name", name).put("breite", breite).put("hoehe", hoehe).put("fps", fps)
             .put("zeiten", JSONArray(zeitenUs.toList())).put("u", zahlen(u)).put("v", zahlen(v))
             .put("f", kamera.f).put("r", zahlen(kamera.r)).put("t", zahlen(kamera.t)).put("k1", linse.k1).put("k2", linse.k2)
             .put("bericht", bericht)
             .put("marken", JSONArray(marken.map {
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
-                    .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil)
+                    .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
             }))
         val ziel = datei(ctx, uri)
         val neu = File(ziel.path + ".neu")
@@ -45,6 +44,9 @@ class Ergebnis(
     }
 
     companion object {
+        /** Erhöhen, wenn alte Auswertungen nicht mehr stimmen: Dann bittet die App beim Öffnen des Videos, es neu auszuwerten. */
+        private const val FORMAT = 2 // seit 0.5.1; davor war das Tempo der Schläge von vorn zu niedrig
+
         private fun ordner(ctx: Context) = File(ctx.filesDir, "auswertungen").apply { mkdirs() }
 
         private fun datei(ctx: Context, uri: Uri): File {
@@ -57,6 +59,9 @@ class Ergebnis(
 
         fun lade(ctx: Context, uri: Uri): Ergebnis? = datei(ctx, uri).takeIf { it.exists() }?.let { runCatching { lies(it) }.getOrNull() }
 
+        /** Auch wahr, wenn die Auswertung von einer älteren Fassung stammt und [lade] sie nicht mehr nimmt. */
+        fun gibtEs(ctx: Context, uri: Uri) = datei(ctx, uri).exists()
+
         /** Alle gespeicherten Auswertungen, neueste zuerst: Name und Video. */
         fun alle(ctx: Context): List<Pair<String, Uri>> = ordner(ctx).listFiles { f -> f.extension == "json" }.orEmpty()
             .sortedByDescending { it.lastModified() }
@@ -64,6 +69,7 @@ class Ergebnis(
 
         private fun lies(f: File): Ergebnis {
             val j = JSONObject(f.readText())
+            check(j.optInt("format") == FORMAT) { "ältere Auswertung" }
             val w = j.getInt("breite"); val h = j.getInt("hoehe")
             val z = j.getJSONArray("zeiten"); val m = j.getJSONArray("marken")
             return Ergebnis(
@@ -74,7 +80,7 @@ class Ergebnis(
                 List(m.length()) { i ->
                     m.getJSONObject(i).run {
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
-                            getString("titel"), getString("zusatz"), getString("urteil"))
+                            getString("titel"), getString("zusatz"), getString("urteil"), getDouble("fehler"))
                     }
                 },
                 j.getString("bericht"),
@@ -84,16 +90,17 @@ class Ergebnis(
         fun aus(uri: Uri, name: String, w: Int, h: Int, fps: Double, zeiten: LongArray, kal: Kalibrierung, e: Auswerter.Ergebnis, kopf: String): Ergebnis {
             fun s(f: String, vararg a: Any?) = String.format(Locale.GERMANY, f, *a)
             val marken = e.ereignisse.map { q ->
-                val wo = if (q.seite == Seite.VORN) "vorn" else "hinten"
                 val u = q.urteil
                 val m = q.werte
                 if (u != null) {
+                    val d = Math.abs(u.abstandM)
                     val weg = if (u.abstandM >= 0) "im Feld" else "im Aus"
-                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, s("%.0f ± %.0f cm %s", Math.abs(u.abstandM) * 100, u.unsicherM * 100, weg), u.text)
+                    val wie = if (maxOf(d, u.unsicherM) < 1) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
+                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx)
                 } else {
-                    val art = if (q.aufschlag) "Aufschlag" else "Schlag"
-                    val zusatz = if (m == null) "" else s("Abflug %.0f km/h, %s", m.abflugKmh, m.spinText) + if (q.geschaetzt) ", geschätzt" else ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "$art $wo" else s("%s %s  Ø %.0f km/h", art, wo, m.mittelKmh), zusatz, "")
+                    val art = if (q.aufschlag) "Aufschlag" else m?.spinText ?: ""
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "Ø –" else s("Ø %s%.0f km/h", if (q.geschaetzt) "~" else "", m.mittelKmh),
+                        if (m == null) art else s("Abflug %.0f km/h\n%s", m.abflugKmh, art), "", 0.0)
                 }
             }
             val text = kopf + "\n" + e.protokoll.joinToString("\n") +

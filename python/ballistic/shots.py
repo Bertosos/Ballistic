@@ -464,7 +464,10 @@ def analyze_segments(
 
 
 def call_text(c: LineCall) -> str:
-    return "ZU KNAPP" if c.is_close else "IN" if c.is_in else "OUT"
+    """UNKLAR: Aufsprung zu ungenau gesehen; ZU KNAPP: gut gesehen, aber näher an der Linie, als sich messen lässt."""
+    if c.is_close:
+        return "ZU KNAPP" if c.uncertainty_m < 0.5 else "UNKLAR"
+    return "IN" if c.is_in else "OUT"
 
 
 def describe(e: VideoEvent) -> str:

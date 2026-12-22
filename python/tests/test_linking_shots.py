@@ -78,6 +78,7 @@ def test_line_call_reports_uncertainty():
     long_far = call_uncertainty(CAM, 0.0, 11.8, far)
     assert long_far > 3 * call_uncertainty(CAM, 0.0, -11.8, near)  # hinten längs ist die Schwachstelle
     assert call_text(call_ball(0.0, 11.8, far, long_far)) == "ZU KNAPP"
+    assert call_text(call_ball(0.0, 11.8, far, 1.5)) == "UNKLAR"  # Aufsprung kaum gesehen: nicht so tun, als wäre es eng
     assert call_text(call_ball(0.0, 8.0, far, call_uncertainty(CAM, 0.0, 8.0, far))) == "IN"
     assert call_text(call_ball(4.6, -8.0, near, call_uncertainty(CAM, 4.6, -8.0, near))) == "OUT"
 

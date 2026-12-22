@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -241,6 +242,33 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
+    /** Finger von a nach b ziehen (je ein Paar x, y); zwei Finger zoomen. Punkte bezogen auf die Ansicht v. */
+    private fun ziehe(v: View, vararg finger: Pair<FloatArray, FloatArray>) {
+        val ort = IntArray(2)
+        runOnMainSync { v.getLocationOnScreen(ort) }
+        val t = SystemClock.uptimeMillis()
+        val art = Array(finger.size) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        fun sende(aktion: Int, wo: Float, n: Int = finger.size) {
+            val k = Array(n) { i ->
+                MotionEvent.PointerCoords().apply {
+                    x = ort[0] + finger[i].first[0] + wo * (finger[i].second[0] - finger[i].first[0])
+                    y = ort[1] + finger[i].first[1] + wo * (finger[i].second[1] - finger[i].first[1])
+                    pressure = 1f; size = 1f
+                }
+            }
+            val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), aktion, n, art, k, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            sendPointerSync(e)
+            e.recycle()
+        }
+        val zweiter = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        sende(MotionEvent.ACTION_DOWN, 0f, 1)
+        if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_DOWN or zweiter, 0f)
+        for (i in 1..10) { sende(MotionEvent.ACTION_MOVE, i / 10f); Thread.sleep(15) }
+        if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_UP or zweiter, 1f)
+        sende(MotionEvent.ACTION_UP, 1f, 1)
+        waitForIdleSync()
+    }
+
     /** Eintrag oder Knopf im offenen Dialog antippen. */
     private fun klicke(text: String) {
         val n = warte("Eintrag $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
@@ -248,7 +276,7 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
-    /** Ist links die dunkle Tafel der Karte zu sehen? Gemessen unterhalb des Schlag-Schilds, das ohne Karte in die Ecke rückt. */
+    /** Ist links die dunkle Tafel der Karte zu sehen? Gemessen unterhalb der Tempo-Tafel. */
     private fun karteZuSehen(v: View): Boolean {
         val ort = IntArray(2)
         runOnMainSync { v.getLocationOnScreen(ort) }
@@ -274,7 +302,7 @@ class Geraetetest : Instrumentation() {
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
             warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
-            for (k in listOf("⏮ Aufsprung", "1×", "Bericht", "Export")) mitte(a, k)
+            for (k in listOf("⏮ Aufsprung", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
             tippe(a, "Aufsprung ⏭")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
@@ -287,20 +315,50 @@ class Geraetetest : Instrumentation() {
             bei(i + 22)
             foto("player")
             check(karteZuSehen(sicht)) { "Karte fehlt" }
+            val j = Math.round(auf * e.fps).toInt()
+            tippe(a, "Lupe")
+            warte("Lupe") { if (sicht.lupe.an && sicht.bild == j) true else null }
+            Thread.sleep(300)
+            foto("lupe")
             tippe(a, "Anzeige")
             val auswahl = warte("Auswahl der Einblendungen") { if (!a.hasWindowFocus()) true else null }
             check(auswahl)
             Thread.sleep(500)
             foto("anzeige")
-            for (k in listOf("Ballspur", "Platzkarte", "Platzlinien", "OK")) klicke(k)
+            for (k in listOf("Ballspur", "Platzkarte", "Platzlinien", "In/Out", "OK")) klicke(k)
             warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
-            check(sicht.anzeige.run { !spur && !karte && linien }) { "Häkchen wirken nicht" }
+            check(sicht.anzeige.run { !spur && !karte && linien && !inOut }) { "Häkchen wirken nicht" }
             warte("Karte verschwindet") { if (!karteZuSehen(sicht)) true else null }
+            /** Ist der Ball in der Lupe dort zu sehen, wo die Einblendung ihn erwartet? Das Tempo zeigt nichts Gelbes. */
+            fun lupePasst(was: String) {
+                Thread.sleep(300)
+                val ort = IntArray(2)
+                lateinit var p: Einpassung
+                runOnMainSync { sicht.getLocationOnScreen(ort); p = Einpassung(sicht.width, sicht.height, W, H, sicht.lupe) }
+                val b = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+                val g = gelb(Bitmap.createBitmap(b, ort[0], ort[1], sicht.width, sicht.height)) ?: error("$was: kein Ball in der Lupe")
+                val q = szene.ballBei(j / FPS.toDouble())
+                val daneben = hypot2(g[0] - p.x(q[0]), g[1] - p.y(q[1])) / p.m
+                melde("  $was: %.1f-fach, Ball %.1f Bildpunkte neben der Rechnung".format(sicht.lupe.faktor, daneben))
+                check(daneben < 3) { "$was: Ball bei ${g.toList()} statt ${p.x(q[0])}, ${p.y(q[1])}" }
+            }
+            lupePasst("Lupe")
             foto("nur_linien")
+            val mx = sicht.lupe.mx; val vorher = sicht.lupe.faktor
+            val bx = sicht.width / 2f; val by = sicht.height / 2f
+            ziehe(sicht, floatArrayOf(bx, by) to floatArrayOf(bx + 150, by))
+            check(sicht.lupe.mx < mx - 5) { "Schieben wirkt nicht: ${sicht.lupe.mx} statt vorher $mx" }
+            lupePasst("Geschoben")
+            ziehe(sicht, floatArrayOf(0.15f * bx, by) to floatArrayOf(0.45f * bx, by), floatArrayOf(1.85f * bx, by) to floatArrayOf(1.55f * bx, by))
+            check(sicht.lupe.faktor < 0.9 * vorher && sicht.lupe.an) { "Zoomen wirkt nicht: ${sicht.lupe.faktor} statt vorher $vorher" }
+            lupePasst("Gezoomt")
+            tippe(a, "Lupe")
+            check(!sicht.lupe.an) { "Lupe geht nicht aus" }
+            bei(j)
             val t = System.nanoTime()
             tippe(a, "▶")
             warte("Ende des Videos") { if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null }
-            val soll = (e.zeitenUs.size - i - 22) / e.fps
+            val soll = (e.zeitenUs.size - j) / e.fps
             melde("  Rest abgespielt in %.2f s (richtig: %.2f s)".format((System.nanoTime() - t) / 1e9, soll))
         } finally {
             runOnMainSync { a.finish() }
@@ -339,10 +397,10 @@ class Geraetetest : Instrumentation() {
                     if (g != null) check(hypot2(g[0] + um.left - p[0], g[1] + um.top - p[1]) < 4) { "Bild $i: Ball bei ${g[0] + um.left}, ${g[1] + um.top} statt ${p.toList()}" }
                     else check(e.u[i].isNaN()) { "Bild $i: kein Ball zu sehen" }
                 }
-                // Die Karte muss da liegen, wo sie auch im Player liegt: oben links dunkel, darunter unverändert
+                // Die Karte muss da liegen, wo sie auch im Player liegt: oben links dunkel
                 val hell = { x1: Int, y1: Int -> bild.getPixel(x1, y1).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 } }
-                val vorher = szene.leer.rgb(24, 40).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
-                check(hell(24, 40) < 0.6 * vorher + 20) { "Bild $i: keine Karte zu sehen (${hell(24, 40)} statt vorher $vorher)" }
+                val vorher = szene.leer.rgb(24, 110).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+                check(hell(24, 110) < 0.6 * vorher + 20) { "Bild $i: keine Karte zu sehen (${hell(24, 110)} statt vorher $vorher)" }
                 if (i == z.size / 20 / 2 * 20) android.graphics.Canvas(gezeichnet).drawBitmap(bild, 0f, 0f, null)
             }
         }

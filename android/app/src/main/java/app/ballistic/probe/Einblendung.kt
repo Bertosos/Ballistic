@@ -1,26 +1,72 @@
 package app.ballistic.probe
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import app.ballistic.kern.Platz
 
-/** Liegt im Player über dem Video. */
-class Einblendung(ctx: Context, val anzeige: Anzeige) : View(ctx) {
+/** Liegt im Player über dem Video und nimmt die Finger für die [Lupe] entgegen: zwei zoomen, einer schiebt, Doppeltippen schaltet um. */
+@SuppressLint("ViewConstructor")
+class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, private val bildH: Int, private val beiLupe: (Lupe) -> Unit) : View(ctx) {
+    val lupe = Lupe(bildB, bildH)
     var bild = 0
         set(i) { field = i; invalidate() }
 
-    override fun onDraw(c: Canvas) = anzeige.zeichne(c, width, height, bild)
+    override fun onDraw(c: Canvas) = anzeige.zeichne(c, width, height, bild, lupe)
+
+    fun lupe(tu: Lupe.() -> Unit) {
+        lupe.tu()
+        beiLupe(lupe)
+        invalidate()
+    }
+
+    private fun passung() = Einpassung(width, height, bildB, bildH, lupe)
+
+    private val zweiFinger = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            val e = passung()
+            lupe { zoome(d.scaleFactor, (d.focusX - e.x0) / e.m, (d.focusY - e.y0) / e.m) }
+            return true
+        }
+    })
+    private val einFinger = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(ev: MotionEvent) = true
+
+        override fun onScroll(von: MotionEvent?, ev: MotionEvent, dx: Float, dy: Float): Boolean {
+            val m = passung().m
+            if (lupe.an) lupe { stelle(mx + dx / m, my + dy / m, faktor) }
+            return true
+        }
+
+        override fun onDoubleTap(ev: MotionEvent): Boolean {
+            val e = passung()
+            lupe { if (an) aus() else stelle((ev.x - e.x0) / e.m, (ev.y - e.y0) / e.m, 5f) }
+            return true
+        }
+    })
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        zweiFinger.onTouchEvent(ev)
+        einFinger.onTouchEvent(ev)
+        return true
+    }
 }
 
 /**
- * Zeichnet Ballspur, Aufsprünge mit In/Out, letzten Schlag und Platzkarte über ein Videobild. Alle Größen hängen an
- * der Bildhöhe, damit Player und exportiertes Video gleich aussehen. Nicht aus mehreren Threads zugleich benutzen.
+ * Zeichnet Ballspur, Aufsprünge mit In/Out, Tempo und Platzkarte über ein Videobild. Alle Größen hängen an der Bildhöhe,
+ * damit Player und exportiertes Video gleich aussehen. Nicht aus mehreren Threads zugleich benutzen.
  */
-class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false) {
+class Anzeige(
+    private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true,
+) {
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
@@ -28,26 +74,42 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
     private val tafel = Color.argb(175, 18, 24, 32)
     private var p = 1f // ein Prozent der Bildhöhe
 
-    fun zeichne(c: Canvas, breite: Int, hoehe: Int, bild: Int) {
-        val e = Einpassung(breite, hoehe, erg.breite, erg.hoehe)
-        p = e.rahmen.height() / 100
-        gross.textSize = 3.1f * p
-        klein.textSize = 2.4f * p
+    /** lupe: vergrößert Video, Spur, Linien und Aufsprung; Tempo und Karte bleiben, wo sie sind. */
+    fun zeichne(c: Canvas, breite: Int, hoehe: Int, bild: Int, lupe: Lupe? = null) {
+        val e = Einpassung(breite, hoehe, erg.breite, erg.hoehe, lupe)
+        val nah = lupe != null && lupe.an
+        p = Einpassung(breite, hoehe, erg.breite, erg.hoehe).rahmen.height() / 100
+        gross.textSize = 2.5f * p
+        klein.textSize = 1.9f * p
         val jetzt = bild / erg.fps
         if (linien) {
             strich.color = Color.rgb(80, 230, 120)
-            strich.strokeWidth = 0.3f * p
+            strich.strokeWidth = (if (nah) 0.15f else 0.3f) * p
             zeichneLinien(c, e, erg.kamera, erg.linse, strich)
         }
-        if (spur) spur(c, e, bild)
-        for (m in erg.marken) if (m.aufsprung && jetzt >= m.t && jetzt < m.t + 1.5) aufsprung(c, e, m, breite, hoehe)
+        if (spur) spur(c, e, bild, nah)
+        // In der Lupe schon vor dem Aufsprung: So sieht man Bild für Bild, wie der Ball dorthin fliegt
+        if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + 1.5) aufsprung(c, e, m, breite, hoehe, nah)
         if (karte) karte(c, jetzt)
-        erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt && jetzt < it.t + 3 }?.let {
-            tafel(c, (if (karte) RAND + KARTE_B + 1.5f else RAND) * p, RAND * p, it, Color.WHITE)
-        }
+        erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.let { tempo(c, it) }
     }
 
-    private fun spur(c: Canvas, e: Einpassung, bild: Int) {
+    /** Immer gleich groß an derselben Stelle, bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
+    private fun tempo(c: Canvas, m: Marke) {
+        voll.color = tafel
+        c.drawRoundRect(RAND * p, RAND * p, (RAND + BREITE) * p, (RAND + TEMPO_H) * p, 1.2f * p, 1.2f * p, voll)
+        gross.color = Color.WHITE
+        // Mit einer breiten Schriftart des Handys wird der Text schmaler statt die Tafel größer
+        fun zeile(text: String, y: Float, farbe: Paint) {
+            farbe.textScaleX = minOf(1f, (BREITE - 2.4f) * p / maxOf(1f, farbe.measureText(text)))
+            c.drawText(text, (RAND + 1.2f) * p, (RAND + y) * p, farbe)
+            farbe.textScaleX = 1f
+        }
+        zeile(m.titel, 3.2f, gross)
+        for ((i, z) in m.zusatz.split('\n').withIndex()) zeile(z, 5.9f + 2.4f * i, klein)
+    }
+
+    private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean) {
         val lang = (0.45 * erg.fps).toInt()
         var vor = -1
         for (i in maxOf(0, bild - lang)..minOf(bild, erg.u.size - 1)) {
@@ -55,41 +117,40 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
             if (vor >= 0 && i - vor <= 4) {
                 val alter = (bild - i).toFloat() / lang
                 strich.color = Color.argb((220 * (1 - alter)).toInt() + 20, 255, 225, 40)
-                strich.strokeWidth = (1.2f - 0.8f * alter) * p
+                strich.strokeWidth = (if (nah) 0.25f else 1.2f - 0.8f * alter) * p
                 c.drawLine(e.x(erg.u[vor]), e.y(erg.v[vor]), e.x(erg.u[i]), e.y(erg.v[i]), strich)
             }
             vor = i
         }
     }
 
-    private fun aufsprung(c: Canvas, e: Einpassung, m: Marke, bildbreite: Int, bildhoehe: Int) {
+    private fun aufsprung(c: Canvas, e: Einpassung, m: Marke, breite: Int, hoehe: Int, nah: Boolean) {
         val q = erg.kamera.projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
         val x = e.x(q[0]); val y = e.y(q[1])
-        strich.color = farbeFuer(m.urteil)
-        strich.strokeWidth = 0.5f * p
-        // Am Boden liegender Kreis: hinten flacher als vorn
-        val rx = 3 * p
-        c.drawOval(x - rx, y - rx * 0.4f, x + rx, y + rx * 0.4f, strich)
-        val b = tafelbreite(m); val h = tafelhoehe(m)
-        val links = (x - b / 2).coerceIn(p, maxOf(p, bildbreite - b - p))
+        if (nah && (x < 0 || y < 0 || x > breite || y > hoehe)) return
+        val farbe = farbeFuer(m.urteil)
+        strich.color = farbe
+        // Am Boden liegender Kreis; in der Lupe stattdessen der Bereich, in dem der Aufsprung sicher lag
+        val rx = if (nah) maxOf(m.fehlerPx.toFloat() * e.m, p) else 2.6f * p
+        val ry = if (nah) rx else 0.4f * rx
+        strich.strokeWidth = (if (nah) 0.25f else 0.4f) * p
+        c.drawOval(x - rx, y - ry, x + rx, y + ry, strich)
+        if (nah) { voll.color = farbe; c.drawCircle(x, y, 0.4f * p, voll) }
+        val b = maxOf(gross.measureText(m.titel), klein.measureText(m.zusatz)) + 2.4f * p
+        val h = 6.7f * p
+        val links = (x - b / 2).coerceIn(p, maxOf(p, breite - b - p))
         // Darunter, denn nach dem Aufsprung steigt der Ball und wäre sonst verdeckt
-        tafel(c, links, if (y + h + 4 * p < bildhoehe) y + 3 * p else y - h - 3 * p, m, farbeFuer(m.urteil))
-    }
-
-    private fun tafelbreite(m: Marke) = maxOf(gross.measureText(m.titel), klein.measureText(m.zusatz)) + 2.8f * p
-    private fun tafelhoehe(m: Marke) = (if (m.zusatz.isEmpty()) 5f else 8.2f) * p
-
-    private fun tafel(c: Canvas, x: Float, y: Float, m: Marke, farbe: Int) {
+        val oben = if (y + ry + h + 3 * p < hoehe) y + ry + 1.8f * p else maxOf(p, y - ry - h - 1.8f * p)
         voll.color = tafel
-        c.drawRoundRect(x, y, x + tafelbreite(m), y + tafelhoehe(m), 1.2f * p, 1.2f * p, voll)
+        c.drawRoundRect(links, oben, links + b, oben + h, 1.2f * p, 1.2f * p, voll)
         gross.color = farbe
-        c.drawText(m.titel, x + 1.4f * p, y + 3.6f * p, gross)
-        c.drawText(m.zusatz, x + 1.4f * p, y + 6.8f * p, klein)
+        c.drawText(m.titel, links + 1.2f * p, oben + 2.9f * p, gross)
+        c.drawText(m.zusatz, links + 1.2f * p, oben + 5.5f * p, klein)
     }
 
     /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp. */
     private fun karte(c: Canvas, jetzt: Double) {
-        val k = RectF(RAND * p, RAND * p, (RAND + KARTE_B) * p, (RAND + KARTE_H) * p)
+        val k = RectF(RAND * p, KARTE_Y * p, (RAND + BREITE) * p, (KARTE_Y + KARTE_H) * p)
         voll.color = tafel
         c.drawRoundRect(k, 1.2f * p, 1.2f * p, voll)
         val m = k.height() / 31f // Meter -> Pixel, rundum etwas Auslauf
@@ -124,5 +185,5 @@ class Anzeige(private val erg: Ergebnis, var spur: Boolean = true, var karte: Bo
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val KARTE_B = 18f; const val KARTE_H = 34f }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 9.6f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f }
 }

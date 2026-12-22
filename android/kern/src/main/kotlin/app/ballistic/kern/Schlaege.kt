@@ -14,6 +14,7 @@ class Ereignis(
     val geschaetzt: Boolean = false, // Schlag: Aufsprung nicht genau gesehen
     val werte: Schlagwerte? = null, // Schlag: null, wenn das Tempo nicht messbar war; dann ist auch ort leer (0, 0, 0)
     val urteil: Linienurteil? = null, val feld: String = "",
+    val fehlerPx: Double = 0.0, // Aufsprung: Unsicherheit des Orts im Bild
 )
 
 /**
@@ -237,7 +238,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 name = if (h == Haelfte.EINSTAND) "Aufschlagfeld Einstand" else "Aufschlagfeld Vorteil"
             }
             val unsicher = unsicherheit(x, y, feld, b.fehlerPx)
-            if (unsicher < MAX_UNSICHER) aus += Ereignis(true, b.t, b.ort, b.kmh, seite, urteil = Linienurteil(feld.abstand(x, y), unsicher), feld = name)
+            if (unsicher < MAX_UNSICHER) aus += Ereignis(true, b.t, b.ort, b.kmh, seite, urteil = Linienurteil(feld.abstand(x, y), unsicher), feld = name, fehlerPx = b.fehlerPx)
         }
         aus.sortBy { it.t }
         aus.forEach { protokoll += "   " + beschreibe(it) }

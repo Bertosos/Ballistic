@@ -21,11 +21,36 @@ fun bitmap(b: YuvBild): Bitmap {
     return Bitmap.createBitmap(p, b.w, b.h, Bitmap.Config.ARGB_8888)
 }
 
-/** Lage eines Videobilds in einer Ansicht: ganz sichtbar, mittig. */
-class Einpassung(ansichtB: Int, ansichtH: Int, private val bildB: Int, private val bildH: Int) {
-    val m = minOf(ansichtB.toFloat() / bildB, ansichtH.toFloat() / bildH)
-    val x0 = (ansichtB - m * bildB) / 2
-    val y0 = (ansichtH - m * bildH) / 2
+/** Vergrößerter Ausschnitt des Videos: welche Stelle [Bildpunkte] in der Mitte steht und wie stark vergrößert ist. */
+class Lupe(private val bildB: Int, private val bildH: Int) {
+    var faktor = 1f; private set
+    var mx = bildB / 2f; private set
+    var my = bildH / 2f; private set
+    val an get() = faktor > 1.01f
+
+    fun stelle(x: Float, y: Float, f: Float) {
+        faktor = f.coerceIn(1f, MAX)
+        val b = bildB / 2f / faktor; val h = bildH / 2f / faktor
+        mx = x.coerceIn(b, bildB - b) // nicht über den Bildrand hinaus
+        my = y.coerceIn(h, bildH - h)
+    }
+
+    /** Um den Bildpunkt (x, y) herum vergrößern, sodass er an seiner Stelle bleibt. */
+    fun zoome(k: Float, x: Float, y: Float) {
+        val f = (faktor * k).coerceIn(1f, MAX)
+        stelle(x + (mx - x) * faktor / f, y + (my - y) * faktor / f, f)
+    }
+
+    fun aus() = stelle(0f, 0f, 1f)
+
+    private companion object { const val MAX = 16f }
+}
+
+/** Lage eines Videobilds in einer Ansicht: ganz sichtbar und mittig oder der Ausschnitt der Lupe. */
+class Einpassung(ansichtB: Int, ansichtH: Int, private val bildB: Int, private val bildH: Int, lupe: Lupe? = null) {
+    val m = minOf(ansichtB.toFloat() / bildB, ansichtH.toFloat() / bildH) * (lupe?.faktor ?: 1f)
+    val x0 = ansichtB / 2f - m * (lupe?.mx ?: (bildB / 2f))
+    val y0 = ansichtH / 2f - m * (lupe?.my ?: (bildH / 2f))
     fun x(u: Double) = x0 + m * (u + 0.5).toFloat()
     fun y(v: Double) = y0 + m * (v + 0.5).toFloat()
     val rahmen get() = RectF(x0, y0, x0 + m * bildB, y0 + m * bildH)
