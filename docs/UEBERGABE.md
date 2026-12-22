@@ -51,7 +51,7 @@ Debug-Schlüssel). Seit v0.4.0, **Videoauswertung auf dem S23 noch nicht geteste
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
 - v0.4.1: Ab Android 15 zeichnen Apps unter Titel- und Navigationsleiste; „Video auswerten“ war deshalb auf dem S23
   verdeckt. `haltAbstand()` (`Rand.kt`) hält jede Ansicht frei. Der Gerätetest läuft jetzt mit Android 16 und S23-Maßen.
-- **120 fps mit Energiesparmodus:** in der Halle/Wohnung nur 106–112 statt 118,5 fps, 5–6 Aussetzer je Sekunde. Vermutlich
+- **120 fps mit Energiesparmodus:** drinnen nur 106–112 statt 118,5 fps, 3–6 Aussetzer je Sekunde, mit Ton nicht mehr als ohne. Vermutlich
   bremst der Energiesparmodus (war an, Akku 25 %); Gegenprobe ohne ihn steht aus. Die App warnt jetzt davor.
 - **Gerätetest** (`Geraetetest.kt`, `geraetetest.sh`) auf dem Emulator in der CI, mit gezeichnetem Platz und bekanntem Ballflug
   (`kern/src/szene`). Das neuronale Netz ist dort ersetzt, NPU und Kamera werden nicht geprüft. Bildschirmfotos stehen
