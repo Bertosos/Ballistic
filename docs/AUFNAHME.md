@@ -27,7 +27,10 @@ das Format, das die spätere App auswertet. Die Videos landen in der Galerie
 unter *Movies/Ballistic*.
 
 - Wirkt das Bild zu dunkel (Wolken, Abend): „−1 EV“ verwenden.
-- Die App nimmt bis v0.3.0 **keinen Ton** auf. Er soll noch dazukommen, weil er bei der Trefferzeit hilft.
+- **Ton** läuft ab v0.4.0 mit (Mikrofon-Berechtigung beim ersten Start erlauben). Er hilft später bei der Trefferzeit.
+- **Teile statt einer Riesendatei:** Alle 5 Minuten beginnt ohne Lücke eine neue, durchnummerierte Datei. Mit der
+  **Lauter-Taste** (oder einem Bluetooth-Auslöser) geht das sofort, z. B. nach jedem Spiel. Nach einem Absturz fehlt
+  höchstens der letzte Teil. Unter 2 GB freiem Speicher hört die Aufnahme von selbst auf.
 - Bildstabilisierung und Zoom sind in diesem Modus automatisch aus bzw. 1x.
 - Speicherbedarf: ~8 MB pro Sekunde (≈ 480 MB pro Minute).
 

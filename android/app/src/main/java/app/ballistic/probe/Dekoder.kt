@@ -10,6 +10,7 @@ import android.net.Uri
 import android.view.Surface
 import app.ballistic.kern.YuvBild
 import java.io.Closeable
+import java.nio.ByteBuffer
 
 /**
  * Liest ein Video Bild für Bild. Mit Surface für den Player, ohne für die Auswertung (Bilder als YUV).
@@ -19,6 +20,10 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
     private val quelle = MediaExtractor()
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
+    private val kopfdaten: List<ByteBuffer>
+    private var kopfFehlt = 0 // so viele Kopfdaten müssen vor dem nächsten Bild noch einmal hinein
+    private var gefuettert = false
+    private var kamEtwas = false // seit dem Start schon etwas herausgekommen?
     private var eingabeZuEnde = false
     private var zuEnde = false
 
@@ -46,6 +51,7 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
             teiler = if (vollBreite > 2200) 2 else 1 // 4K halbieren, mehr bringt der Auswertung nichts
             breite = vollBreite / teiler / 2 * 2
             hoehe = vollHoehe / teiler / 2 * 2
+            kopfdaten = listOf("csd-0", "csd-1", "csd-2").mapNotNull { f.getByteBuffer(it) }.map { it.duplicate() }
             if (surface == null) f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             codec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!)
             try {
@@ -76,7 +82,11 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
     /** Zum Schlüsselbild vor dieser Zeit; danach liefert [naechstes] die Bilder ab dort. */
     fun springe(us: Long) {
         quelle.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        codec.flush()
+        if (gefuettert) {
+            codec.flush()
+            // Zu früh geleert, gehen die Kopfdaten (Auflösung usw.) verloren, und kein Bild käme mehr heraus
+            if (!kamEtwas) kopfFehlt = kopfdaten.size
+        }
         eingabeZuEnde = false
         zuEnde = false
     }
@@ -88,6 +98,14 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
             while (!eingabeZuEnde) {
                 val i = codec.dequeueInputBuffer(0)
                 if (i < 0) break
+                gefuettert = true
+                if (kopfFehlt > 0) {
+                    val k = kopfdaten[kopfdaten.size - kopfFehlt--].duplicate().apply { rewind() }
+                    val n = k.remaining()
+                    codec.getInputBuffer(i)!!.put(k)
+                    codec.queueInputBuffer(i, 0, n, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                    continue
+                }
                 val n = quelle.readSampleData(codec.getInputBuffer(i)!!, 0)
                 if (n < 0) {
                     codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -98,6 +116,7 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
                 }
             }
             val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o >= 0 || o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) kamEtwas = true
             if (o < 0) {
                 check(++geduld < 500) { "Der Video-Decoder antwortet nicht" }
                 continue

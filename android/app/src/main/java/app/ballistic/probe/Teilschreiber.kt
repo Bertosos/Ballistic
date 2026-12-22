@@ -7,9 +7,11 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Schreibt eine lange Aufnahme lückenlos in mehrere nummerierte MP4-Dateien. Gewechselt wird immer an
@@ -38,6 +40,7 @@ class Teilschreiber(
     private var voriger: Teil? = null // bleibt offen, bis sein letzter Ton da ist
     private val tonWartet = ArrayDeque<Probe>()
     private var letztesBildUs = -1L
+    private var tonVersatzUs = 0L
     private var zu = false
     var teile = 0; private set
     val fertigeTeile = ArrayList<Uri>()
@@ -56,6 +59,10 @@ class Teilschreiber(
         if (t == null) {
             // Die Datei beginnt mit einem Schlüsselbild, und beide Spuren müssen vorher bekannt sein
             if (!schluessel || bildFormat == null || (mitTon && tonFormat == null)) return
+            // Manche Kameras stempeln mit der Uhr, die im Standby weiterläuft, der Ton immer mit der anderen
+            val uhr = System.nanoTime() / 1000
+            val standby = SystemClock.elapsedRealtimeNanos() / 1000 - uhr
+            if (abs(info.presentationTimeUs - uhr - standby) < abs(info.presentationTimeUs - uhr)) tonVersatzUs = standby
             teil = oeffne(info.presentationTimeUs)
         } else if (schluessel && (neuerTeil.get() || info.presentationTimeUs - t.startUs >= teilUs)) {
             neuerTeil.set(false)
@@ -86,10 +93,11 @@ class Teilschreiber(
     /** Ton bis zu dieser Zeit auf die offenen Teile verteilen. */
     private fun schreibeTon(bisUs: Long) {
         val t = teil ?: return
-        while (tonWartet.isNotEmpty() && tonWartet.first().zeitUs < bisUs) {
+        while (tonWartet.isNotEmpty() && tonWartet.first().zeitUs + tonVersatzUs < bisUs) {
             val p = tonWartet.removeFirst()
-            val z = if (p.zeitUs >= t.startUs) t else voriger ?: continue
-            if (p.zeitUs >= z.startUs) schreibe(z, z.ton, p.daten, 0, p.daten.remaining(), p.zeitUs, p.flags)
+            val zeit = p.zeitUs + tonVersatzUs
+            val z = if (zeit >= t.startUs) t else voriger ?: continue
+            if (zeit >= z.startUs) schreibe(z, z.ton, p.daten, 0, p.daten.remaining(), zeit, p.flags)
         }
     }
 

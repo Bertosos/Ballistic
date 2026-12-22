@@ -23,8 +23,14 @@ class Graubild(val w: Int, val h: Int, val d: ByteArray) {
 }
 
 /** Kamera und Objektiv aus dem Standbild und mindestens 5 groben Linienkreuzungen (Port von autocalib.py). */
-class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, val punkte: Int) {
+class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, val punkte: Int, val deckung: Double) {
+    /** false: Die Linien liegen vermutlich neben dem echten Platz; [fehlerPx] zählt nur nahe Punkte und verrät das nicht. */
+    val passt get() = deckung >= MIN_DECKUNG
+
     companion object {
+        /** Anteil der sichtbaren Linienstücke mit heller Linie darunter: richtig 0,61-0,94, falsch höchstens 0,44. */
+        private const val MIN_DECKUNG = 0.55
+
         /** Linienmitten; die ITF-Maße gelten für die Außenkanten. */
         val LINIENMITTEN: List<DoubleArray> = buildList {
             val h = 0.025
@@ -50,15 +56,20 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
             return DoubleArray(9) { e[it] + sin(th) * k[it] + (1 - cos(th)) * kk[it] }
         }
 
-        /** Punkte auf der hellen Linie nahe der vorhergesagten Lage, in Pixeln des Originalbilds. */
-        private fun linienpunkte(g: Graubild, kam: Kamera, linse: Linse, seg: DoubleArray, band: Int): List<DoubleArray> {
+        /** Punkte auf der hellen Linie nahe der vorhergesagten Lage (Originalpixel) und Anzahl der Suchstellen. */
+        private fun linienpunkte(g: Graubild, kam: Kamera, linse: Linse, seg: DoubleArray, band: Int): Pair<List<DoubleArray>, Int> {
             val uv = ArrayList<DoubleArray>()
             for (i in 0 until 400) {
                 val s = 0.02 + 0.96 * i / 399
                 val x = seg[0] + s * (seg[2] - seg[0]); val y = seg[1] + s * (seg[3] - seg[1])
-                if (kam.tiefe(x, y, 0.0) > 0.5) uv += kam.projiziere(x, y).let { linse.verzerre(it[0], it[1]) }
+                if (kam.tiefe(x, y, 0.0) <= 0.5) continue
+                val ideal = kam.projiziere(x, y)
+                val p = linse.verzerre(ideal[0], ideal[1])
+                // Weit außerhalb des Bilds ist das Objektivmodell nicht umkehrbar und liefert beliebige Punkte
+                val r = linse.entzerre(p[0], p[1])
+                if (hypot2(r[0] - ideal[0], r[1] - ideal[1]) < 1) uv += p
             }
-            if (uv.size < 5) return emptyList()
+            if (uv.size < 5) return Pair(emptyList(), 0)
             val bogen = DoubleArray(uv.size)
             for (i in 1 until uv.size) bogen[i] = bogen[i - 1] + hypot2(uv[i][0] - uv[i - 1][0], uv[i][1] - uv[i - 1][1])
             val p = ArrayList<DoubleArray>()
@@ -70,14 +81,16 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                 p += DoubleArray(2) { uv[j][it] + f * (uv[j + 1][it] - uv[j][it]) }
                 q += 12.0
             }
-            if (p.size < 3) return emptyList()
+            if (p.size < 3) return Pair(emptyList(), 0)
             val rand = band + 6
             val n = 4 * band + 21
             val prof = DoubleArray(n)
             val aus = ArrayList<DoubleArray>()
+            var stellen = 0
             for (i in p.indices) {
                 val (u, v) = p[i]
                 if (!(u > rand && u < g.w - rand && v > rand && v < g.h - rand)) continue
+                stellen++
                 val a = p[max(0, i - 1)]; val b = p[min(p.size - 1, i + 1)]
                 val l = hypot2(b[0] - a[0], b[1] - a[1])
                 val nu = -(b[1] - a[1]) / l; val nv = (b[0] - a[0]) / l
@@ -98,7 +111,7 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                 for (k in lo until hi) { val w = max(0.0, prof[k] - basis); sw += w; s += w * weg(k) }
                 if (sw > 0) aus += doubleArrayOf(u + s / sw * nu, v + s / sw * nv)
             }
-            return aus
+            return Pair(aus, stellen)
         }
 
         fun ausLinien(g: Graubild, grob: Map<String, DoubleArray>): Kalibrierung {
@@ -138,9 +151,12 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                     DoubleArray(p.size) { i -> val e = l.entzerre(p[i][0], p[i][1]); (e[1] - a[1]) * tu - (e[0] - a[0]) * tv }
                 }
             }
+            var stellen = 0
             for (band in intArrayOf(10, 6, 4, 4, 4)) {
                 val k = kamera(x); val l = linse(x)
-                gefunden = LINIENMITTEN.map { it to linienpunkte(g, k, l, it, band) }.filter { it.second.size >= 4 }
+                val alle = LINIENMITTEN.map { it to linienpunkte(g, k, l, it, band) }
+                stellen = alle.sumOf { it.second.second }
+                gefunden = alle.map { it.first to it.second.first }.filter { it.second.size >= 4 }
                 require(gefunden.size >= 5) { "zu wenige Platzlinien gefunden – bitte die Punkte genauer setzen" }
                 val stufe = max(1.0, band / 4.0)
                 val anzahl = gefunden.sumOf { it.second.size }
@@ -156,7 +172,8 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                 }
             }
             val gut = abstaende(x).flatMap { it.asList() }.filter { abs(it) < 3 }
-            return Kalibrierung(kamera(x), linse(x), sqrt(gut.sumOf { it * it } / gut.size), gut.size)
+            val deckung = gut.count { abs(it) < 1.5 } / max(1, stellen).toDouble()
+            return Kalibrierung(kamera(x), linse(x), sqrt(gut.sumOf { it * it } / gut.size), gut.size, deckung)
         }
     }
 }

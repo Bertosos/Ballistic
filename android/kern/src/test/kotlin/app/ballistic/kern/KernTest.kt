@@ -77,12 +77,23 @@ class KernTest {
                 n to doubleArrayOf(d[0] + if (i % 2 == 0) 5 else -5, d[1] + if (i % 3 == 0) 4 else -4)
             }
         val k = Kalibrierung.ausLinien(szene.platz(linse).grau(), grob)
-        assertTrue("Linienfehler ${k.fehlerPx}", k.fehlerPx < 0.6)
+        assertTrue("Linienfehler ${k.fehlerPx}, Deckung ${k.deckung}", k.fehlerPx < 0.6 && k.passt)
         for (i in 0..2) assertEquals("Position $i", kamera.zentrum[i], k.kamera.zentrum[i], 0.12)
         for ((n, q) in Platz.PUNKTE) {
             val a = kamera.projiziere(q[0], q[1]); val b = k.kamera.projiziere(q[0], q[1])
             if (a[0] in 0.0..W.toDouble()) assertEquals(n, 0.0, hypot2(a[0] - b[0], a[1] - b[1]), 1.5)
         }
+    }
+
+    @Test
+    fun `Verrutschte Kalibrierung wird erkannt`() {
+        val grob = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
+            .associateWith { n ->
+                val q = Platz.PUNKTE.getValue(n)
+                kamera.projiziere(q[0], q[1]).let { doubleArrayOf(it[0] + 30, it[1] - 30) }
+            }
+        val k = runCatching { Kalibrierung.ausLinien(szene.leer.grau(), grob) }.getOrNull() ?: return
+        assertTrue("Deckung ${k.deckung}", !k.passt)
     }
 
     // ------------------------------------------------ Bildverarbeitung
@@ -123,7 +134,7 @@ class KernTest {
     @Test
     fun `Vom Bild bis zum Aufsprung`() {
         val fps = 60.0
-        val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100), Szene.GELB_NETZ)
+        val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ)
         for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { szene.zeichne(it, i / fps) })
         val e = a.fertig().ereignisse
         assertEquals(listOf(false, true), e.map { it.aufsprung })

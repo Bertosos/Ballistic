@@ -139,13 +139,13 @@ class VideoActivity : Activity() {
                     anpassen.isEnabled = true
                     ansicht.isEnabled = true
                     val k = r.getOrNull()
-                    val gut = k != null && k.fehlerPx < 2 && k.kamera.zentrum[2] in 0.5..15.0
+                    val gut = k != null && k.passt && k.kamera.zentrum[2] in 0.5..15.0
                     ansicht.kalibrierung = if (gut) k else null
                     los.isEnabled = gut
                     text.text = if (k != null && gut) {
                         String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
                     } else {
-                        "Linien nicht gefunden. Zieh die 5 Kreise auf die Linienkreuzungen, dann „Linien anpassen“."
+                        "Die Linien passen noch nicht. Zieh die 5 Kreise auf die Linienkreuzungen, dann „Linien anpassen“."
                     }
                 }
             }.start()

@@ -39,12 +39,23 @@ def test_calibration_from_rough_points(k1):
     uv = lens.distort(CAM.project([COURT_KEYPOINTS[n] for n in names]))
     rough = dict(zip(names, uv + np.random.default_rng(1).uniform(-5, 5, uv.shape)))
     fit = calibrate_from_lines(img, rough)
-    assert fit.rms_px < 0.8
+    assert fit.rms_px < 0.8 and fit.ok
     np.testing.assert_allclose(fit.camera.center, CAM.center, atol=0.12)
     # Platzpunkte landen auf dem Boden da, wo sie hingehören (Außenkante der Linie)
     test = np.array([[0.0, -11.0], [3.0, -5.0], [-4.0, 3.0], [2.0, 10.0]])
     back = fit.camera.backproject_to_height(fit.lens.undistort(lens.distort(CAM.project(test))), 0.0)
     np.testing.assert_allclose(back, test, atol=0.10)
+
+
+def test_misplaced_calibration_is_reported():
+    lens = Lens(0.0, 0.0, 1920, 1080)
+    img = _render(CAM, lens) + np.random.default_rng(0).normal(0, 4, (1080, 1920))
+    names = ["near_service_left", "near_service_right", "near_service_T", "far_left_singles", "far_right_singles", "near_left_singles"]
+    rough = dict(zip(names, CAM.project([COURT_KEYPOINTS[n] for n in names]) + (45.0, -45.0)))
+    try:
+        assert not calibrate_from_lines(img, rough).ok
+    except ValueError:
+        pass  # zu wenige Linien gefunden: ebenfalls gemeldet
 
 
 def test_step_size_is_accurate_enough():

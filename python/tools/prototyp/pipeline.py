@@ -189,6 +189,8 @@ def main() -> None:
         if not pts:
             sys.exit("--points fehlt (grobe Linienkreuzungen für die Kalibrierung)")
         fit = calibrate_from_lines(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), pts)
+        if not fit.ok:
+            sys.exit(f"Kalibrierung passt nicht: nur unter {fit.coverage:.0%} der berechneten Linien liegt eine echte. Punkte genauer setzen.")
         Calibration.from_points(fit.keypoints(), w, h).save(path("calib.json"))
         json.dump(dict(k1=fit.lens.k1, k2=fit.lens.k2, rms_px=fit.rms_px), open(path("lens.json"), "w"))
     cal, k = Calibration.load(path("calib.json")), json.load(open(path("lens.json")))

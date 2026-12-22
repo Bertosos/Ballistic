@@ -26,19 +26,22 @@ WASB, Schläge, Aufsprünge mit IN/OUT/ZU KNAPP (`python/tools/prototyp/`).
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
-| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/` | ✅ am S23 gemessen |
+| Kamera-Test-App für das S23 (misst echte fps, Belichtung, Hitze) | `android/app/` | ✅ am S23 gemessen |
+| Aufnahme 120 fps mit Ton in nummerierten Teilen | `android/app/` | 🔧 auf dem S23 noch nicht getestet |
+| Rechenkern in Kotlin (gleiche Ergebnisse wie Python) | `android/kern/` | ✅ getestet |
+| Videos am Handy auswerten und in Zeitlupe ansehen | `android/app/` (`VideoActivity`) | 🔧 auf dem S23 noch nicht getestet |
 | Kalibrierung aus Platzlinien inkl. Objektiv, Ballspur, geprüfte Schläge | `autocalib.py`, `lens.py`, `linking.py`, `shots.py` | ✅ getestet, an 3 echten Videos geprüft |
 | Video → Schlagliste (WASB als ONNX + klassische Erkennung) | `python/tools/prototyp/` | 🔧 Prototyp |
 
-Die Python-Module haben bewusst nur `numpy` als Abhängigkeit, damit sie später
-1:1 nach Kotlin portiert werden können – die Tests sind dann die Spezifikation.
+Die Python-Module haben bewusst nur `numpy` als Abhängigkeit. Neues entsteht zuerst dort; der Kotlin-Kern
+wird gegen Vergleichswerte daraus getestet (`python/tools/kern_referenz.py`, `./gradlew :kern:test`).
 
 ## Schnellstart (PC)
 
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 47 Tests
+python -m pytest -q                       # 48 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
@@ -53,16 +56,23 @@ python tools/analyze.py --calib calib.json --track ball.csv --fps 60 --video mat
 
 ## Kamera-Test-App aufs S23
 
-1. Auf GitHub unter **Actions → „Android Kamera-Test-App“** den letzten Lauf öffnen,
+1. Auf GitHub unter **Actions → „Android-App“** den letzten Lauf öffnen,
    unten das Artefakt `ballistic-kamera-test-apk` herunterladen (ZIP mit `app-debug.apk`).
 2. APK aufs Handy kopieren und installieren („Installation aus unbekannten Quellen“
    für den Dateimanager einmalig erlauben).
-3. Draußen bei Tageslicht, Handy auf Stativ: **„Alle Tests nacheinander“**, danach
-   optional **„Dauertest 30 min“**.
+3. Draußen bei Tageslicht, Handy auf Stativ: **„Alle Tests nacheinander“**.
 4. **„Bericht teilen“** und den Text zurückgeben – daraus folgt die
    Architektur-Entscheidung (siehe unten).
 
 Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy spielen.
+
+## Vorhandene Videos am Handy auswerten
+
+1. Einmalig **„KI-Test: Modelle laden (ZIP)“** und `ballistic-ki-test.zip` auswählen (enthält das Ballmodell).
+2. **„▶ Video auswerten“**, Video wählen. Die fünf Kreise auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
+   Die App sagt, wenn die Linien nicht zum Platz passen.
+3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
+4. Im Player: Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
 
 ## Was der Kamera-Test entscheidet
 

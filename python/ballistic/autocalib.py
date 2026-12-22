@@ -23,6 +23,7 @@ from .lens import Lens
 from .physics import _levenberg_marquardt
 
 LINE_WIDTH = 0.05
+MIN_COVERAGE = 0.55  # an 9 Videos gemessen: richtige Kalibrierungen 0,61-0,94, falsche höchstens 0,44
 
 
 def center_lines(line_width: float = LINE_WIDTH, baseline_width: float = LINE_WIDTH):
@@ -56,6 +57,13 @@ class CalibrationFit:
     rms_px: float  # Abstand der verwendeten Linienpunkte zur angepassten Linie
     n_points: int
     per_line: dict[str, tuple[int, float]]  # Linie -> (Anzahl Punkte, mittlerer Fehler px)
+    coverage: float  # Anteil der sichtbaren Linienstücke, unter denen auf 1,5 px genau eine helle Linie liegt
+
+    @property
+    def ok(self) -> bool:
+        """False: Die Linien liegen vermutlich neben dem echten Platz. rms_px allein verrät das nicht,
+        denn es zählt nur die Punkte, die zufällig nahe genug liegen."""
+        return self.coverage >= MIN_COVERAGE
 
     def keypoints(self) -> dict[str, tuple[float, float]]:
         """Entzerrte Bildlage aller Linienkreuzungen (Außenkanten) für Calibration.from_points."""
@@ -72,18 +80,20 @@ def _bilinear(img, uv):
 
 
 def _find_line_points(gray, cam, lens, seg, band, step_px=12.0, min_contrast=10.0):
-    """Punkte auf der hellen Linie nahe der vorhergesagten Lage (Originalpixel)."""
+    """Punkte auf der hellen Linie nahe der vorhergesagten Lage (Originalpixel) und Anzahl der Suchstellen."""
     x0, y0, x1, y1 = seg
     s = np.linspace(0.02, 0.98, 400)
     X = np.c_[x0 + s * (x1 - x0), y0 + s * (y1 - y0)]
-    vis = cam.depth(X) > 0.5
-    if vis.sum() < 5:
-        return np.zeros((0, 2))
-    uv = lens.distort(cam.project(X[vis]))
+    ideal = cam.project(X[cam.depth(X) > 0.5])
+    uv = lens.distort(ideal)
+    # Weit außerhalb des Bilds ist das Objektivmodell nicht umkehrbar und liefert beliebige Punkte
+    uv = uv[np.linalg.norm(lens.undistort(uv) - ideal, axis=1) < 1.0]
+    if len(uv) < 5:
+        return np.zeros((0, 2)), 0
     arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(uv, axis=0), axis=1))]
     q = np.arange(0, arc[-1], step_px)
     if len(q) < 3:
-        return np.zeros((0, 2))
+        return np.zeros((0, 2)), 0
     p = np.c_[np.interp(q, arc, uv[:, 0]), np.interp(q, arc, uv[:, 1])]
     d = np.gradient(p, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
@@ -93,7 +103,7 @@ def _find_line_points(gray, cam, lens, seg, band, step_px=12.0, min_contrast=10.
     ok = (p[:, 0] > m) & (p[:, 0] < w - m) & (p[:, 1] > m) & (p[:, 1] < h - m)
     p, n = p[ok], n[ok]
     if not len(p):
-        return np.zeros((0, 2))
+        return np.zeros((0, 2)), 0
     off = np.arange(-band - 5, band + 5.01, 0.5)
     prof = _bilinear(gray, p[:, None, :] + off[None, :, None] * n[:, None, :])
     out = []
@@ -111,7 +121,7 @@ def _find_line_points(gray, cam, lens, seg, band, step_px=12.0, min_contrast=10.
         if wgt.sum() <= 0:
             continue
         out.append(p[i] + (wgt @ off[lo:hi] / wgt.sum()) * n[i])
-    return np.array(out).reshape(-1, 2)
+    return np.array(out).reshape(-1, 2), len(p)
 
 
 def calibrate_from_lines(
@@ -154,8 +164,8 @@ def calibrate_from_lines(
     n_par = 9 if fit_lens else 7
     for it, band in enumerate(bands):
         cam, lens = unpack(x)
-        obs = {n: _find_line_points(gray, cam, lens, s, band) for n, s in segs.items()}
-        obs = {n: p for n, p in obs.items() if len(p) >= 4}
+        found = {n: _find_line_points(gray, cam, lens, s, band) for n, s in segs.items()}
+        obs = {n: p for n, (p, _) in found.items() if len(p) >= 4}
         if len(obs) < 5:
             raise ValueError("zu wenige Platzlinien im Bild gefunden - Eckpunkte prüfen")
         # jede Linie gleich gewichten, sonst dominieren die langen nahen Linien
@@ -184,4 +194,5 @@ def calibrate_from_lines(
     use = np.abs(alld) < 3.0
     cam, lens = unpack(x)
     per = {n: (len(d), float(np.median(np.abs(d)))) for n, d in ds.items()}
-    return CalibrationFit(cam, lens, float(np.sqrt(np.mean(alld[use] ** 2))), int(use.sum()), per)
+    coverage = float((np.abs(alld) < 1.5).sum() / max(1, sum(k for _, k in found.values())))
+    return CalibrationFit(cam, lens, float(np.sqrt(np.mean(alld[use] ** 2))), int(use.sum()), per, coverage)

@@ -22,7 +22,9 @@ SwingVision macht es genauso (rund 40 min Rechenzeit für 74 min Video).
 
 Dekodieren und 3D-Rechnung kommen dazu. Folge: Zuerst mit wenig Aufwand die Ballwechsel finden, dann nur diese genau rechnen.
 
-**Speicher:** 1080p120 mit 60 MBit/s sind 33 GB für 74 min. Nach dem Schnitt die Pausen auf Wunsch löschen, HEVC mit
+**Speicher:** 1080p120 mit 60 MBit/s sind 33 GB für 74 min. Die Aufnahme besteht deshalb aus nummerierten Teilen (alle
+5 min oder per Lauter-Taste/Bluetooth-Auslöser, z. B. nach jedem Spiel). Automatisch nach jedem Spiel zu trennen, geht erst,
+wenn die App das Spielende erkennt (Phase 5); die Teile lassen sich dann nachträglich danach ordnen. Nach dem Schnitt die Pausen auf Wunsch löschen, HEVC mit
 etwa 30 MBit/s prüfen (17 GB).
 
 ## Was wir aus dem Hallenvideo gelernt haben
@@ -31,7 +33,7 @@ etwa 30 MBit/s prüfen (17 GB).
 Bild, darunter der zweite Aufsprung am Punktende. Der sechste passt zu einem Schlag, bei dem der Spieler nicht im Bild war.
 Mit festem Versatz (92 ms) und Schall-Laufzeit liegen fünf im Bild bestimmte Ereignisse höchstens 24 ms daneben. Ferne
 Aufsprünge sind teils kaum hörbar, und es gibt viele schwächere Störgeräusche. Das ist erst ein Video von 10 s, also ein Hinweis und noch kein Nachweis.
-→ Ton als zusätzliche Zeitmessung in den 3D-Fit, nie als alleiniger Beweis. **Die Test-App nimmt bisher keinen Ton auf.**
+→ Ton als zusätzliche Zeitmessung in den 3D-Fit, nie als alleiniger Beweis. Ab v0.4.0 nimmt die App Ton auf.
 
 **Der Aufschlag war bei uns zu langsam.** SwingVision: 100 km/h Durchschnitt, wir: 84. Setzt man den Treffpunkt an die
 Grundlinie, kommen auch bei uns 94–100 km/h heraus. → Aufschlag erkennen und den Treffpunkt dort festhalten.
@@ -40,23 +42,37 @@ Grundlinie, kommen auch bei uns 94–100 km/h heraus. → Aufschlag erkennen und
 langsamer als Radar. Nach unserem Flugmodell sind es beim Aufschlag etwa 16 %, bei Topspin-Grundschlägen 21–27 %; mit
 Radar geprüft ist das noch nicht. → Beide Werte zeigen: „Abflug (wie Radar)“ groß, „Durchschnitt“ klein.
 
+**Sechs weitere Hallenvideos** (SwingVision-Exporte, 30 fps, Kamera 1,30 m hoch): 24 Schläge, 29 Aufsprünge.
+Grundschläge liegen beim Durchschnittstempo im Mittel 8 km/h neben SwingVision (Median, 21 Schläge), die drei Aufschläge
+23–43 km/h. Wer recht hat, ist ohne Radar offen; beim Aufschlag ist unser Treffpunkt sichtbar falsch.
+→ Der Aufschlag bleibt die wichtigste Baustelle.
+
+**Eine verrückte Kamera fällt jetzt auf.** In einem der Videos stand die Kamera anders, und die Platzlinien lagen daneben,
+ohne dass es jemand gemerkt hätte. Die Kalibrierung prüft jetzt, unter welchem Anteil der berechneten Linien wirklich eine
+Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
+
+**30 fps kosten Genauigkeit.** SwingVision selbst meldet bei diesen Aufnahmen „Reduced accuracy“ und empfiehlt 60 fps. Unsere
+120 fps sind dafür der wichtigste Vorteil.
+
 ## Funktionen im Abgleich
 
 | Funktion | Schon da | Fehlt noch | Phase |
 |---|---|---|---|
 | Abfrage vor dem Match: Sätze, Modus, wer schlägt auf | `MatchConfig` (Sätze, Tiebreak, No-Ad, Seite) | Oberfläche; Doppel | 1 |
 | Ausrichthilfe für die Kamera | Kalibrierung aus groben Linienpunkten, Genauigkeitsrechnung | Live-Bild mit Platzschablone und Ampel | 1 |
-| Aufnahme mit Ton | 120-fps-Aufnahme ohne Ton | Ton, lange Aufnahme, Absturzsicherheit | 1 |
+| Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
-| Zeitlupe | – | Player mit 0,05× bis 2×, Einzelbild, Lupe | 2 |
+| Zeitlupe | Player mit 0,05× bis 2× und Einzelbild (v0.4.0) | Lupe, Wischen | 2 |
 | Punktliste mit Sprung ins Video | `PointRecord` mit Start- und Endzeit | Oberfläche | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
-| Minikarte, Tempo je Schlag | Prototyp am PC | Port aufs Handy | 4 |
-| In/Out mit Einzelbild | IN/OUT/ZU KNAPP mit Messunsicherheit | Anzeige im Player | 4 |
+| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
+| In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0) | Lupe auf den Aufsprung | 4 |
 | Spieler zuordnen | Seitenwechsel aus der Zählung | Bilderauswahl zur Bestätigung | 5 |
 | Automatischer Spielstand | Zählung, Ballwechsel-Deutung (Vorschlag) | Volley, Netzball, Abgleich über mehrere Punkte | 5 |
 | Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
+| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |
+| Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
 | Filter („Punkte, die ich gewonnen habe“) | Daten vorhanden | Oberfläche | 6 |
 | Vorhand/Rückhand/Volley | – | Körperhaltung (Pose) | 7 |
 | Topspin/flach/Slice | aus der Flugkurve | Prüfung an echten Schlägen | 7 |
@@ -69,7 +85,9 @@ nach Kotlin übertragen, wenn sie an echten Videos bestehen. Die Python-Tests si
 
 ### Phase 0 – Grundlagen messen
 - KI-Test auf dem S23: Zeit je Durchlauf auf Prozessor, Grafikchip und NPU.
-- 120-fps-Aufnahme **mit Ton** und Dauertest über 75 min: Hitze, Lücken, Akku, Dateigröße.
+- 120-fps-Aufnahme **mit Ton** in Teilen (eingebaut in v0.4.0). Dauertest über 75 min beim nächsten Tennis: Hitze, Lücken,
+  Akku, Dateigröße.
+- Bis dahin: vorhandene Videos auf dem Handy auswerten und Rechenzeit, Bedienung und Ergebnisse prüfen.
 - Ein ganzes Match als Originaldatei ohne Einblendung, dazu die SwingVision-Auswertung als Vergleich.
 
 *Fertig, wenn* feststeht, dass 120 fps ein Match lang durchhalten. Sonst 60 fps über einen anderen Weg oder 30 fps.
@@ -120,6 +138,13 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 ### Phase 7 – Feinheiten
 Vorhand/Rückhand/Volley über die Körperhaltung (vorn zuerst, hinten ist der Spieler sehr klein), Drall prüfen, automatische
 Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller und Volleys, später Live-In/Out.
+
+### Idee für später – Garmin-Uhr
+Spielstand am Handgelenk zählen und die Aufnahme steuern. Ein Datenfeld in der normalen Tennis-Aktivität reicht
+voraussichtlich nicht: Es darf nicht frei mit dem Handy sprechen. Gangbar scheint eine eigene Connect-IQ-Uhr-App, die die
+Tennis-Aktivität selbst aufzeichnet und über das Connect IQ Mobile SDK mit der Handy-App spricht. In Garmins Forum wird
+von Verbindungsabbrüchen während einer Aufzeichnung berichtet; das muss zuerst ein kleiner Versuch auf der echten Uhr
+klären. Bis dahin erfüllt ein Bluetooth-Auslöser einen Teil des Zwecks.
 
 ## Risiken
 

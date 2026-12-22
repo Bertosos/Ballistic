@@ -64,6 +64,7 @@ class Geraetetest : Instrumentation() {
 
     // ------------------------------------------------------------ Testvideo über den echten Aufnahmeweg
     private fun schreibe(name: String, mitTon: Boolean, trenneBei: Int): List<Uri> {
+        szene.leer // vorher rechnen: Danach muss es ungefähr in Echtzeit gehen, sonst läuft der Ton davon
         val aus = Teilschreiber(ctx, name, mitTon, 60_000_000L, ::melde)
         val ton = if (mitTon) Tonaufnahme(ctx, aus) else null
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -95,7 +96,15 @@ class Geraetetest : Instrumentation() {
                     for ((nr, q) in listOf(bild.y, bild.u, bild.v).withIndex()) {
                         val p = z.planes[nr]
                         val b = if (nr == 0) W else W / 2
-                        for (y in 0 until q.size / b) for (x in 0 until b) p.buffer.put(y * p.rowStride + x * p.pixelStride, q[y * b + x])
+                        val zeile = ByteArray((b - 1) * p.pixelStride + 1)
+                        for (y in 0 until q.size / b) {
+                            p.buffer.position(y * p.rowStride)
+                            if (p.pixelStride == 1) { p.buffer.put(q, y * b, b); continue }
+                            // U und V liegen verschränkt: das jeweils andere Byte stehen lassen
+                            p.buffer.get(zeile).position(y * p.rowStride)
+                            for (x in 0 until b) zeile[x * p.pixelStride] = q[y * b + x]
+                            p.buffer.put(zeile)
+                        }
                     }
                     codec.queueInputBuffer(e, 0, W * H * 3 / 2, zeit(basis, i), 0)
                 }
