@@ -36,6 +36,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
 /**
@@ -469,8 +470,19 @@ class Geraetetest : Instrumentation() {
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
             // Antippen spielt den Ballwechsel ab und klappt die Auswahl auf
-            tippe(mitte(a, zeile(a, 1), "Zeile 1"))
-            warte("Ballwechsel von vorn") { if (s.gezeigt < 50) true else null }
+            val ort = mitte(a, zeile(a, 1), "Zeile 1")
+            // Das Testvideo ist nach 1,2 s zu Ende, oft bevor tippe() zurückkehrt: deshalb ab dem Antippen durchgehend mitlesen
+            val fertig = AtomicBoolean(false)
+            val fruehestes = AtomicInteger(s.gezeigt)
+            val mitlesen = Thread { while (!fertig.get()) { fruehestes.accumulateAndGet(s.gezeigt, ::minOf); Thread.sleep(2) } }.apply { start() }
+            try {
+                tippe(ort)
+                warte("Ballwechsel von vorn") { if (fruehestes.get() == 0) true else null }
+            } finally {
+                fertig.set(true)
+                mitlesen.join()
+                melde("  Nach dem Antippen frühestes Bild ${fruehestes.get()}, jetzt ${s.gezeigt}")
+            }
             Thread.sleep(300)
             foto("punkte")
             for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "zählt nicht", "Punkte")) mitte(a, k)
