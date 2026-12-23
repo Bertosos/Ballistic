@@ -47,13 +47,25 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers (`Punktetafel.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.8.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.9.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.9.0** (am S23 noch nicht gelaufen): **Statistik je Spieler, Schnitt ohne Pausen, Clip je Punkt.**
+  - **Knopf „Statistik“** (`Statistikfenster.kt`): links der Vergleich wie im Tennisfernsehen, rechts die Aufschlagfelder aus Sicht des Aufschlägers. Punkt = gewonnen, Ring = verloren, Kreuz = Fehler; Antippen spielt den
+    Aufschlag ab. „Teilen“ gibt den Text aus, er steht auch im Bericht (in den Messdaten ohne Namen).
+  - **Rechnung** im Kern (`Statistik.kt`, `KernTest`): eigene, kleine Zählung statt `android/core`, weil hier Aufschlag, Länge und Tempo unbekannt sein dürfen. Unbekanntes zählt nicht mit und steht als „–“ da.
+    Tempo = Abflug; „~“ = mindestens die Hälfte nur geschätzt; der schnellste Aufschlag nimmt nur gemessene (geschätzte liegen einzeln weit daneben, z. B. 174 km/h).
+  - **`Punktende.schlaege`** (Python `PointEnd.strokes`): Länge des Ballwechsels aus derselben Kette, die den Gewinner bestimmt. Endet ein Punkt mit nur einem Aufschlag angeblich durch dessen Fehler, ist die Länge unbekannt
+    (es käme ja ein zweiter). **Verworfen:** dieselbe Überlegung beim Gewinner. Logisch richtig, aber im 9-min-Video kippen damit Punkt 4 und 11 auf falsch, weil die Returns dort fälschlich als Netz gelten.
+  - **Berichtigen:** „⋮ → Punkt n lief mit dem 1./2. Aufschlag“ (`Angabe.zweiter`), etwa nach einem Netzroller, den die App für einen Fehler hält.
+  - **Export** fragt: ganzes Video, nur die Punkte, oder der gezeigte Punkt; „Clip“ steht auch bei jedem Punkt in der Liste. `Export` nimmt dafür Bereiche in Sekunden, setzt Bild und Ton mit demselben Versatz aneinander.
+  - **Schnittregel** (`Schnitt.kt`): 2 s vor dem Aufschlag bis 3 s nach dem **letzten Schlag vor einer Pause**, nicht nach dem vermuteten Punktende; Fehlaufschläge kurz; Ballwechsel ohne erkannten Aufschlag ab 4 messbaren Schlägen.
+  - **Auffrischen** von v0.8.0 liest das Video nicht noch einmal, die Farben der Spieler werden übernommen (`FORMAT` 7).
+  - Alte Auswertungen ohne Messdaten: Statistik ohne Tempo und Karte.
 - **v0.8.0** (auf dem S23 gelaufen: 9-min-Video aufgefrischt, Messdaten geteilt; eine ganze neue Auswertung und die Tafel im Export sind dort noch nicht bestätigt): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
   - **Ablauf:** „Auswerten“ fragt zuerst nach beiden Namen (`Spielerfrage.kt`, vorbelegt mit den letzten; im Doppel keine Frage). Nach der Ballsuche sieht `Spielersuche.kt` zu jedem Aufschlag bis zu 8 Bilder je Seite
     noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler. Beides auch später über „⋮ → Spielernamen“.
@@ -425,6 +437,13 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 
+**Statistik und Schnitt an den echten Videos** (Messdaten vom S23):
+- **5 min:** Bei allen 15 Punkten der Punktliste des Spielers stimmt, ob es der 1. oder 2. Aufschlag war, dazu Doppelfehler, Punkte je Aufschlag, Breakball und Aufschlagspiele. Der abgeschnittene 18. Punkt am Videoende zählt mit, bis man
+  „zählt nicht“ wählt.
+- **9 min:** 1. oder 2. Aufschlag bei 15 von 17 richtig (ein übersehener Fehlaufschlag bei 470,8 s, ein Fehlalarm bei 507,1 s).
+- **Nicht geprüft:** Asse (in beiden Videos gibt es keins; falsch gemeldet wurde auch keins), Länge der Ballwechsel (nicht nachgezählt, etwa ±1), Tempo (keine Referenz), Aufschlagorte (Aufsprung bei 6 von 6, 15 von 21 und 12 von 15 zu sehen).
+- **Schnitt:** 9:34 min werden 3:54 min. Alle 17 Punkte sind vollständig drin (Enden an Einzelbildern geprüft). Das 5-min-Video hatte SwingVision schon geschnitten, dort bleiben 4:06 von 5:00.
+
 1. **Beide Ereigniserkennungen am selben Prüfdatensatz vergleichen** (`pruefdaten/`), die bessere bzw. eine Kombination in die App.
 2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
@@ -435,11 +454,11 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0.
-   **Als Nächstes:** v0.8.0 am S23 (Namen, „Wer ist wer?“, Tafel, Lupe). Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0.
+   **Als Nächstes:** v0.9.0 am S23 (Statistik, Export ohne Pausen, Clip). Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
    (Messdaten teilen, `messdaten.py`). Danach Auswertung als Hintergrunddienst, Tiebreak.
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0); später Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision.
-8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
+8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
 ## Umgebungshinweise für den nächsten Chat

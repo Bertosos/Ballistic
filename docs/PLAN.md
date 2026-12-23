@@ -63,15 +63,15 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
 | Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe auf das gezeigte Bild (v0.8.0) | Wischen | 2 |
-| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
-| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0) | Favoriten, einzelne Punkte als Clip | 2 |
-| Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
+| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0) | am S23 prüfen | 2 |
+| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0) | Favoriten | 2 |
+| Automatischer Schnitt bis kurz vor den Aufschlag | „Nur die Punkte, ohne Pausen“ beim Export (v0.9.0) | an einem ganzen Match prüfen; Pausen in der Originaldatei löschen | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Namen, „Wer ist wer?“ mit Bildern, Seitenwechsel an der Kleidung (v0.8.0) | Test mit ähnlicher Kleidung, Doppel | 5 |
 | Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0) | ehrlicher Test an neuem Video, Tiebreak | 5 |
-| Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
-| Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
+| Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0) | je Satz, Winner und Fehler, Schläge In %, Schläge pro Stunde | 6 |
+| Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
 | Filter („Punkte, die ich gewonnen habe“) | Daten vorhanden | Oberfläche | 6 |
@@ -113,7 +113,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 
 ### Phase 3 – Automatischer Schnitt
 - Grobsuche über das ganze Video mit wenigen Bildern pro Sekunde: Ballbewegung, Spielerpositionen, Schlaggeräusche.
-- Aufschlag erkennen (fertig, in der App seit v0.6.0), Schnitt kurz davor, Ende nach dem letzten Ball.
+- Aufschlag erkennen (fertig, in der App seit v0.6.0), Schnitt kurz davor, Ende nach dem letzten Ball (fertig als Export, v0.9.0; im 9-min-Video alle 17 Punkte vollständig).
 - Im Zweifel länger lassen: Ein verlorener Punkt ist schlimmer als ein paar Sekunden zu viel.
 
 *Fertig, wenn* in einem ganzen Match mindestens 95 % der Punkte vollständig im Schnitt sind.
