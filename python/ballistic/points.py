@@ -1,0 +1,375 @@
+"""Wer hat den Punkt gewonnen? Vorschlag aus den Schlägen eines Ballwechsels und aus dem Spielstand.
+
+Zwei Stufen:
+1. Für jeden Schlag wird geschätzt, wie wahrscheinlich er ein Fehler war (Aufsprung im Aus, Netz, vorhergesagte Landung).
+   Der Punkt endet mit dem ersten Fehler oder mit einem Ball, der nicht zurückkommt. Weil nach dem Punktende oft noch
+   gespielt wird, zählt ein späterer Schlag nicht als Beweis, dass der Ball davor gut war.
+2. Alle Punkte zusammen müssen einen gültigen Spielstand ergeben: Ein Spiel endet erst mit vier Punkten und zwei Vorsprung,
+   und an der Aufschlagseite ist zu sehen, wann spätestens ein Spiel zu Ende war. Das korrigiert unsichere Punkte.
+
+Nur numpy (Vorlage für den Kotlin-Port).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import erf, sqrt
+from typing import Callable, Optional, Sequence
+
+import numpy as np
+
+from .arcs import DirectionHit
+from .camera import Camera
+from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side
+from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, flight_from_player
+from .trajectory import net_height_at
+
+FAULT = 0.25  # Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist
+RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
+AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
+AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
+AFTER_MORE = 0.3  # und so oft danach noch einmal
+SURE = 0.03  # sicherer wird kein einzelnes Merkmal
+UNSURE = 0.3  # m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
+DOUBT = 0.03  # m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
+# Vorhergesagte Landung gegen gesehene Aufsprünge gemessen (Streuung quer, Streuung längs, längs zu kurz vorhergesagt) in m
+LANDING = {"far": (0.35, 2.5, 0.0), "near": (0.35, 4.0, 2.5)}  # nach Seite des Schlägers
+NET_SD = 0.35  # m; Streuung der vorhergesagten Höhe über dem Netz
+
+
+def _phi(x: float) -> float:
+    return 0.5 * (1 + erf(x / sqrt(2)))
+
+
+def _bounded(p: float) -> float:
+    return min(1 - SURE, max(SURE, p))
+
+
+@dataclass
+class ShotEvidence:
+    """Was über einen Schlag bekannt ist. Alle Abstände in Metern."""
+
+    t: float
+    side: Side
+    real: bool = True  # Flugbahn oder Spieler passen zu einem Schlag (sonst Ausrollen, zweiter Aufsprung ...)
+    line: Optional[tuple[float, float]] = None  # gesehener Aufsprung: Abstand zur Linie (+ = drin) und Unsicherheit
+    net: bool = False  # am Netz hängen geblieben
+    landing: Optional[tuple[float, float]] = None  # vorhergesagte Landung: |x| und Abstand hinter dem Netz
+    clearance: Optional[float] = None  # vorhergesagte Höhe über der Netzkante
+    limit: Optional[float] = None  # so weit hinter dem Netz stand der Gegner, als er zurückschlug: Davor ist der Ball gelandet
+
+
+def fault_probability(s: ShotEvidence) -> tuple[float, str]:
+    if s.net:
+        return 1 - SURE, "Netz"
+    if s.line is not None:
+        d, sd = s.line
+        if sd > UNSURE and s.limit is not None and s.limit < HALF_LENGTH:
+            return 2 * SURE, "gut"  # vor der Grundlinie zurückgeschlagen: Längs war er sicher drin
+        p = _bounded(_phi(-(d + DOUBT) / max(sd, 0.03)))
+        return p, "aus" if p > 0.5 else "gut"
+    if s.landing is None:
+        return FAULT, "unbekannt"
+    sd_x, sd_y, short = LANDING[s.side.value]
+    x, y = s.landing[0], s.landing[1] + short
+    deep = _phi((HALF_LENGTH - y) / sd_y)
+    if s.limit is not None:
+        deep = 1.0 if s.limit <= HALF_LENGTH else min(1.0, deep / max(_phi((s.limit - y) / sd_y), 1e-3))
+    good = _phi((SINGLES_HALF_WIDTH - x) / sd_x) * deep
+    over = 1.0 if s.clearance is None else _phi(s.clearance / NET_SD)
+    # Vorhersage gegen Vorwissen abwägen: Eine Landung mitten im Feld macht den Fehler seltener, nicht unmöglich
+    odds = FAULT / (1 - FAULT) * (1 - good * over + 0.1) / (good * over + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
+    p = _bounded(odds / (1 + odds))
+    return p, ("Netz" if over < good else "aus") + " (vorhergesagt)" if p > 0.5 else "wohl gut"
+
+
+@dataclass
+class PointEnd:
+    near: float  # Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat
+    t: float  # letzter gültiger Schlag
+    reason: str
+
+    @property
+    def winner(self) -> Side:
+        return Side.NEAR if self.near > 0.5 else Side.FAR
+
+
+def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
+    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts."""
+    real = [s for i, s in enumerate(shots) if s.real or i == 0]
+    chain: list[ShotEvidence] = []
+    for s in real:  # zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
+        if chain and chain[-1].side is s.side and len(chain) > 1:
+            chain[-1] = s
+        elif not chain or chain[-1].side is not s.side:
+            chain.append(s)
+
+    def later(m: int, some: float) -> float:
+        """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
+        return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
+
+    ends, alive = [], 1.0  # (Gewicht, Gewinner, Zeit, Grund)
+    for k, s in enumerate(chain):
+        f, why = fault_probability(s)
+        m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
+        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen"))
+        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, s.t, f"Ball von {who} kommt nicht zurück"))
+        alive *= (1 - f) * RETURNED_GOOD
+    total = sum(e[0] for e in ends)
+    near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
+    winner = Side.NEAR if near > 0.5 else Side.FAR
+    best = max((e for e in ends if e[1] is winner), key=lambda e: e[0])
+    return PointEnd(near, best[2], best[3])
+
+
+@dataclass
+class ScoredPoint:
+    """Ein Punkt mit dem Vorschlag nach dem Abgleich mit dem Spielstand."""
+
+    side: Side  # Aufschlagseite
+    server: bool  # hat der Aufschläger gewonnen?
+    p: float  # Wahrscheinlichkeit dafür
+    game: int  # laufende Nummer des Spiels ab 0
+    before: tuple[int, int]  # Punkte Aufschläger : Rückschläger vor diesem Punkt
+
+    @property
+    def winner(self) -> Side:
+        return self.side if self.server else self.side.other
+
+
+def _over(a: int, b: int) -> bool:
+    return max(a, b) >= 4 and abs(a - b) >= 2
+
+
+def _step(a: int, b: int, server: bool) -> tuple[int, int]:
+    a, b = (a + 1, b) if server else (a, b + 1)
+    if min(a, b) >= 3 and a == b:  # Einstand: 3:3, danach zählt nur noch der Vorsprung
+        a = b = 3
+    return a, b
+
+
+def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], from_start: bool = True) -> list[ScoredPoint]:
+    """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt.
+
+    serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat.
+    Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von hinten gesehen schlägt weiter dieselbe Seite
+    auf, das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite. from_start: Das Video beginnt
+    mit einem Spiel (sonst ist jeder Spielstand möglich, der zur ersten Aufschlaghälfte passt)."""
+    n = len(serving)
+    if not n:
+        return []
+    # Zustand: (Punkte Aufschläger, Punkte Rückschläger, seit dem letzten Seitenwechsel des Aufschlags schon ein Spiel?)
+    start = {}
+    for a in range(5):
+        for b in range(5):
+            if _over(a, b) or max(a, b) == 4 and min(a, b) < 3 or (a, b) == (4, 4):
+                continue
+            if ((a + b) % 2 == 0) == (serving[0][1] is CourtHalf.DEUCE) and (not from_start or a == b == 0):
+                for hidden in (False, True):
+                    start[a, b, hidden] = (0.0, None)
+    table = [start]
+    for k in range(n):
+        side = serving[k][0]
+        p = near[k] if side is Side.NEAR else 1 - near[k]
+        p = min(1 - 1e-3, max(1e-3, float(p)))
+        step: dict = {}
+        for (a, b, hidden), (cost, _) in table[-1].items():
+            for won in (True, False):
+                c = cost - np.log(p if won else 1 - p)
+                a2, b2 = _step(a, b, won)
+                nxt = serving[k + 1] if k + 1 < n else None
+                if _over(a2, b2):
+                    state = (0, 0, True) if nxt is None or nxt[0] is side else (0, 0, False)
+                    # gleiche Seite: erst ein Spiel seit dem Wechsel; andere Seite: das zweite ist zu Ende
+                    allowed = nxt is None or nxt[1] is CourtHalf.DEUCE and (hidden if nxt[0] is not side else not hidden)
+                else:
+                    state = (a2, b2, hidden)
+                    allowed = nxt is None or nxt[0] is side and ((a2 + b2) % 2 == 0) == (nxt[1] is CourtHalf.DEUCE)
+                if allowed and (state not in step or c < step[state][0]):
+                    step[state] = (c, ((a, b, hidden), won))
+        if not step:  # passt nicht zusammen (Punkt übersehen): von hier an neu beginnen
+            break
+        table.append(step)
+    if len(table) <= n:  # Rest ohne Spielstand
+        m = len(table) - 1
+        head = fit_score(serving[:m], near[:m], from_start) if m else []
+        cut = max(m, 1)
+        if not m:
+            s = serving[0][0]
+            q = near[0] if s is Side.NEAR else 1 - near[0]
+            head = [ScoredPoint(s, q > 0.5, q, 0, (0, 0))]
+        tail = fit_score(serving[cut:], near[cut:], False)
+        base = head[-1].game + 1
+        return head + [ScoredPoint(q.side, q.server, q.p, q.game + base, q.before) for q in tail]
+    state = min(table[-1], key=lambda s: table[-1][s][0])
+    path = []
+    for k in range(n, 0, -1):
+        prev, won = table[k][state][1]
+        path.append((prev, won))
+        state = prev
+    out, game = [], 0
+    for k, (prev, won) in enumerate(reversed(path)):
+        if k and prev[:2] == (0, 0):
+            game += 1
+        side = serving[k][0]
+        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2]))
+    return out
+
+
+# ------------------------------------------------------------------ Merkmale aus der Ballspur
+
+# (Zeit, Seite) -> kleinster Abstand Ball - Spieler in Körperhöhen (None: Spieler oder Ball nicht zu sehen), |y| der Füße
+PlayerAt = Callable[[float, Side], tuple[Optional[float], Optional[float]]]
+AT_BALL = 0.7  # Körperhöhen; so nah ist der Spieler beim Schlag am Ball
+AWAY = 1.5  # so weit weg kann er ihn nicht getroffen haben
+MIN_FLIGHT = 0.25  # s; kürzer gesehene Bahnen beweisen keinen Schlag
+OWN_SIDE = 0.25  # m; so weit vor dem Netz liegt ein Aufsprung sicher auf der eigenen Seite
+CLEAR = 0.7  # m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
+STOP_PX = 200.0  # px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
+
+
+class _Net:
+    """Lage des Netzes im Bild."""
+
+    def __init__(self, cam: Camera):
+        x = np.linspace(-5.4, 5.4, 60)
+        self.top = cam.project(np.array([[q, 0.0, net_height_at(q)] for q in x]))
+        self.bottom = cam.project(np.array([[q, 0.0, 0.0] for q in x]))
+        self.px = cam.width / 1920
+
+    def foot(self, u: float) -> float:
+        return float(np.interp(u, self.bottom[:, 0], self.bottom[:, 1]))
+
+    def covers(self, p) -> bool:
+        m = 5 * self.px
+        return bool(self.top[0, 0] - m < p[0] < self.top[-1, 0] + m
+                    and np.interp(p[0], self.top[:, 0], self.top[:, 1]) - m <= p[1] <= self.foot(p[0]) + m)
+
+
+def _slope(t: np.ndarray, uv: np.ndarray) -> np.ndarray:
+    x = t - t.mean()
+    return (x @ (uv - uv.mean(axis=0))) / (x @ x)
+
+
+def stopped_by_net(net: _Net, t: np.ndarray, uv: np.ndarray, lo: float, hi: float) -> bool:
+    """Verliert der Ball vor oder hinter dem Netz schlagartig sein Tempo quer? Beim Aufsprung bliebe es erhalten."""
+    ok = np.nonzero(~np.isnan(uv[:, 0]))[0]
+    for i in ok[(t[ok] >= lo) & (t[ok] <= hi)]:
+        if not net.covers(uv[i]):
+            continue
+        a, b = ok[(ok <= i) & (t[ok] > t[i] - 0.18)], ok[(ok >= i) & (t[ok] < t[i] + 0.21)]
+        if len(a) < 4 or len(b) < 4:
+            continue
+        va, vb = _slope(t[a], uv[a]), _slope(t[b], uv[b])
+        if (va[1] > 0 and abs(va[0]) > STOP_PX * net.px and abs(vb[0]) < 0.4 * abs(va[0])
+                and np.hypot(*vb) < 0.5 * np.hypot(*va)):
+            return True
+    return False
+
+
+def ground_contacts(cam: Camera, t: np.ndarray, uv: np.ndarray, lo: float, hi: float) -> list[tuple[float, float, float]]:
+    """Stellen (Zeit, x, y), an denen der Ball im Bild fällt und gleich wieder steigt, als Punkt auf dem Boden."""
+    ok, out, back, px = np.nonzero(~np.isnan(uv[:, 0]))[0], [], np.linalg.inv(cam.K), cam.width / 1920
+    for i in ok[(t[ok] >= lo) & (t[ok] <= hi)]:
+        a, b = ok[(ok < i) & (t[ok] > t[i] - 0.18)], ok[(ok > i) & (t[ok] < t[i] + 0.18)]
+        if len(a) < 3 or len(b) < 2:
+            continue
+        v = uv[i, 1]
+        if v < max(uv[a, 1].max(), uv[b, 1].max()) or min(v - uv[a[0], 1], v - uv[b[-1], 1]) <= 6 * px:
+            continue
+        if np.abs(np.diff(uv[np.r_[a, i, b], 0])).max() > 60 * px:
+            continue
+        ray = cam.R.T @ (back @ np.array([uv[i, 0], v, 1.0]))
+        if ray[2] < 0:
+            p = cam.center + (BALL_RADIUS - cam.center[2]) / ray[2] * ray
+            out.append((float(t[i]), float(p[0]), float(p[1])))
+    return out
+
+
+def _predict(cam: Camera, t: np.ndarray, uv: np.ndarray, h: VideoEvent, until: float, depth: Optional[float]):
+    """Landung ohne gesehenen Aufsprung: (|x|, Abstand hinter dem Netz), Höhe über der Netzkante, gesehene Flugzeit."""
+    ok = np.nonzero(~np.isnan(uv[:, 0]) & (t > h.t + 0.05) & (t < until))[0]
+    if len(ok) < 5:
+        return None
+    side = 1 if h.side is Side.FAR else -1
+    end = min(_follow(t, uv, float(t[ok[4]]), cam.height / 720, 1), until)
+    hit = DirectionHit(h.t, side, None, [], None)
+    f = flight_from_player(cam, t, uv, hit, depth or HIT_DEPTH, h.serve, end)
+    if f is None:
+        return None
+    p, _ = f.state_at(np.arange(h.t + 0.1, h.t + 3, 0.005))
+    down, over = np.nonzero(p[:, 2] <= BALL_RADIUS)[0], np.nonzero(side * p[:, 1] <= 0)[0]
+    if not len(down):
+        return None
+    q = p[down[0]]
+    clear = float(p[over[0], 2]) - net_height_at(float(p[over[0], 0])) if len(over) else None
+    return (abs(float(q[0])), -side * float(q[1])), clear, end - h.t
+
+
+def shot_evidence(cam: Camera, t: np.ndarray, uv: np.ndarray, h: VideoEvent, bounce: Optional[VideoEvent],
+                  following: Optional[VideoEvent], end: float, player_at: Optional[PlayerAt] = None) -> ShotEvidence:
+    """end: Beginn des nächsten Punkts (oder Ende des Videos)."""
+    at = player_at or (lambda *_: (None, None))
+    net, far, side = _Net(cam), h.side is Side.FAR, 1 if h.side is Side.FAR else -1
+    until = min(following.t if following else end, end)
+    near_ball, depth = at(h.t, h.side)
+    s = ShotEvidence(h.t, h.side)
+    if bounce is not None and bounce.call is not None and bounce.t <= until and bounce.pos[1] * side < 0:
+        s.line = (float(bounce.call.distance_m), float(bounce.call.uncertainty_m))
+    else:
+        s.net = stopped_by_net(net, t, uv, h.t + 0.2, until + 0.4)
+    flight = _predict(cam, t, uv, h, until, depth)
+    if flight is not None:
+        s.landing, s.clearance, seen = flight
+        s.real = seen > MIN_FLIGHT and (s.clearance is None or s.clearance > -0.6 or s.net)
+    else:
+        s.real = s.line is not None or s.net
+    back = False
+    if following is not None and following.side is not h.side:
+        d, y = at(following.t, following.side)
+        back = d is not None and d < AT_BALL
+        s.limit = y if back else None
+    if s.line is None and not s.net:
+        own = [c for c in ground_contacts(cam, t, uv, h.t + 0.25, min(until - 0.1, h.t + 3)) if c[2] * side > OWN_SIDE and abs(c[1]) < 6]
+        if own:
+            s.net = s.real = True
+        elif far and not back and not (s.clearance is not None and s.clearance > CLEAR):
+            # Vorn ist der Ball groß und immer zu sehen: Kommt er dort nie an, blieb er im Netz
+            ok = np.nonzero(~np.isnan(uv[:, 0]) & (t >= h.t) & (t < until + 0.5))[0]
+            came = any(uv[i, 1] > net.foot(uv[i, 0]) + 12 * net.px for i in ok)
+            hitter = near_ball is not None and near_ball < AT_BALL
+            if not came and (hitter or until - h.t > 2.5):
+                s.net, s.real = True, s.real or hitter
+    if not far and not h.serve and near_ball is not None and near_ball > AWAY:
+        s.real = False
+    return s
+
+
+@dataclass
+class PointResult:
+    t: float  # 1. Aufschlag
+    end: PointEnd  # Urteil allein aus dem Ball
+    scored: ScoredPoint  # nach dem Abgleich mit dem Spielstand
+    shots: list[ShotEvidence]
+
+    @property
+    def winner(self) -> Side:
+        return self.scored.winner
+
+    @property
+    def sure(self) -> bool:
+        """Ball und Spielstand sind sich einig, und der Ball allein war schon deutlich."""
+        return self.end.winner is self.winner and abs(self.end.near - 0.5) >= 0.35
+
+
+def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
+                 from_start: bool = True) -> list[PointResult]:
+    """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
+    points, shots, out = res.points, res.shots(), []
+    for n, p in enumerate(points):
+        a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
+        own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
+        out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
+                    for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
+    ends = [judge_rally(e) for e in out]
+    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], from_start)
+    return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

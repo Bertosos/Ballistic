@@ -69,7 +69,7 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Seitenwechsel aus der Zählung | Bilderauswahl zur Bestätigung | 5 |
-| Automatischer Spielstand | Zählung, Ballwechsel-Deutung (Vorschlag) | Volley, Netzball, Abgleich über mehrere Punkte | 5 |
+| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte (Python, `points.py`) | ehrlicher Test an neuem Video, App, Tiebreak | 5 |
 | Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |

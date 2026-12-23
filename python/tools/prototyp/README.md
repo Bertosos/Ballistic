@@ -19,6 +19,7 @@ python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json 
 | eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
 | Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
 | Aufschläge und Punktanfänge | `ballistic/serves.py` | `punkte.csv`, `bericht.txt` |
+| Punktende, Gewinner, Spielstand | `ballistic/points.py` | `gewinner.csv`, `bericht.txt` |
 | Kontrollvideo mit Minikarte, Platzkarte | `render.py` | `kontrolle.mp4`, `karte.png` |
 
 Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). Weitere Werkzeuge:
@@ -143,6 +144,7 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 
 ### Aufschläge und Punktanfänge (`ballistic/serves.py`, 23.12.2026)
 `eval_serves.py <Markierung.json> <calib.json> <spur.csv|wasb.npy|punkte.csv> [--scan scan.json]`, Toleranz 0,35 s.
+Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>`.
 
 | Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |
 |---|---|---|---|

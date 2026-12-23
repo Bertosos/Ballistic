@@ -1,0 +1,108 @@
+import numpy as np
+import pytest
+
+from ballistic.camera import Camera
+from ballistic.court import HALF_LENGTH, CourtHalf, Side
+from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, _Net
+
+LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
+N, F = Side.NEAR, Side.FAR
+D, A = CourtHalf.DEUCE, CourtHalf.AD
+
+
+def shot(t, side, **k):
+    return ShotEvidence(t, side, **k)
+
+
+GOOD, OUT = (1.0, 0.05), (-0.5, 0.05)
+
+
+def test_out_ball_loses_even_if_it_is_played_back():
+    """Nach dem Aus wird der Ball oft noch zurückgeschlagen; das ändert nichts am Punkt."""
+    e = judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=OUT), shot(3, N)])
+    assert e.winner is N and e.near > 0.85 and e.t == 2 and "aus" in e.reason
+
+
+def test_ball_that_does_not_come_back_wins():
+    e = judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=GOOD), shot(3, N, real=False)])
+    assert e.winner is F and e.near < 0.3
+
+
+def test_net_and_double_fault():
+    assert judge_rally([shot(0, F, line=GOOD), shot(1, N, net=True)]).near < 0.1
+    assert judge_rally([shot(0, F, line=OUT)]).near > 0.9
+
+
+def test_long_rally_outweighs_an_early_suspicion():
+    """Folgen noch viele Schläge, war der unsichere Ball am Anfang gut."""
+    rally = [shot(0, F, line=GOOD), shot(1, N, line=(-0.5, 2.0))]
+    rally += [shot(2 + k, N if k % 2 else F, line=GOOD) for k in range(7)] + [shot(9, N, net=True)]
+    e = judge_rally(rally)
+    assert e.t == 9 and e.near < 0.1
+
+
+def test_ball_landed_in_front_of_the_player_who_returned_it():
+    long = shot(0, N, landing=(1.0, 14.0), clearance=2.0)
+    assert fault_probability(long)[0] > 0.5
+    long.limit = 10.0
+    assert fault_probability(long)[0] < 0.1
+    unsure = shot(0, N, line=(-0.1, 0.8))
+    assert fault_probability(unsure)[0] > 0.4
+    unsure.limit = 9.0
+    assert fault_probability(unsure)[0] < 0.1
+
+
+def halves(n):
+    return [A if k % 2 else D for k in range(n)]
+
+
+def test_score_corrects_an_unsure_point():
+    """Vier Punkte vorn, Seitenwechsel des Aufschlags: Der eine unsichere Punkt muss auch an vorn gegangen sein."""
+    serving = [(F, h) for h in halves(4)] + [(N, D)]
+    r = fit_score(serving, [0.9, 0.9, 0.4, 0.9, 0.5])
+    assert [q.winner for q in r[:4]] == [N] * 4 and r[4].game == 1
+
+
+def test_score_finds_a_hidden_game():
+    """Nach einem ungeraden Spiel schlägt wieder dieselbe Seite auf. Zehn Punkte über Einstand, dann fünf."""
+    near = [1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0]
+    serving = [(F, h) for h in halves(10)] + [(F, h) for h in halves(5)] + [(N, D)]
+    r = fit_score(serving, [0.8 if q else 0.2 for q in near] + [0.5])
+    assert [int(q.winner is N) for q in r[:15]] == near
+    assert [q.game for q in r] == [0] * 10 + [1] * 5 + [2]
+    assert r[9].before == (3, 4) and r[14].before == (3, 1)
+
+
+def test_missed_point_starts_a_new_count():
+    """Zweimal dieselbe Hälfte ohne Spielende (Punkt übersehen): kein Absturz, jeder Punkt bekommt einen Gewinner."""
+    r = fit_score([(F, D), (F, A), (F, A), (F, D)], [0.9, 0.2, 0.8, 0.3])
+    assert [q.winner for q in r] == [N, F, N, F]
+    assert fit_score([], []) == []
+
+
+def _image(points):
+    return LOW.project(np.array(points, float))
+
+
+def test_own_side_contact_and_net_stop():
+    t = np.arange(0, 1.2, 1 / 30)
+    # fliegt von vorn ins Netz, fällt davor herunter und springt auf
+    x = np.where(t < 0.5, -3 + 6 * t, 0.0)
+    y = np.where(t < 0.5, -10 + 19.6 * t, -0.2 - (t - 0.5))
+    fall = 0.7 - 4.9 * (t - 0.5) ** 2
+    hit = 0.5 + np.sqrt((0.7 - 0.03) / 4.9)
+    up = 0.03 + 2.2 * (t - hit) - 4.9 * (t - hit) ** 2
+    z = np.where(t < 0.5, 1.0 - 0.6 * t, np.where(t < hit, fall, up))
+    uv = _image(np.c_[x, y, z])
+    c = ground_contacts(LOW, t, uv, 0.55, 1.1)
+    assert len(c) == 1 and abs(c[0][1]) < 0.2 and -1.1 < c[0][2] < -0.3
+    assert stopped_by_net(_Net(LOW), t, uv, 0.2, 0.8)
+
+
+@pytest.mark.parametrize("y", [4.0, 9.0])
+def test_bounce_behind_the_net_is_no_net_stop(y):
+    t = np.arange(0, 1.0, 1 / 30)
+    z = np.where(t < 0.5, 0.03 + 5 * (0.5 - t) - 4.9 * (0.5 - t) ** 2, 0.03 + 4 * (t - 0.5) - 4.9 * (t - 0.5) ** 2)
+    uv = _image(np.c_[-2 + 5 * t, y - 12 * (0.5 - t) * (t < 0.5) + 8 * (t - 0.5) * (t >= 0.5), np.maximum(z, 0.03)])
+    assert not stopped_by_net(_Net(LOW), t, uv, 0.2, 0.9)
+    assert all(c[2] > 0 for c in ground_contacts(LOW, t, uv, 0.2, 0.9))

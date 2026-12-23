@@ -34,6 +34,7 @@ from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.points import find_winners  # noqa: E402
 from ballistic.serves import suspected_cuts  # noqa: E402
 from ballistic.shots import analyze_segments, call_text  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
@@ -149,6 +150,36 @@ def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: 
     return f
 
 
+def player_reach(players, cal: Calibration, lens: Lens, fps: float, uv: np.ndarray, turn=None):
+    """(Zeit, Seite) -> kleinster Abstand Ball - Spieler in Körperhöhen und wie weit er vom Netz steht. uv: entzerrte Spur."""
+    boxes = []
+    for i, frame in enumerate(players):
+        row = []
+        for x, y, bw, bh in frame:
+            q = lens.undistort([[x, y], [x + bw, y + bh]])
+            if turn is not None:
+                q = rotate_points(q, -turn[i], cal.camera.focal_px, *cal.image_size)
+            (x0, y0), (x1, y1) = q
+            px, py = cal.court.to_court([[(x0 + x1) / 2, y1]])[0]
+            if abs(px) < 9 and abs(py) < 19:
+                row.append((x0, y0, x1, y1, py))
+        boxes.append(row)
+
+    def near(t, side, window):
+        for i in range(max(0, int((t - window) * fps)), min(len(boxes), int((t + window) * fps) + 2)):
+            for b in boxes[i]:
+                if (b[4] > 0) == (side is Side.FAR):
+                    yield i, b
+
+    def f(t: float, side: Side):
+        away = [np.hypot(max(x0 - uv[i, 0], 0, uv[i, 0] - x1), max(y0 - uv[i, 1], 0, uv[i, 1] - y1)) / (y1 - y0)
+                for i, (x0, y0, x1, y1, _) in near(t, side, 0.13) if not np.isnan(uv[i, 0])]
+        ys = [abs(b[4]) for _, b in near(t, side, 0.2) if abs(b[4]) > 3]
+        return (float(min(away)) if away else None), (float(np.median(ys)) if ys else None)
+
+    return f
+
+
 def write_shots(path: str, res) -> None:
     def g(v, d):
         return "" if v is None else f"{v:.{d}f}".replace(".", ",")
@@ -186,6 +217,27 @@ def write_points(path: str, points) -> None:
         for n, p in enumerate(points, 1):
             for k, s in enumerate(p.serves, 1):
                 w.writerow([n, k, f"{s.t:.2f}".replace(".", ","), s.side.value, s.half.value, f"{s.cost:.1f}".replace(".", ",")])
+
+
+def describe_winners(results) -> list[str]:
+    out, game = ["Gewinner (Vorschlag; Aufschläger : Rückschläger; ? = unsicher):"], -1
+    for n, r in enumerate(results, 1):
+        if r.scored.game != game:
+            game = r.scored.game
+            out.append(f"   Spiel {game + 1}")
+        a, b = r.scored.before
+        out.append(f"   Punkt {n:2d}: {a}:{b}, Punkt für {SIDE_TEXT[r.winner.value]}{'' if r.sure else ' ?'}   "
+                   f"({r.end.reason}, {r.end.t:.1f}s; Ball allein: {max(r.end.near, 1 - r.end.near):.0%} {SIDE_TEXT[r.end.winner.value]})")
+    return out
+
+
+def write_winners(path: str, results) -> None:
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["punkt", "zeit_s", "gewinner", "sicher", "nur_ball", "ball_vorn", "spiel", "aufschlaeger", "rueckschlaeger", "ende_s", "grund"])
+        for n, r in enumerate(results, 1):
+            w.writerow([n, f"{r.t:.2f}".replace(".", ","), r.winner.value, int(r.sure), r.end.winner.value, f"{r.end.near:.2f}".replace(".", ","),
+                        r.scored.game + 1, *r.scored.before, f"{r.end.t:.2f}".replace(".", ","), r.end.reason])
 
 
 def main() -> None:
@@ -266,11 +318,13 @@ def main() -> None:
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
                            suspected=() if args.cuts else info.get("suspected", []))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
-    text = "\n".join(res.log + describe_points(res.points))
+    winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn))
+    text = "\n".join(res.log + describe_points(res.points) + describe_winners(winners))
     print(text)
     open(path("bericht.txt"), "w", encoding="utf-8").write(text + "\n")
     write_shots(path("schlaege.csv"), res)
     write_points(path("punkte.csv"), res.points)
+    write_winners(path("gewinner.csv"), winners)
     print(f"{len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge -> {path('schlaege.csv')}; {len(res.points)} Punktanfänge -> {path('punkte.csv')}")
 
     if res.events:
