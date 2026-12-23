@@ -53,13 +53,16 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.6.0** (auf dem S23 noch nicht gelaufen): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
+- **v0.6.0** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
   Ballspuren findet er dieselben 40 Aufschläge wie Python). Aufschläge werden am richtigen Aufschlagfeld gemessen, der Bericht listet die Punktanfänge.
   Alte Auswertungen (`format` 2) bleiben lesbar, die App weist aber auf „Bericht → Neu auswerten“ hin.
   - **Hintergrund lernt mit** (`Bewegung.lerne`, `MotionDetector._learn`): Sackt das Handy nur 1–2 px nach, galten sonst Netz, Fenster und Pfosten dauerhaft als
     Spieler (im 5-min-Video 10–17 falsche Kästen je Bild) und verdeckten den Ball. Was 3 s lang gleich bleibt, wird deshalb zum Hintergrund. Ausnahme: große
     Kästen, in denen sich noch etwas bewegt, sonst zerfiel ein wartender Spieler in Stücke. Außerdem wächst der Rand um den nahen Spieler mit dem Alter
     des Kastens (er wird nur jedes 4. Bild neu bestimmt), sonst galt der Schuh beim Ausfallschritt als Ball und verhinderte einen Aufschlag.
+  - **Player:** Nach schnellem Tippen auf „+1“/„−1“ blieb die Einblendung selten 1–2 Bilder hinter dem Bild zurück (Gerätetest manchmal rot). Vermutlich
+    ersetzt ein Bild das vorige im letzten Moment, ohne dass `onSurfaceTextureUpdated` es meldet. Ruht der Player, wird jetzt abgeglichen (`beiRuhe`).
+    Im Gerätetest griff das bei 12 schnellen Tippfolgen und den Schritten davor 19-mal; auf dem trägen Emulator sind darunter auch nur verspätete Meldungen.
 - **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
   Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
   mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
