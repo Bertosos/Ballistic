@@ -83,7 +83,8 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         val alle = wertung.zeilen
         gewaehlt = gewaehlt.coerceAtMost(alle.size - 1)
         val offen = wertung.offen
-        stand.text = if (alle.isEmpty()) "Punkte" else if (offen == 0) "${alle.size} Punkte ✓" else "${alle.size} Punkte\n$offen unsicher"
+        val zahl = "${alle.size} ${if (alle.size == 1) "Punkt" else "Punkte"}"
+        stand.text = if (alle.isEmpty()) "Punkte" else if (offen == 0) "$zahl ✓" else "$zahl\n$offen unsicher"
         pruefen.visibility = if (offen > 0) VISIBLE else GONE
         zeilen.removeAllViews()
         felder.clear()

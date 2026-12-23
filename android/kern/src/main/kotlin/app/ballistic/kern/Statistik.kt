@@ -139,7 +139,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         }
     }
 
-    val kopf get() = "$punkte Punkte" + (if (unsicher > 0) ", davon $unsicher unsicher" else "") + if (laengster > 0) " · längster Ballwechsel $laengster Schläge" else ""
+    val kopf get() = "$punkte ${if (punkte == 1) "Punkt" else "Punkte"}" + (if (unsicher > 0) ", davon $unsicher unsicher" else "") + if (laengster > 0) " · längster Ballwechsel $laengster ${if (laengster == 1) "Schlag" else "Schläge"}" else ""
 
     companion object {
         /** Schläge je Ballwechsel, mit Aufschlag und dem letzten Schlag. */

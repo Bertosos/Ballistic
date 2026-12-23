@@ -739,7 +739,8 @@ class Geraetetest : Instrumentation() {
         val uri = Export(ctx, e, Anzeige(e, spur = false, tafel = Wertung(ctx, e).tafel()), AtomicBoolean(false), zeiten, "Schnitt") { }.schreibe()
         try { pruefeVideo(uri, teile, ball = true) } finally { ctx.contentResolver.delete(uri, null, null) }
 
-        // Über die Oberfläche: der Punkt als Clip
+        // Über die Oberfläche: der Punkt als Clip, mit dem, was unter „Anzeige“ gewählt ist (player() hat die Karte abgeschaltet)
+        ctx.getSharedPreferences("platz", Context.MODE_PRIVATE).edit().putBoolean("zeige_karte", true).commit()
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         var clip: Uri? = null
         try {
