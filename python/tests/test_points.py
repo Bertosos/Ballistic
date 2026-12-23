@@ -20,7 +20,7 @@ GOOD, OUT = (1.0, 0.05), (-0.5, 0.05)
 def test_out_ball_loses_even_if_it_is_played_back():
     """Nach dem Aus wird der Ball oft noch zurückgeschlagen; das ändert nichts am Punkt."""
     e = judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=OUT), shot(3, N)])
-    assert e.winner is N and e.near > 0.85 and e.t == 2 and "aus" in e.reason
+    assert e.winner is N and e.near > 0.85 and e.t == 2 and "aus" in e.reason and e.strokes == 3
 
 
 def test_ball_that_does_not_come_back_wins():

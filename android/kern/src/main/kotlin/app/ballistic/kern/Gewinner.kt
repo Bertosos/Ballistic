@@ -18,8 +18,11 @@ class Schlagbild(
     var grenze: Double? = null, // so weit hinter dem Netz stand der Gegner, als er zurückschlug: Davor ist der Ball gelandet
 )
 
-/** vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. t: letzter gültiger Schlag. */
-class Punktende(val vorn: Double, val t: Double, val grund: String) {
+/**
+ * vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. t: letzter gültiger Schlag. schlaege: Länge des Ballwechsels mit
+ * Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt.
+ */
+class Punktende(val vorn: Double, val t: Double, val grund: String, val schlaege: Int = 0) {
     val gewinner get() = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
 }
 
@@ -30,7 +33,12 @@ class Punktvorschlag(
     val hemdHinten: DoubleArray? = null, val hemdVorn: DoubleArray? = null,
 ) {
     val t get() = aufschlaege.first()
+
+    /** Von Hand hinzugefügt: Über das Ende ist nichts bekannt. */
+    val offen get() = ende.grund == OFFEN
     fun mit(hinten: DoubleArray?, vorn: DoubleArray?) = Punktvorschlag(aufschlaege, seite, haelfte, ende, hinten, vorn)
+
+    companion object { const val OFFEN = "kein Vorschlag" }
 }
 
 /** Kleinster Abstand Ball - Spieler in Körperhöhen und |y| seiner Füße; null: nicht zu sehen. */
@@ -252,21 +260,21 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 repeat(m - 1) { p *= NACH_MEHR }
                 return p
             }
-            class Ausgang(val gewicht: Double, val gewinner: Seite, val t: Double, val grund: String)
+            class Ausgang(val gewicht: Double, val gewinner: Seite, val t: Double, val grund: String, val schlaege: Int)
             val aus = ArrayList<Ausgang>()
             var laeuft = 1.0
             for ((k, s) in kette.withIndex()) {
                 val (f, warum) = fehler(s)
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
-                aus += Ausgang(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen")
-                aus += Ausgang(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, s.t, "Ball von $wer kommt nicht zurück")
+                aus += Ausgang(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
+                aus += Ausgang(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, s.t, "Ball von $wer kommt nicht zurück", k + 1)
                 laeuft *= (1 - f) * GUT_ZURUECK
             }
             val vorn = aus.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / aus.sumOf { it.gewicht }
             val sieger = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
             val b = aus.filter { it.gewinner == sieger }.maxBy { it.gewicht }
-            return Punktende(vorn, b.t, b.grund)
+            return Punktende(vorn, b.t, b.grund, b.schlaege)
         }
     }
 }

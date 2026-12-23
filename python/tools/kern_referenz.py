@@ -152,7 +152,7 @@ def scores(seed: int) -> list[str]:
         e = judge_rally(shots)
         g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
         out.append("kette " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
-                   + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')}")
+                   + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')} {e.strokes}")
     for _ in range(50):
         t = np.round(np.cumsum(rng.uniform(0.5, 3.5, rng.integers(0, 9)) * rng.choice([1, 1, 1, 2], 1)), 2)
         out.append(f"pause {';'.join(map(str, t.tolist()))} {until_pause(t.tolist())}")

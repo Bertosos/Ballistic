@@ -6,11 +6,11 @@ import kotlin.math.max
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
- * Seiten gewechselt? null: wie erkannt.
+ * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
-    val wechsel: Boolean? = null,
+    val wechsel: Boolean? = null, val zweiter: Boolean? = null,
 )
 
 /** Eine Zeile der Punkteliste: Vorschlag, Angabe des Nutzers und der Spielstand aus allen Punkten zusammen. */
@@ -21,6 +21,12 @@ class Punktzeile(
 ) {
     val bestaetigt get() = angabe?.gewinner != null
     val eigen get() = angabe?.eigen == true
+
+    /** Lief der Punkt mit dem 2. Aufschlag? null: unbekannt, weil der Nutzer ihn ohne die Fehlversuche davor hinzugefügt hat. */
+    val zweiter: Boolean? get() = angabe?.zweiter ?: if (eigen && punkt.offen) null else punkt.aufschlaege.size > 1
+
+    /** Spieler 0 oder 1, der bei diesem Punkt auf dieser Seite steht. */
+    fun spieler(s: Seite) = if (s == Seite.VORN) werVorn else 1 - werVorn
 
     /**
      * Über alle möglichen Spielstände deutlich der wahrscheinlichste Gewinner, oder der Nutzer hat es gesagt. Muss der Spielstand
@@ -131,8 +137,15 @@ object Punktetafel {
         }
     }
 
-    private const val OFFEN = "kein Vorschlag"
-    private fun offen(t: Double) = Punktende(0.5, t, OFFEN)
+    private fun offen(t: Double) = Punktende(0.5, t, Punktvorschlag.OFFEN)
+
+    /** Welcher Spieler hat mit diesem Punkt ein Spiel gewonnen? null: Es geht weiter. naechste: der nächste gezählte Punkt. */
+    internal fun spielsieger(z: Punktzeile, naechste: Punktzeile?): Int? {
+        val g = z.gewertet!!; val n = g.nachher
+        if (if (naechste == null) !(g.bekannt && n.vorbei) else naechste.gewertet!!.spiel == g.spiel) return null
+        // Fehlt der letzte Punkt eines Spiels, hat es wohl gewonnen, wer vorn lag
+        return z.spieler(if (!g.bekannt || n.vorbei || n.auf == n.rueck) g.gewinner else if (n.auf > n.rueck) g.seite else g.seite.andere)
+    }
 
     /**
      * Was wann auf der Anzeigetafel steht: Während des Ballwechsels der Stand davor, kurz nach seinem Ende der neue.
@@ -143,7 +156,6 @@ object Punktetafel {
         val zaehlen = zeilen.indices.filter { zeilen[it].gewertet != null }
         val saetze = ArrayList<List<Int>>()
         var spiele = anfang
-        fun Punktzeile.spieler(s: Seite) = if (s == Seite.VORN) werVorn else 1 - werVorn
         fun punkte(s: Stand, auf: Int) = listOf(s.auf, s.rueck).map { if (it == 4) "AD" else Punktzeile.ZAHL[it] }.let { if (auf == 0) it else it.reversed() }
         for ((k, i) in zaehlen.withIndex()) {
             val z = zeilen[i]; val g = z.gewertet!!; val auf = z.spieler(g.seite)
@@ -151,16 +163,14 @@ object Punktetafel {
             aus += Tafelstand(start, i, false, z.werVorn, auf, saetze.toList(), spiele, if (g.bekannt) punkte(g.vorher, auf) else null)
 
             val naechste = zaehlen.getOrNull(k + 1)?.let { zeilen[it] }
-            val spielEnde = if (naechste == null) g.bekannt && g.nachher.vorbei else naechste.gewertet!!.spiel != g.spiel
+            val sieger = spielsieger(z, naechste)
+            val spielEnde = sieger != null
             if (spielEnde) {
-                // Fehlt der letzte Punkt eines Spiels, hat es wohl gewonnen, wer vorn lag
-                val n = g.nachher
-                val sieger = if (!g.bekannt || n.vorbei || n.auf == n.rueck) z.spieler(g.gewinner) else if (n.auf > n.rueck) auf else 1 - auf
                 spiele = spiele.mapIndexed { s, x -> if (s == sieger) x + 1 else x }
                 val (a, b) = spiele
                 if (max(a, b) >= 6 && abs(a - b) >= 2 || max(a, b) == 7) { saetze += spiele; spiele = listOf(0, 0) }
             }
-            val ende = if (z.punkt.ende.grund == OFFEN) z.punkt.aufschlaege.last() + 8 else z.punkt.ende.t + 1.5
+            val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.punkt.ende.t + 1.5
             val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: if (spielEnde) 1 - auf else auf
             aus += Tafelstand(
                 max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, saetze.toList(), spiele,
@@ -182,13 +192,14 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
                 "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
                 z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
-                if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
+                if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "",
+                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
         }
     }
 

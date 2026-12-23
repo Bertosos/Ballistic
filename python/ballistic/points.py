@@ -87,6 +87,7 @@ class PointEnd:
     near: float  # Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat
     t: float  # letzter gültiger Schlag
     reason: str
+    strokes: int = 0  # Länge des Ballwechsels mit Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt
 
     @property
     def winner(self) -> Side:
@@ -109,18 +110,18 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
 
-    ends, alive = [], 1.0  # (Gewicht, Gewinner, Zeit, Grund)
+    ends, alive = [], 1.0  # (Gewicht, Gewinner, Zeit, Grund, Zahl der Schläge)
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
-        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen"))
-        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, s.t, f"Ball von {who} kommt nicht zurück"))
+        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
+        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
         alive *= (1 - f) * RETURNED_GOOD
     total = sum(e[0] for e in ends)
     near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
     winner = Side.NEAR if near > 0.5 else Side.FAR
     best = max((e for e in ends if e[1] is winner), key=lambda e: e[0])
-    return PointEnd(near, best[2], best[3])
+    return PointEnd(near, *best[2:])
 
 
 @dataclass
