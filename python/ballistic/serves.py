@@ -1,0 +1,281 @@
+"""Aufschläge in der Ballspur finden – und damit, wann ein Punkt beginnt und von welcher Seite.
+
+Ein Aufschlag startet als einziger Schlag rund 2,8 m hoch über der Grundlinie und fliegt von dort fast ohne Anstieg ins
+schräg gegenüberliegende Aufschlagfeld. Grundschläge starten tief und steigen erst. Deshalb wird für jedes Bild geprüft:
+Lässt sich die Spur ab hier als Flug erklären, der über einer Grundlinie in Aufschlaghöhe beginnt und beim Aufschlagfeld
+landet? Weil der Startpunkt längs bekannt ist, bleibt nur das Tempo offen; damit steht die Entfernung in jedem Bild fest,
+und der Rest ist eine lineare Ausgleichsrechnung. Der Ballwurf muss dafür nicht zu sehen sein.
+
+Nur numpy (Vorlage für den Kotlin-Port).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+from .arcs import level_rays
+from .camera import Camera
+from .court import BALL_RADIUS, HALF_LENGTH, SERVICE_LINE_Y, SINGLES_HALF_WIDTH, CourtHalf, Side
+from .physics import CD, G, K_AIR
+
+CONTACT_IN = 0.3  # m; Treffpunkt so weit vor der Grundlinie
+HEIGHT, HEIGHT_SD = 2.75, 0.25  # m; Treffhöhe
+HEIGHT_RANGE = (2.1, 3.5)
+MAX_X = 5.0  # m; weiter außen schlägt niemand auf
+SPEEDS = np.arange(17.0, 64.0, 1.5)  # m/s längs beim Abflug
+LATE = np.arange(0.0, 0.31, 1 / 30)  # s; so lange nach dem Treffen darf die Spur erst einsetzen
+LATE_S = 0.1  # s; meist ist der Ball vom Treffen an zu sehen
+SLOPE_SD = 0.12  # Abflugwinkel auf/ab (Tangens), Mittel aus Tempo und Landung im Aufschlagfeld
+SPIN_SD = 0.35  # Auf-/Abtrieb in Vielfachen der Schwerkraft
+SPAN = 0.55  # s Spur, die ohne Aufsprung höchstens angepasst wird
+SPAN_BOUNCE = 1.1  # s; so spät springt ein langsamer Aufschlag auf
+GROUND_SD = 0.25  # m
+SLOW = 20.0  # m/s; langsamer schlägt kaum jemand auf
+MIN_SPAN = 0.2  # s
+MAX_GAP = 0.2  # s; vor dem Netzband verschwindet der Ball manchmal
+MIN_POINTS = 6
+MIN_MOVE = 25.0  # px
+NOISE_PX = 1.2  # bei 1920 px Bildbreite
+MAX_RMS = 2.2  # in NOISE_PX
+TOSS = 1.0  # s; so lange vor dem Treffen verlässt der Ball die Hand
+TOSS_SIDE = 1.6  # m; so weit neben dem Treffpunkt wird er hochgeworfen
+RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
+SURE_TOSS = 8  # Bilder
+SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
+SMOOTH_COST = 4.0  # je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
+MAX_COST = 11.0
+K = K_AIR * CD
+
+
+@dataclass
+class Serve:
+    t: float
+    side: Side  # Seite des Aufschlägers
+    half: CourtHalf  # von welcher Hälfte aus aufgeschlagen wird
+    pos: np.ndarray  # Treffpunkt
+    landing: np.ndarray  # x, y der Landung ohne Netz
+    t_landing: float
+    speed_kmh: float  # Abflug
+    cost: float  # kleiner = passt besser
+    toss: int = 0  # Bilder, in denen der Ballwurf zu sehen ist
+    incoming: int = 0  # Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
+    smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
+
+
+def half_of(x: float, side: Side) -> CourtHalf:
+    """Hinter der Grundlinie rechts der Mitte (aus Sicht des Aufschlägers) = Einstand."""
+    right = x > 0 if side is Side.NEAR else x < 0
+    return CourtHalf.DEUCE if right else CourtHalf.AD
+
+
+def _start(t: np.ndarray, uv: np.ndarray, idx: np.ndarray, m: int, px: float) -> bool:
+    """Beginnt an idx[m] ein neues Flugstück? Falsch, wenn die Punkte davor auf derselben glatten Bahn liegen."""
+    a, b = idx[max(0, m - 4) : m], idx[m : m + 7]
+    a = a[t[a] > t[idx[m]] - 0.15]
+    if len(a) < 2 or len(b) < 5:
+        return True
+    A = np.vander(t[b] - t[b[0]], 3)
+    c, *_ = np.linalg.lstsq(A, uv[b], rcond=None)
+    miss = np.linalg.norm(np.vander(t[a] - t[b[0]], 3) @ c - uv[a], axis=1)
+    return float(np.median(miss)) > 6.0 * px
+
+
+def _solve(A: np.ndarray, y: np.ndarray, w: np.ndarray, prior: np.ndarray, mean: np.ndarray) -> np.ndarray:
+    """Gewichtete lineare Ausgleichsrechnung für viele Fälle zugleich; prior = 1/Streuung² je Unbekannter."""
+    N = np.einsum("gni,gn,gnj->gij", A, w, A) + np.diag(prior)
+    return np.linalg.solve(N, (np.einsum("gni,gn,gn->gi", A, w, y) + prior * mean)[..., None])[..., 0]
+
+
+def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise: float, bounced: bool) -> Optional[Serve]:
+    """Beste Aufschlagbahn durch diese Punkte. s = +1: Aufschläger hinten. bounced: Der letzte Punkt ist der Aufsprung."""
+    c, y0 = cam.center, s * (HALF_LENGTH - CONTACT_IN)
+    v, late = (g.ravel() for g in np.meshgrid(SPEEDS, LATE, indexing="ij"))
+    x = t[None, :] - t[0] + late[:, None]
+    run = np.log1p(K * v[:, None] * x) / K  # Weg längs mit Luftwiderstand
+    depth = y0 - s * run - c[1]
+    X, Z, w = U * depth + c[0], W * depth + c[2], 1 / (noise * depth) ** 2
+    one = np.ones_like(run)
+    qx = _solve(np.stack([one, run], -1), X, w, np.array([1e-4, 1e-4]), np.zeros(2))
+    wz = w
+    if bounced:  # dort ist der Ball am Boden; zwischen zwei Bildern fällt er bis zu 0,3 m
+        Z, wz = Z.copy(), w.copy()
+        Z[:, -1], wz[:, -1] = BALL_RADIUS, GROUND_SD**-2
+    qz = _solve(np.stack([one, run, -0.5 * G * x * x], -1), Z, wz, np.array([HEIGHT_SD**-2, SLOPE_SD**-2, SPIN_SD**-2]), np.array([HEIGHT, -0.05, 1.0]))
+    rx = X - qx[:, :1] - qx[:, 1:] * run
+    rz = Z - qz[:, :1] - qz[:, 1:2] * run + 0.5 * G * qz[:, 2:] * x * x
+    rms = np.sqrt((rx**2 * w + rz**2 * wz).mean(1) / 2)
+    # Landung: Höhe 0 auf der Zeitachse suchen
+    T = np.arange(0.2, 1.6, 0.02)
+    R = np.log1p(K * v[:, None] * T) / K
+    H = qz[:, :1] + qz[:, 1:2] * R - 0.5 * G * qz[:, 2:] * T * T
+    k = np.where((H < 0).any(1), (H < 0).argmax(1), len(T) - 1)
+    g = np.arange(len(v))
+    lx, ly = qx[:, 0] + qx[:, 1] * R[g, k], s * (HALF_LENGTH - CONTACT_IN - R[g, k])  # s*ly < 0: hinter dem Netz
+    out_y = np.maximum(-s * ly - SERVICE_LINE_Y, 0) + np.maximum(s * ly, 0)
+    cross = -np.sign(qx[:, 0]) * lx  # > 0: andere Seite der Mitte
+    out_x = np.maximum(cross - SINGLES_HALF_WIDTH, 0) + np.maximum(-cross, 0)
+    cost = (
+        (rms * rms - 1).clip(0) * 6
+        + ((qz[:, 0] - HEIGHT) / HEIGHT_SD) ** 2
+        + ((qz[:, 2] - 1) / SPIN_SD) ** 2
+        + (out_x / 0.8) ** 2
+        + (out_y / 1.0) ** 2
+        + ((SLOW - v) / 2.5).clip(0) ** 2
+    )
+    choice = cost + late / LATE_S
+    bad = (rms > MAX_RMS) | (qz[:, 0] < HEIGHT_RANGE[0]) | (qz[:, 0] > HEIGHT_RANGE[1]) | (np.abs(qx[:, 0]) > MAX_X)
+    b = int(np.argmin(np.where(bad, np.inf, choice)))
+    if bad[b]:
+        return None
+    side = Side.FAR if s > 0 else Side.NEAR
+    t0 = float(t[0] - late[b])
+    return Serve(t0, side, half_of(float(qx[b, 0]), side), np.array([qx[b, 0], y0, qz[b, 0]]),
+                 np.array([lx[b], ly[b]]), t0 + float(T[k[b]]), float(v[b] * np.sqrt(1 + qx[b, 1] ** 2 + qz[b, 1] ** 2) * 3.6), float(cost[b]))
+
+
+def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple[int, int]:
+    """Was tat der Ball vor dem Treffen? Beim Aufschlag ist er in der letzten halben Sekunde über dem Treffpunkt (Wurf),
+    beim Grundschlag kommt er angeflogen: von der Seite oder von unten. Ergebnis: Bilder dafür, Bilder dagegen."""
+    cut = max((x for x in cuts if x <= c.t), default=-np.inf)
+    k = np.nonzero((t > max(c.t - TOSS, cut)) & (t < c.t - 0.05) & ~np.isnan(uv[:, 0]))[0]
+    if not len(k):
+        return 0, 0
+    metre = cam.focal_px / abs(c.pos[1] - cam.center[1])
+    d = (uv[k] - cam.project(c.pos[None])[0]) / metre  # Meter neben / unter dem Treffpunkt
+    late = t[k] > c.t - 0.6
+    toss = (np.abs(d[:, 0]) < TOSS_SIDE) & (~late | (d[:, 1] < 0.4))
+    moving = np.array([np.ptp(d[np.abs(t[k] - t[i]) < 0.1], axis=0).max() > 0.15 for i in k])  # sonst liegt da ein Ball
+    other = k[~toss & moving]
+    if len(other):  # der Ball muss es bis zum Schläger schaffen; sonst folgte die Spur einem anderen
+        last = np.nonzero(k == other[-1])[0][0]
+        if np.hypot(*d[last]) > 45.0 * (c.t - t[other[-1]]) + 0.5:
+            other = other[:0]
+    return int((toss & late).sum()), len(other)
+
+
+def _smooth(cam: Camera, t: np.ndarray, uv: np.ndarray, t0: float) -> bool:
+    """Läuft die Spur ohne Knick durch t0? Ein von unten kommender Grundschlag kreuzt irgendwann die Aufschlaghöhe und
+    sieht ab dort wie ein Aufschlag aus; getroffen wurde er aber schon vorher."""
+    k = np.nonzero((np.abs(t - t0) < 0.22) & ~np.isnan(uv[:, 0]))[0]
+    n = int((t[k] < t0 - 0.01).sum())
+    if n < 3 or len(k) - n < 3:
+        return False
+    A = np.vander(t[k] - t0, 4)
+    c, *_ = np.linalg.lstsq(A, uv[k], rcond=None)
+    return float(np.sqrt(((A @ c - uv[k]) ** 2).sum(1).mean())) < SMOOTH_PX * cam.width / 1920
+
+
+def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_cost: float = MAX_COST) -> list[Serve]:
+    """Alle Stellen der Spur, die ein Aufschlag sein können, je Stelle nur die beste. cuts: Schnitte im Video (Zeit)."""
+    t, uv = np.asarray(t, float), np.asarray(uv, float)
+    idx = np.nonzero(~np.isnan(uv[:, 0]))[0]
+    if len(idx) < MIN_POINTS:
+        return []
+    U, W = np.full(len(t), np.nan), np.full(len(t), np.nan)
+    U[idx], W[idx] = level_rays(cam, uv[idx])
+    px, noise = cam.width / 1920, NOISE_PX * cam.width / 1920 / cam.focal_px
+    cuts, c, found = np.sort(np.asarray(cuts, float)), cam.center, []
+    for m in range(len(idx) - MIN_POINTS + 1):
+        i = idx[m]
+        ends = []
+        for s in (1, -1):
+            d = s * (HALF_LENGTH - CONTACT_IN) - c[1]
+            if d > 1 and HEIGHT_RANGE[0] - 1.6 < W[i] * d + c[2] < HEIGHT_RANGE[1] + 2.0 * (s < 0) and abs(U[i] * d + c[0]) < MAX_X + 1:
+                ends.append(s)
+        if not ends or not _start(t, uv, idx, m, px):
+            continue
+        n = m + 1
+        while n < len(idx) and t[idx[n]] - t[idx[n - 1]] < MAX_GAP and t[idx[n]] - t[i] <= SPAN_BOUNCE + 0.15 and not np.any((cuts > t[i]) & (cuts <= t[idx[n]])):
+            n += 1
+        k = idx[m:n]
+        low = int(np.argmax(uv[k, 1]))  # tiefster Punkt im Bild: danach ist er aufgesprungen
+        after, k = k[low + 1 : low + 4], k[: low + 1]
+        bounced = len(after) >= 2 and uv[after[-1], 1] < uv[k[-1], 1] - 4 * px and 0.3 < t[k[-1]] - t[i] <= SPAN_BOUNCE
+        tries = [(k, True, 0.0), (k[:-1], True, 0.0)] if bounced else []  # aufgesprungen ist er dort oder kurz vorher
+        for span in (SPAN, 0.4, 0.3):  # ein Ball ins Netz passt nur auf dem ersten Stück
+            tries.append((k[t[k] - t[i] <= span + 1e-9], False, 6 * (1 - span / SPAN) + 3 * bounced))
+        best = None
+        for q, down, extra in tries:
+            if len(q) < MIN_POINTS or t[q[-1]] - t[i] < MIN_SPAN:
+                break
+            if np.ptp(uv[q], axis=0).max() < MIN_MOVE * px:  # der hochgeworfene Ball steht fast still
+                continue
+            fits = [f for f in (_fit(cam, t[q], U[q], W[q], s, noise, down) for s in ends) if f]
+            if fits:
+                best = min(fits, key=lambda f: f.cost)
+                best.cost += extra
+                break
+        if best and best.cost <= max_cost:
+            found.append(best)
+    out: list[Serve] = []
+    for f in sorted(found, key=lambda f: f.cost):
+        if all(abs(f.t - o.t) > 1.0 for o in out):
+            # Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur.
+            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < 0.12 and g.cost < f.cost + 5]
+            f = min(same, key=lambda g: g.t, default=f)
+            f.toss, f.incoming = _before(cam, t, uv, f, cuts)
+            f.smooth = _smooth(cam, t, uv, f.t)
+            out.append(f)
+    return sorted(out, key=lambda f: f.t)
+
+
+def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), suspected=()) -> list[Serve]:
+    """Aufschläge der ganzen Spur. hits: alle Schläge als (Zeit, Seite); wurde eben erst geschlagen, läuft der
+    Ballwechsel noch. suspected: mögliche Schnitte, an denen eine Pause fehlen kann (zerteilen die Spur nicht)."""
+    breaks = np.sort(np.r_[np.asarray(cuts, float), np.asarray(suspected, float)])
+    out: list[Serve] = []
+    for c in serve_candidates(cam, t, uv, cuts):
+        since = max((b for b in breaks if b <= c.t), default=-np.inf)
+        # derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
+        running = any(max(c.t - RUNNING, since) < h < c.t - (1.0 if side is c.side else 0.5) for h, side in hits)
+        running |= any(max(c.t - RUNNING, since) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
+        sure = c.toss >= SURE_TOSS and not c.incoming  # Ballwurf lange gesehen: Der Schlag davor war wohl keiner
+        flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
+        if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST:
+            out.append(c)
+    return out
+
+
+@dataclass
+class Point:
+    """Ein Punkt beginnt mit dem 1. Aufschlag. Weitere Aufschläge von derselben Seite gehören dazu (2. Aufschlag oder
+    Wiederholung), denn nach jedem Punkt wechselt die Seite."""
+
+    serves: list[Serve]
+
+    @property
+    def t(self) -> float:
+        return self.serves[0].t
+
+    @property
+    def side(self) -> Side:
+        return self.serves[0].side
+
+    @property
+    def half(self) -> CourtHalf:
+        return self.serves[0].half
+
+
+def group_points(serves: list[Serve]) -> list[Point]:
+    out: list[Point] = []
+    for s in serves:
+        if out and out[-1].side is s.side and out[-1].half is s.half:
+            out[-1].serves.append(s)
+        else:
+            out.append(Point([s]))
+    return out
+
+
+def suspected_cuts(d: np.ndarray, local: np.ndarray, cuts: list[int]) -> list[int]:
+    """Versteckte Schnitte bei gleicher Kamera und gleicher Szene: Nur die Spieler springen in einem einzigen Bild an eine
+    andere Stelle. Nicht ganz sicher, deshalb zerschneiden sie keine Ballspur; sie sagen nur, dass eine Pause fehlen kann.
+    d: mittlere Bildänderung je Bild, local: größte Änderung eines Bildblocks, cuts: schon sichere Schnitte."""
+
+    def jump(x, floor):
+        m = [np.median(np.r_[x[max(0, k - 4) : k], x[k + 1 : k + 5], x[k : k + 1]]) for k in range(len(x))]
+        return x / (np.array(m) + floor)
+
+    s = np.maximum(jump(d, 0.3) / 3.0, jump(local, 3.0) / 2.9)
+    return [int(k) for k in np.nonzero(s > 1)[0] if s[k] == s[max(0, k - 5) : k + 6].max() and all(abs(k - c) > 5 for c in cuts)]

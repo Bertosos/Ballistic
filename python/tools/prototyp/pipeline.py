@@ -10,12 +10,13 @@ Schritte (Zwischenergebnisse im Ordner; vorhandene werden wiederverwendet, --fre
   1. Übersicht: Schnitte und Hintergrund ohne Spieler        -> scan.json, bg.png
   2. Kalibrierung: Kamera + Objektiv aus den Platzlinien     -> calib.json, lens.json
   3. Ballerkennung in EINEM Durchlauf: WASB + große Bälle    -> cands.json
-  4. Spur, Schläge, Aufsprünge, In/Out                       -> spur.csv, schlaege.csv, bericht.txt
+  4. Spur, Schläge, Aufsprünge, In/Out                       -> spur.csv, schlaege.csv, punkte.csv, bericht.txt
   5. optional Kontrollvideo                                  -> kontrolle.mp4
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -33,6 +34,7 @@ from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.serves import suspected_cuts  # noqa: E402
 from ballistic.shots import analyze_segments, call_text  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
 
@@ -42,7 +44,7 @@ def scan(video: str, start: int, n_bg: int = 90):
     cap = cv2.VideoCapture(video)
     n, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS)
     want = set(np.linspace(start, max(start, n - 2), n_bg).astype(int).tolist())
-    prev, diff, strong, keep, i = None, [], [], [], 0
+    prev, diff, strong, local, keep, i = None, [], [], [], [], 0
     while cap.grab():
         ok, f = cap.retrieve()
         if not ok:
@@ -51,11 +53,13 @@ def scan(video: str, start: int, n_bg: int = 90):
         a = np.zeros_like(g) if prev is None else cv2.absdiff(g, prev)
         diff.append(float(a.mean()))
         strong.append(float((a > 25).mean()))
+        local.append(float(cv2.resize(a.astype(np.float32), (45, 26), interpolation=cv2.INTER_AREA).max()))
         prev = g
         if i in want:
             keep.append(f)
         i += 1
-    return dict(frames=i, fps=fps, cuts=find_cuts(np.array(diff), np.array(strong))), background(keep)
+    cuts = find_cuts(np.array(diff), np.array(strong))
+    return dict(frames=i, fps=fps, cuts=cuts, suspected=suspected_cuts(np.array(diff), np.array(local), cuts)), background(keep)
 
 
 def find_cuts(d: np.ndarray, strong: np.ndarray) -> list[int]:
@@ -164,6 +168,26 @@ def write_shots(path: str, res) -> None:
             f.write(";".join(row) + "\n")
 
 
+SIDE_TEXT, HALF_TEXT = {"near": "vorn", "far": "hinten"}, {"deuce": "Einstand", "ad": "Vorteil"}
+
+
+def describe_points(points) -> list[str]:
+    out = [f"{len(points)} Punktanfänge (weitere Aufschläge von derselben Seite gehören zum selben Punkt):"]
+    for n, p in enumerate(points, 1):
+        out.append(f"   Punkt {n:2d}: {p.t:6.2f}s  Aufschlag {SIDE_TEXT[p.side.value]}, Seite {HALF_TEXT[p.half.value]}"
+                   + "".join(f", {k}. Aufschlag {s.t:.2f}s" for k, s in enumerate(p.serves[1:], 2)))
+    return out
+
+
+def write_points(path: str, points) -> None:
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["punkt", "aufschlag", "zeit_s", "aufschlaeger", "feldhaelfte", "sicherheit_kosten"])
+        for n, p in enumerate(points, 1):
+            for k, s in enumerate(p.serves, 1):
+                w.writerow([n, k, f"{s.t:.2f}".replace(".", ","), s.side.value, s.half.value, f"{s.cost:.1f}".replace(".", ",")])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
@@ -239,13 +263,15 @@ def main() -> None:
         print(f"Von {lo / fps:.1f} bis {hi / fps:.1f} s passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet")
         flat[lo : hi + 1] = np.nan
     t1 = time.time()
-    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts)
+    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
+                           suspected=() if args.cuts else info.get("suspected", []))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
-    text = "\n".join(res.log)
+    text = "\n".join(res.log + describe_points(res.points))
     print(text)
     open(path("bericht.txt"), "w", encoding="utf-8").write(text + "\n")
     write_shots(path("schlaege.csv"), res)
-    print(f"{len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge -> {path('schlaege.csv')}")
+    write_points(path("punkte.csv"), res.points)
+    print(f"{len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge -> {path('schlaege.csv')}; {len(res.points)} Punktanfänge -> {path('punkte.csv')}")
 
     if res.events:
         from render import court_map

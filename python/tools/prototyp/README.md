@@ -18,6 +18,7 @@ python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json 
 | Ballerkennung und Kamerabewegung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch), `ballistic/camera_motion.py` | `cands.json` (`turn` = Drehung je Bild, `lines` = Linienkontrolle) |
 | eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
 | Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
+| Aufschläge und Punktanfänge | `ballistic/serves.py` | `punkte.csv`, `bericht.txt` |
 | Kontrollvideo mit Minikarte, Platzkarte | `render.py` | `kontrolle.mp4`, `karte.png` |
 
 Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). Weitere Werkzeuge:
@@ -132,11 +133,27 @@ Ordner da ist (schreibt nichts). Simulation mit bekannter Wahrheit: `sim_rallies
 | Hartplatz 2, Teil 1 – Erstmessung (früherer Stand `0d2cbcf`) | 19 A / 20 S | 0,37 → **0,95** | 0,22 → **0,78** | **ehrlich** |
 | Hartplatz 1 / 2 Teil 1 / 2 Teil 2, heutiger Stand | 46 A / 51 S | → 1,00 / 1,00 / 0,92 | → 0,88 / 0,95 / 0,85 | daran abgestimmt, optimistisch |
 | Simulation Sand / Hartplatz (neue Startwerte) | 198 A / 198 S | → 0,97 / 0,97 | → 0,97 / 0,96 | nur Funktionsprüfung, gleiche Physik wie die Suche |
-| **Sand (Clip, Teil A, Teil B1)** | 26 A / 30 S | **noch nicht gemessen** | **noch nicht gemessen** | Daten liegen nur auf dem Windows-PC |
+| **Sand-Clip** | 6 A / 6 S | 0,80 → **1,00** | 0,80 → 0,77 | erste Messung, nichts nachgebessert |
+| **Sand Teil A** | 9 A / 11 S | 0,53 → **0,78** | 0,78 → **1,00** | ebenso; Versatz −1 Bild statt rund 4 |
+| Sand Teil B1 | 11 A / 13 S | offen | offen | `medenspiel_lang/wasb.npy` fehlt |
 
 Hartplatz 1/2 sind auf 30 fps reduziert (jedes 2. Bild). Kein Zeitversatz bei Aufsprüngen vorn (Median 0 Bilder);
-ob der Versatz von ~4 Bildern im Sand-Video weg ist, zeigt erst die Messung dort. Alle Hartplatz-Daten sind jetzt
+der Versatz von ~4 Bildern im Sand-Video ist auf 1 Bild geschrumpft. Alle Hartplatz-Daten sind jetzt
 Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspiel_lang2` – erst nach Änderungen markieren.
+
+### Aufschläge und Punktanfänge (`ballistic/serves.py`, 23.12.2026)
+`eval_serves.py <Markierung.json> <calib.json> <spur.csv|wasb.npy|punkte.csv> [--scan scan.json]`, Toleranz 0,35 s.
+
+| Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |
+|---|---|---|---|
+| Halle 5 min, 0–190 s | 17 | Entwicklungsdaten | 17, Punktanfänge 10 von 10 |
+| Halle 5 min, ab 190 s | 10 | **10, 1 falsch, Punktanfänge 7 von 8** | 10, Punktanfänge 8 von 8 |
+| Hartplatz 1, 2 und 2 Teil 2 | 9 | Entwicklungsdaten | 9 |
+| Sand-Clip und Teil A | 6 | **3** | 4 |
+
+Nach dem Nachbessern nirgends ein Fehlalarm und immer die richtige Feldhälfte; der Treffpunkt liegt im Mittel 0,02–0,06 s daneben. Die rechte Spalte ist
+optimistisch, weil danach an denselben Daten verbessert wurde. Die Schwelle der Verdachtsschnitte (`suspected_cuts`) wurde von Anfang an am ganzen
+Hallenvideo gewählt. In der Simulation gelten 3 von 72 einzelnen Grundschlägen als Aufschlag.
 
 ### Ergebnisse des alten Wegs (Sand)
 

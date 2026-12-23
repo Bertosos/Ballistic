@@ -18,6 +18,7 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
+from .serves import Point, Serve, find_serves, group_points
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
 HIT_HEIGHT = (0.2, 3.6)  # m
@@ -45,6 +46,12 @@ class VideoAnalysis:
     events: list[VideoEvent] = field(default_factory=list)
     log: list[str] = field(default_factory=list)
     bounce_candidates: int = 0
+    serves: list[Serve] = field(default_factory=list)
+
+    @property
+    def points(self) -> list[Point]:
+        """Punktanfänge: 1. Aufschlag und alle weiteren von derselben Seite."""
+        return group_points(self.serves)
 
     @property
     def hits(self) -> list[VideoEvent]:
@@ -78,8 +85,8 @@ def call_uncertainty(cam: Camera, x: float, y: float, area, error_px: float = PO
 
 PlayerY = Callable[[float, Side], Optional[float]]
 SERVE_POINT = (HALF_LENGTH, 2.7)  # m; Aufschlag wird an der Grundlinie getroffen: |y|, Höhe
-SERVE_PAUSE = 3.0  # s ohne Schlag davor
-SERVE_MIN_KMH = 70.0
+SERVE_PAUSE = 3.0  # s ohne Schlag davor: Der Ballwurf kann als Flugstück erscheinen
+SERVE_WINDOW = (1.0, 0.45)  # s vor und nach dem Aufschlag; Schläge desselben Spielers darin sind Wurf oder Aufschlag selbst
 MAX_DEPTH = 15.0  # m; weiter hinten steht beim Schlag niemand
 REACH = (1.5, 0.3)  # m; so weit vor/hinter den Füßen wird getroffen
 HIT_DEPTH = 11.5  # m; Standort des Spielers, wenn er nicht zu sehen ist
@@ -341,6 +348,25 @@ def _ballistic(t_hit: float, hit: np.ndarray, t_end: float, target: np.ndarray, 
     return shot_metrics(Flight(t_hit, hit, e.v0, spin, t_hit, t_end, 0.0), t_hit, t_end)
 
 
+def _place_serves(found: list[DirectionHit], serves: list[Serve]) -> dict[int, Serve]:
+    """Aufschläge mit den Schlägen aus der Flugrichtung zusammenführen: Der nächstliegende Schlag desselben Spielers
+    bekommt die genaue Zeit, weitere kurz davor waren Ballwurf oder Auftippen. Ergebnis: id() des Schlags -> Aufschlag."""
+    out = {}
+    for s in serves:
+        d = 1 if s.side is Side.FAR else -1
+        near = [h for h in found if h.side == d and s.t - SERVE_WINDOW[0] < h.t < s.t + SERVE_WINDOW[1] and id(h) not in out]
+        if not near:
+            continue
+        best = min(near, key=lambda h: abs(h.t - s.t))
+        best.t = s.t
+        out[id(best)] = s
+        for h in near:
+            if h is not best:
+                found.remove(h)
+    found.sort(key=lambda h: h.t)
+    return out
+
+
 def analyze_segments(
     cam: Camera,
     uv: np.ndarray,
@@ -349,6 +375,7 @@ def analyze_segments(
     player_y: Optional[PlayerY] = None,
     doubles: bool = False,
     cuts=(),
+    suspected=(),
 ) -> VideoAnalysis:
     """uv: entzerrte Ballspur (N, 2). player_y(t, seite): Längsposition des Spielers, falls bekannt.
 
@@ -400,12 +427,17 @@ def analyze_segments(
         q = None if gap else image_hit(cam, t, clean, h.t, h.side)
         h.t = h.t if q is None else q
 
+    sides = [(h.t, Side.FAR if h.side > 0 else Side.NEAR) for h in found]
+    out.serves = find_serves(cam, t, clean, sides, [c / fps for c in cuts], [c / fps for c in suspected])
+    served = _place_serves(found, out.serves)
+    boxes: dict[float, CourtHalf] = {}  # Zeit des Aufschlags -> Aufschlagfeld
+
     landings = [(float(c.t), np.asarray(c.pos), kmh, POSITION_ERROR_PX) for c, kmh in bounces]
     for k, h in enumerate(found):
         side = Side.FAR if h.side > 0 else Side.NEAR
         t_next = found[k + 1].t if k + 1 < len(found) else float("inf")
-        serve = k == 0 or h.t - found[k - 1].t > SERVE_PAUSE
-        ev = VideoEvent(EventKind.HIT, h.t, np.zeros(3), 0.0, side, estimated=h.unseen)
+        serve = id(h) in served
+        ev = VideoEvent(EventKind.HIT, h.t, np.zeros(3), 0.0, side, serve=serve, estimated=h.unseen)
         b = next((c for c, _ in bounces if h.t + 0.1 < c.t < t_next and c.pos[1] * h.side < 0), None)
         guess_next = k + 1 < len(found) and found[k + 1].unseen
         depth = depth_of(h.t, h.side)
@@ -424,7 +456,7 @@ def analyze_segments(
             goal = seen = image_bounce(cam, t, clean, h.t + 0.15, t_next - 0.05, -h.side)
             end, again = _first_flight(h.after)
             end = min(_follow(t, clean, end, cam.height / 720, 1), again)
-            f = flight_from_player(cam, t, clean, h, depth or HIT_DEPTH, serve and (depth is None or depth > HALF_LENGTH - 2),
+            f = flight_from_player(cam, t, clean, h, depth or HIT_DEPTH, serve,
                                    goal[0] if goal else end, goal)
             if f is not None:
                 start, spin = f.p_anchor[None], float(np.clip(f.spin_cl, -MAX_SPIN, MAX_SPIN))
@@ -443,11 +475,7 @@ def analyze_segments(
         ev.estimated = ev.estimated or b is None
         if goal is not None and h.after and goal[0] - h.t > 0.15 and _on_court(goal[1], -h.side):
             T = goal[0] - h.t
-            hit = _hit_point(cam, start[0], h.side, False, depth)
-            if serve:
-                p = _hit_point(cam, start[0], h.side, True, None)
-                if np.linalg.norm(goal[1] - p) / T * 3.6 >= SERVE_MIN_KMH and (depth is None or depth > HALF_LENGTH - 2):
-                    hit, ev.serve = p, True
+            hit = _hit_point(cam, start[0], h.side, serve, None if serve else depth)
             m = _ballistic(h.t, hit, goal[0], goal[1], spin)
             if m is not None and m.mean_kmh >= MIN_SHOT_KMH:
                 ev.metrics, ev.pos, ev.speed_kmh = m, hit, m.launch_kmh
@@ -455,6 +483,19 @@ def analyze_segments(
                 if seen is not None and -h.side * seen[1][1] > 0:
                     landings.append((seen[0], seen[1], m.landing_kmh, seen[2]))
         out.events.append(ev)
+        if serve:
+            boxes[h.t] = served[id(h)].half
+    for a in out.serves:  # Aufschläge, zu denen die Flugrichtung keinen Schlag ergab
+        if any(a is q for q in served.values()):
+            continue
+        d = 1 if a.side is Side.FAR else -1
+        ev = VideoEvent(EventKind.HIT, a.t, np.asarray(a.pos), 0.0, a.side, serve=True, estimated=True)
+        first = min((q for q in landings if a.t + 0.15 < q[0] < a.t + 1.3 and q[1][1] * d < 0), key=lambda q: q[0], default=None)
+        m = _ballistic(a.t, _hit_point(cam, a.pos, d, True, None), first[0], first[1], 0.0) if first else None
+        if m is not None and m.mean_kmh >= MIN_SHOT_KMH:
+            ev.metrics, ev.speed_kmh = m, m.launch_kmh
+        out.events.append(ev)
+        boxes[a.t] = a.half
 
     for tb, pos, kmh, error_px in sorted(landings, key=lambda q: q[0]):
         x, y = float(pos[0]), float(pos[1])
@@ -463,8 +504,7 @@ def analyze_segments(
         last = max((e for e in out.hits if e.t < tb), key=lambda e: e.t, default=None)
         first = last is not None and not any(last.t < q[0] < tb for q in landings)
         if first and last.serve and last.side is not side:
-            deuce = (last.pos[0] > 0) == (last.side is Side.NEAR)
-            half = CourtHalf.DEUCE if deuce else CourtHalf.AD
+            half = boxes[last.t]
             area, label = service_box(side, half), f"Aufschlagfeld {half.value}"
         error = call_uncertainty(cam, x, y, area, error_px)
         if error < MAX_CALL_ERROR:

@@ -113,7 +113,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 
 ### Phase 3 – Automatischer Schnitt
 - Grobsuche über das ganze Video mit wenigen Bildern pro Sekunde: Ballbewegung, Spielerpositionen, Schlaggeräusche.
-- Aufschlag erkennen (Spieler hinter der Grundlinie, Ballwurf, Knall), Schnitt kurz davor, Ende nach dem letzten Ball.
+- Aufschlag erkennen (in Python fertig, `serves.py`; fehlt in der App), Schnitt kurz davor, Ende nach dem letzten Ball.
 - Im Zweifel länger lassen: Ein verlorener Punkt ist schlimmer als ein paar Sekunden zu viel.
 
 *Fertig, wenn* in einem ganzen Match mindestens 95 % der Punkte vollständig im Schnitt sind.
@@ -138,6 +138,8 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 - **Karte der Aufschlag-Platzierung:** Punkte im Aufschlagfeld, getrennt nach 1./2. Aufschlag und Einstand/Vorteil, je Zone
   Anteil, Tempo und gewonnene Punkte. Antippen spielt den Aufschlag ab.
 - Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand.
+- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (heute die letzten 5 des ganzen Videos). Mit Phase 7 Vorhand und Rückhand
+  farblich getrennt, wie bei SwingVision.
 
 ### Phase 7 – Feinheiten
 Vorhand/Rückhand/Volley über die Körperhaltung (vorn zuerst, hinten ist der Spieler sehr klein), Drall prüfen, automatische
