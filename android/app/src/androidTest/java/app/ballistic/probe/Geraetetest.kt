@@ -298,7 +298,11 @@ class Geraetetest : Instrumentation() {
             val sicht = warte("Einblendung") { suche<Einblendung>(a) }
             val tv = suche<TextureView>(a)!!
             fun bei(i: Int) {
-                warte("Bild $i (steht bei ${sicht.bild})") { if (sicht.bild == i) i else null }
+                try {
+                    warte("Bild $i") { if (sicht.bild == i) i else null }
+                } catch (x: IllegalStateException) {
+                    error("${x.message}, Einblendung bei ${sicht.bild}, Player bei ${a.spieler?.gezeigt}")
+                }
                 Thread.sleep(150)
                 check(sicht.bild == i) { "Bild ${sicht.bild} statt $i" }
                 // Ist wirklich dieses Bild zu sehen? Der Ball muss an seiner berechneten Stelle sein.
@@ -321,11 +325,12 @@ class Geraetetest : Instrumentation() {
             repeat(22) { tippe(a, "+1") }
             bei(i + 22)
             // Schneller getippt, als der Decoder liefert: Kein Tipp darf verloren gehen
-            for ((text, ziel) in listOf("−1" to i + 12, "+1" to i + 22)) {
+            for (runde in 0 until 6) for ((text, ziel) in listOf("−1" to i + 12, "+1" to i + 22)) {
                 val b = suche<Button>(a) { it.text.toString() == text }!!
-                repeat(10) { runOnMainSync { b.performClick() }; Thread.sleep(5) }
+                repeat(10) { runOnMainSync { b.performClick() }; Thread.sleep(5L + 6 * runde) }
                 bei(ziel)
             }
+            melde("  Einblendung nachgezogen: ${a.nachgezogen}-mal")
             foto("player")
             check(karteZuSehen(sicht)) { "Karte fehlt" }
             val j = Math.round(auf * e.fps).toInt()

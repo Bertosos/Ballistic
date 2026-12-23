@@ -44,6 +44,7 @@ class VideoActivity : Activity() {
     private val abbruch = AtomicBoolean(false)
     private val exportAbbruch = AtomicBoolean(false)
     internal var spieler: Abspieler? = null
+    internal var nachgezogen = 0 // so oft blieb die Einblendung hinter dem Bild zurück (für den Gerätetest)
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -290,6 +291,13 @@ class VideoActivity : Activity() {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, b: Int, h: Int) {
                 val s = Abspieler(this@VideoActivity, e.uri, e.zeitenUs, Surface(st),
                     beiPause = { runOnUiThread { play.text = "▶" } },
+                    // Ersetzt ein Bild das vorige im letzten Moment, meldet Android es nicht mehr: dann hier nachziehen
+                    beiRuhe = {
+                        video.postDelayed({
+                            val p = spieler
+                            if (p != null && !p.spielt && einblendung.bild != p.gezeigt) { nachgezogen++; zeigeStand(p.gezeigt) }
+                        }, 100)
+                    },
                     beiFehler = { runOnUiThread { fehler(it) } })
                 s.tempo = tempo
                 spieler = s

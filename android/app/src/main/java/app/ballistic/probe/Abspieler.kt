@@ -9,11 +9,11 @@ import kotlin.math.abs
 /**
  * Bildgenauer Player: Zeitlupe, Einzelbilder vor und zurück, Sprung zu jedem Bild. Eigener Decoder, weil
  * der MediaPlayer von Android weder jedes Bild trifft noch sagt, welches gerade zu sehen ist. Ton gibt es bei
- * normalem Tempo ([Begleitton]); in Zeitlupe wäre er nur ein Brummen.
+ * normalem Tempo ([Begleitton]); in Zeitlupe wäre er nur ein Brummen. beiRuhe: Das zuletzt geschickte Bild bleibt stehen.
  */
 class Abspieler(
     private val ctx: Context, private val uri: Uri, private val zeiten: LongArray, private val flaeche: Surface,
-    private val beiPause: () -> Unit, private val beiFehler: (Throwable) -> Unit,
+    private val beiPause: () -> Unit, private val beiRuhe: () -> Unit, private val beiFehler: (Throwable) -> Unit,
 ) {
     private val sperre = Object()
     private var ziel = 0 // gewünschtes Bild; -1 = keines
@@ -117,6 +117,7 @@ class Abspieler(
                 continue
             }
             if (!spielt) {
+                beiRuhe()
                 mitTon { } // schon öffnen, damit er bei ▶ gleich da ist
                 synchronized(sperre) { while (!ende && ziel < 0 && !laeuft) sperre.wait() }
                 continue
