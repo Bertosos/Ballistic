@@ -48,7 +48,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(10, alle.size)
+        assertEquals(13, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))

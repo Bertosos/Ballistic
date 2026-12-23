@@ -123,7 +123,7 @@ class Aufschlagsuche(private val kam: Kamera) {
 
     /**
      * Was tat der Ball vor dem Treffen? Beim Aufschlag ist er in der letzten halben Sekunde über dem Treffpunkt (Wurf), beim
-     * Grundschlag kommt er angeflogen: von der Seite oder von unten.
+     * Grundschlag kommt er angeflogen: von der Seite, von unten oder als Lob von weit oben.
      */
     private fun davor(s: Reihe, a: Aufschlag, schnitte: List<Double>) {
         val ab = max(a.t - WURF, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)
@@ -133,7 +133,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         val p = kam.projiziere(a.ort[0], a.ort[1], a.ort[2])
         val dx = DoubleArray(k.size) { (s.u[k[it]] - p[0]) / meter }; val dy = DoubleArray(k.size) { (s.v[k[it]] - p[1]) / meter } // Meter neben / unter dem Treffpunkt
         fun kurz(i: Int) = s.t[k[i]] > a.t - 0.6
-        fun wurf(i: Int) = abs(dx[i]) < WURF_SEITLICH && (!kurz(i) || dy[i] < 0.4)
+        fun wurf(i: Int) = abs(dx[i]) < WURF_SEITLICH && (!kurz(i) || dy[i] < 0.4) && dy[i] > -WURF_HOCH
         fun bewegt(i: Int): Boolean { // sonst liegt da ein Ball
             val um = k.indices.filter { abs(s.t[k[it]] - s.t[k[i]]) < 0.1 }
             return max(um.maxOf { dx[it] } - um.minOf { dx[it] }, um.maxOf { dy[it] } - um.minOf { dy[it] }) > 0.15
@@ -238,7 +238,8 @@ class Aufschlagsuche(private val kam: Kamera) {
         for (a in kandidaten(s, schnitte)) {
             val schnitt = (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY
             val laeuft = schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
-            val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 // Ballwurf lange gesehen: Der Schlag davor war wohl keiner
+            // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
+            val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 && !a.glatt
             val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
             if (kosten <= MAX_KOSTEN) aus += a
         }
@@ -270,6 +271,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val MAX_RMS = 2.2 // in RAUSCHEN_PX
         private const val WURF = 1.0 // s; so lange vor dem Treffen verlässt der Ball die Hand
         private const val WURF_SEITLICH = 1.6 // m; so weit neben dem Treffpunkt wird er hochgeworfen
+        private const val WURF_HOCH = 2.5 // m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein Lob (echte Aufschläge: höchstens 1,2 m)
         private const val LAEUFT = 3.0 // s seit dem letzten Schlag
         private const val LAEUFT_KOSTEN = 10.0 // Aufschlag auf die Kosten, wenn der Ballwechsel läuft
         private const val SICHERER_WURF = 8 // Bilder

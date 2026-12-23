@@ -70,6 +70,20 @@ def test_ball_slowed_by_the_net_does_not_hide_the_serve():
     assert s[0].at_net < 1.2
 
 
+@pytest.mark.parametrize("flight", [1.6, 2.0, 2.4])
+def test_smash_after_a_lob_is_no_serve(flight):
+    """Der Schmetterball startet so hoch wie ein Aufschlag. Davor kommt ein Lob herunter, der wie ein Ballwurf aussieht."""
+    t, uv, r, pause = _track(LOW, *FAR, pause=3.0)
+    start, k = np.array([0.5, -11.0, 1.0]), np.nonzero((t > pause - flight) & (t < pause - 0.01))[0]
+    x = (t[k] - pause + flight)[:, None]
+    lob = start + (r.pos[0] - start) * x / flight + [0, 0, 4.905] * x * (flight - x)
+    uv[k] = LOW.project(lob)
+    uv[k[(uv[k, 1] < 0)]] = np.nan  # über dem Bild
+    uv[: k[0] : 2] = LOW.project(np.array([[0.4, -11.2, 0.8]]))  # davor war der Ball schon zu sehen: Der Ballwechsel läuft
+    hits = [(pause - flight, Side.NEAR), *_hits(r, pause, FAR[0])]
+    assert not [s for s in find_serves(LOW, t, uv, hits) if abs(s.t - pause) < 0.5]
+
+
 def test_running_rally_rejects_only_doubtful_serves():
     """Schlug der Gegner eben erst, muss der Aufschlag fast perfekt passen: Auch gemeldete Schläge können falsch sein."""
     before = [(0.8, Side.NEAR)]

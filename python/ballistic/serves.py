@@ -41,6 +41,7 @@ NOISE_PX = 1.2  # bei 1920 px Bildbreite
 MAX_RMS = 2.2  # in NOISE_PX
 TOSS = 1.0  # s; so lange vor dem Treffen verlässt der Ball die Hand
 TOSS_SIDE = 1.6  # m; so weit neben dem Treffpunkt wird er hochgeworfen
+TOSS_HIGH = 2.5  # m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein Lob (echte Aufschläge: höchstens 1,2 m)
 RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
 APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
 SURE_TOSS = 8  # Bilder
@@ -143,7 +144,7 @@ def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise
 
 def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple[int, int]:
     """Was tat der Ball vor dem Treffen? Beim Aufschlag ist er in der letzten halben Sekunde über dem Treffpunkt (Wurf),
-    beim Grundschlag kommt er angeflogen: von der Seite oder von unten. Ergebnis: Bilder dafür, Bilder dagegen."""
+    beim Grundschlag kommt er angeflogen: von der Seite, von unten oder als Lob von weit oben. Ergebnis: Bilder dafür, Bilder dagegen."""
     cut = max((x for x in cuts if x <= c.t), default=-np.inf)
     k = np.nonzero((t > max(c.t - TOSS, cut)) & (t < c.t - 0.05) & ~np.isnan(uv[:, 0]))[0]
     if not len(k):
@@ -151,7 +152,7 @@ def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple
     metre = cam.focal_px / abs(c.pos[1] - cam.center[1])
     d = (uv[k] - cam.project(c.pos[None])[0]) / metre  # Meter neben / unter dem Treffpunkt
     late = t[k] > c.t - 0.6
-    toss = (np.abs(d[:, 0]) < TOSS_SIDE) & (~late | (d[:, 1] < 0.4))
+    toss = (np.abs(d[:, 0]) < TOSS_SIDE) & (~late | (d[:, 1] < 0.4)) & (d[:, 1] > -TOSS_HIGH)
     moving = np.array([np.ptp(d[np.abs(t[k] - t[i]) < 0.1], axis=0).max() > 0.15 for i in k])  # sonst liegt da ein Ball
     other = k[~toss & moving]
     if len(other):  # der Ball muss es bis zum Schläger schaffen; sonst folgte die Spur einem anderen
@@ -251,7 +252,8 @@ def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), su
         cut = max((b for b in breaks if b <= c.t), default=-np.inf)
         running = any(_running(t, seen, c, h, side, cut) for h, side in hits)
         running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
-        sure = c.toss >= SURE_TOSS and not c.incoming  # Ballwurf lange gesehen: Der Schlag davor war wohl keiner
+        # Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
+        sure = c.toss >= SURE_TOSS and not c.incoming and not c.smooth
         flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
         if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST:
             out.append(c)

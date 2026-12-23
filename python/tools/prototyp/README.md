@@ -151,10 +151,11 @@ Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [
 |---|---|---|---|
 | Halle 5 min, 0–190 s | 17 | Entwicklungsdaten | 17, Punktanfänge 10 von 10 |
 | Halle 5 min, ab 190 s | 10 | **10, 1 falsch, Punktanfänge 7 von 8** | 10, Punktanfänge 8 von 8 |
+| Halle 9 min ungeschnitten, ab 76 s | 17 | **17, 3 falsch, Punktanfänge 14 von 15** (App v0.6.1: 16, 3 falsch, 13 von 15) | 17, 1 falsch, Punktanfänge 14 von 15 |
 | Hartplatz 1, 2 und 2 Teil 2 | 9 | Entwicklungsdaten | 9 |
 | Sand-Clip und Teil A | 6 | **3** | 4 |
 
-Nach dem Nachbessern nirgends ein Fehlalarm und immer die richtige Feldhälfte; der Treffpunkt liegt im Mittel 0,02–0,06 s daneben. Die rechte Spalte ist
+Nach dem Nachbessern ein einziger Fehlalarm (Ball zwischen den Punkten übers Netz gespielt) und immer die richtige Feldhälfte; der Treffpunkt liegt im Mittel 0,02–0,06 s daneben. Die rechte Spalte ist
 optimistisch, weil danach an denselben Daten verbessert wurde. Die Schwelle der Verdachtsschnitte (`suspected_cuts`) wurde von Anfang an am ganzen
 Hallenvideo gewählt. Mit dem mitlernenden Hintergrund (`MotionDetector._learn`) bleibt es in der Halle bei 27 und 18. In der Simulation gelten 3 von 72 einzelnen Grundschlägen als Aufschlag.
 

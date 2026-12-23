@@ -127,11 +127,26 @@ def net_serve(name: str, fps: float, seed: int, kmh: float) -> list[str]:
     return scene(name, fps, seed, np.vstack([np.full((int(1.5 * fps), 2), np.nan), uv, np.full((int(fps), 2), np.nan)]))
 
 
+def smash(name: str, fps: float, seed: int, flight: float) -> list[str]:
+    """Aufschlag vorn, Rückschlag, Lob von vorn (flight Sekunden in der Luft), Schmetterball hinten: Der startet so hoch wie ein
+    Aufschlag, und der Lob davor sieht fast wie ein Ballwurf aus."""
+    cam = CAMS[name]
+    r = make_rally([-1.0, -11.6, 2.75], [((2.2, 5.2), 120, 0.05), ((1.5, -8.0), 90, 0.15)], fps=fps)
+    top, start = np.array([-0.8, 11.6, 2.75]), r.pos[-1]
+    x = np.arange(1, int(flight * fps))[:, None] / fps
+    lob = start + (top - start) * x / flight + [0, 0, 4.905] * x * (flight - x)
+    end = make_rally(top, [((2.0, -5.0), 125, 0.0)], fps=fps)
+    uv = cam.project(np.vstack([r.pos, lob, end.pos])) + np.random.default_rng(seed).normal(0, 0.6, (len(r.pos) + len(lob) + len(end.pos), 2))
+    uv[(uv[:, 1] < 0) | (uv[:, 1] > cam.height)] = np.nan
+    return scene(name, fps, seed, np.vstack([np.full((int(1.5 * fps), 2), np.nan), uv, np.full((int(fps), 2), np.nan)]))
+
+
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
-            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110)))]
+            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4)))]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

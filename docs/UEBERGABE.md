@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 98 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 101 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -46,13 +46,15 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.6.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.6.2, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.6.2** (noch nicht auf dem S23 gelaufen): Netzaufschlag steht auf der richtigen Seite, Schmetterball nach einem Lob gilt nicht mehr als Aufschlag
+  (`Aufschlaege.NETZBALL`, `WURF_HOCH`). Messung unten bei „Ungeschnittenes 9-min-Video“. Alte Auswertungen brauchen „Bericht → Neu auswerten“.
 - **v0.6.1** (auf dem S23 gelaufen, Messdaten geteilt; Ergebnis unten bei „App v0.6.1 am S23“):
   - **Scheinschläge vor dem Aufschlag** (`Aufschlagsuche.laeuft`, `serves._running`): Ein Schlag beweist nur noch dann, dass der Ballwechsel läuft, wenn in den
     2,5 s davor (und seit dem letzten Schnitt) ein Ball zu sehen war. Messung unten bei „App v0.6.0 am S23“.
@@ -257,6 +259,20 @@ geprüft, nur die Aufschläge.
   - **Behoben nach v0.6.1** (`serves.NET_BALL`, `Aufschlaege.NETZBALL`): Passt das längere Stück zu schlecht, wird weiter gekürzt; das kürzere zählt nur, wenn die Bahn am Netz unter
     1,2 m liegt. Mit denselben Messdaten: 27 von 27 auf der richtigen Seite, 18 von 18 Punktanfängen. Simuliert: 20 statt 10 von 48 Netzaufschlägen richtig, der Rest gilt weiter als
     Aufschlag von vorn.
+- **Ungeschnittenes 9-min-Video, ehrliche Erstmessung** (nur der neue Teil ab 76 s; Fassungen eingefroren, dann blind markiert, dann gemessen; Ballspur am PC gerechnet):
+
+  | Fassung | Aufschläge | Fehlalarme | Punktanfänge |
+  |---|---|---|---|
+  | v0.6.1 (`741a1fa`) | 16 von 17 | 3 | 13 von 15 |
+  | mit Netzaufschlag-Fix (`0618b4a`) | **17 von 17** | **3** | **14 von 15** |
+  | v0.6.2 (danach nachgebessert, optimistisch) | 17 von 17 | 1 | 14 von 15 |
+
+  Feldhälfte immer richtig, Zeitfehler im Mittel 0,03 s, in der 75 s langen Pause mit Seitenwechsel kein Fehlalarm.
+  - **Behoben:** 342,0 und 425,0 s waren Schläge über Kopf mitten im Ballwechsel. Der Lob davor sah wie ein langer Ballwurf aus und hob deshalb die Regel „Ballwechsel läuft noch“
+    auf. Jetzt gilt: Mehr als 2,5 m über dem Treffpunkt ist kein Ballwurf (echte Aufschläge in allen Prüfsätzen höchstens 1,2 m), und ohne Knick beim Treffen zählt der Wurf nicht als sicher.
+  - **Offen:** 507,4 s (Ball wird zwischen den Punkten übers Netz gespielt); er verschiebt auch den Anfang von Punkt 31 (523,3 s).
+    **Verworfen:** Bahnen ohne Knick 1,5-fach zu bewerten. Am PC-Video verschwindet damit auch dieser Fehlalarm, mit den Messdaten vom S23 gehen aber zwei echte Aufschläge verloren
+    (40,1 und 202,8 s; Kosten am Handy 7,8 und 7,7, am PC 1,4 und 5,3). **Änderungen also immer auch an den Handy-Messdaten prüfen.**
 - **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
   am Ballwurf), deshalb auch das Tempo zu niedrig.
 - **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
