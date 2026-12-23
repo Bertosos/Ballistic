@@ -11,8 +11,10 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 10
+        versionName = "0.5.3"
+        testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // Fester Debug-Schlüssel (Passwort "android", kein Geheimnis): jeder CI-Build
@@ -27,6 +29,10 @@ android {
     }
 
     buildTypes {
+        // Nicht als "debuggable" bauen: Android führt solche Apps deutlich langsamer aus.
+        debug {
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = false
         }
@@ -38,7 +44,27 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        jniLibs {
+            // Die NPU lädt ihren Teil als echte Datei, deshalb beim Installieren entpacken.
+            useLegacyPackaging = true
+            // Nur die Fassung für den Snapdragon 8 Gen 2 (Hexagon V73) behalten, der Rest wären > 50 MB.
+            excludes += listOf("V66", "V68", "V69", "V75", "V79").map { "**/libQnn*$it*.so" }
+            excludes += "**/libQnnDsp.so"
+        }
+    }
 }
 
-// Bewusst keine Bibliotheken: reines Android-SDK (Camera2, MediaCodec),
-// damit der Test nichts misst, was eine Bibliothek verändert.
+// Gezeichneter Platz mit fliegendem Ball: gemeinsam für die Tests des Rechenkerns und den Gerätetest
+android.sourceSets["androidTest"].java.srcDir("../kern/src/szene/kotlin")
+
+dependencies {
+    // Rechenkern ohne Android: Kalibrierung, Ballspur, 3D-Flug, In/Out
+    implementation(project(":kern"))
+    // Ballerkennung (KI). Nicht einfach aktualisieren: Neuere Fassungen (geprüft: 1.29.0)
+    // bringen Telemetrie an Microsoft und die Internet-Berechtigung mit, 1.22.0 nicht.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.22.0")
+}
+
+// Die Kamera-Tests selbst nutzen bewusst nur das reine Android-SDK (Camera2, MediaCodec),
+// damit sie nichts messen, was eine Bibliothek verändert.

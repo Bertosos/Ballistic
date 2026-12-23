@@ -7,6 +7,9 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,10 +23,24 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Zählung und Oberfläche testen
-        run: ./gradlew --no-daemon :core:test :ballistic:testDebugUnitTest
+        with:
+          cache-read-only: false # auch auf Arbeitsbranches zwischenspeichern
+      - name: Rechenkern, Zählung und Oberfläche testen
+        run: ./gradlew --no-daemon :kern:test :core:test :ballistic:testDebugUnitTest
       - name: APKs bauen
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :ballistic:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: APK prüfen (kein Internet, keine Telemetrie, NPU-Bibliotheken dabei)
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions "$apk" | tee rechte.txt
+          unzip -l "$apk" | grep '\.so$' | tee libs.txt
+          if grep -q INTERNET rechte.txt; then echo "Internet-Berechtigung gefunden"; exit 1; fi
+          for lib in libonnxruntime.so libQnnHtp.so libQnnHtpPrepare.so libQnnHtpV73Skel.so libQnnHtpV73Stub.so libQnnSystem.so libQnnGpu.so; do
+            grep -q "/$lib" libs.txt || { echo "fehlt: $lib"; exit 1; }
+          done
+          mkdir entpackt && unzip -q "$apk" -d entpackt
+          if grep -rqa "events.data.microsoft.com" entpackt; then echo "Telemetrie gefunden"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ballistic-apk
@@ -34,10 +51,41 @@ jobs:
           name: ballistic-kamera-test-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Bilder der Oberfläche
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geraetetest-apk
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+      - name: Bilder der Zähl-App
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ballistic-screenshots
           path: android/ballistic/build/outputs/roborazzi
           if-no-files-found: ignore
+
+  # Aufnahme in Teilen, Videoauswertung und Player auf einem Android-Emulator (mit gezeichnetem Testvideo)
+  geraetetest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{ballistic-kamera-test-apk,geraetetest-apk}"
+          path: apk
+          merge-multiple: true
+      - name: Hardware-Beschleunigung für den Emulator freigeben
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36 # wie das S23; ab 35 zeichnen Apps unter die System-Leisten
+          target: google_apis # übersetzt arm64, denn die App enthält nur die Bibliotheken fürs Handy
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash android/geraetetest.sh
