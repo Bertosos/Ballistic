@@ -416,19 +416,23 @@ def metrics_with_sigma(cam, ev, uv, t, n_rep=12, seed=0):
     return ev
 
 
+def load_dir(D, track=''):
+    """Kamera (camera.json, sonst calib.json) und Ballspur (wasb.npy, sonst tn.npy) aus einem Auswertungsordner."""
+    if os.path.exists(os.path.join(D, 'camera.json')):
+        c = json.load(open(os.path.join(D, 'camera.json')))
+        cam = Camera(np.array(c['K']), np.array(c['R']), np.array(c['t']), c['width'], c['height'])
+    else: cam = Calibration.load(os.path.join(D, 'calib.json')).camera
+    trk = track or ('wasb.npy' if os.path.exists(os.path.join(D, 'wasb.npy')) else 'tn.npy')
+    return cam, np.load(trk if os.path.isabs(trk) else os.path.join(D, trk))[:, :2]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('dir'); ap.add_argument('fps', type=float); ap.add_argument('--track', default='')
     ap.add_argument('--methode', default='suche', choices=['suche', 'anker'], help='anker = alter Weg zum Vergleich')
     ap.add_argument('--cuts', default=''); ap.add_argument('--range', default=''); ap.add_argument('--out', default='events_neu.json')
     a = ap.parse_args()
-    D = a.dir
-    cal = Calibration.load(os.path.join(D, 'calib.json')); cam = cal.camera
-    if os.path.exists(os.path.join(D, 'camera.json')):
-        c = json.load(open(os.path.join(D, 'camera.json')))
-        cam = Camera(np.array(c['K']), np.array(c['R']), np.array(c['t']), c['width'], c['height'])
-    trk = a.track or ('wasb.npy' if os.path.exists(os.path.join(D, 'wasb.npy')) else 'tn.npy')
-    uv = np.load(trk if os.path.isabs(trk) else os.path.join(D, trk))[:, :2]
+    D = a.dir; cam, uv = load_dir(D, a.track)
     cuts = [int(c) for c in a.cuts.split(',') if c]
     rng = tuple(int(v) for v in a.range.split(',')) if a.range else None
     ev, uvc = (analyze if a.methode == 'suche' else analyze_anchor)(cam, uv, a.fps, cuts, rng)

@@ -1,4 +1,4 @@
-# Übergabe – Stand 22.12.2026
+# Übergabe – Stand 23.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Arbeitsbranch: `claude/relaxed-hypatia-7ulnse` (enthält alles aus `claude/clever-bell-tx5c81`). Kommunikation mit dem Nutzer auf Deutsch.
@@ -25,7 +25,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 33 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 37 Tests grün inkl. Ereignissuche, Vorlage für Kotlin-Port):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -124,13 +124,24 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   Schnitte 294, 684, 1151, 1606, 1799, 1965, 2447, 3151): WASB auf der GPU, `rally_events.py` → 41 Ereignisse,
   aber nur 2 Schläge mit Stufe gemessen/geschätzt. Noch nicht markiert – als nächster ehrlicher Testsatz aufheben.
 
+- **Globale Suche statt Anker-Regeln** (23.12.2026, `rally_search.py`, Standard in `rally_events.py`; Aufbau und
+  Tabelle in `python/tools/prototyp/README.md`): erklärt den ganzen Ballwechsel auf einmal, damit kein Punkt mehr
+  leer bleibt. **Ehrliche Erstmessung** an Hartplatz 2, Teil 2 (vor dem Lauf markiert): Aufsprünge F1 **0,86**
+  (alt 0,56), Schläge **0,83** (alt 0,27); kein Zeitversatz vorn. Restfehler dort meist vom Ballerkenner (folgt der
+  Schlaghand des Gegners bzw. einem rollenden Zweitball). **An den Sand-Daten noch nicht gemessen** – die lagen
+  nur auf dem Windows-PC, in der Cloud-Sitzung war kein PC verbunden.
+
 ## Offene Punkte / nächste Schritte
 
 1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
    Mit WASB als Ballerkenner (siehe Punkt 5) und `rally_events.py`.
-   Bis dahin: `rally_events.py` an Teil A + B1 verbessern (Entwicklungsdaten; Ursachen siehe Ergebnisse oben,
-   zuerst der verpasste Punkt 1 und der Versatz vorn) und **ehrlich an Teil B2** (Bild 2026–3091, noch nicht
-   markiert) bzw. am neuen Video `medenspiel_lang2` messen – diese erst nach den Änderungen markieren.
+   **Zuerst die neue Suche am Sand messen:** auf dem PC im Projektordner
+   `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
+   (Sand-Clip, Teil A, Teil B1 = Entwicklungsdaten). Ohne PC: je Ordner (`medenspiel_sand`, `medenspiel_lang`,
+   `medenspiel_lang_A`, `medenspiel_lang_B`, `medenspiel_lang2`) `wasb.npy`, `calib.json`, `camera.json` in den
+   Release-Entwurf laden. Prüfen, ob Punkt 1 in B1 jetzt gefunden wird und der Versatz vorn weg ist.
+   Danach **ehrlich an Teil B2** (Bild 2026–3091) bzw. `medenspiel_lang2` messen – erst dann markieren
+   (dafür werden auch die Videos gebraucht).
 2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
 3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
 4. App-Grundgerüst: Zählung, Bluetooth-Auslöser, Ansage und Statistik sind **fertig** (siehe oben), müssen aber

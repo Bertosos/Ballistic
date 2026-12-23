@@ -351,7 +351,8 @@ def find_events(cam, uv, sig, fps, px_per_m, lo, hi):
     def with_final_hit(items, f_end, k):
         """Kette endet mit einem Aufsprung: folgt noch ein Schlag ohne weiteren Aufsprung (Netz, Aus)?"""
         b = items[-1]; fh = _final_hit(cam, uv, fps, f_end, fout['side'][b['src']], px_per_m)
-        return items if fh is None else items + [hit(fh, fout['p_hit'][b['src'], k], b['side'])]
+        if fh is None or fh / fps - b['t'] < 0.2: return items  # so kurz danach: noch der Knick des Aufsprungs selbst
+        return items + [hit(fh, fout['p_hit'][b['src'], k], b['side'])]
 
     rallies = []
     for ch in search(cam, uv, fps, tb, fin, fout, lo, hi):

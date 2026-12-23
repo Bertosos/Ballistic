@@ -52,26 +52,48 @@ auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz t
 
 **Prüfdatensatz** (`pruefdaten/*.json`): bildgenau markierte Schläge und Aufsprünge, Format
 `{"fps", "range", "ignore": [[lo, hi], …], "events": [{"frame", "kind": "hit"|"bounce", "player"/"side", "tags"}]}`
-(frame = Bild mit Schläger-/Bodenkontakt, ±1 Bild). Stand: 32 Ereignisse (15 Aufsprünge, 17 Schläge) aus dem
-Sand-Video (30 fps); Videos selbst liegen nicht im Repo.
+(frame = Bild mit Schläger-/Bodenkontakt, ±1 Bild). Stand: 56 Ereignisse aus dem
+Sand-Video und 97 aus den Hartplatz-Videos (je 30 fps); Videos selbst liegen nicht im Repo.
 - Markieren: `label_sheet.py video spur.npy bild.png F1 F2 … [--at x,y]` – je Kandidat eine Bildreihe F±4 um den Ball.
   Liest **fortlaufend**: Springen per `CAP_PROP_POS_FRAMES` landet bei H.264 teils ±1 Bild daneben.
 - Bewerten: `eval_events.py markierung.json events.json [--verbose]` – 1:1-Abgleich wie im
   tennis-bounce-hit-benchmark, Toleranz ±0,15 s; Präzision, Trefferquote, F1 je Klasse.
 
-**`rally_events.py <ordner> <fps> [--track wasb.npy] [--cuts …] [--range lo,hi]`** → `events_neu.json`
+**`rally_events.py <ordner> <fps> [--track wasb.npy] [--cuts …] [--range lo,hi] [--methode suche|anker]`** → `events_neu.json`
 1. Spur säubern (Teilspuren mit tempoabhängiger Toleranz; Nachbarplatz-Bälle, stehende Objekte fallen weg).
-2. Kandidaten: Knicke in **m/s statt Pixel** (ferne Ereignisse zählen gleich) + Lücken (Ball am Schläger verdeckt).
-3. **Anker = bestätigte Aufsprünge** (3D-Fit durch den Bodenpunkt, Fenster ≤ 10 Bilder bis zum nächsten starken
-   Knick, Schwelle wächst mit dem Bildtempo).
-4. **Reihenfolge als Regel**: Schlag hinten → Aufsprung vorn → Schlag vorn → Aufsprung hinten → … Fehlendes zwischen
-   zwei Ankern wird aus Kandidaten der richtigen Seite gefüllt (Schlag vorn = tiefster Bildpunkt bzw. Lücke danach;
-   Aufsprung = physikalisch plausibelster Kandidat; Mindestabstände 0,25/0,35 s), sonst zeitlich geschätzt.
-   Aufschlag = Tempo-Sprung 0,25–0,9 s vor dem ersten Aufsprung auf der Seite des Aufschlägers.
-5. **Kennzahlen mit Fehlerband**: ganzer Bogen Schlag → Aufsprung gefittet; Band = mittlere 68 % aus
+2. **Globale Suche (`rally_search.py`, Standard)**: Der ganze Ballwechsel wird auf einmal erklärt. Kandidaten für
+   Aufsprünge sind alle Stellen, an denen die Bildbahn nach oben abknickt, plus Lückenränder. An jeden Kandidaten
+   werden 3D-Flugbögen (Schwerkraft, Luftwiderstand, Spin) für alle möglichen Schlagzeiten angepasst; dynamische
+   Programmierung sucht die Folge Schlag → Aufsprung drüben → Schlag → … mit den kleinsten Gesamtkosten
+   (Abstand zur Ballspur, 3D-Stetigkeit am Schlag, Vorwissen zu Tempo/Treffpunkt/Zeiten, Strafe je unerklärtem Ball).
+   Nicht gesehene Aufsprünge werden aus dem sichtbaren Flug nach dem Schlag berechnet (`estimated`).
+   Grenzen: Volleys (Schlag ohne Aufsprung davor) fehlen; folgt der Ballerkenner länger etwas anderem als dem
+   Ball (Schlaghand, rollender Zweitball), fehlt dieses Stück.
+3. **Alter Weg (`--methode anker`)**, nur noch zum Vergleich: bestätigte Aufsprünge als Anker, dazwischen nach
+   Reihenfolge-Regeln gefüllt. Ohne Anker blieb ein Punkt ganz leer.
+4. **Kennzahlen mit Fehlerband**: ganzer Bogen Schlag → Aufsprung gefittet; Band = mittlere 68 % aus
    Wiederholungs-Fits mit verrauschten Bildpunkten + Schlagzeit ±1 Bild + Aufsprungzeit ±1 (vorn) bzw. ±3 Bilder
    (hinten/geschätzt). **Stufe**: *gemessen* (Ø ±≤ 6 km/h), *geschätzt* (±≤ 15 km/h oder Ereignis geschätzt),
    *unsicher* (mehr, oder Treffpunkt/Tempo unmöglich), *unbekannt* (kein Aufsprung danach).
+
+**Messen:** `messen.py <auswertung> [--verbose]` vergleicht alten und neuen Weg auf allen Prüfdatensätzen, deren
+Ordner da ist (schreibt nichts). Simulation mit bekannter Wahrheit: `sim_rallies.py --n 16 --cam sand|hart`.
+
+### Ergebnisse der globalen Suche (23.12.2026, F1, Toleranz ±4 Bilder bei 30 fps)
+
+| Prüfdatensatz | markiert | Aufsprünge alt → neu | Schläge alt → neu | Aussage |
+|---|---|---|---|---|
+| **Hartplatz 2, Teil 2 – Erstmessung** | 20 A / 22 S | 0,56 → **0,86** | 0,27 → **0,83** | **ehrlich**: vor dem ersten Lauf markiert |
+| Hartplatz 2, Teil 1 – Erstmessung (früherer Stand `0d2cbcf`) | 19 A / 20 S | 0,37 → **0,95** | 0,22 → **0,78** | **ehrlich** |
+| Hartplatz 1 / 2 Teil 1 / 2 Teil 2, heutiger Stand | 46 A / 51 S | → 1,00 / 1,00 / 0,92 | → 0,88 / 0,95 / 0,85 | daran abgestimmt, optimistisch |
+| Simulation Sand / Hartplatz (neue Startwerte) | 198 A / 198 S | → 0,97 / 0,97 | → 0,97 / 0,96 | nur Funktionsprüfung, gleiche Physik wie die Suche |
+| **Sand (Clip, Teil A, Teil B1)** | 26 A / 30 S | **noch nicht gemessen** | **noch nicht gemessen** | Daten liegen nur auf dem Windows-PC |
+
+Hartplatz 1/2 sind auf 30 fps reduziert (jedes 2. Bild). Kein Zeitversatz bei Aufsprüngen vorn (Median 0 Bilder);
+ob der Versatz von ~4 Bildern im Sand-Video weg ist, zeigt erst die Messung dort. Alle Hartplatz-Daten sind jetzt
+Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspiel_lang2` – erst nach Änderungen markieren.
+
+### Ergebnisse des alten Wegs (Sand)
 
 | Clip (1080p30) | markiert | Aufsprünge F1 vorher → jetzt | Schläge F1 vorher → jetzt |
 |---|---|---|---|
