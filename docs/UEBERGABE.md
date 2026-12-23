@@ -53,9 +53,9 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.5** (auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
-  Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche und gibt bei 1× den Takt vor; bei anderem Tempo, Pause und Sprung ist er
-  still. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
+- **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
+  Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
+  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
 - **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
