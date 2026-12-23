@@ -16,11 +16,13 @@ import numpy as np
 
 from ballistic.court import BALL_RADIUS
 from ballistic.physics import CD, G, K_AIR
+from ballistic.trajectory import fit_anchored
 
 # Kosten in Einheiten von -log(Wahrscheinlichkeit)
 C_IDLE = 2.2       # je sichtbarem Ballpunkt ohne Erklärung
 CAP = 9.0          # Deckel für einen einzelnen Ballpunkt (r²/σ²)
 C_BOUNCE, C_HIT, C_START = 1.5, 1.5, 8.0
+C_RESTART, T_PAUSE = 12.0, 2.0  # zwischen zwei Punkten liegen Sekunden: Neubeginn direkt nach einem Kettenende ist teuer
 C_SKIP = 5.0        # Aufsprung auf der anderen Seite nicht gesehen (Lücke): Kette läuft trotzdem weiter
 C_IDLE_SKIP = 1.8   # Ballpunkte in so einer Lücke
 T_SKIP = (0.9, 2.6)  # Schlag -> Schlag, wenn der Aufsprung dazwischen fehlt [s]
@@ -73,18 +75,23 @@ def fit_arcs(cam, fps, uv, sig, tb, anchor_uv, anchor_sig, direction, t_max, ite
     obs = uv[fr]; vis = ok & ~np.isnan(obs[..., 0]); obs = np.nan_to_num(obs); s_obs = np.nan_to_num(sig[fr], nan=3.0)
     tau_all = frames / fps - tb[:, None]
     g0 = cam.backproject_to_height(anchor_uv, BALL_RADIUS); trav = np.sign(g0[:, 1])  # Flugrichtung: zum Spieler dieser Seite
-    out = dict(cost=np.full((B, K), np.inf), v=np.zeros((B, K, 3)), p_hit=np.full((B, K, 3), np.nan), pb=np.zeros((B, K, 3)),
+    out = dict(side=trav, cost=np.full((B, K), np.inf), v=np.zeros((B, K, 3)), p_hit=np.full((B, K, 3), np.nan), pb=np.zeros((B, K, 3)),
                cl=np.zeros((B, K)), nobs=np.zeros((B, K), int), ks=ks, frames=frames, hit_frame=frames[:, ks])
-    if direction < 0: mu, sd = np.array([0, 19.0, -6.0]), np.array([4.5, 9.0, 3.0])
+    if direction < 0: mu, sd = np.array([0, 19.0, -6.0]), np.array([4.5, 9.0, 3.0])  # y, z unten je Flugzeit
     else: mu, sd = np.array([0, 11.5, 4.5]), np.array([3.5, 5.0, 2.0])
     Pm = cam.P; win = np.arange(J)[None, :] < ks[:, None]  # (K,J)
     for a in range(0, B, chunk):
         b = np.arange(a, min(B, a + chunk)); nb = len(b); A = nb * K
         rep = np.repeat(b, K); tau = tau_all[rep]
         W0 = (vis[b][:, None, :] & win[None]).reshape(A, J)
-        m0 = np.tile(mu, (A, 1)); m0[:, 1] *= trav[rep]
+        m0 = np.tile(mu, (A, 1)); sd0 = np.tile(sd, (A, 1))
+        if direction < 0:  # Flugzeit T bekannt -> Landetempo grob bekannt (Schlag nahe der Grundlinie, ~1 m hoch)
+            T = np.maximum(-tau[np.arange(A), np.minimum(np.tile(ks, nb), J - 1)], 0.15)
+            m0[:, 1] = np.minimum(0.8 * (abs(g0[rep, 1]) + 11.5) / T, 42); sd0[:, 1] = 2.0 + 0.3 * m0[:, 1]
+            m0[:, 2] = -np.clip(0.9 * (0.5 * G * T + 1.0 / T), 3.5, 11); sd0[:, 2] = 2.2
+        m0[:, 1] *= trav[rep]
         x = np.c_[g0[rep], m0, np.full(A, 0.05)]
-        prior_mu = np.c_[m0, np.full(A, 0.05)]; prior_w = np.r_[1 / sd, 1 / 0.12]
+        prior_mu = np.c_[m0, np.full(A, 0.05)]; prior_w = np.c_[1 / sd0, np.full(A, 1 / 0.12)]
         O = obs[rep]; S = s_obs[rep]; an = anchor_uv[rep]; sa = anchor_sig[rep]
 
         def predict(x):
@@ -107,7 +114,8 @@ def fit_arcs(cam, fps, uv, sig, tb, anchor_uv, anchor_sig, direction, t_max, ite
             D0 = (Pm[None, :2, :2] - uv0[..., None] * Pm[None, 2:3, :2]) / (h0[:, 2:3] * sa[:, None])[..., None]
             r0 = (an - uv0) / sa[:, None]
             H[:, :2, :2] += np.einsum('aki,akl->ail', D0, D0); g[:, :2] += np.einsum('aki,ak->ai', D0, r0)
-            H[:, [2, 3, 4, 5], [2, 3, 4, 5]] += prior_w ** 2; g[:, 2:] += prior_w ** 2 * (prior_mu - x[:, 2:])
+            H[:, [2, 3, 4, 5], [2, 3, 4, 5]] += prior_w ** 2
+            g[:, 2:] += prior_w ** 2 * (prior_mu - x[:, 2:])
             H[:, range(6), range(6)] *= 1.0 + 1e-6
             dx = np.linalg.solve(H, g[..., None])[..., 0]
             dx[:, 2:5] = np.clip(dx[:, 2:5], -12, 12); dx[:, :2] = np.clip(dx[:, :2], -3, 3); dx[:, 5] = np.clip(dx[:, 5], -.3, .3)
@@ -126,7 +134,7 @@ def fit_arcs(cam, fps, uv, sig, tb, anchor_uv, anchor_sig, direction, t_max, ite
             P = P[:, 1:]
             cost += np.where(has, 0.5 * np.clip((0.95 - zn) / 0.12, 0, 10) ** 2, 0)
         cost += 0.5 * np.clip((3.0 - abs(x[:, 1])) / 1.2, 0, 3) ** 2  # Aufsprung direkt am Netz ist selten
-        bad = (np.sign(x[:, 3]) != trav[rep]) | ((x[:, 4] > 0) if direction < 0 else (x[:, 4] < 0.3))
+        bad = (np.sign(x[:, 3]) != trav[rep]) | (x[:, 1] * trav[rep] < 0.5) | ((x[:, 4] > 0) if direction < 0 else (x[:, 4] < 0.3))
         cost[bad] = np.inf
         kk = np.tile(ks, nb); hp = P[np.arange(A), np.minimum(kk, J - 1)]
         valid = ok[b][:, ks].reshape(-1); cost[~valid] = np.inf
@@ -216,7 +224,7 @@ def search(cam, uv, fps, tb, fin, fout, lo, hi):
     """Beste Folge von Ballwechseln in Bild lo..hi. Rückgabe: Liste von Ketten [(start_hit, b, hit, b, ..., Ende)]."""
     B = len(tb); seen = ~np.isnan(uv[:, 0]); cum = np.r_[0, np.cumsum(seen)] * C_IDLE
     n = hi + 2; q = int(fout['ks'][0])
-    side = np.sign(fin['pb'][:, 0, 1]); node = np.array([_bounce_physics(fin, fout, i) for i in range(B)]) + C_BOUNCE
+    side = fin['side']; node = np.array([_bounce_physics(fin, fout, i) for i in range(B)]) + C_BOUNCE
     hin = fin['hit_frame']; hout = fout['hit_frame']; dt_in = tb[:, None] - hin / fps; dt_out = hout / fps - tb[:, None]
     Cin = fin['cost'] + _t_prior(dt_in, 'in'); Cin[(dt_in < T_IN[0]) | (dt_in > T_IN[1])] = np.inf
     Cout = fout['cost'] + _t_prior(dt_out, 'out'); Cout[(dt_out < T_OUT[0]) | (dt_out > T_OUT[1])] = np.inf
@@ -243,7 +251,9 @@ def search(cam, uv, fps, tb, fin, fout, lo, hi):
         ci = Cin[i]; cand = np.flatnonzero(np.isfinite(ci))
         if not len(cand): continue
         h = hin[i][cand]
-        c0 = closed[np.clip(h, 0, n)] + ci[cand] + start[i][cand]
+        hc = np.clip(h, 0, n); hp = np.clip(h - int(T_PAUSE * fps), lo, n); mc = len(cum) - 1
+        idle = closed[hp] + cum[np.minimum(hc, mc)] - cum[np.minimum(hp, mc)]  # seit T_PAUSE kein Ballwechsel
+        c0 = np.minimum(idle, closed[hc] + C_RESTART) + ci[cand] + start[i][cand]
         m = int(np.argmin(c0)); best_c, bk = c0[m], ('start', int(cand[m]))
         # Vorgänger-Aufsprünge auf der anderen Seite
         prev = [j for j in order[:ptr] if np.isfinite(best[j]) and side[j] == -side[i] and tb[i] - tb[j] < T_IN[1] + T_OUT[1]]
@@ -280,7 +290,7 @@ def search(cam, uv, fps, tb, fin, fout, lo, hi):
             bk = back[i]; chain.append(('bounce', int(i), bk[1])); chain.append(('hit', int(hin[i][bk[1]])))
             if bk[0] == 'start': break
             i = bk[2]
-            if bk[0] == 'skip': chain += [('lost', None), ('hit', int(hout[i, bk[3]]))]
+            if bk[0] == 'skip': chain += [('lost', None), ('hit', int(hout[i, bk[3]]), int(i), int(bk[3]))]
         chains.append(chain[::-1]); f = chain[-1][1]
     return chains[::-1]
 
@@ -302,35 +312,82 @@ def _final_hit(cam, uv, fps, f_end, side, px_per_m):
     return int(round(ts[np.argmin(d)]))
 
 
+def _lost_bounce(cam, uv, sig, fps, fout, j, k, h2):
+    """Aufsprung nicht gesehen, aber ein Stück Flug nach dem Schlag: Bogen am Schlag (Ort aus dem Absprung-Bogen)
+    festmachen und bis zum Boden verlängern. Verschiebt dabei auch den Schlag auf das am besten passende Bild.
+    Rückgabe (Schlagbild, Ort Schlag, Zeit, Ort Aufsprung) oder None."""
+    best = None; w = int(round(0.25 * fps)); side = fout['side'][j]
+    for q in range(max(0, k - w), min(len(fout['ks']), k + w // 2 + 1)):
+        c0, p0, h = fout['cost'][j, q], fout['p_hit'][j, q], int(fout['hit_frame'][j, q])
+        if not np.isfinite(c0) or not 0.05 < p0[2] < 3.5: continue
+        fr = np.arange(h + 1, min(h2 - int(0.12 * fps), len(uv))); fr = fr[~np.isnan(uv[fr, 0])] if len(fr) else fr
+        if len(fr) < 5: continue
+        fl = fit_anchored(cam, fr / fps, uv[fr], h / fps, p0)
+        if fl is None: continue
+        r2 = (((cam.project(fl.state_at(fr / fps)[0]) - uv[fr]) / sig[fr][:, None]) ** 2).sum(1)
+        c = c0 + float(_hit_prior(p0)) + 0.5 * np.minimum(r2, CAP).sum()
+        ts = np.arange(h / fps + 0.25, h2 / fps, 0.004); P, V = fl.state_at(ts)
+        g = np.flatnonzero((P[:, 2] <= BALL_RADIUS) & (V[:, 2] < 0))
+        if not len(g) or np.median(r2) > CAP: continue
+        t_b, pb = ts[g[0]], P[g[0]]
+        if pb[1] * side > -0.5 or abs(pb[1]) > 15 or abs(pb[0]) > 7 or t_b < fr[-1] / fps - 0.05: continue
+        if best is None or c < best[0]: best = (c, h, p0, float(t_b), pb)
+    return best[1:] if best else None
+
+
 def find_events(cam, uv, sig, fps, px_per_m, lo, hi):
+    """Alle Ereignisse in Bild lo..hi (ein zusammenhängendes Stück ohne Schnitt)."""
     f, P, s = bounce_candidates(cam, uv, fps, px_per_m, lo, hi)
     if not len(f): return []
     tb = f / fps
     fin = fit_arcs(cam, fps, uv, sig, tb, P, s, -1, T_IN[1]); fout = fit_arcs(cam, fps, uv, sig, tb, P, s, +1, T_OUT[1])
-    ev = []
+
+    def hit(frame, pos=None, side=None, src=None):
+        return dict(kind='hit', t=frame / fps, frame=int(frame), pos=np.full(3, np.nan) if pos is None else np.array(pos, float), side=side, estimated=False, src=src)
+
+    def bounce(t, pos, side, estimated, **kw):
+        return dict(kind='bounce', t=float(t), frame=int(round(t * fps)), pos=np.array(pos, float), side=side, estimated=estimated, **kw)
+
+    def with_final_hit(items, f_end, k):
+        """Kette endet mit einem Aufsprung: folgt noch ein Schlag ohne weiteren Aufsprung (Netz, Aus)?"""
+        b = items[-1]; fh = _final_hit(cam, uv, fps, f_end, fout['side'][b['src']], px_per_m)
+        return items if fh is None else items + [hit(fh, fout['p_hit'][b['src'], k], b['side'])]
+
+    rallies = []
     for ch in search(cam, uv, fps, tb, fin, fout, lo, hi):
-        items = []; prev_side = None
+        items = []
         for it in ch:
-            if it[0] == 'bounce':
-                i, k = it[1], it[2]; items.append(dict(kind='bounce', t=float(tb[i]), frame=int(round(f[i])), pos=fin['pb'][i, k].copy(), i=i,
-                                                       side=side_name(fin['pb'][i, k, 1]), kmh=float(np.linalg.norm(fin['v'][i, k]) * 3.6), estimated=False))
-                items[-2]['pos'] = fin['p_hit'][i, k].copy(); items[-2]['side'] = 'far' if items[-1]['side'] == 'near' else 'near'
-            elif it[0] == 'hit':
-                items.append(dict(kind='hit', t=it[1] / fps, frame=int(it[1]), pos=np.full(3, np.nan), side=None, estimated=False))
+            if it[0] == 'hit': items.append(hit(it[1], src=it[2:]))
             elif it[0] == 'lost': items.append(None)
-            elif it[0] == 'end':
-                sd = -1 if items[-1]['side'] == 'near' else 1
-                fh = _final_hit(cam, uv, fps, it[1], sd, px_per_m)
-                if fh is not None:
-                    items.append(dict(kind='hit', t=fh / fps, frame=fh, pos=fout['p_hit'][items[-1]['i'], it[2]].copy(), side=items[-1]['side'], estimated=False))
-        for n, e in enumerate(items):  # ungesehener Aufsprung: meist ~0,5 s vor dem Schlag des Spielers dort
-            if e is None:
+            elif it[0] == 'bounce':
+                i, k = it[1], it[2]; sd = side_name(fin['side'][i])
+                items.append(bounce(tb[i], fin['pb'][i, k], sd, False, src=i, kmh=float(np.linalg.norm(fin['v'][i, k]) * 3.6)))
+                items[-2].update(pos=fin['p_hit'][i, k].copy(), side='far' if sd == 'near' else 'near')
+            else: items = with_final_hit(items, it[1], it[2])
+        # ungesehene Aufsprünge ergänzen: aus dem sichtbaren Flug nach dem Schlag, sonst zeitlich geschätzt
+        n = 0
+        while n < len(items):
+            if items[n] is None:
                 h1, h2 = items[n - 1], items[n + 1]; sd = h2['side']; h1['side'] = 'far' if sd == 'near' else 'near'
-                T = h2['t'] - h1['t']; t_e = h2['t'] - float(np.clip(0.38 * T, 0.35, 0.6))
-                y = 8.5 if sd == 'far' else -8.5; x = 0.5 * np.nan_to_num(h2['pos'][0])
-                items[n] = dict(kind='bounce', t=t_e, frame=int(round(t_e * fps)), pos=np.array([x, y, BALL_RADIUS]), side=sd, estimated=True)
-        if ev and ev[-1]['kind'] == 'hit' and items[0]['side'] == ev[-1]['side'] and items[0]['t'] - ev[-1]['t'] < 0.4:
+                lb = _lost_bounce(cam, uv, sig, fps, fout, *h1['src'], h2['frame'])
+                if lb:
+                    h1.update(frame=lb[0], t=lb[0] / fps, pos=lb[1].copy()); items[n] = bounce(lb[2], lb[3], sd, True)
+                elif np.sum(~np.isnan(uv[h1['frame'] + 2:h2['frame'] - 1, 0])) >= 0.2 * fps:
+                    # Ball war zu sehen, flog aber nicht übers Netz ins Feld (Netzball): hier endet der Ballwechsel
+                    k = int(h1['src'][1]); rallies.append(with_final_hit(items[:n - 1], h1['frame'], k)); items = items[n + 1:]; n = 0
+                    continue
+                else:
+                    T = h2['t'] - h1['t']; y = 8.5 if sd == 'far' else -8.5  # meist ~0,5 s vor dem Schlag dort
+                    items[n] = bounce(h2['t'] - float(np.clip(0.38 * T, 0.35, 0.6)), [0.5 * np.nan_to_num(h2['pos'][0]), y, BALL_RADIUS], sd, True)
+            n += 1
+        rallies.append(items)
+    ev = []
+    for items in rallies:
+        dt = items[0]['t'] - ev[-1]['t'] if ev else np.inf
+        if dt < 0.4 and ev[-1]['kind'] == 'hit' and items[0]['side'] == ev[-1]['side']:
             ev.pop()  # derselbe Schlag: Ende der einen und Anfang der nächsten Kette
-        for e in items:
-            e.pop('i', None); ev.append(e)
+        elif dt < T_PAUSE and sum(e['kind'] == 'bounce' for e in items) < 2:
+            continue  # einzelner Aufsprung kurz nach dem Punktende: ausrollender Ball
+        ev += items
+    for e in ev: e.pop('src', None)
     return ev
