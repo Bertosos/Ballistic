@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.8.0** (noch nicht auf dem S23 gelaufen): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
+- **v0.8.0** (Gerätetest auf dem Emulator bestanden, noch nicht auf dem S23 gelaufen; Tafel im Export dort nicht eigens geprüft): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
   - **Ablauf:** „Auswerten“ fragt zuerst nach beiden Namen (`Spielerfrage.kt`, vorbelegt mit den letzten; im Doppel keine Frage). Nach der Ballsuche sieht `Spielersuche.kt` zu jedem Aufschlag bis zu 8 Bilder je Seite
     noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler. Beides auch später über „⋮ → Spielernamen“.
   - **Datenschutz:** Ausschnitte (`filesDir/spieler`) und Namen (`filesDir/wertungen`) bleiben im privaten Speicher der App. Geteilte Messdaten enthalten nur Farbwerte (`spieler.csv`) und „vorn/hinten“; „Bericht als Text“ nennt Namen.
