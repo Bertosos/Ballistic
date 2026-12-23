@@ -119,7 +119,8 @@ PHASE = {('hit', 'far'): 0, ('bounce', 'near'): 1, ('hit', 'near'): 2, ('bounce'
 KIND_OF = {0: ('hit', 'far'), 1: ('bounce', 'near'), 2: ('hit', 'near'), 3: ('bounce', 'far')}
 
 
-def analyze(cam, uv_raw, fps, cuts=(), rng=None):
+def analyze_anchor(cam, uv_raw, fps, cuts=(), rng=None):
+    """Alter Weg (bis 22.12.2026): Anker suchen, Fehlendes auffüllen. Nur noch zum Vergleich (--methode anker)."""
     n = len(uv_raw); t = np.arange(n) / fps
     uv = tracklets(uv_raw, fps, cuts)
     if rng: uv[:rng[0]] = np.nan; uv[rng[1]:] = np.nan
@@ -337,6 +338,29 @@ def decode_point(cam, t, uv, fps, lo, hi, info):
     return ev
 
 
+# ------------------------------------------------------------------ Neuer Weg: globale Suche (rally_search.py)
+def analyze(cam, uv_raw, fps, cuts=(), rng=None):
+    """Ereignisse über die beste Gesamterklärung jedes Ballwechsels bestimmen (rally_search.py)."""
+    import rally_search
+    uv = tracklets(uv_raw, fps, cuts)
+    if rng: uv[:rng[0]] = np.nan; uv[rng[1]:] = np.nan
+    valid = np.flatnonzero(~np.isnan(uv[:, 0]))
+    if not len(valid): return [], uv
+    parts = []; s0 = valid[0]
+    for a, b in zip(valid[:-1], valid[1:]):
+        if b - a > 2.2 * fps or any(a < c <= b for c in cuts): parts.append((s0, a)); s0 = b
+    parts.append((s0, valid[-1]))
+    step = np.full(len(uv), np.nan)
+    for a, b in zip(valid[:-1], valid[1:]):
+        v = np.linalg.norm(uv[b] - uv[a]) / (b - a); step[a] = np.nanmax([step[a], v]); step[b] = v
+    sig = noise_px(np.nan_to_num(step, nan=10.0) * fps / 30.0)  # Bewegungsunschärfe hängt am Tempo je Sekunde
+    events = []
+    for lo, hi in parts:
+        if hi - lo < 0.4 * fps: continue
+        events += rally_search.find_events(cam, uv, sig, fps, px_per_m, int(lo), int(hi))
+    return sorted(events, key=lambda e: e['t']), uv
+
+
 # ------------------------------------------------------------------ 5. Kennzahlen mit Fehlerband
 def metrics_with_sigma(cam, ev, uv, t, n_rep=12, seed=0):
     """Je Schlag: ganzen Bogen vom Schlag bis zum nächsten Aufsprung fitten (Anker = Aufsprungpunkt), daraus
@@ -395,6 +419,7 @@ def metrics_with_sigma(cam, ev, uv, t, n_rep=12, seed=0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('dir'); ap.add_argument('fps', type=float); ap.add_argument('--track', default='')
+    ap.add_argument('--methode', default='suche', choices=['suche', 'anker'], help='anker = alter Weg zum Vergleich')
     ap.add_argument('--cuts', default=''); ap.add_argument('--range', default=''); ap.add_argument('--out', default='events_neu.json')
     a = ap.parse_args()
     D = a.dir
@@ -406,7 +431,7 @@ def main():
     uv = np.load(trk if os.path.isabs(trk) else os.path.join(D, trk))[:, :2]
     cuts = [int(c) for c in a.cuts.split(',') if c]
     rng = tuple(int(v) for v in a.range.split(',')) if a.range else None
-    ev, uvc = analyze(cam, uv, a.fps, cuts, rng)
+    ev, uvc = (analyze if a.methode == 'suche' else analyze_anchor)(cam, uv, a.fps, cuts, rng)
     ev = metrics_with_sigma(cam, ev, uvc, np.arange(len(uvc)) / a.fps)
     np.save(os.path.join(D, 'uv_clean.npy'), uvc)
     out = []
