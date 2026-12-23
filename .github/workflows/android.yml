@@ -25,6 +25,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false # auch auf Arbeitsbranches zwischenspeichern
+      - name: Android für die Oberflächentests zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/ballistic/build.gradle.kts') }}
+          restore-keys: robolectric-
       - name: Rechenkern, Zählung und Oberfläche testen
         run: ./gradlew --no-daemon :kern:test :core:test :ballistic:testDebugUnitTest
       - name: APKs bauen

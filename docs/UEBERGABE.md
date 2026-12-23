@@ -423,6 +423,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 
 ## Umgebungshinweise für den nächsten Chat
 
+- **CI „Android-Apps“:** Die Oberflächentests der Zähl-App laden ein ganzes Android (Robolectric, 350 MB) nach. Maven Central drosselte die GitHub-Rechner mehrmals (alle Tests rot mit
+  `MavenArtifactFetcher`), darum kommt es jetzt von Googles Spiegel und wird zwischengespeichert.
+
 **Lokaler Windows-PC des Nutzers** (Claude-Desktop-App, Befehle laufen direkt auf dem PC):
 - i7-8700K, 16 GB RAM, **GTX 1080 (8 GB)**. Projekt-Umgebung `.venv` (Python 3.12, nicht im Repo) mit
   OpenCV, onnx und **onnxruntime-directml** – `tracknet_infer.py` und `wasb_infer.py` nehmen die GPU

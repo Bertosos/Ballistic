@@ -42,6 +42,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxParallelForks = 2
+                // Robolectric lädt sein Android selbst nach. Maven Central drosselt die GitHub-Rechner manchmal, deshalb Googles Spiegel
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 // Bilder der Oberfläche landen in build/outputs/roborazzi
                 it.systemProperty("roborazzi.test.record", "true")
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
