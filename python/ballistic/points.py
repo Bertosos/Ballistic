@@ -11,7 +11,7 @@ Nur numpy (Vorlage für den Kotlin-Port).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import erf, sqrt
 from typing import Callable, Optional, Sequence
 
@@ -130,6 +130,7 @@ class ScoredPoint:
     p: float  # Wahrscheinlichkeit dafür
     game: int  # laufende Nummer des Spiels ab 0
     before: tuple[int, int]  # Punkte Aufschläger : Rückschläger vor diesem Punkt
+    known: bool = True  # sonst ist before nur einer von mehreren möglichen Spielständen
 
     @property
     def winner(self) -> Side:
@@ -147,33 +148,38 @@ def _step(a: int, b: int, server: bool) -> tuple[int, int]:
     return a, b
 
 
-def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], from_start: bool = True) -> list[ScoredPoint]:
+def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0)) -> list[ScoredPoint]:
     """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt.
 
-    serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat.
-    Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von hinten gesehen schlägt weiter dieselbe Seite
-    auf, das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite. from_start: Das Video beginnt
-    mit einem Spiel (sonst ist jeder Spielstand möglich, der zur ersten Aufschlaghälfte passt)."""
+    serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1
+    steht fest und wird nie überstimmt. Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von hinten gesehen
+    schlägt weiter dieselbe Seite auf, das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite.
+    start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt ist oder nicht zur Hälfte passt."""
     n = len(serving)
     if not n:
         return []
     # Zustand: (Punkte Aufschläger, Punkte Rückschläger, seit dem letzten Seitenwechsel des Aufschlags schon ein Spiel?)
-    start = {}
+    first = {}
     for a in range(5):
         for b in range(5):
             if _over(a, b) or max(a, b) == 4 and min(a, b) < 3 or (a, b) == (4, 4):
                 continue
-            if ((a + b) % 2 == 0) == (serving[0][1] is CourtHalf.DEUCE) and (not from_start or a == b == 0):
+            if ((a + b) % 2 == 0) == (serving[0][1] is CourtHalf.DEUCE) and (start is None or (a, b) == tuple(start)):
                 for hidden in (False, True):
-                    start[a, b, hidden] = (0.0, None)
-    table = [start]
+                    first[a, b, hidden] = (0.0, None)
+    if not first:
+        return fit_score(serving, near, None)
+    table = [first]
     for k in range(n):
         side = serving[k][0]
         p = near[k] if side is Side.NEAR else 1 - near[k]
-        p = min(1 - 1e-3, max(1e-3, float(p)))
+        if 0 < p < 1:
+            p = min(1 - 1e-3, max(1e-3, float(p)))
         step: dict = {}
         for (a, b, hidden), (cost, _) in table[-1].items():
             for won in (True, False):
+                if (p if won else 1 - p) == 0:
+                    continue
                 c = cost - np.log(p if won else 1 - p)
                 a2, b2 = _step(a, b, won)
                 nxt = serving[k + 1] if k + 1 < n else None
@@ -186,32 +192,24 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
                     allowed = nxt is None or nxt[0] is side and ((a2 + b2) % 2 == 0) == (nxt[1] is CourtHalf.DEUCE)
                 if allowed and (state not in step or c < step[state][0]):
                     step[state] = (c, ((a, b, hidden), won))
-        if not step:  # passt nicht zusammen (Punkt übersehen): von hier an neu beginnen
-            break
+        if not step:  # passt nicht zum nächsten Punkt (einer übersehen oder zu viel): dort neu beginnen
+            fresh = serving[k + 1][0] is not side  # die andere Seite schlägt auf: Da beginnt auf jeden Fall ein Spiel
+            head, tail = fit_score(serving[: k + 1], near[: k + 1], start), fit_score(serving[k + 1 :], near[k + 1 :], (0, 0) if fresh else None)
+            return head + [replace(q, game=q.game + head[-1].game + 1) for q in tail]
         table.append(step)
-    if len(table) <= n:  # Rest ohne Spielstand
-        m = len(table) - 1
-        head = fit_score(serving[:m], near[:m], from_start) if m else []
-        cut = max(m, 1)
-        if not m:
-            s = serving[0][0]
-            q = near[0] if s is Side.NEAR else 1 - near[0]
-            head = [ScoredPoint(s, q > 0.5, q, 0, (0, 0))]
-        tail = fit_score(serving[cut:], near[cut:], False)
-        base = head[-1].game + 1
-        return head + [ScoredPoint(q.side, q.server, q.p, q.game + base, q.before) for q in tail]
     state = min(table[-1], key=lambda s: table[-1][s][0])
     path = []
     for k in range(n, 0, -1):
         prev, won = table[k][state][1]
         path.append((prev, won))
         state = prev
-    out, game = [], 0
+    out, game, known = [], 0, start is not None
     for k, (prev, won) in enumerate(reversed(path)):
         if k and prev[:2] == (0, 0):
             game += 1
         side = serving[k][0]
-        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2]))
+        known = known or k > 0 and side is not serving[k - 1][0]  # neues Spiel, also 0:0
+        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2], known))
     return out
 
 
@@ -362,7 +360,7 @@ class PointResult:
 
 
 def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
-                 from_start: bool = True) -> list[PointResult]:
+                 start: Optional[tuple[int, int]] = (0, 0)) -> list[PointResult]:
     """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
     points, shots, out = res.points, res.shots(), []
     for n, p in enumerate(points):
@@ -371,5 +369,5 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
                     for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
     ends = [judge_rally(e) for e in out]
-    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], from_start)
+    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

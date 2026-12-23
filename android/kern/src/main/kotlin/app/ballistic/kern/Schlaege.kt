@@ -30,6 +30,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     var aufschlaege: List<Aufschlag> = emptyList(); private set
     private val zentrum = kam.zentrum
     private val bild = Bildknicke(kam)
+    private val px = kam.hoehe / 720.0
 
     /** Unsicherheit des Abstands zur nächsten Linie [m]: Fehler im Bild plus halbe Kontaktfläche. */
     private fun unsicherheit(x: Double, y: Double, f: Rechteck, fehlerPx: Double): Double {
@@ -110,25 +111,6 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return tempo(a) > 0 && tempo(b) > 0.5 * tempo(a)
     }
 
-    /** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). */
-    private fun verfolge(s: Reihe, start: Double, d: Int): Double {
-        val r = s.nur { true }
-        val k = r.t.indices.minBy { abs(r.t[it] - start) }
-        val weg = arrayListOf(k - 3 * d, k).filterTo(ArrayList()) { it in r.t.indices }
-        while (weg.size > 1) {
-            val b = weg.last()
-            val vor = weg[weg.size - 2]
-            val c = if (b - vor != d || weg.size < 3) vor else weg[weg.size - 3]
-            val vu = (r.u[b] - r.u[c]) / (r.t[b] - r.t[c]); val vv = (r.v[b] - r.v[c]) / (r.t[b] - r.t[c])
-            weg += (1..2).map { b + it * d }.firstOrNull { m ->
-                if (m !in r.t.indices) return@firstOrNull false
-                val dt = r.t[m] - r.t[b]
-                abs(dt) < 0.08 && hypot2(r.u[m] - r.u[b] - vu * dt, r.v[m] - r.v[b] - vv * dt) < 3 * kam.hoehe / 720.0 + 0.3 * hypot2(vu, vv) * abs(dt)
-            } ?: break
-        }
-        return r.t[weg.last()]
-    }
-
     /** Kennzahlen aus Treffpunkt, Ziel und Flugzeit allein. */
     private fun ballistisch(t: Double, p: DoubleArray, ziel: Ziel, spin: Double): Schlagwerte? {
         val dauer = ziel.t - t
@@ -188,7 +170,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             if (k == 0 || h.t - treffer[k - 1].t > PAUSE) { nachBallwurf(h); spaeterBeginn(sauber, h) }
             val luecke = h.davor == null || h.stueck.von - h.davor.bis > 0.35
             // Schläger nicht gesehen: gleich vor dem ersten Ballbild
-            if (luecke && h.seite < 0 && h.stueck === h.danach.firstOrNull()) h.t = min(h.t, verfolge(sauber, h.stueck.von, -1) - 0.5 / fps)
+            if (luecke && h.seite < 0 && h.stueck === h.danach.firstOrNull()) h.t = min(h.t, sauber.verfolge(h.stueck.von, -1, px) - 0.5 / fps)
             if (!luecke) bild.schlag(sauber, h.t, h.seite)?.let { h.t = it }
         }
 
@@ -220,7 +202,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 gesehen = bild.aufsprung(sauber, h.t + 0.15, tNaechster - 0.05, -h.seite)
                 ziel = gesehen
                 val (ende0, wieder) = ersterFlug(h.danach)
-                val ende = min(verfolge(sauber, ende0, 1), wieder)
+                val ende = min(sauber.verfolge(ende0, 1, px), wieder)
                 val f = bild.flugAbSpieler(sauber, h.t, h.seite, tiefe ?: SCHLAGTIEFE, aufschlag != null, ziel?.t ?: ende, ziel)
                 if (f != null) {
                     start = f.p0
@@ -286,15 +268,34 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     /** Aufsprung für In/Out. fehlerPx: Unsicherheit des Orts im Bild. */
     private class Boden(val t: Double, val ort: DoubleArray, val kmh: Double, val fehlerPx: Double)
 
-    private companion object {
-        const val MAX_SCHLAG = 260.0
-        const val MIN_SCHLAG = 25.0
-        const val PAUSE = 3.0 // s ohne Schlag davor: Der Ballwurf kann als Flugstück erscheinen
-        const val AUFSCHLAG_DAVOR = 1.0 // s; Schläge desselben Spielers so kurz vor …
-        const val AUFSCHLAG_DANACH = 0.45 // … und nach dem Aufschlag sind Wurf oder Aufschlag selbst
+    internal companion object {
+        private const val MAX_SCHLAG = 260.0
+        private const val MIN_SCHLAG = 25.0
+        private const val PAUSE = 3.0 // s ohne Schlag davor: Der Ballwurf kann als Flugstück erscheinen
+        private const val AUFSCHLAG_DAVOR = 1.0 // s; Schläge desselben Spielers so kurz vor …
+        private const val AUFSCHLAG_DANACH = 0.45 // … und nach dem Aufschlag sind Wurf oder Aufschlag selbst
         const val SCHLAGTIEFE = 11.5 // m; Standort des Spielers, wenn er nicht zu sehen ist
-        const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
+        private const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
     }
+}
+
+/** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). px: Bildhöhe / 720. */
+internal fun Reihe.verfolge(start: Double, d: Int, px: Double): Double {
+    val r = nur { true }
+    val k = r.t.indices.minBy { abs(r.t[it] - start) }
+    val weg = arrayListOf(k - 3 * d, k).filterTo(ArrayList()) { it in r.t.indices }
+    while (weg.size > 1) {
+        val b = weg.last()
+        val vor = weg[weg.size - 2]
+        val c = if (b - vor != d || weg.size < 3) vor else weg[weg.size - 3]
+        val vu = (r.u[b] - r.u[c]) / (r.t[b] - r.t[c]); val vv = (r.v[b] - r.v[c]) / (r.t[b] - r.t[c])
+        weg += (1..2).map { b + it * d }.firstOrNull { m ->
+            if (m !in r.t.indices) return@firstOrNull false
+            val dt = r.t[m] - r.t[b]
+            abs(dt) < 0.08 && hypot2(r.u[m] - r.u[b] - vu * dt, r.v[m] - r.v[b] - vv * dt) < 3 * px + 0.3 * hypot2(vu, vv) * abs(dt)
+        } ?: break
+    }
+    return r.t[weg.last()]
 }
 
 internal fun String.de(vararg a: Any?) = String.format(Locale.GERMANY, this, *a)

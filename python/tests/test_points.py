@@ -80,6 +80,32 @@ def test_missed_point_starts_a_new_count():
     assert fit_score([], []) == []
 
 
+def test_confirmed_winner_is_never_overruled():
+    """Vier Punkte, dann schlägt die andere Seite auf: Alle vier gingen an denselben. Widersprechen dem die Angaben des Nutzers,
+    gelten sie trotzdem; dann fehlt eben ein Punkt, und mit dem neuen Aufschläger geht es bei 0:0 weiter."""
+    serving = [(F, h) for h in halves(4)] + [(N, D), (N, A)]
+    r = fit_score(serving, [0.9, 0.9, 0.0, 0.9, 0.8, 0.8])
+    assert [q.winner for q in r[:4]] == [F] * 4  # passt, wenn auch die unsicheren an hinten gingen
+    r = fit_score(serving, [1, 0.9, 0, 0.9, 0.8, 0.8])
+    assert [q.winner for q in r] == [N, N, F, N, N, N]
+    assert [q.before for q in r[3:]] == [(1, 2), (0, 0), (1, 0)] and [q.game for q in r] == [0] * 4 + [1] * 2
+    assert all(q.known for q in r)
+
+
+def test_score_is_unknown_after_a_missed_point():
+    r = fit_score([(F, D), (F, A), (F, A), (F, D), (N, D)], [0.9, 0.9, 0.9, 0.9, 0.5])
+    assert [q.known for q in r] == [True, True, False, False, True] and r[4].before == (0, 0)
+
+
+def test_start_in_the_middle_of_a_game():
+    """Das Video beginnt bei 30:30, danach schlägt die andere Seite auf: Beide Punkte gingen an denselben."""
+    r = fit_score([(F, D), (F, A), (N, D)], [0.9, 0.4, 0.5], (2, 2))
+    assert [q.winner for q in r[:2]] == [N, N] and [q.before for q in r] == [(2, 2), (2, 3), (0, 0)]
+    assert all(q.known for q in r)
+    r = fit_score([(F, A), (N, D)], [0.9, 0.5])  # 0:0 passt nicht zur Vorteilseite
+    assert [q.known for q in r] == [False, True] and r[0].winner is N
+
+
 def _image(points):
     return LOW.project(np.array(points, float))
 

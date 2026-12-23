@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py oder shots.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py oder points.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -18,8 +18,9 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_h, ".."))
 
 from ballistic.camera import Camera  # noqa: E402
-from ballistic.court import HALF_LENGTH, Side  # noqa: E402
+from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.synthetic import make_rally, observe  # noqa: E402
@@ -97,6 +98,7 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
     for a in res.serves:
         out.append(f"aufschlag {a.t:.4f} {a.side.value} {a.half.value} " + " ".join(f"{x:.4f}" for x in [*a.pos, *a.landing, a.t_landing])
                    + f" {a.speed_kmh:.3f} {a.cost:.4f} {a.toss} {a.incoming} {int(a.smooth)}")
+    out += winners(cam, track, fps, res, seed)
     # Welche Aufschläge bleiben, wenn davor irgendwo Scheinschläge gemeldet sind und mal ein Ball zu sehen ist, mal nicht?
     t, marks = np.arange(len(track)) / fps, [c / fps for c in [*cuts, *suspected]]
     for _ in range(25 if marks else 0):
@@ -113,6 +115,63 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
         kept = find_serves(cam, t, seen, fake, [c / fps for c in cuts], [c / fps for c in suspected])
         out.append("schein " + ";".join(f"{h:.4f},{s.value}" for h, s in fake) + "|" + ";".join(f"{k},{u},{v}" for k, (u, v) in extra.items())
                    + "|" + " ".join(f"{a.t:.4f}" for a in kept))
+    return out
+
+
+def winners(cam: Camera, track: np.ndarray, fps: float, res, seed: int) -> list[str]:
+    """Wer gewinnt die Punkte? Wie nah der Spieler am Ball war und wo er stand, ist je Schlag ausgewürfelt."""
+    rng, near = np.random.default_rng(100 + seed), []
+    for e in res.hits:
+        seen = rng.random() > 0.3
+        near.append((e.t, e.side, round(float(rng.choice([0.2, 1.0, 2.0])), 1) if seen else None, round(float(rng.uniform(5, 14)), 2) if seen else None))
+
+    def at(t, side):
+        return next(((d, y) for h, s, d, y in near if abs(h - t) < 0.02 and s is side), (None, None))
+
+    out = [f"nah {t:.4f} {s.value} {f(np.nan if d is None else d)} {f(np.nan if y is None else y)}" for t, s, d, y in near]
+    for p in find_winners(cam, np.arange(len(track)) / fps, track, res, at):
+        a, b = p.scored.before
+        out.append(f"gewinner {p.t:.4f} {p.end.near:.5f} {p.end.t:.4f} {p.winner.value} {p.scored.game} {a} {b} {p.end.reason.replace(' ', '_')}")
+    return out
+
+
+def scores(seed: int) -> list[str]:
+    """Ausgewürfelte Ballwechsel und Spielstände, auch unmögliche: `kette` prüft judge_rally, `stand` fit_score."""
+    rng, out = np.random.default_rng(seed), ["szene spielstand 1"]
+    maybe = lambda x: x if rng.random() < 0.6 else None  # noqa: E731
+    pick = lambda kind: list(kind)[rng.integers(2)]  # noqa: E731
+    for _ in range(300):
+        side, shots, t = pick(Side), [], 0.0
+        for _ in range(rng.integers(1, 8)):
+            t += round(float(rng.uniform(0.8, 1.6)), 2)
+            x = [round(float(v), 2) for v in rng.uniform([-1.5, 0.03, 0.0, 0.0, -1.0, 4.0], [2.5, 1.0, 6.0, 15.0, 2.5, 14.0])]
+            s = ShotEvidence(t, side, bool(rng.random() < 0.85), maybe((x[0], x[1])), bool(rng.random() < 0.1), maybe((x[2], x[3])), maybe(x[4]), maybe(x[5]))
+            shots.append(s)
+            side = side.other if rng.random() < 0.85 else side
+        e = judge_rally(shots)
+        g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
+        out.append("kette " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
+                   + f" {e.near:.6f} {e.t:.2f} {e.reason.replace(' ', '_')}")
+    for _ in range(400):
+        side, a, b, games, serving, near = pick(Side), 0, 0, int(rng.integers(0, 2)), [], []
+        strong = rng.uniform(0.3, 0.7)
+        for _ in range(rng.integers(1, 30)):
+            won, half = rng.random() < strong, CourtHalf.DEUCE if (a + b) % 2 == 0 else CourtHalf.AD
+            if rng.random() > 0.04:  # sonst übersehen
+                serving.append((side, half))
+                p = 0.5 + (0.5 if (side is Side.NEAR) == won else -0.5) * rng.uniform(-0.3, 1)
+                near.append(float(won == (side is Side.NEAR)) if rng.random() < 0.2 else round(float(p), 3))
+            if rng.random() < 0.03:  # Fehlalarm
+                serving.append((pick(Side), pick(CourtHalf)))
+                near.append(0.5)
+            a, b = (a + 1, b) if won else (a, b + 1)
+            if max(a, b) >= 4 and abs(a - b) >= 2:
+                a, b, games = 0, 0, games + 1
+                side = side if games % 2 else side.other
+        start = [(0, 0), None, (2, 3), (4, 3), (2, 2)][int(rng.choice(5, p=[0.6, 0.2, 0.07, 0.06, 0.07]))]
+        got = fit_score(serving, near, start)
+        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r}" for (s, h), p in zip(serving, near)) + f"|{'-' if start is None else '%d,%d' % start}|"
+                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)}" for q in got))
     return out
 
 
@@ -146,7 +205,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
-            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4)))]
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

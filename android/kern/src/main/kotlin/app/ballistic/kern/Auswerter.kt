@@ -35,6 +35,8 @@ class Auswerter(
         /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
         val lagen: List<DoubleArray>? = null,
         val punkte: List<Punktbeginn> = emptyList(),
+        /** Zu jedem Punkt, wer ihn nach der Ballbahn gewonnen hat. */
+        val vorschlaege: List<Punktvorschlag> = emptyList(),
         /** Woraus alles berechnet wurde; damit lässt sich die Auswertung ohne Video wiederholen. */
         val messdaten: Messdaten? = null,
     )
