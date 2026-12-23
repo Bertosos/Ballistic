@@ -153,7 +153,7 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 
 Nach dem Nachbessern nirgends ein Fehlalarm und immer die richtige Feldhälfte; der Treffpunkt liegt im Mittel 0,02–0,06 s daneben. Die rechte Spalte ist
 optimistisch, weil danach an denselben Daten verbessert wurde. Die Schwelle der Verdachtsschnitte (`suspected_cuts`) wurde von Anfang an am ganzen
-Hallenvideo gewählt. In der Simulation gelten 3 von 72 einzelnen Grundschlägen als Aufschlag.
+Hallenvideo gewählt. Mit dem mitlernenden Hintergrund (`MotionDetector._learn`) bleibt es in der Halle bei 27 und 18. In der Simulation gelten 3 von 72 einzelnen Grundschlägen als Aufschlag.
 
 ### Ergebnisse des alten Wegs (Sand)
 

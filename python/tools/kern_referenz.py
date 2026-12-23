@@ -3,13 +3,14 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py oder shots.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py oder shots.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
 
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
@@ -31,7 +32,7 @@ def f(x) -> str:
     return "-" if np.isnan(x) else f"{x:.4f}"
 
 
-def scene(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]:
+def rally_only(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]:
     """hide: so lange [s] vor und nach jedem Aufsprung hinten ist der Ball verdeckt."""
     cam = CAMS[name]
     rally = make_rally([0.5, -11.9, 2.7], SHOTS, fps=fps)
@@ -39,6 +40,39 @@ def scene(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]:
     for s in rally.shots:
         if s.bounce_pos[1] > 0:
             uv[np.abs(rally.t - s.bounce_time) < hide] = np.nan
+    return scene(name, fps, seed, uv)
+
+
+def match(name: str, fps: float, seed: int) -> list[str]:
+    """Aufschlag hinten ins Netz, 2. Aufschlag mit Ballwurf und Ballwechsel, nach einem versteckten Schnitt Aufschlag von der
+    anderen Hälfte, nach einem sicheren Schnitt Aufschlag vorn, der hinter der Aufschlaglinie landet."""
+    cam = CAMS[name]
+    parts, cuts, suspected = [], [], []
+
+    def add(start, shots, pause, toss=0.0, until=np.inf):
+        r = make_rally(start, shots, fps=fps)
+        uv = observe(cam, r, noise_px=0.6, seed=seed + len(parts), outliers=0)
+        uv[r.t > until] = np.nan
+        wait = np.full((int(pause * fps), 2), np.nan)
+        n = int(toss * fps)
+        if n:  # Ballwurf: steigt aus der Hand und fällt bis zum Treffpunkt
+            back = np.arange(n, 0, -1) / fps
+            z = start[2] + 4.0 * back - 4.905 * back**2
+            wait[-n:] = cam.project(np.c_[np.full(n, start[0]), np.full(n, start[1]), z]) + np.random.default_rng(seed).normal(0, 0.6, (n, 2))
+        parts.append(np.vstack([wait, uv]))
+
+    rest = [((-1.5, 8.0), 95, 0.15), ((1.5, -8.5), 90, 0.15), ((-1.0, 9.0), 90, 0.15)]
+    add([-0.8, 11.6, 2.75], [((2.0, -5.0), 130, 0.0)], 1.5, until=0.42)
+    add([-0.9, 11.6, 2.7], [((1.5, -5.5), 105, 0.1), *rest], 4.0, toss=0.6)
+    suspected.append(sum(map(len, parts)) + int(0.3 * fps))
+    add([0.9, 11.6, 2.8], [((-2.0, -4.8), 120, 0.05), *rest[:2]], 1.0)
+    cuts.append(sum(map(len, parts)) + int(0.4 * fps))
+    add([1.0, -11.6, 2.75], [((-2.2, 7.6), 125, 0.0), ((-1.0, -8.0), 90, 0.15)], 1.2)
+    return scene(name, fps, seed, np.vstack(parts), cuts, suspected)
+
+
+def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=()) -> list[str]:
+    cam = CAMS[name]
     rng = np.random.default_rng(seed)
     net, classic = [], []
     for p in np.round(uv, 4):
@@ -46,22 +80,30 @@ def scene(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]:
         seen = not np.isnan(p[0])
         net.append(c + ([tuple(p)] if seen and rng.random() > 0.15 else []))
         classic.append([tuple(np.round(p + 0.3, 4))] if seen and rng.random() > 0.6 else [])
-    track = link_track(fuse_candidates(net, classic), fps, min_gravity_px=gravity_px(cam))
-    res = analyze_segments(cam, track, fps, split_segments(track, fps))
+    track = link_track(fuse_candidates(net, classic), fps, cuts=list(cuts), min_gravity_px=gravity_px(cam))
+    res = analyze_segments(cam, track, fps, split_segments(track, fps, cuts=list(cuts)), cuts=cuts, suspected=suspected)
     out = [f"szene {name} {fps:.0f}", "kamera " + " ".join(repr(float(x)) for x in [cam.focal_px, *cam.R.ravel(), *cam.t])]
+    out.append("schnitte " + ",".join(map(str, cuts)) + "|" + ",".join(map(str, suspected)))
     for a, b, t in zip(net, classic, track):
         out.append("bild " + ";".join(f"{u:.4f},{v:.4f}" for u, v in a) + "|" + ";".join(f"{u:.4f},{v:.4f}" for u, v in b) + f"|{f(t[0])},{f(t[1])}")
     for e in res.events:
         call = "-" if e.call is None else f"{e.call.distance_m:.4f}"
         mean = "-" if e.metrics is None else f"{e.metrics.mean_kmh:.3f}"
-        out.append(f"ereignis {e.kind.value} {e.t:.4f} " + " ".join(f"{x:.4f}" for x in e.pos) + f" {e.speed_kmh:.3f} {mean} {call}")
+        what = e.area.split()[-1] if e.call is not None else "serve" if e.serve else "shot"  # Feld | deuce | ad
+        out.append(f"ereignis {e.kind.value} {e.t:.4f} " + " ".join(f"{x:.4f}" for x in e.pos) + f" {e.speed_kmh:.3f} {mean} {call} {what}")
+    for a in res.serves:
+        out.append(f"aufschlag {a.t:.4f} {a.side.value} {a.half.value} " + " ".join(f"{x:.4f}" for x in [*a.pos, *a.landing, a.t_landing])
+                   + f" {a.speed_kmh:.3f} {a.cost:.4f} {a.toss} {a.incoming} {int(a.smooth)}")
     return out
 
 
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    lines = [x for s in (("hoch", 60.0, 1), ("hoch", 120.0, 2), ("tief", 30.0, 3), ("tief", 30.0, 4, 0.12)) for x in scene(*s)]
+    jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
+            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6)]
+    with ProcessPoolExecutor() as pool:
+        lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print(len(lines), "Zeilen,", sum(x.startswith("ereignis") for x in lines), "Ereignisse")

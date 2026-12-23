@@ -72,16 +72,25 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
     companion object { val NICHTS = Bewegt(emptyList(), emptyList(), emptyList()) }
 }
 
-/** Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). */
-class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
+/**
+ * Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). Was sich 3 s lang
+ * nicht ändert, wird zum Hintergrund: Sackt das Handy nur 1-2 Pixel nach, galten sonst alle harten Kanten (Fenster, Netz,
+ * Pfosten) dauerhaft als Spieler und verdeckten echte Bälle. Ausgenommen sind große Kästen, in denen sich noch etwas bewegt:
+ * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke.
+ */
+class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0) {
     private val w = hintergrund.w / 2
     private val h = hintergrund.h / 2
     private val leer = halb(hintergrund, IntArray(w * h))
-    private var bg = leer
+    private var bg = leer.copyOf()
+    private val still = ShortArray(w * h) // so viele Prüfungen lang unverändert
+    private val lerneNach = max(2, rundeGanz(STILL_S * fps / JEDES))
+    private var zuletzt: IntArray? = null // Bild bei der letzten Prüfung
     private var vor2: IntArray? = null
     private var vor1: IntArray? = null
     private var frei: IntArray? = null // Puffer zum Wiederverwenden
     private var kaesten: List<Kasten> = emptyList()
+    private var kaestenVon = 0
     private var bild = 0
     private val maske = ByteArray(w * h)
     private val stapel = IntArray(w * h)
@@ -117,6 +126,21 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
             neu[y * w + x] = if (u in 0 until w && v in 0 until h) leer[v * w + u] else UNBEKANNT
         }
         bg = neu
+        still.fill(0)
+    }
+
+    private fun lerne(m: IntArray) {
+        val z = zuletzt
+        if (z != null) {
+            for (i in m.indices) if (anders(m[i], z[i], STILL_GRENZE)) still[i] = 0 else still[i]++
+            fun zeilen(k: Kasten) = (k.y / 2).toInt() until ((k.y + k.h) / 2).toInt()
+            fun spalten(k: Kasten) = (k.x / 2).toInt() until ((k.x + k.b) / 2).toInt()
+            kaesten.filter { k -> // erst alle zählen, dann ändern: Kästen überlappen sich
+                k.h >= Kasten.NAH && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
+            }.forEach { k -> for (y in zeilen(k)) for (x in spalten(k)) still[y * w + x] = 0 }
+            for (i in m.indices) if (still[i] >= lerneNach) { bg[i] = m[i]; still[i] = lerneNach.toShort() }
+        }
+        zuletzt = m.copyInto(z ?: IntArray(m.size))
     }
 
     private fun anders(a: Int, b: Int, s: Int) = abs((a shr 16) - (b shr 16)) > s ||
@@ -140,12 +164,14 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
 
     private fun auswerten(a: IntArray, m: IntArray, c: IntArray): Bewegt {
         val t = bild - 2
-        if (t % 4 == 0 || t == 1) {
+        if (t % JEDES == 0 || t == 1) {
             maske.fill(0)
             for (i in m.indices) if (bg[i] != UNBEKANNT && anders(m[i], bg[i], 40)) maske[i] = 1
             schliesse()
             kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
                 .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
+            lerne(m)
+            kaestenVon = t
         }
         maske.fill(0)
         for (y in 0 until h) for (x in 0 until w) {
@@ -160,7 +186,10 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
             if (f.flaeche < 12 || f.b > 22 || f.h > 22 || max(f.b, f.h) > 3 * min(f.b, f.h)) continue
             val u = (f.mx + 0.5) * 2 - 0.5
             val v = (f.my + 0.5) * 2 - 0.5
-            val drin = kaesten.filter { u >= it.x - 6 && u <= it.x + it.b + 6 && v >= it.y - 6 && v <= it.y + it.h + 6 }
+            val drin = kaesten.filter {
+                val rand = if (it.h >= Kasten.NAH) 6 + SCHRITT * (t - kaestenVon) else 6
+                u >= it.x - rand && u <= it.x + it.b + rand && v >= it.y - rand && v <= it.y + it.h + rand
+            }
             if (drin.isEmpty()) aus += doubleArrayOf(u, v)
             else if (drin.all { it.h >= Kasten.NAH }) nah += doubleArrayOf(u, v)
         }
@@ -196,6 +225,11 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
 
     companion object {
         private const val UNBEKANNT = -1
+        private const val JEDES = 4 // Bilder zwischen zwei Prüfungen auf Spieler
+        private const val STILL_S = 3.0
+        private const val STILL_GRENZE = 12
+        private const val SCHRITT = 10 // px; so weit kommt ein Fuß des nahen Spielers je Bild, die Kästen sind bis zu 3 Bilder alt
+        private const val LEBT = 150 // so viele bewegte Punkte (halbe Auflösung) hat ein Spieler, der fast still steht
         private val BREITE = intArrayOf(0, 2, 3, 3, 3, 2, 0)
 
         /** Alle Flecken einer Maske; die Maske ist danach leer. */

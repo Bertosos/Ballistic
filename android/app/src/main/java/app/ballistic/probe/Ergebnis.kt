@@ -3,9 +3,11 @@ package app.ballistic.probe
 import android.content.Context
 import android.net.Uri
 import app.ballistic.kern.Auswerter
+import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
+import app.ballistic.kern.Seite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -27,6 +29,7 @@ class Ergebnis(
     val zeitenUs: LongArray, val u: DoubleArray, val v: DoubleArray,
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
     /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
+    /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
 ) {
     /** Kamera, wie sie bei diesem Bild stand. */
     fun kameraBei(bild: Int): Kamera = lagen?.let { kamera.gedreht(it[bild.coerceIn(0, it.size - 1)]) } ?: kamera
@@ -49,8 +52,11 @@ class Ergebnis(
     }
 
     companion object {
-        /** Erhöhen, wenn alte Auswertungen nicht mehr stimmen: Dann bittet die App beim Öffnen des Videos, es neu auszuwerten. */
-        private const val FORMAT = 2 // seit 0.5.1; davor war das Tempo der Schläge von vorn zu niedrig
+        /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
+        private const val FORMAT = 3 // seit 0.6.0: Aufschläge sicher erkannt und am Aufschlagfeld gemessen
+
+        /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
+        private const val AELTESTES = 2
 
         private fun ordner(ctx: Context) = File(ctx.filesDir, "auswertungen").apply { mkdirs() }
 
@@ -74,7 +80,8 @@ class Ergebnis(
 
         private fun lies(f: File): Ergebnis {
             val j = JSONObject(f.readText())
-            check(j.optInt("format") == FORMAT) { "ältere Auswertung" }
+            val format = j.optInt("format")
+            check(format in AELTESTES..FORMAT) { "ältere Auswertung" }
             val w = j.getInt("breite"); val h = j.getInt("hoehe")
             val z = j.getJSONArray("zeiten"); val m = j.getJSONArray("marken")
             return Ergebnis(
@@ -90,6 +97,7 @@ class Ergebnis(
                 },
                 j.getString("bericht"),
                 j.optJSONArray("lagen")?.zahlen()?.let { l -> List(l.size / 3) { l.copyOfRange(3 * it, 3 * it + 3) } },
+                format < FORMAT,
             )
         }
 
@@ -109,8 +117,14 @@ class Ergebnis(
                         if (m == null) art else s("Abflug %.0f km/h\n%s", m.abflugKmh, art), "", 0.0)
                 }
             }
-            val text = kopf + "\n" + e.protokoll.joinToString("\n") +
-                s("\n\nSchläge: %d, Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufsprung })
+            fun uhr(t: Double) = s("%d:%04.1f", (t / 60).toInt(), t % 60)
+            val punkte = e.punkte.withIndex().joinToString("") { (i, p) ->
+                s("\n%4d.  %s  %s, %s", i + 1, uhr(maxOf(0.0, p.t)), if (p.seite == Seite.VORN) "vorn" else "hinten", if (p.haelfte == Haelfte.EINSTAND) "Einstand" else "Vorteil") +
+                    p.aufschlaege.drop(1).joinToString("") { ", weiterer Aufschlag " + uhr(it.t) }
+            }
+            val text = kopf + (if (punkte.isEmpty()) "" else "\nPunktanfänge, am Aufschlag erkannt:$punkte\n") + "\n" + e.protokoll.joinToString("\n") +
+                s("\n\nSchläge: %d (davon Aufschläge: %d), Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufschlag },
+                    e.ereignisse.count { it.aufsprung })
             return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text, e.lagen)
         }
     }

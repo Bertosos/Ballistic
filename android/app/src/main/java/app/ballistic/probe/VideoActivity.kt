@@ -53,7 +53,10 @@ class VideoActivity : Activity() {
         volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten hier immer dem Video
         uri = intent.data ?: return finish()
         val fertig = Ergebnis.lade(this, uri)
-        if (fertig != null) return zeigePlayer(fertig)
+        if (fertig != null) {
+            if (fertig.veraltet) Toast.makeText(this, "Aufschläge werden jetzt besser erkannt. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+            return zeigePlayer(fertig)
+        }
         if (Ergebnis.gibtEs(this, uri)) Toast.makeText(this, "Die Auswertung wurde verbessert. Bitte dieses Video neu auswerten.", Toast.LENGTH_LONG).show()
         bereiteVor()
     }

@@ -35,7 +35,7 @@ Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung i
 (Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
 `arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
 aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
-`serves.py` (Aufschläge und Punktanfänge, **noch nicht in der App**).
+`serves.py` (Aufschläge und Punktanfänge, seit v0.6.0 auch in der App).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -43,16 +43,23 @@ markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; man
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
-In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+In/Out, Aufschläge (`Aufschlaege.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.5.5, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.6.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.6.0** (auf dem S23 noch nicht gelaufen): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
+  Ballspuren findet er dieselben 40 Aufschläge wie Python). Aufschläge werden am richtigen Aufschlagfeld gemessen, der Bericht listet die Punktanfänge.
+  Alte Auswertungen (`format` 2) bleiben lesbar, die App weist aber auf „Bericht → Neu auswerten“ hin.
+  - **Hintergrund lernt mit** (`Bewegung.lerne`, `MotionDetector._learn`): Sackt das Handy nur 1–2 px nach, galten sonst Netz, Fenster und Pfosten dauerhaft als
+    Spieler (im 5-min-Video 10–17 falsche Kästen je Bild) und verdeckten den Ball. Was 3 s lang gleich bleibt, wird deshalb zum Hintergrund. Ausnahme: große
+    Kästen, in denen sich noch etwas bewegt, sonst zerfiel ein wartender Spieler in Stücke. Außerdem wächst der Rand um den nahen Spieler mit dem Alter
+    des Kastens (er wird nur jedes 4. Bild neu bestimmt), sonst galt der Schuh beim Ausfallschritt als Ball und verhinderte einen Aufschlag.
 - **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
   Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
   mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
@@ -197,6 +204,9 @@ geprüft, nur die Aufschläge.
 - **Ehrliche Erstmessung** (Fassung vorher eingefroren): letzte 110 s der Halle 10 von 10, 1 Fehlalarm, 7 von 8 Punktanfängen; Sand 3 von 6.
 - **Danach nachgebessert**, also optimistisch: Halle 27 von 27 und 18 von 18 Punktanfängen, Hartplatz 9 von 9, Sand 4 von 6, kein Fehlalarm. Ein neuer
   ehrlicher Test braucht ein neues Video.
+- **App-Kern v0.6.0 am selben Video** (am PC gerechnet, mit den Netztreffern aus der Cloud statt vom KI-Chip): alle 27 Aufschläge, kein
+  Fehlalarm, 18 von 18 Punktanfängen, Zeitfehler im Mittel 0,03 s. Das Video ist Entwicklungsmaterial, die Zahl also optimistisch. Beim zu langen Aufschlag
+  bei 202,9 s fehlen Tempo und Aufsprung: Dort entscheidet ein halber Pixel, ob der Knick als Aufsprung gilt (Python zeigt OUT).
 - **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
   am Ballwurf), deshalb auch das Tempo zu niedrig.
 - **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
@@ -284,7 +294,7 @@ zu lang geschätzt; und Bälle dicht am vorderen Spieler gingen verloren. Seit v
 
 Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Treffern und leichtem Zittern: im Mittel rund 71 von 74 Schlägen, Tempo gleich genau.
 Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
-ein Video mitten im Ballwechsel, gilt der erste Schlag als Aufschlag, sein Tempo ist dann bis etwa 15 % daneben.
+ein Video mitten im Ballwechsel, galt bis v0.5.5 der erste Schlag als Aufschlag; seit v0.6.0 entscheidet die Flugbahn.
 **Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus (kleine Rutscher gleicht sie aus).
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
@@ -298,14 +308,14 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.5.5: Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.6.0: Aufschläge im 5-min-Video neu auswerten, Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
 4. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn geht in Python (`serves.py`). **Als Nächstes nach Kotlin übertragen** (`Schlaege.kt`: `SERVE_PAUSE` durch `find_serves` ersetzen,
-   `suspected_cuts` in `Auswerter.schnitte()`), dann Punktende und Gewinner: Ergebnis je Punkt im 5-min-Video markieren, Netzbälle und Volleys.
+   Der Punktbeginn steckt seit v0.6.0 in der App (`Ergebnis.punkte`). **Als Nächstes Punktende und Gewinner**, zuerst in Python: Ergebnis je Punkt im
+   5-min-Video markieren, Netzbälle und Volleys.
    Auswertung als Hintergrunddienst.
    **Wunsch des Nutzers zur Minikarte:** Sie zeigt heute die letzten 5 Aufsprünge des ganzen Videos (`Einblendung.karte`), also auch die aus dem Punkt
    oder Spiel davor. Sie soll nur die des laufenden Spiels zeigen; später Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision.

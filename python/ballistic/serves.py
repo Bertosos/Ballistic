@@ -46,6 +46,7 @@ SURE_TOSS = 8  # Bilder
 SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
 SMOOTH_COST = 4.0  # je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
 MAX_COST = 11.0
+SAME_LANDING = 0.1215  # s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
 K = K_AIR * CD
 
 
@@ -213,7 +214,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
     for f in sorted(found, key=lambda f: f.cost):
         if all(abs(f.t - o.t) > 1.0 for o in out):
             # Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur.
-            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < 0.12 and g.cost < f.cost + 5]
+            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < SAME_LANDING and g.cost < f.cost + 5]
             f = min(same, key=lambda g: g.t, default=f)
             f.toss, f.incoming = _before(cam, t, uv, f, cuts)
             f.smooth = _smooth(cam, t, uv, f.t)

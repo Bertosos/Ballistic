@@ -12,6 +12,9 @@ class KernTest {
         val bilder = ArrayList<List<Kandidat>>()
         val spur = ArrayList<DoubleArray>()
         val ereignisse = ArrayList<List<String>>()
+        val aufschlaege = ArrayList<List<String>>()
+        var schnitte = emptyList<Int>()
+        var vermutet = emptyList<Int>()
     }
 
     private fun zahl(s: String) = if (s == "-") Double.NaN else s.toDouble()
@@ -30,7 +33,11 @@ class KernTest {
                     aus.last().bilder += Verknuepfung.vereine(punkte(n), punkte(k), emptyList())
                     aus.last().spur += punkte(s)[0]
                 }
+                "schnitte" -> rest.split("|").map { q -> q.split(",").filter { it.isNotEmpty() }.map { it.toInt() } }.let { (s, v) ->
+                    aus.last().schnitte = s; aus.last().vermutet = v
+                }
                 "ereignis" -> aus.last().ereignisse += rest.split(" ")
+                "aufschlag" -> aus.last().aufschlaege += rest.split(" ")
             }
         }
         return aus
@@ -39,16 +46,27 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(4, alle.size)
+        assertEquals(6, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
-            val spur = Verknuepfung.spur(s.bilder, s.fps, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
+            val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
             for ((i, p) in s.spur.withIndex()) {
                 assertEquals("$name Bild $i", p[0], spur.u[i], 2e-4)
                 assertEquals("$name Bild $i", p[1], spur.v[i], 2e-4)
             }
             val a = Schlagauswertung(s.kamera)
-            val ereignisse = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps))
+            val ereignisse = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, s.schnitte), s.schnitte, s.vermutet)
+            assertEquals("$name: ${a.protokoll}", s.aufschlaege.size, a.aufschlaege.size)
+            for ((e, k) in s.aufschlaege.zip(a.aufschlaege)) {
+                val wo = "$name Aufschlag ${k.t}"
+                assertEquals(wo, zahl(e[0]), k.t, 1e-3)
+                assertEquals(wo, e[1] == "far", k.seite == Seite.HINTEN)
+                assertEquals(wo, e[2] == "deuce", k.haelfte == Haelfte.EINSTAND)
+                for ((q, x) in (k.ort + k.landung + k.tLandung).withIndex()) assertEquals(wo, zahl(e[3 + q]), x, 0.01)
+                assertEquals(wo, zahl(e[9]), k.kmh, 0.1)
+                assertEquals(wo, zahl(e[10]), k.kosten, 0.01)
+                assertEquals(wo, e.drop(11), listOf(k.wurf, k.anflug, if (k.glatt) 1 else 0).map { it.toString() })
+            }
             assertEquals("$name: ${a.protokoll}", s.ereignisse.size, ereignisse.size)
             for ((e, k) in s.ereignisse.zip(ereignisse)) {
                 val wo = "$name ${beschreibe(k)}"
@@ -58,8 +76,30 @@ class KernTest {
                 assertEquals(wo, zahl(e[5]), k.kmh, 0.7)
                 assertEquals(wo, zahl(e[6]), k.werte?.mittelKmh ?: Double.NaN, 0.7)
                 k.urteil?.let { assertEquals(wo, zahl(e[7]), it.abstandM, 0.03) }
+                val was = when { k.aufsprung -> k.feld; k.aufschlag -> "serve"; else -> "shot" }
+                assertEquals(wo, e[8], mapOf("Aufschlagfeld Einstand" to "deuce", "Aufschlagfeld Vorteil" to "ad")[was] ?: was)
             }
         }
+    }
+
+    @Test
+    fun `Punkte beginnen mit dem ersten Aufschlag von einer Seite`() {
+        fun a(t: Double, h: Haelfte, s: Seite = Seite.HINTEN) = Aufschlag(t, s, h, DoubleArray(3), DoubleArray(2), t + 0.6, 120.0, 0.0)
+        val e = Haelfte.EINSTAND; val v = Haelfte.VORTEIL
+        val p = Aufschlagsuche.punkte(listOf(a(1.0, e), a(7.0, e), a(17.0, v), a(30.0, e), a(40.0, e, Seite.VORN)))
+        assertEquals(listOf(2, 1, 1, 1), p.map { it.aufschlaege.size })
+        assertEquals(listOf(1.0, 17.0, 30.0, 40.0), p.map { it.t })
+    }
+
+    @Test
+    fun `Versteckter Schnitt ist ein Sprung in einem einzigen Bild`() {
+        val r = Random(0)
+        val d = DoubleArray(300) { 1 + 0.1 * r.nextDouble() }
+        val block = DoubleArray(300) { 8 + r.nextDouble() }
+        block[100] = 60.0 // nur die Spieler springen: ein Bild lang
+        for (i in 180 until 190) block[i] = 60.0 // schnelle Bewegung über mehrere Bilder ist kein Schnitt
+        d[250] = 80.0; block[250] = 80.0 // schon als sicherer Schnitt bekannt
+        assertEquals(listOf(100), Aufschlagsuche.vermuteteSchnitte(d, block, listOf(250)))
     }
 
     @Test
@@ -176,6 +216,59 @@ class KernTest {
             gefunden++
         }
         assertEquals(6, gefunden)
+    }
+
+    /** Handy um 4 Pixel nachgesackt: Die Kante eines hellen Fensters weicht dauerhaft ab und verdeckt den Ball. */
+    @Test
+    fun `Verrutschte Kante gilt nach drei Sekunden nicht mehr als Spieler`() {
+        val z = Random(4)
+        fun fenster(rand: Int) = leer(z).also { b ->
+            for (y in 200 until 500) for (x in rand until rand + 200) b.y[y * W + x] = (200 + z.nextInt(-3, 4)).toByte()
+        }
+        val fps = 30.0
+        val bew = Bewegung(fenster(400), fps = fps)
+        val treffer = HashMap<Int, Bewegt>()
+        for (i in 0 until 130) bew.bild(fenster(404).also { if (i % 20 in 5..14) Szene.ball(it, 330.0 + 12 * (i % 20 - 5), 300.0, 7.0) })
+            ?.let { treffer[i - 1] = it }
+        val vorher = treffer.getValue(29)
+        val nachher = treffer.getValue(109)
+        assertTrue("anfangs gilt die Kante als Spieler", vorher.spieler.any { it.x in 390.0..410.0 && it.h > 250 })
+        assertTrue("danach nicht mehr", nachher.spieler.none { it.h > 100 })
+        // Bild 111 (Ball bei 402) liegt genau auf der alten Kante
+        assertEquals(1, treffer.getValue(111).baelle.size)
+        assertTrue(treffer.getValue(31).baelle.isEmpty())
+    }
+
+    /** Der Spieler wartet auf den 2. Aufschlag: Oben wiegt er sich, die Füße stehen länger als 3 s still. */
+    @Test
+    fun `Wartender Spieler bleibt samt Füßen ein Spieler`() {
+        val z = Random(5)
+        val bew = Bewegung(leer(z), fps = 30.0)
+        var letztes = Bewegt.NICHTS
+        for (i in 0 until 200) {
+            val b = leer(z)
+            val x0 = 600 + (i / 4 % 2) * 8
+            for (y in 200 until 350) for (x in x0 until x0 + 100) b.y[y * W + x] = 30
+            for (y in 350 until 500) for (x in 610 until 690) b.y[y * W + x] = 30
+            bew.bild(b)?.let { letztes = it }
+        }
+        assertTrue(letztes.spieler.any { it.h > 280 && it.y + it.h > 490 })
+    }
+
+    /** Die Spielerkästen gelten vier Bilder lang; ein Fuß kommt in der Zeit seitlich heraus. */
+    @Test
+    fun `Ausfallschritt des nahen Spielers ist kein Ball`() {
+        val z = Random(6)
+        val bew = Bewegung(leer(z), fps = 30.0)
+        val schuhe = ArrayList<Bewegt>()
+        for (i in 0 until 40) {
+            val b = leer(z)
+            for (y in 200 until 500) for (x in 600 until 700) b.y[y * W + x] = 30
+            if (i >= 21) Szene.ball(b, 690.0 + 10 * (i - 21), 480.0, 5.0) // Kasten zuletzt bei Bild 20
+            bew.bild(b)?.let { if (i - 1 in 21..23) schuhe += it }
+        }
+        assertTrue(schuhe.all { it.baelle.isEmpty() })
+        assertTrue(schuhe.last().amSpieler.isNotEmpty())
     }
 
     @Test

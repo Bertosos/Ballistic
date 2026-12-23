@@ -34,6 +34,7 @@ class Auswerter(
         val spur: Spur, val ereignisse: List<Ereignis>, val protokoll: List<String>, val schnitte: List<Int>,
         /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
         val lagen: List<DoubleArray>? = null,
+        val punkte: List<Punktbeginn> = emptyList(),
     )
 
     private val w = hintergrund.w
@@ -75,15 +76,17 @@ class Auswerter(
     @Volatile var bewegungNs = 0L; private set
 
     // nur im Bewegungs-Thread
-    private val bewegung = Bewegung(hintergrund, ausblenden)
+    private val bewegung = Bewegung(hintergrund, ausblenden, fps)
     private val bewegt = ArrayList<Bewegt>()
     private val unterschied = ArrayList<Double>()
     private val stark = ArrayList<Double>()
+    private val block = ArrayList<Double>()
     private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
     private val linien = Linienkontrolle(fps)
     private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
     private var klein: IntArray? = null
     private var klein2: IntArray? = null
+    private val bloecke = DoubleArray((BLOCK_X + 1) * (BLOCK_Y + 1)) // je ein Rand für die Rundung
 
     /** Leeres Bild zum Befüllen holen (Speicher wird wiederverwendet); wartet, wenn die Auswertung nicht nachkommt. */
     fun leeresBild(): YuvBild {
@@ -175,11 +178,12 @@ class Auswerter(
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kal.kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
-        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte)
+        val vermutet = Aufschlagsuche.vermuteteSchnitte(unterschied.toDoubleArray(), block.toDoubleArray(), schnitte)
+        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet)
         fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
         val hinweise = lagen?.let { l -> verfolger.rucke(l).map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } }.orEmpty() +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
-        return Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen)
+        return Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, Aufschlagsuche.punkte(a.aufschlaege))
     }
 
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
@@ -280,7 +284,7 @@ class Auswerter(
         }
     }
 
-    /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel und Anteil stark geänderter Felder. */
+    /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel, Anteil stark geänderter Felder und am stärksten geänderter Block. */
     private fun miss(b: YuvBild) {
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
@@ -293,9 +297,26 @@ class Auswerter(
         val f = 255.0 / 219 / (((s + 1) / 2) * ((s + 1) / 2)) // Helligkeit auf 0..255 gestreckt
         var summe = 0L
         var viele = 0
-        klein?.let { k -> for (i in z.indices) { val d = Math.abs(z[i] - k[i]); summe += d; if (d * f > 25) viele++ } }
+        bloecke.fill(0.0)
+        klein?.let { k ->
+            for (r in 0 until hz) {
+                val y = r * BLOCK_Y / hz.toDouble()
+                val oben = y.toInt(); val gy = min(1.0, (oben + 1 - y) * hz / BLOCK_Y) // so viel der Zeile liegt noch im oberen Block
+                for (c in 0 until bz) {
+                    val d = Math.abs(z[r * bz + c] - k[r * bz + c])
+                    summe += d
+                    if (d * f > 25) viele++
+                    val x = c * BLOCK_X / bz.toDouble()
+                    val links = x.toInt(); val gx = min(1.0, (links + 1 - x) * bz / BLOCK_X)
+                    val i = oben * (BLOCK_X + 1) + links
+                    bloecke[i] += gy * gx * d; bloecke[i + 1] += gy * (1 - gx) * d
+                    bloecke[i + BLOCK_X + 1] += (1 - gy) * gx * d; bloecke[i + BLOCK_X + 2] += (1 - gy) * (1 - gx) * d
+                }
+            }
+        }
         unterschied += summe * f / z.size
         stark += viele.toDouble() / z.size
+        block += bloecke.max() * f * BLOCK_X * BLOCK_Y / z.size
         klein2 = klein
         klein = z
     }
@@ -325,5 +346,7 @@ class Auswerter(
     companion object {
         const val B = 512
         const val H = 288
+        private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
+        private const val BLOCK_Y = 26
     }
 }

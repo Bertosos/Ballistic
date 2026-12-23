@@ -113,7 +113,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 
 ### Phase 3 – Automatischer Schnitt
 - Grobsuche über das ganze Video mit wenigen Bildern pro Sekunde: Ballbewegung, Spielerpositionen, Schlaggeräusche.
-- Aufschlag erkennen (in Python fertig, `serves.py`; fehlt in der App), Schnitt kurz davor, Ende nach dem letzten Ball.
+- Aufschlag erkennen (fertig, in der App seit v0.6.0), Schnitt kurz davor, Ende nach dem letzten Ball.
 - Im Zweifel länger lassen: Ein verlorener Punkt ist schlimmer als ein paar Sekunden zu viel.
 
 *Fertig, wenn* in einem ganzen Match mindestens 95 % der Punkte vollständig im Schnitt sind.

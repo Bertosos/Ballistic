@@ -30,6 +30,7 @@ import app.ballistic.kern.Platz
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.hypot2
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -184,7 +185,14 @@ class Geraetetest : Instrumentation() {
         szene.pruefeAufsprung(b.t, b.x, b.y)?.let { error(it) }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
-        check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs)) { "Gespeichertes weicht ab" }
+        check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs) && !g.veraltet) { "Gespeichertes weicht ab" }
+        // Ergebnisse der vorigen Fassung bleiben ansehbar
+        val datei = File(ctx.filesDir, "auswertungen").listFiles()!!.maxBy { it.lastModified() }
+        val neu = datei.readText()
+        datei.writeText(neu.replace("\"format\":3", "\"format\":2"))
+        val alt = Ergebnis.lade(ctx, video)
+        datei.writeText(neu)
+        check(alt != null && alt.veraltet && alt.marken.size == e.marken.size) { "Ältere Auswertung nicht lesbar" }
         ergebnis = g
     }
 
