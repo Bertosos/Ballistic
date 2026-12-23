@@ -1,0 +1,41 @@
+{
+ "video": "Ungeschnittener Abschnitt desselben Matches (9:33, 1080p30, Kamera 1,30 m)",
+ "hinweis": "Gewinner je Punkt nach den Angaben eines Spielers in der Punkteliste der App (v0.7.0), der die Vorschläge dabei sehen konnte. punkt = Nummer in diesem Video, nr = fortlaufend wie in halle_9min_aufschlaege.json. gewinner = Spieler, seite = wo er bei diesem Punkt stand. Punkt 1 und 2 stehen auch in halle_5min_punkte.json (Entwicklungsdaten); ehrlicher Test ab Punkt 3. Spiel 3 = Punkt 1-6 (A schlägt vorn auf, B gewinnt 4:2), Seitenwechsel, Spiel 4 = Punkt 7-12 (B schlägt vorn auf und gewinnt 4:2), Spiel 5 = Punkt 13-17 (A schlägt hinten auf und gewinnt 4:1).",
+ "test": [
+  3,
+  17
+ ],
+ "spiele": [
+  [
+   1,
+   6
+  ],
+  [
+   7,
+   12
+  ],
+  [
+   13,
+   17
+  ]
+ ],
+ "punkte": [
+  {"punkt": 1, "nr": 16, "gewinner": "B", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 2, "nr": 17, "gewinner": "B", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 3, "nr": 18, "gewinner": "A", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 4, "nr": 19, "gewinner": "B", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 5, "nr": 20, "gewinner": "A", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 6, "nr": 21, "gewinner": "B", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 7, "nr": 22, "gewinner": "B", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 8, "nr": 23, "gewinner": "A", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 9, "nr": 24, "gewinner": "B", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 10, "nr": 25, "gewinner": "B", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 11, "nr": 26, "gewinner": "A", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 12, "nr": 27, "gewinner": "B", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 13, "nr": 28, "gewinner": "A", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 14, "nr": 29, "gewinner": "A", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 15, "nr": 30, "gewinner": "B", "seite": "near", "ende": "", "wie": ""},
+  {"punkt": 16, "nr": 31, "gewinner": "A", "seite": "far", "ende": "", "wie": ""},
+  {"punkt": 17, "nr": 32, "gewinner": "A", "seite": "far", "ende": "", "wie": ""}
+ ]
+}

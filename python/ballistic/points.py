@@ -97,11 +97,13 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
     """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts."""
     real = [s for i, s in enumerate(shots) if s.real or i == 0]
     chain: list[ShotEvidence] = []
-    for s in real:  # zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
-        if chain and chain[-1].side is s.side and len(chain) > 1:
-            chain[-1] = s
-        elif not chain or chain[-1].side is not s.side:
+    for s in real:
+        if not chain or chain[-1].side is not s.side:
             chain.append(s)
+        elif len(chain) > 1:  # zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
+            chain[-1] = s
+        elif s.t - chain[-1].t > BOTH_WAYS:  # Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
+            chain += [ShotEvidence((chain[-1].t + s.t) / 2, s.side.other), s]
 
     def later(m: int, some: float) -> float:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
@@ -222,6 +224,8 @@ AWAY = 1.5  # so weit weg kann er ihn nicht getroffen haben
 MIN_FLIGHT = 0.25  # s; kürzer gesehene Bahnen beweisen keinen Schlag
 OWN_SIDE = 0.25  # m; so weit vor dem Netz liegt ein Aufsprung sicher auf der eigenen Seite
 CLEAR = 0.7  # m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
+BOTH_WAYS = 1.5  # s; so lange braucht der Ball mindestens hin und zurück
+MAX_GAP = 5.0  # s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
 STOP_PX = 200.0  # px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
 
@@ -359,6 +363,11 @@ class PointResult:
         return self.end.winner is self.winner and abs(self.end.near - 0.5) >= 0.35
 
 
+def until_pause(times: Sequence[float]) -> int:
+    """So viele Schläge gehören zum Ballwechsel. Danach wird der Ball oft noch zurückgespielt oder eingesammelt."""
+    return next((i for i in range(1, len(times)) if times[i] - times[i - 1] > MAX_GAP), len(times))
+
+
 def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
                  start: Optional[tuple[int, int]] = (0, 0)) -> list[PointResult]:
     """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
@@ -366,6 +375,8 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
     for n, p in enumerate(points):
         a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
         own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
+        own = own[: until_pause([h.t for h, _ in own])]
+        b = min(b, own[-1][0].t + MAX_GAP) if own else b
         out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
                     for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
     ends = [judge_rally(e) for e in out]

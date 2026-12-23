@@ -124,6 +124,16 @@ class KernTest {
     }
 
     @Test
+    fun `Nachspiel nach dem Punkt wie in Python`() {
+        val alle = vorlage("pause")
+        assertEquals(50, alle.size)
+        for (z in alle) {
+            val (t, n) = z.split(" ")
+            assertEquals(z, n.toInt(), Gewinnersuche.bisPause(t.split(";").filter { it.isNotEmpty() }.map { it.toDouble() }))
+        }
+    }
+
+    @Test
     fun `Spielstand wie in Python`() {
         val alle = vorlage("stand")
         assertEquals(400, alle.size)

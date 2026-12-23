@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 106 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 108 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -46,14 +46,16 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Punkteliste mit Angaben des Nutzers (`Punktetafel.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.7.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.7.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.7.0** (noch nicht auf dem S23 gelaufen): **Punkteliste mit Gewinner-Vorschlag** neben dem Video (Knopf „Punkte“).
+- **v0.7.1** (noch nicht auf dem S23 gelaufen): Gewinner-Vorschlag auch für **ungeschnittene** Videos brauchbar (`Gewinner.kt`: `MAX_PAUSE`, `HIN_UND_ZURUECK`; Messung unten bei „Punktende und
+  Gewinner“). Auswertungen ab v0.6.1 frischt die App beim Öffnen selbst auf, die Angaben des Nutzers bleiben.
+- **v0.7.0** (auf dem S23 gelaufen, Messdaten mit Angaben zu allen 17 Punkten geteilt): **Punkteliste mit Gewinner-Vorschlag** neben dem Video (Knopf „Punkte“).
   - Antippen spielt das Ende des Ballwechsels ab und klappt „Punkt hinten“, „Punkt vorn“, „▶ ganz“, „▶ Ende“, „zählt nicht“ auf. „Prüfen“ springt zum nächsten unsicheren Punkt. Unter „⋮“: Punkt
     hinzufügen, Spielstand am Anfang des Videos, eigene Angaben verwerfen. Spieler heißen nur „vorn“ und „hinten“; nach einem Seitenwechsel ist „vorn“ also der andere.
   - **Angaben des Nutzers** (`Wertung.kt`, je Video in `filesDir/wertungen`) überstimmt der Spielstand-Abgleich nie; er rechnet die übrigen Punkte darum herum neu. Sie hängen an der Zeit des
@@ -237,6 +239,20 @@ geprüft, nur die Aufschläge.
   (Ball springt vor dem Netz auf) ist behoben. Alle Konstanten zufällig um rund 35 % verstellt: im Mittel 16,8 von 17. Ein ehrlicher Wert braucht ein neues Video mit Punktliste.
 - **Mit den Messdaten vom S23** (v0.6.1 und v0.6.2, Regeln unverändert): je **17 von 17**, nur aus dem Ball 16 von 17 (Punkt 8), 10 als sicher gemeldet, alle richtig. Gleiches Video, also weiter
   optimistisch, aber die Ballspur vom Handy genügt. Kotlin und Python stimmen bei allen 36 Punkten überein.
+- **Ehrliche Erstmessung am ungeschnittenen 9-min-Video** (v0.7.0 am S23, Regeln vorher unverändert; Wahrheit: Angaben des Nutzers in der Punkteliste, `pruefdaten/halle_9min_punkte.json`; er sah die
+  Vorschläge dabei). Punkt 1 und 2 stehen auch im alten Video und zählen nicht mit:
+
+  | Fassung | Gewinner | nur aus dem Ball | als sicher gemeldet |
+  |---|---|---|---|
+  | v0.7.0, ehrlich | **10 von 15** | 11 von 15 | 7 von 9 richtig |
+  | v0.7.1, danach nachgebessert, optimistisch | 14 von 15 | 14 von 15 | 7 von 8 richtig |
+
+  - **Ursache:** Das alte Video war von SwingVision geschnitten. Ungeschnitten wird der Ball nach dem Punkt noch zurückgespielt oder eingesammelt; bei Punkt 6 zählte ein Schlag 110 s später, nach dem
+    Seitenwechsel. Jetzt endet der Ballwechsel, wenn 5 s lang kein Schlag kommt (`MAX_GAP`; im Spiel höchstens 3,7 s, danach meist über 5 s; 4 bis 8 s ergeben dasselbe).
+  - **Übersehener Return:** Schlägt der Aufschläger noch einmal, wird ein Return dazwischen angenommen (`BOTH_WAYS`). Vorher fiel sein zweiter Schlag einfach weg.
+  - **Offen:** Punkt 15 (letzter Ball nur vorhergesagt, „aus“ stimmt nicht, trotzdem als sicher gemeldet). „Sicher“ heißt also nicht fehlerfrei.
+  - **Verworfen:** einen letzten, nicht gesehenen Schlag des Gegners einrechnen (kein Punkt mehr richtig, weniger als sicher gemeldet).
+  - Mit den Handy-Messdaten des 5-min-Videos bleibt es bei 17 von 17. Der nächste ehrliche Wert braucht wieder ein neues Video.
 - **Landevorhersage** gegen gesehene Aufsprünge: quer im Mittel etwa 0,2 m daneben, längs 1,5 m (Schläge von hinten) bis 3 m (von vorn). Knapp zu lange Bälle hinten sind
   bei 1,30 m Kamerahöhe so nicht zu erkennen (Punkt 4).
 - **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein Tiebreak, kein No-Ad. Winner oder erzwungener Fehler wird nicht unterschieden.
@@ -287,6 +303,7 @@ geprüft, nur die Aufschläge.
   - **Offen:** 507,4 s (Ball wird zwischen den Punkten übers Netz gespielt); er verschiebt auch den Anfang von Punkt 31 (523,3 s).
     **Verworfen:** Bahnen ohne Knick 1,5-fach zu bewerten. Am PC-Video verschwindet damit auch dieser Fehlalarm, mit den Messdaten vom S23 gehen aber zwei echte Aufschläge verloren
     (40,1 und 202,8 s; Kosten am Handy 7,8 und 7,7, am PC 1,4 und 5,3). **Änderungen also immer auch an den Handy-Messdaten prüfen.**
+  - **Mit v0.7.0 am S23** (Messdaten vom Handy, neuer Teil): 16 von 17 Aufschlägen (470,8 s fehlt), 1 Fehlalarm (507,1 s), 13 von 15 Punktanfängen. Auswertung 395,7 s für 573 s Video.
 - **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
   am Ballwurf), deshalb auch das Tempo zu niedrig.
 - **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
@@ -295,7 +312,10 @@ geprüft, nur die Aufschläge.
   hinter der Linie, es wurde aber weitergespielt.
 - Grenzen: 3 von 72 simulierten einzelnen Grundschlägen gelten als Aufschlag. Auf Sand fehlen Aufschläge, wenn die Ballspur um den Treffpunkt Lücken hat.
 - **Spielende ist aus der Aufschlagseite allein nur jedes zweite Mal zu sehen:** Nach ungeraden Spielen wechseln Seite *und* Aufschläger, der nächste
-  Aufschlag kommt also wieder vom selben Ende. Dafür braucht es den Punktgewinner oder die lange Pause.
+  Aufschlag kommt also wieder vom selben Ende. Dafür braucht es den Punktgewinner, die lange Pause oder **wer** aufschlägt.
+  - **Idee des Nutzers, am 9-min-Video geprüft:** Wer hinten steht, ist an der Kleidung zu erkennen. Helligkeit des Oberteils (Median der Kastenmitte um den Aufschlag, LAB-L von 0 bis 255):
+    Spiel 3 117–140, Spiel 4 und 5 6–34, also an allen 16 messbaren Punkten eindeutig. Vorn war die einfache Messung unbrauchbar (Kasten zu ungenau, Drehung beim Aufschlag). Nur ein Video und
+    zwei sehr verschieden gekleidete Spieler. Noch nicht eingebaut; die Messdaten enthalten keine Farben, dafür müsste die App sie beim Auswerten mitschreiben.
 
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
 
@@ -388,15 +408,15 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (ungeschnittenes 9-min-Video auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (neue Videos auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
 4. **Tempo der Auswertung bei 120 fps**: Lesen beschleunigen (Bewegungserkennung seit v0.6.1 schneller), Pausen zwischen den Punkten überspringen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
    Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App.
-   **Als Nächstes:** Der Nutzer wertet das ungeschnittene 9-min-Video am S23 aus, berichtigt die Punkteliste und teilt die Messdaten; `messdaten.py` misst daran die Gewinner zum ersten Mal ehrlich
-   (bis dahin die Regeln in `points.py` nicht ändern). Danach Spieler mit Namen, Spiele und Sätze, Auswertung als Hintergrunddienst.
+   **Als Nächstes:** Spieler an der Kleidung unterscheiden (Spielende sicher, Namen statt „vorn/hinten“, Spiele und Sätze). Dazu ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test
+   (Messdaten teilen, `messdaten.py`). Danach Auswertung als Hintergrunddienst.
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0); später Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision.
 8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.

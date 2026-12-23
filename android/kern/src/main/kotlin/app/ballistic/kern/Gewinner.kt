@@ -161,8 +161,10 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         return punkte.mapIndexed { n, p ->
             val von = p.aufschlaege.last().t
             val bis = punkte.getOrNull(n + 1)?.t ?: ((spur.u.size - 1) / fps)
-            val eigene = schlaege.filter { (h, _) -> h.t >= von - 0.05 && h.t < bis - 0.05 }
-            val bilder = eigene.mapIndexed { i, (h, q) -> schlagbild(b, h, q, eigene.getOrNull(i + 1)?.first, bis) }
+            val alle = schlaege.filter { (h, _) -> h.t >= von - 0.05 && h.t < bis - 0.05 }
+            val eigene = alle.take(bisPause(alle.map { it.first.t }))
+            val ende = if (eigene.isEmpty()) bis else min(bis, eigene.last().first.t + MAX_PAUSE)
+            val bilder = eigene.mapIndexed { i, (h, q) -> schlagbild(b, h, q, eigene.getOrNull(i + 1)?.first, ende) }
             Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, beurteile(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }))
         }
     }
@@ -187,6 +189,12 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         private const val EIGENE_SEITE = 0.25 // m; so weit vor dem Netz liegt ein Aufsprung sicher auf der eigenen Seite
         private const val DRUEBER = 0.7 // m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
         private const val STOPP_PX = 200.0 // px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
+
+        private const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
+        private const val MAX_PAUSE = 5.0 // s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
+
+        /** So viele Schläge gehören zum Ballwechsel. Danach wird der Ball oft noch zurückgespielt oder eingesammelt. */
+        internal fun bisPause(zeiten: List<Double>) = (1 until zeiten.size).firstOrNull { zeiten[it] - zeiten[it - 1] > MAX_PAUSE } ?: zeiten.size
 
         /** Verteilungsfunktion der Normalverteilung. */
         internal fun phi(x: Double): Double {
@@ -226,9 +234,11 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
             val kette = ArrayList<Schlagbild>()
             for ((i, s) in schlaege.withIndex()) {
                 if (!s.echt && i > 0) continue
-                // zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
                 if (kette.isEmpty() || kette.last().seite != s.seite) kette += s
+                // zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
                 else if (kette.size > 1) kette[kette.size - 1] = s
+                // Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
+                else if (s.t - kette[0].t > HIN_UND_ZURUECK) { kette += Schlagbild((kette[0].t + s.t) / 2, s.seite.andere); kette += s }
             }
             /** Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen. */
             fun danach(m: Int, etwas: Double): Double {

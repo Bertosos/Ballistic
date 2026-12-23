@@ -83,7 +83,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 4 // seit 0.7.0: Punkte mit Vorschlag für den Gewinner
+        private const val FORMAT = 5 // seit 0.7.1: Gewinner auch in ungeschnittenen Videos
 
         /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
         private const val AELTESTES = 2

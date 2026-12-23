@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(_h, ".."))
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
-from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally  # noqa: E402
+from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.synthetic import make_rally, observe  # noqa: E402
@@ -151,7 +151,10 @@ def scores(seed: int) -> list[str]:
         e = judge_rally(shots)
         g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
         out.append("kette " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
-                   + f" {e.near:.6f} {e.t:.2f} {e.reason.replace(' ', '_')}")
+                   + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')}")
+    for _ in range(50):
+        t = np.round(np.cumsum(rng.uniform(0.5, 3.5, rng.integers(0, 9)) * rng.choice([1, 1, 1, 2], 1)), 2)
+        out.append(f"pause {';'.join(map(str, t.tolist()))} {until_pause(t.tolist())}")
     for _ in range(400):
         side, a, b, games, serving, near = pick(Side), 0, 0, int(rng.integers(0, 2)), [], []
         strong = rng.uniform(0.3, 0.7)

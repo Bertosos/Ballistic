@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, _Net
+from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, _Net
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 N, F = Side.NEAR, Side.FAR
@@ -39,6 +39,23 @@ def test_long_rally_outweighs_an_early_suspicion():
     rally += [shot(2 + k, N if k % 2 else F, line=GOOD) for k in range(7)] + [shot(9, N, net=True)]
     e = judge_rally(rally)
     assert e.t == 9 and e.near < 0.1
+
+
+def test_server_hitting_again_proves_a_missed_return():
+    """Wo der Aufschlag landete, war nicht zu sehen. Schlägt der Aufschläger noch einmal, kam er zurück, war also eher gut."""
+    serve = shot(0, N)
+    assert judge_rally([serve]).winner is F
+    e = judge_rally([serve, shot(1.2, F, real=False), shot(3.5, N, line=GOOD)])
+    assert e.winner is N
+    assert judge_rally([serve, shot(0.4, N, line=GOOD)]).near == judge_rally([serve]).near  # zu schnell: derselbe Schlag doppelt erkannt
+
+
+def test_rally_ends_with_a_long_pause():
+    """In ungeschnittenen Videos wird der Ball nach dem Punkt noch zurückgespielt."""
+    assert until_pause([10.0, 11.2, 14.9, 28.0, 29.1]) == 3  # hoher Lob, dann Pause
+    assert until_pause([10.0, 11.2]) == 2
+    assert until_pause([10.0, 120.0]) == 1
+    assert until_pause([]) == 0
 
 
 def test_ball_landed_in_front_of_the_player_who_returned_it():
