@@ -62,6 +62,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     **Datei nicht ins Repo legen**, sie stammt aus einem echten Video.
   - **Schneller:** Verkleinern, Netz, Bewegung und Schnittsuche laufen nebeneinander, die Bewegungserkennung zusätzlich zeilenweise auf 3 Helfern (`Zeilenhelfer`);
     Ergebnis unverändert. Am PC im Wechsel gemessen 8,0 statt 12,3 ms je Bild (Median aus 3 Läufen, Netz mit 3 ms nachgeahmt). Wirkung am S23 offen.
+    Der Ton-Test im Gerätetest misst nur noch, solange das 1,2-s-Testvideo sicher läuft, und beginnt sonst neu; vorher fragte er manchmal zu spät („Ton setzt aus“).
     „Lesen“ im Bericht enthält die Wartezeit auf freie Bilder nicht mehr, ist also nicht mit älteren Berichten vergleichbar.
 - **v0.6.0** (auf dem S23 gelaufen, Bericht unten): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
   Ballspuren findet er dieselben 40 Aufschläge wie Python). Aufschläge werden am richtigen Aufschlagfeld gemessen, der Bericht listet die Punktanfänge.

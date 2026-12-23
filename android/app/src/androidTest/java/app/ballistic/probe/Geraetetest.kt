@@ -402,22 +402,39 @@ class Geraetetest : Instrumentation() {
             }
             val soll = (e.zeitenUs.size - j) / e.fps
             melde("  Rest abgespielt in %.2f s (richtig: %.2f s)".format((System.nanoTime() - t) / 1e9, soll))
-            ton(a)
+            ton(a, e.zeitenUs.size)
         } finally {
             runOnMainSync { a.finish() }
         }
     }
 
     /** Bei 1× läuft der Ton mit und passt zum Bild; bei Pause und in Zeitlupe ist er still. */
-    private fun ton(a: VideoActivity) {
+    private fun ton(a: VideoActivity, bilder: Int) {
         val s = warte("Abspieler") { a.spieler }
-        warte("Stille nach dem Ende") { if (!s.tonLaeuft) true else null }
-        tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
-        warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt > 5) true else null }
-        val versatz = List(12) { Thread.sleep(50); s.tonVoraus }.sorted()
-        melde("  Ton dem Bild voraus: Mitte %.0f ms, zwischen %.0f und %.0f ms".format(versatz[6], versatz.first(), versatz.last()))
-        check(s.tonLaeuft) { "Ton setzt aus" }
-        check(kotlin.math.abs(versatz[6]) < 80) { "Ton passt nicht zum Bild: $versatz ms" }
+        // Das Video ist kurz: Ist es auf einem trägen Gerät mitten in der Messung zu Ende, gilt sie nicht und beginnt von vorn
+        var versatz = emptyList<Double>()
+        for (versuch in 1..5) {
+            warte("Stille nach dem Ende") { if (!s.tonLaeuft && !s.spielt) true else null }
+            tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
+            val los = warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt in 6..bilder - 20) true else if (!s.spielt) false else null }
+            val werte = ArrayList<Double>(); val verlauf = StringBuilder(); var an = true
+            while (los && werte.size < 12) {
+                Thread.sleep(50)
+                val laeuft = s.tonLaeuft; val voraus = s.tonVoraus; val bild = s.gezeigt
+                if (!s.spielt || bild >= bilder - 8) break
+                an = laeuft; werte += voraus
+                verlauf.append(" %d%s".format(bild, if (laeuft) "♪%+.0f".format(voraus) else ""))
+            }
+            melde("  Ton, Versuch $versuch (Bild, ♪ = Ton voraus in ms):$verlauf")
+            check(an) { "Ton setzt aus:$verlauf" }
+            if (werte.size >= 6) { versatz = werte.sorted(); break }
+        }
+        check(versatz.isNotEmpty()) { "Video war jedes Mal zu Ende, bevor der Ton gemessen war" }
+        val mitte = versatz[versatz.size / 2]
+        melde("  Ton dem Bild voraus: Mitte %.0f ms, zwischen %.0f und %.0f ms".format(mitte, versatz.first(), versatz.last()))
+        check(kotlin.math.abs(mitte) < 80) { "Ton passt nicht zum Bild: $versatz ms" }
+        s.springe(0); s.spiele(true) // genug Video für den Rest
+        warte("Weiter ab dem Anfang") { if (s.gezeigt < bilder / 2) true else null }
         runOnMainSync { s.tempo = 0.25 }
         warte("Stille in Zeitlupe") { if (!s.tonLaeuft && s.spielt) true else null }
         runOnMainSync { s.tempo = 1.0 }
