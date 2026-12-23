@@ -77,6 +77,7 @@ class Geraetetest : Instrumentation() {
         szene.leer // vorher rechnen: Danach muss es ungefähr in Echtzeit gehen, sonst läuft der Ton davon
         val aus = Teilschreiber(ctx, name, mitTon, 60_000_000L, ::melde)
         val ton = if (mitTon) Tonaufnahme(ctx, aus) else null
+        warte("Ton bereit") { if (aus.tonBereit) true else null } // sonst fehlt die erste Sekunde
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -86,7 +87,7 @@ class Geraetetest : Instrumentation() {
         }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         val info = MediaCodec.BufferInfo()
-        val basis = System.nanoTime() / 1000 + 300_000 // der Ton läuft dann sicher schon
+        val basis = System.nanoTime() / 1000
         val bild = YuvBild(W, H)
         val n = szene.bilder(FPS.toDouble())
         var i = 0
@@ -124,18 +125,15 @@ class Geraetetest : Instrumentation() {
                 val o = codec.dequeueOutputBuffer(info, 0)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { aus.bildFormat(codec.outputFormat); continue }
                 if (o < 0) break
-                // Auf den Ton warten, sonst fehlen am Anfang Bilder (bei der echten Aufnahme egal)
-                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                    if (mitTon && i < 5) Thread.sleep(500)
-                    aus.bild(codec.getOutputBuffer(o)!!, info)
-                }
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) aus.bild(codec.getOutputBuffer(o)!!, info)
                 ende = ende || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                 codec.releaseOutputBuffer(o, false)
             }
         }
         codec.stop()
         codec.release()
-        if (ton != null) { Thread.sleep(500); melde("  " + ton.stopp()) }
+        // Der Ton läuft in Echtzeit: warten, bis er so lang ist wie das Bild
+        if (ton != null) { Thread.sleep(500 + maxOf(0L, zeit(basis, n) / 1000 - System.nanoTime() / 1_000_000)); melde("  " + ton.stopp()) }
         aus.ende()
         return aus.fertigeTeile.sortedBy { it.toString() }
     }

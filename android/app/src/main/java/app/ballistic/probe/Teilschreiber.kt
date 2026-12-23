@@ -49,6 +49,9 @@ class Teilschreiber(
     @Synchronized fun bildFormat(f: MediaFormat) { bildFormat = f }
     @Synchronized fun tonFormat(f: MediaFormat) { tonFormat = f }
 
+    /** Ab jetzt geht kein Bild mehr verloren; vorher beginnt die Datei erst beim nächsten Schlüsselbild. */
+    val tonBereit @Synchronized get() = !mitTon || tonFormat != null
+
     @Synchronized
     fun bild(b: ByteBuffer, info: MediaCodec.BufferInfo) {
         if (zu) return
