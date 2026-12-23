@@ -33,6 +33,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Rechenkern in Kotlin (gleiche Ergebnisse wie Python) | `android/kern/` | ✅ getestet |
 | Videos am Handy auswerten und in Zeitlupe ansehen | `android/app/` (`VideoActivity`) | ✅ läuft auf dem S23 |
 | Kalibrierung aus Platzlinien inkl. Objektiv, Ballspur, geprüfte Schläge | `autocalib.py`, `lens.py`, `linking.py`, `shots.py` | ✅ getestet, an 3 echten Videos geprüft |
+| Verrutschtes Handy ausgleichen, versetzte Kamera melden | `camera_motion.py`, `Kamerabewegung.kt` | 🔧 an einem echten Video geprüft, am S23 noch nicht |
 | Video → Schlagliste (WASB als ONNX + klassische Erkennung) | `python/tools/prototyp/` | 🔧 Prototyp |
 | Zweite Ereigniserkennung (globale Suche) mit bildgenauem Prüfdatensatz | `python/tools/prototyp/rally_search.py` | 🔧 Prototyp, noch nicht in der App |
 
@@ -44,7 +45,7 @@ wird gegen Vergleichswerte daraus getestet (`python/tools/kern_referenz.py`, `./
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 69 Tests
+python -m pytest -q                       # 75 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png

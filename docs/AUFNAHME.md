@@ -12,8 +12,10 @@ werden. Die Zahlen hinter den Empfehlungen stehen in [MACHBARKEIT.md](MACHBARKEI
   aber dann ist der Ball hinten nur ~2 px groß.
 - **Querformat**, Handy gerade ausrichten, alle Linien inkl. ferner Grundlinie
   im Bild, oben etwas Luft für hohe Bälle.
-- Handy **fixieren** – keine Bewegung während der Aufnahme (Kalibrierung gilt
-  für das ganze Video).
+- Handy **fixieren**. Rutscht oder kippt es ein wenig in der Halterung, gleicht
+  die App das aus (ab v0.5.4). Das **Stativ nicht versetzen**: Solche Abschnitte
+  werden nicht ausgewertet. Wenn es sein muss, danach die **Lauter-Taste** drücken;
+  dann beginnt eine neue Datei, die du einzeln einpasst.
 
 Prüfen: `python tools/setup_check.py --height <m> --behind <m>` zeigt, ob alle
 Linien sichtbar sind und wie genau welche Stelle wird.
