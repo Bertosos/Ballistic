@@ -1,6 +1,7 @@
 package app.ballistic.kern
 
 import java.io.Closeable
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -29,7 +30,11 @@ class Auswerter(
     private val jedesBildDreimal: Boolean = false,
     private val doppel: Boolean = false,
 ) : Closeable {
-    class Ergebnis(val spur: Spur, val ereignisse: List<Ereignis>, val protokoll: List<String>, val schnitte: List<Int>)
+    class Ergebnis(
+        val spur: Spur, val ereignisse: List<Ereignis>, val protokoll: List<String>, val schnitte: List<Int>,
+        /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
+        val lagen: List<DoubleArray>? = null,
+    )
 
     private val w = hintergrund.w
     private val h = hintergrund.h
@@ -74,6 +79,9 @@ class Auswerter(
     private val bewegt = ArrayList<Bewegt>()
     private val unterschied = ArrayList<Double>()
     private val stark = ArrayList<Double>()
+    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
+    private val linien = Linienkontrolle(fps)
+    private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
     private var klein: IntArray? = null
     private var klein2: IntArray? = null
 
@@ -98,12 +106,25 @@ class Auswerter(
         auf(netzfaden) { netzschritt(i, u) }
         auf(bewegungsfaden) {
             val t = System.nanoTime()
+            folge(i, b)
             val r = bewegung.bild(b)
             if (r != null) bewegt += r else if (i == 0) bewegt += Bewegt.NICHTS
             miss(b)
             bewegungNs += System.nanoTime() - t
             u.fertig()
         }
+    }
+
+    /** Kamerabewegung messen und den Hintergrund nachführen, sonst gälte jede Kante als Spieler. */
+    private fun folge(i: Int, b: YuvBild) {
+        if (i % verfolger.takt != 0) return
+        verfolger.bild(i, b)
+        val w1 = verfolger.jetzt
+        if (Drehung.weite(Drehung.relativ(gedreht, w1), kal.kamera.f, w, h) > 3) {
+            gedreht = w1
+            bewegung.drehe(w1, kal.kamera.f)
+        }
+        if (i % (10 * verfolger.takt) == 0) linien.messung(i, kal.deckungIn(b.grau(), kal.kamera.gedreht(w1)))
     }
 
     private fun netzschritt(i: Int, u: Unterwegs) {
@@ -143,14 +164,22 @@ class Auswerter(
         val amSpieler = bewegt.map { it.amSpieler }
         val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kal.kamera), amSpieler)
         Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
+        val lagen = verfolger.jeBild(n)
+        val zurueck = lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+        val daneben = linien.daneben(n)
         val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
         for (i in 0 until n) if (gerade.da(i)) {
-            val p = kal.linse.entzerre(gerade.u[i], gerade.v[i])
+            var p = kal.linse.entzerre(gerade.u[i], gerade.v[i])
+            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kal.kamera.f, w, h)
+            if (daneben.any { i in it }) p = doubleArrayOf(Double.NaN, Double.NaN)
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
-        val a = Schlagauswertung(kal.kamera, doppel, ::spielerY)
+        val a = Schlagauswertung(kal.kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte)
-        return Ergebnis(roh, ereignisse, a.protokoll, schnitte)
+        fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
+        val hinweise = lagen?.let { l -> verfolger.rucke(l).map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } }.orEmpty() +
+            daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
+        return Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen)
     }
 
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
@@ -282,10 +311,11 @@ class Auswerter(
     }
 
     /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
-    private fun spielerY(t: Double, seite: Seite): Double? {
+    private fun spielerY(t: Double, seite: Seite, zurueck: List<DoubleArray>?): Double? {
         val y = ArrayList<Double>()
         for (i in max(0, rundeGanz((t - 0.2) * fps))..min(bewegt.size - 1, rundeGanz((t + 0.2) * fps))) for (k in bewegt[i].spieler) {
-            val p = kal.linse.entzerre(k.x + k.b / 2, k.y + k.h)
+            var p = kal.linse.entzerre(k.x + k.b / 2, k.y + k.h)
+            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kal.kamera.f, w, h)
             val o = kal.kamera.aufHoehe(p[0], p[1], 0.0)
             if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]
         }

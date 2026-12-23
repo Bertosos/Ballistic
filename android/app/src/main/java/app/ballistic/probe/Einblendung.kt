@@ -73,6 +73,7 @@ class Anzeige(
     private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(215, 220, 228) }
     private val tafel = Color.argb(175, 18, 24, 32)
     private var p = 1f // ein Prozent der Bildhöhe
+    private var kamera = erg.kamera // beim gerade gezeichneten Bild
 
     /** lupe: vergrößert Video, Spur, Linien und Aufsprung; Tempo und Karte bleiben, wo sie sind. */
     fun zeichne(c: Canvas, breite: Int, hoehe: Int, bild: Int, lupe: Lupe? = null) {
@@ -82,10 +83,11 @@ class Anzeige(
         gross.textSize = 2.5f * p
         klein.textSize = 1.9f * p
         val jetzt = bild / erg.fps
+        kamera = erg.kameraBei(bild)
         if (linien) {
             strich.color = Color.rgb(80, 230, 120)
             strich.strokeWidth = (if (nah) 0.15f else 0.3f) * p
-            zeichneLinien(c, e, erg.kamera, erg.linse, strich)
+            zeichneLinien(c, e, kamera, erg.linse, strich)
         }
         if (spur) spur(c, e, bild, nah)
         // In der Lupe schon vor dem Aufsprung: So sieht man Bild für Bild, wie der Ball dorthin fliegt
@@ -125,7 +127,7 @@ class Anzeige(
     }
 
     private fun aufsprung(c: Canvas, e: Einpassung, m: Marke, breite: Int, hoehe: Int, nah: Boolean) {
-        val q = erg.kamera.projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
+        val q = kamera.projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
         val x = e.x(q[0]); val y = e.y(q[1])
         if (nah && (x < 0 || y < 0 || x > breite || y > hoehe)) return
         val farbe = farbeFuer(m.urteil)

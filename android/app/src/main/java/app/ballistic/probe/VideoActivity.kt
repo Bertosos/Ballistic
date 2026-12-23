@@ -31,6 +31,7 @@ import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -147,6 +148,7 @@ class VideoActivity : Activity() {
         lateinit var ansicht: KalibrierAnsicht
         lateinit var los: Button
         lateinit var anpassen: Button
+        lateinit var selbst: Button
         fun haken(name: String, merker: String) = CheckBox(this).apply {
             this.text = name
             setTextColor(Color.WHITE)
@@ -158,6 +160,7 @@ class VideoActivity : Activity() {
 
         fun passeAn() {
             anpassen.isEnabled = false
+            selbst.visibility = View.GONE
             ansicht.isEnabled = false
             text.text = "Linien werden gesucht …"
             val p = ansicht.punkte.mapValues { it.value.copyOf() }
@@ -173,10 +176,26 @@ class VideoActivity : Activity() {
                     text.text = if (k != null && gut) {
                         String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
                     } else {
-                        "Die Linien passen noch nicht. Zieh die 4 Kreise mit ihrer Mitte auf die Linienkreuzungen, dann „Linien anpassen“."
+                        selbst.visibility = View.VISIBLE
+                        val grund = if (k == null) "Die App findet die Platzlinien nicht." else
+                            String.format(Locale.GERMANY, "Die App findet nur %.0f %% der Linien (nötig: %.0f %%).", 100 * k.deckung, 100 * Kalibrierung.MIN_DECKUNG)
+                        "$grund Zieh die 4 Kreise genauer auf die Kreuzungen. Sitzen sie schon richtig, nimm „Meine Punkte verwenden“."
                     }
                 }
             }.start()
+        }
+
+        /** Ausweg, wenn die Linien zu blass sind: Die vier Punkte legen die Kamera allein fest. */
+        fun nimmPunkte() {
+            val k = runCatching { Kalibrierung.ausPunkten(bg.grau(), ansicht.punkte.mapValues { it.value.copyOf() }) }.getOrNull()
+            if (k == null || k.kamera.zentrum[2] !in 0.5..15.0 || k.fehlerPx > bg.w / 100.0) {
+                text.text = "$KEIN_PLATZ Bitte alle Kreise prüfen."
+                return
+            }
+            ansicht.kalibrierung = k
+            los.isEnabled = true
+            selbst.visibility = View.GONE
+            text.text = String.format(Locale.GERMANY, "Deine Punkte gelten (Kamera %.1f m hoch). In/Out und Tempo sind damit ungenauer, vor allem hinten.", k.kamera.zentrum[2])
         }
 
         ansicht = KalibrierAnsicht(this, b, startpunkte(bg.w, bg.h)) {
@@ -184,6 +203,7 @@ class VideoActivity : Activity() {
             text.text = "Gelbe Linien grob auf den Platz legen, dann „Linien anpassen“."
         }
         anpassen = knopf("Linien anpassen") { passeAn() }
+        selbst = knopf("Meine Punkte verwenden") { nimmPunkte() }.apply { visibility = View.GONE }
         los = knopf("Auswerten ▶") {
             val k = ansicht.kalibrierung ?: return@knopf
             if (!Modell.vorhanden(this)) {
@@ -200,7 +220,7 @@ class VideoActivity : Activity() {
         }.apply { isEnabled = false }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(geteilt(text, anpassen, los))
+            addView(geteilt(text, anpassen, selbst, los))
             addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(zeile(swing, gruendlich, doppel))
         })
@@ -289,7 +309,8 @@ class VideoActivity : Activity() {
             spieler?.spiele(false)
             play.text = "▶"
             spieler?.springe((m.t * e.fps).roundToInt())
-            fun bild(x: Double) = e.kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
+            val kamera = e.kameraBei((m.t * e.fps).roundToInt())
+            fun bild(x: Double) = kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
             val q = bild(m.x)
             val meter = bild(m.x + 0.5)[0] - bild(m.x - 0.5)[0] // Bildpunkte je Meter dort
             // Rund 2 m Platz zeigen, ganz hinten etwas mehr, sonst wird es zu grob
@@ -405,6 +426,8 @@ class VideoActivity : Activity() {
     }
 
     companion object {
+        const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
+
         private const val BG_BILDER = 31
         private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
@@ -418,7 +441,7 @@ class VideoActivity : Activity() {
             "near_service_T" to floatArrayOf(0.486f, 0.538f),
         )
 
-        /** Median über gleichmäßig verteilte Bilder: der leere Platz ohne Spieler. */
+        /** Der leere Platz ohne Spieler aus gleichmäßig verteilten Bildern; gleicht ein verrutschtes Handy aus. */
         fun leererPlatz(d: Dekoder, abbruch: AtomicBoolean, fortschritt: (Int) -> Unit): YuvBild {
             val z = d.zeiten()
             check(z.size >= 30) { "Das Video ist zu kurz." }
@@ -435,7 +458,7 @@ class VideoActivity : Activity() {
                 }
                 fortschritt(100 * (k + 1) / BG_BILDER)
             }
-            return YuvBild.median(bilder)
+            return Standbild.aus(bilder).bild
         }
 
         /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. */

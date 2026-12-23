@@ -1,13 +1,11 @@
 package app.ballistic.kern
 
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Helligkeitsbild, ein Byte je Pixel. */
@@ -23,13 +21,19 @@ class Graubild(val w: Int, val h: Int, val d: ByteArray) {
 }
 
 /** Kamera und Objektiv aus dem Standbild und mindestens 5 groben Linienkreuzungen (Port von autocalib.py). */
-class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, val punkte: Int, val deckung: Double) {
+class Kalibrierung(
+    val kamera: Kamera, val linse: Linse, val fehlerPx: Double, val punkte: Int, val deckung: Double,
+    /** Nur aus den getippten Punkten, ohne Abgleich mit den Linien: ungenauer. */ val vonHand: Boolean = false,
+) {
     /** false: Die Linien liegen vermutlich neben dem echten Platz; [fehlerPx] zählt nur nahe Punkte und verrät das nicht. */
     val passt get() = deckung >= MIN_DECKUNG
 
+    /** Anteil der sichtbaren Platzlinien, unter denen in diesem Bild eine helle Linie liegt. */
+    fun deckungIn(g: Graubild, kam: Kamera = kamera) = deckung(g, kam, linse)
+
     companion object {
         /** Anteil der sichtbaren Linienstücke mit heller Linie darunter: richtig 0,61-0,94, falsch höchstens 0,44. */
-        private const val MIN_DECKUNG = 0.55
+        const val MIN_DECKUNG = 0.55
 
         /** Linienmitten; die ITF-Maße gelten für die Außenkanten. */
         val LINIENMITTEN: List<DoubleArray> = buildList {
@@ -44,16 +48,6 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                     add(doubleArrayOf(sx * d, 0.0, sx * d, sg * l))
                 }
             }
-        }
-
-        private fun drehung(a: Double, b: Double, c: Double): DoubleArray {
-            val th = sqrt(a * a + b * b + c * c)
-            val e = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
-            if (th < 1e-12) return e
-            val x = a / th; val y = b / th; val z = c / th
-            val k = doubleArrayOf(0.0, -z, y, z, 0.0, -x, -y, x, 0.0)
-            val kk = M3.mal(k, k)
-            return DoubleArray(9) { e[it] + sin(th) * k[it] + (1 - cos(th)) * kk[it] }
         }
 
         /** Punkte auf der hellen Linie nahe der vorhergesagten Lage (Originalpixel) und Anzahl der Suchstellen. */
@@ -114,7 +108,23 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
             return Pair(aus, stellen)
         }
 
-        fun ausLinien(g: Graubild, grob: Map<String, DoubleArray>): Kalibrierung {
+        private fun deckung(g: Graubild, k: Kamera, l: Linse): Double {
+            var gut = 0; var stellen = 0
+            for (s in LINIENMITTEN) {
+                val (p, zahl) = linienpunkte(g, k, l, s, 4)
+                stellen += zahl
+                if (p.isEmpty()) continue
+                val a = k.projiziere(s[0], s[1]); val b = k.projiziere(s[2], s[3])
+                val n = hypot2(b[0] - a[0], b[1] - a[1])
+                gut += p.count { val e = l.entzerre(it[0], it[1]); abs((e[1] - a[1]) * (b[0] - a[0]) - (e[0] - a[0]) * (b[1] - a[1])) / n < 1.5 }
+            }
+            return gut / max(1, stellen).toDouble()
+        }
+
+        /** Kamera allein aus den getippten Punkten, wenn sich die Linien nicht automatisch finden lassen. */
+        fun ausPunkten(g: Graubild, grob: Map<String, DoubleArray>) = ausLinien(g, grob, nurPunkte = true)
+
+        fun ausLinien(g: Graubild, grob: Map<String, DoubleArray>, nurPunkte: Boolean = false): Kalibrierung {
             val namen = grob.keys.filter { it in Platz.PUNKTE }
             require(namen.size >= 5) { "mindestens 5 Linienkreuzungen nötig" }
             val xy = namen.map { Platz.PUNKTE.getValue(it) }
@@ -124,7 +134,7 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
             val c0 = k0.zentrum
 
             fun kamera(x: DoubleArray): Kamera {
-                val r = M3.mal(drehung(x[1], x[2], x[3]), k0.r)
+                val r = M3.mal(Drehung.matrix(doubleArrayOf(x[1], x[2], x[3])), k0.r)
                 return Kamera(k0.f * exp(x[0]), r, Kamera.verschiebung(r, DoubleArray(3) { c0[it] + x[4 + it] }), g.w, g.h)
             }
             fun linse(x: DoubleArray) = Linse(x[7], x[8], g.w, g.h)
@@ -139,6 +149,12 @@ class Kalibrierung(val kamera: Kamera, val linse: Linse, val fehlerPx: Double, v
                 for (i in 0..2) r[2 * xy.size + i] = q[4 + i] * 0.01
                 r
             }.copyOf(9)
+
+            if (nurPunkte) {
+                val k = kamera(x); val l = linse(x)
+                val quadrat = xy.indices.sumOf { i -> k.projiziere(xy[i][0], xy[i][1]).let { p -> (p[0] - uv[i][0]) * (p[0] - uv[i][0]) + (p[1] - uv[i][1]) * (p[1] - uv[i][1]) } }
+                return Kalibrierung(k, l, sqrt(quadrat / xy.size), 0, deckung(g, k, l), vonHand = true)
+            }
 
             var gefunden: List<Pair<DoubleArray, List<DoubleArray>>> = emptyList()
             /** Abstand jedes gefundenen Punkts zu seiner angepassten Linie. */

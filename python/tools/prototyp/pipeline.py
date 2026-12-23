@@ -28,6 +28,7 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(_h, "..", ".."), _h]
 
 from ballistic.autocalib import calibrate_from_lines  # noqa: E402
+from ballistic.camera_motion import MotionReference, MotionTracker, jumps, line_coverage, line_mismatch, relative, rotate_points, shift_px, stabilize, still_image  # noqa: E402
 from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
@@ -70,16 +71,20 @@ def find_cuts(d: np.ndarray, strong: np.ndarray) -> list[int]:
 
 
 def background(keep: list) -> np.ndarray:
-    st = np.array(keep)
-    bg = np.empty(st.shape[1:], np.uint8)
-    for y in range(0, bg.shape[0], 60):
-        bg[y : y + 60] = np.median(st[:, y : y + 60], axis=0)
+    """Leerer Platz; gleicht aus, wenn das Handy zwischendurch verrutscht ist."""
+    bg, shift = still_image(keep, [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in keep])
+    if np.isnan(shift).any():
+        print(f"Standbild: {int(np.isnan(shift).sum())} von {len(keep)} Bildern passen nicht zu den übrigen (andere Kamerastellung?)")
+    if np.nanmax(np.r_[0, shift]) >= 3:
+        print(f"Standbild: Kamera hat sich um bis zu {np.nanmax(shift):.0f} px bewegt, ausgeglichen")
     return bg
 
 
-def detect(video: str, bg, args, overlay, w: int, h: int):
+def detect(video: str, bg, args, overlay, w: int, h: int, cam, lens: Lens, fps: float):
     net = WasbDetector(args.wasb, w, h, step=args.step, stride=args.stride, threads=args.threads)
     mot = MotionDetector(bg, overlay)
+    turn = MotionTracker(MotionReference(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), cam.focal_px, lens), fps)
+    bg_w, lines = np.zeros(3), []
     cap = cv2.VideoCapture(video)
     keep: dict[int, np.ndarray] = {}
     out_net: dict[int, list] = {}
@@ -100,6 +105,14 @@ def detect(video: str, bg, args, overlay, w: int, h: int):
             t1 = time.time()
             net.feed(i, f)
             t_net += time.time() - t1
+            if i % turn.every == 0:
+                g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+                now = turn.feed(i, g)
+                if shift_px(relative(bg_w, now), cam.focal_px, w, h) > 3:
+                    bg_w = now
+                    mot.turn(now, cam.focal_px)
+                if i % (10 * turn.every) == 0:
+                    lines.append((i, round(line_coverage(g, cam, lens, now), 3)))
             mot.feed(i, f)
             finish(i - lag)
         i += 1
@@ -110,17 +123,21 @@ def detect(video: str, bg, args, overlay, w: int, h: int):
     n = max(1, len(out_net))
     print(f"Erkennung: {total:.0f} s für {n} Bilder ({1000 * t_net / n:.0f} ms WASB + {1000 * (total - t_net) / n:.0f} ms Rest je Bild, {net.windows} Fenster)")
     return dict(net=[out_net.get(j, []) for j in range(i)], motion=[mot.hits.get(j, []) for j in range(i)],
-                near=[mot.near.get(j, []) for j in range(i)], players=[mot.players.get(j, []) for j in range(i)])
+                near=[mot.near.get(j, []) for j in range(i)], players=[mot.players.get(j, []) for j in range(i)],
+                turn=None if (ws := turn.per_frame(i)) is None else np.round(ws, 6).tolist(), lines=lines)
 
 
-def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: float = 0.2):
+def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: float = 0.2, turn=None):
     """Längsposition des Spielers aus dem Fußpunkt seiner Box, Median über ein kurzes Zeitfenster."""
 
     def f(t: float, side: Side):
         ys = []
         for i in range(max(0, round((t - window_s) * fps)), min(len(players), round((t + window_s) * fps) + 1)):
             for x, y, bw, bh in players[i]:
-                px, py = cal.court.to_court(lens.undistort([[x + bw / 2, y + bh]]))[0]
+                p = lens.undistort([[x + bw / 2, y + bh]])
+                if turn is not None:
+                    p = rotate_points(p, -turn[i], cal.camera.focal_px, *cal.image_size)
+                px, py = cal.court.to_court(p)[0]
                 if (py > 0) == (side is Side.FAR) and abs(px) < 9 and 3 < abs(py) < 19:
                     ys.append(float(py))
         return float(np.median(ys)) if ys else None
@@ -161,6 +178,7 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--no-refine", action="store_true")
     ap.add_argument("--no-motion", action="store_true", help="nur WASB, ohne klassische Erkennung")
+    ap.add_argument("--no-turn", action="store_true", help="Kamerabewegung nicht ausgleichen (zum Vergleich)")
     ap.add_argument("--fresh", action="store_true", help="Zwischenergebnisse neu berechnen")
     ap.add_argument("--render", action="store_true", help="Kontrollvideo schreiben")
     args = ap.parse_args()
@@ -201,7 +219,7 @@ def main() -> None:
     if not cached("cands.json"):
         if not args.wasb:
             sys.exit("--wasb fehlt (Modell wasb.onnx, siehe build_onnx_wasb.py)")
-        json.dump(detect(args.video, bg, args, overlay, w, h), open(path("cands.json"), "w"))
+        json.dump(detect(args.video, bg, args, overlay, w, h, cal.camera, lens, fps), open(path("cands.json"), "w"))
     det = json.load(open(path("cands.json")))
 
     t0 = time.time()
@@ -212,8 +230,16 @@ def main() -> None:
     write_track_csv(path("spur.csv"), range(len(uv)), uv)
     flat, ok = uv.copy(), ~np.isnan(uv[:, 0])
     flat[ok] = lens.undistort(uv[ok])
+    turn = None if args.no_turn or det.get("turn") is None else np.array(det["turn"])
+    if turn is not None:
+        flat = stabilize(flat, turn, cal.camera.focal_px, w, h)
+        for i, px in jumps(turn, cal.camera.focal_px, w, h, fps):
+            print(f"Kamera bewegt bei {i / fps:.1f} s um {px:.0f} px, ausgeglichen")
+    for lo, hi in line_mismatch(det.get("lines", []), len(flat), fps):
+        print(f"Von {lo / fps:.1f} bis {hi / fps:.1f} s passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet")
+        flat[lo : hi + 1] = np.nan
     t1 = time.time()
-    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps), cuts=cuts)
+    res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts)
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
     text = "\n".join(res.log)
     print(text)
@@ -228,7 +254,7 @@ def main() -> None:
     if args.render:
         from render import render
 
-        render(args.video, path("kontrolle.mp4"), cal.camera, lens, uv, res, fps, args.start, args.stop)
+        render(args.video, path("kontrolle.mp4"), cal.camera, lens, uv, res, fps, args.start, args.stop, turn)
         print("Kontrollvideo", path("kontrolle.mp4"))
 
 

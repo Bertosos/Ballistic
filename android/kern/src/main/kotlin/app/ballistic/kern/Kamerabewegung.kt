@@ -1,0 +1,429 @@
+package app.ballistic.kern
+
+import java.util.stream.IntStream
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/*
+ * Bewegte Kamera ausgleichen (Port von camera_motion.py). Rutscht oder kippt das Handy in der Halterung, dreht es sich
+ * fast nur. Eine reine Drehung verschiebt jeden Bildpunkt unabhängig von seiner Entfernung, deshalb lässt sich die Ballspur
+ * exakt in die kalibrierte Stellung zurückrechnen. Wird das Handy versetzt, stimmt das nicht; das zeigt die Kontrolle
+ * der Platzlinien ([Linienkontrolle]).
+ */
+
+/** Drehvektoren (rad): Blickrichtung im Bezugsbild -> Blickrichtung im anderen Bild. */
+object Drehung {
+    fun matrix(w: DoubleArray): DoubleArray {
+        val th = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2])
+        val e = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        if (th < 1e-12) return e
+        val x = w[0] / th; val y = w[1] / th; val z = w[2] / th
+        val k = doubleArrayOf(0.0, -z, y, z, 0.0, -x, -y, x, 0.0)
+        val kk = M3.mal(k, k)
+        return DoubleArray(9) { e[it] + sin(th) * k[it] + (1 - cos(th)) * kk[it] }
+    }
+
+    fun vektor(r: DoubleArray): DoubleArray {
+        val a = doubleArrayOf((r[7] - r[5]) / 2, (r[2] - r[6]) / 2, (r[3] - r[1]) / 2)
+        val s = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+        if (s < 1e-9) return a
+        val f = atan2(s, (r[0] + r[4] + r[8] - 1) / 2) / s
+        return DoubleArray(3) { a[it] * f }
+    }
+
+    /** Von Bild a nach Bild b, wenn beide zum selben Bezugsbild bekannt sind. */
+    fun relativ(a: DoubleArray, b: DoubleArray): DoubleArray {
+        val m = matrix(a)
+        return vektor(M3.mal(matrix(b), doubleArrayOf(m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8])))
+    }
+
+    /** Entzerrter Bildpunkt des Bezugsbilds -> andere Stellung (Matrix r); rückwärts mit der Matrix von -w. */
+    fun punkt(u: Double, v: Double, r: DoubleArray, f: Double, breite: Int, hoehe: Int): DoubleArray {
+        val x = (u - breite / 2.0) / f; val y = (v - hoehe / 2.0) / f
+        val z = r[6] * x + r[7] * y + r[8]
+        return doubleArrayOf(breite / 2.0 + f * (r[0] * x + r[1] * y + r[2]) / z, hoehe / 2.0 + f * (r[3] * x + r[4] * y + r[5]) / z)
+    }
+
+    fun minus(w: DoubleArray) = DoubleArray(3) { -w[it] }
+
+    /** Größte Verschiebung eines Bildpunkts (Ecken und Mitte). */
+    fun weite(w: DoubleArray, f: Double, breite: Int, hoehe: Int): Double {
+        val r = matrix(w)
+        val b = breite.toDouble(); val h = hoehe.toDouble()
+        return listOf(0.0 to 0.0, b to 0.0, 0.0 to h, b to h, b / 2 to h / 2).maxOf { (u, v) ->
+            val p = punkt(u, v, r, f, breite, hoehe)
+            hypot2(p[0] - u, p[1] - v)
+        }
+    }
+
+    /** Bild in die Bezugsstellung drehen (w: Bezug -> dieses Bild), bilinear, Rand wiederholt. */
+    fun zurueck(b: YuvBild, w: DoubleArray, f: Double): YuvBild {
+        val aus = YuvBild(b.w, b.h)
+        val r = matrix(w)
+        ebene(b.y, aus.y, b.w, b.h, r, f)
+        ebene(b.u, aus.u, b.w / 2, b.h / 2, r, f / 2)
+        ebene(b.v, aus.v, b.w / 2, b.h / 2, r, f / 2)
+        return aus
+    }
+
+    private fun ebene(q: ByteArray, z: ByteArray, w: Int, h: Int, r: DoubleArray, f: Double) {
+        val cx = w / 2.0; val cy = h / 2.0
+        for (j in 0 until h) {
+            val y = (j - cy) / f
+            for (i in 0 until w) {
+                val x = (i - cx) / f
+                val t = r[6] * x + r[7] * y + r[8]
+                val u = (f * (r[0] * x + r[1] * y + r[2]) / t + cx).coerceIn(0.0, w - 1.001)
+                val v = (f * (r[3] * x + r[4] * y + r[5]) / t + cy).coerceIn(0.0, h - 1.001)
+                val a = u.toInt(); val b = v.toInt()
+                val p = u - a; val s = v - b
+                val k = b * w + a
+                z[j * w + i] = rundeGanz(((q[k].toInt() and 255) * (1 - p) + (q[k + 1].toInt() and 255) * p) * (1 - s) +
+                    ((q[k + w].toInt() and 255) * (1 - p) + (q[k + w + 1].toInt() and 255) * p) * s).toByte()
+            }
+        }
+    }
+}
+
+/** Verkleinertes Helligkeitsbild ohne großflächige Helligkeit (Belichtungsautomatik, Wolken) samt Steigungen. */
+private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
+    val gx by lazy { FloatArray(w * h) { val x = it % w; (d[it - x + min(x + 1, w - 1)] - d[it - x + max(x - 1, 0)]) / if (x == 0 || x == w - 1) 1f else 2f } }
+    val gy by lazy { FloatArray(w * h) { val x = it % w; val y = it / w; (d[min(y + 1, h - 1) * w + x] - d[max(y - 1, 0) * w + x]) / if (y == 0 || y == h - 1) 1f else 2f } }
+
+    companion object {
+        /** Die drei Verkleinerungen, grob nach fein. */
+        fun alle(b: YuvBild): List<Stufe> {
+            val fein = LISTE.last()
+            var w = b.w / fein; var h = b.h / fein
+            var m = FloatArray(w * h)
+            val s = 255f / 219 / (fein * fein)
+            for (y in 0 until h) for (x in 0 until w) {
+                var g = 0
+                for (j in y * fein until (y + 1) * fein) for (i in x * fein until (x + 1) * fein) g += b.y[j * b.w + i].toInt() and 255
+                m[y * w + x] = g * s
+            }
+            val aus = ArrayList<Stufe>()
+            var q = fein
+            while (true) {
+                aus.add(0, Stufe(q, w, h, ohneMittel(m, w, h)))
+                if (q == LISTE.first()) return aus
+                val w2 = w / 2; val h2 = h / 2
+                val alt = m; val wa = w
+                m = FloatArray(w2 * h2) { val o = it / w2 * 2 * wa + it % w2 * 2; (alt[o] + alt[o + 1] + alt[o + wa] + alt[o + wa + 1]) / 4 }
+                w = w2; h = h2; q *= 2
+            }
+        }
+
+        /** Mittel über 13 x 13 Felder abziehen, am Rand wiederholt. */
+        private fun ohneMittel(a: FloatArray, w: Int, h: Int): FloatArray {
+            val r = 6
+            val z = FloatArray(w * h)
+            for (y in 0 until h) {
+                var s = 0f
+                for (k in -r..r) s += a[y * w + k.coerceIn(0, w - 1)]
+                for (x in 0 until w) {
+                    z[y * w + x] = s
+                    s += a[y * w + min(x + r + 1, w - 1)] - a[y * w + max(x - r, 0)]
+                }
+            }
+            val aus = FloatArray(w * h)
+            for (x in 0 until w) {
+                var s = 0f
+                for (k in -r..r) s += z[k.coerceIn(0, h - 1) * w + x]
+                for (y in 0 until h) {
+                    aus[y * w + x] = a[y * w + x] - s / ((2 * r + 1) * (2 * r + 1))
+                    s += z[min(y + r + 1, h - 1) * w + x] - z[max(y - r, 0) * w + x]
+                }
+            }
+            return aus
+        }
+
+        val LISTE = intArrayOf(16, 8, 4)
+    }
+}
+
+/** Bezugsbild; [finde] sagt, wie weit ein anderes Bild dagegen gedreht ist. */
+class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
+    val w = b.w
+    val h = b.h
+
+    class Fund(val w: DoubleArray, val aehnlich: Double) { val gefunden get() = aehnlich >= GEFUNDEN }
+
+    /** Kräftige Bildstellen, gleichmäßig verteilt: Helligkeit und Blickrichtung. */
+    private class Punkte(val wert: FloatArray, val x: DoubleArray, val y: DoubleArray)
+    private val punkte = Stufe.alle(b).map(::waehle)
+
+    private fun waehle(s: Stufe): Punkte {
+        val wert = ArrayList<Float>(); val x = ArrayList<Double>(); val y = ArrayList<Double>()
+        for (r in 0 until ZEILEN) for (c in 0 until SPALTEN) {
+            val y0 = r * s.h / ZEILEN; val y1 = (r + 1) * s.h / ZEILEN
+            val x0 = c * s.w / SPALTEN; val x1 = (c + 1) * s.w / SPALTEN
+            val k = ArrayList<Pair<Float, Int>>()
+            for (j in max(2, y0) until min(s.h - 2, y1)) for (i in max(2, x0) until min(s.w - 2, x1)) {
+                val o = j * s.w + i
+                val m = sqrt(s.gx[o] * s.gx[o] + s.gy[o] * s.gy[o])
+                if (m > 0.7f) k += m to o
+            }
+            k.sortByDescending { it.first }
+            for ((_, o) in k.take(JE_FELD)) {
+                var u = (o % s.w + 0.5) * s.q; var v = (o / s.w + 0.5) * s.q
+                linse?.entzerre(u, v)?.let { u = it[0]; v = it[1] }
+                wert += s.d[o]; x += (u - w / 2.0) / f; y += (v - h / 2.0) / f
+            }
+        }
+        return Punkte(wert.toFloatArray(), x.toDoubleArray(), y.toDoubleArray())
+    }
+
+    /** Beste Drehung auf einem groben Raster (160 Pixel, rund 6 Grad Rollen), für Rucke. */
+    private fun grob(s: Stufe): DoubleArray {
+        val p = punkte[0]
+        val n = p.wert.size
+        val m = p.wert.average()
+        val v = DoubleArray(n) { p.wert[it] - m }
+        val vv = v.sumOf { it * it }
+        var best = -2.0
+        var aus = DoubleArray(3)
+        val xr = DoubleArray(n); val yr = DoubleArray(n)
+        for (k in -8..8) {
+            val c = cos(k * 0.0125); val t = sin(k * 0.0125)
+            for (i in 0 until n) {
+                xr[i] = (c * p.x[i] - t * p.y[i]) * f + w / 2.0
+                yr[i] = (t * p.x[i] + c * p.y[i]) * f + h / 2.0
+            }
+            for (a in -10..10) for (b in -10..10) {
+                var iv = 0.0; var ii = 0.0
+                for (i in 0 until n) {
+                    val px = floor((xr[i] + a * 16) / s.q).toInt(); val py = floor((yr[i] + b * 16) / s.q).toInt()
+                    if (px < 0 || py < 0 || px >= s.w || py >= s.h) continue
+                    val g = s.d[py * s.w + px]
+                    iv += g * v[i]; ii += g * g
+                }
+                val gut = iv / sqrt(ii * vv + 1e-9)
+                if (gut > best) { best = gut; aus = doubleArrayOf(-b * 16 / f, a * 16 / f, k * 0.0125) }
+            }
+        }
+        return aus
+    }
+
+    /** Ab dem Startwert verfeinern; Spieler und Einblendungen werden abgewertet. */
+    private fun fein(stufen: List<Stufe>, start: DoubleArray, ab: Int): Fund {
+        var r = Drehung.matrix(start)
+        var aehnlich = 0.0
+        val aus = FloatArray(3)
+        for (k in ab until stufen.size) {
+            val s = stufen[k]; val p = punkte[k]
+            val n = p.wert.size
+            if (n < 30) return Fund(Drehung.vektor(r), 0.0)
+            val fq = f / s.q
+            val i0 = FloatArray(n); val ix = FloatArray(n); val iy = FloatArray(n)
+            val px = DoubleArray(n); val py = DoubleArray(n); val da = BooleanArray(n)
+            fun taste(): Int {
+                var zahl = 0
+                for (i in 0 until n) {
+                    val z = r[6] * p.x[i] + r[7] * p.y[i] + r[8]
+                    px[i] = (r[0] * p.x[i] + r[1] * p.y[i] + r[2]) / z
+                    py[i] = (r[3] * p.x[i] + r[4] * p.y[i] + r[5]) / z
+                    var u = f * px[i] + w / 2.0; var v = f * py[i] + h / 2.0
+                    linse?.verzerre(u, v, 6)?.let { u = it[0]; v = it[1] }
+                    da[i] = werte(s, u / s.q - 0.5, v / s.q - 0.5, aus)
+                    if (da[i]) { i0[i] = aus[0]; ix[i] = aus[1]; iy[i] = aus[2]; zahl++ }
+                }
+                return zahl
+            }
+            for (runde in 0 until 12) {
+                val zahl = taste()
+                if (zahl < 30) return Fund(Drehung.vektor(r), 0.0)
+                val betrag = DoubleArray(zahl)
+                var q = 0
+                for (i in 0 until n) if (da[i]) betrag[q++] = abs(i0[i] - p.wert[i]).toDouble()
+                val stufe = 1.5 * (1.4826 * median(betrag) + 1.0)
+                val a = Array(3) { DoubleArray(3) }
+                val b = DoubleArray(3)
+                val j = DoubleArray(3)
+                for (i in 0 until n) if (da[i]) {
+                    val e = (i0[i] - p.wert[i]).toDouble()
+                    val g = 1 + (e / stufe) * (e / stufe)
+                    val gew = 1 / (g * g)
+                    val x = px[i]; val y = py[i]
+                    j[0] = -ix[i] * fq * x * y - iy[i] * fq * (1 + y * y)
+                    j[1] = ix[i] * fq * (1 + x * x) + iy[i] * fq * x * y
+                    j[2] = -ix[i] * fq * y + iy[i] * fq * x
+                    for (c in 0..2) { for (d in 0..2) a[c][d] += gew * j[c] * j[d]; b[c] -= gew * j[c] * e }
+                }
+                for (c in 0..2) a[c][c] += 1e-3
+                val d = loese(a, b) ?: break
+                r = M3.mal(Drehung.matrix(d), r)
+                if (sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * f < 0.02) break
+            }
+            val zahl = taste()
+            if (zahl < 30) return Fund(Drehung.vektor(r), 0.0)
+            var ma = 0.0; var mb = 0.0
+            for (i in 0 until n) if (da[i]) { ma += p.wert[i]; mb += i0[i] }
+            ma /= zahl; mb /= zahl
+            var ab2 = 0.0; var aa = 0.0; var bb = 0.0
+            for (i in 0 until n) if (da[i]) { val x = p.wert[i] - ma; val y = i0[i] - mb; ab2 += x * y; aa += x * x; bb += y * y }
+            aehnlich = ab2 / sqrt(aa * bb + 1e-9)
+        }
+        return Fund(Drehung.vektor(r), aehnlich)
+    }
+
+    /** Helligkeit und Steigungen an einer Stelle; false außerhalb des Bilds. */
+    private fun werte(s: Stufe, u: Double, v: Double, aus: FloatArray): Boolean {
+        if (!(u >= 0 && v >= 0 && u < s.w - 1 && v < s.h - 1)) return false
+        val x = u.toInt(); val y = v.toInt()
+        val p = (u - x).toFloat(); val q = (v - y).toFloat()
+        val o = y * s.w + x
+        fun an(d: FloatArray) = (d[o] * (1 - p) + d[o + 1] * p) * (1 - q) + (d[o + s.w] * (1 - p) + d[o + s.w + 1] * p) * q
+        aus[0] = an(s.d); aus[1] = an(s.gx); aus[2] = an(s.gy)
+        return true
+    }
+
+    /** Erst nahe [start] suchen (genau, aber nur für kleine Bewegungen), sonst überall. */
+    fun finde(b: YuvBild, start: DoubleArray = DoubleArray(3), ab: Int = 0, ueberall: Boolean = true): Fund {
+        val s = Stufe.alle(b)
+        val nah = fein(s, start, ab)
+        if (nah.gefunden || !ueberall) return nah
+        val weit = fein(s, grob(s[0]), 0)
+        return if (weit.aehnlich > nah.aehnlich) weit else nah
+    }
+
+    companion object {
+        /** Ähnlichkeit der Vergleichspunkte: richtig ausgerichtet 0,55-0,95, falsch höchstens 0,36. */
+        const val GEFUNDEN = 0.45
+        private const val SPALTEN = 24
+        private const val ZEILEN = 14
+        private const val JE_FELD = 6
+    }
+}
+
+/** Leerer Platz aus verteilten Bildern, auch wenn sich die Kamera zwischendurch bewegt hat. */
+class Standbild private constructor(val bild: YuvBild, /** Verschiebung je Eingabebild in Pixeln, NaN: passt nicht dazu */ val verschiebung: DoubleArray) {
+    companion object {
+        private const val BILDWINKEL = 74.0 // Grad; Hauptkamera des S23, solange noch nicht kalibriert ist
+        private const val NAH = 12.0
+        private const val MINDESTENS = 11
+
+        /** Auf alle Prozessorkerne verteilt. */
+        private fun jedes(n: Int, tu: (Int) -> Unit) = IntStream.range(0, n).parallel().forEach(tu)
+
+        /**
+         * Median je Pixel. Ohne Ausgleich verschmieren schon wenige Pixel Bewegung die dünnen Linien, und die
+         * Kalibrierung findet sie nicht mehr. [bilder] wird dabei verändert, damit der Speicher reicht.
+         */
+        fun aus(bilder: MutableList<YuvBild>): Standbild {
+            val n = bilder.size
+            val w = bilder[0].w; val h = bilder[0].h
+            val f = w / 2.0 / tan(Math.toRadians(BILDWINKEL / 2))
+            var funde: List<Bezugsbild.Fund> = emptyList()
+            for (k in intArrayOf(n / 2, n / 4, 3 * n / 4)) {
+                val bezug = Bezugsbild(bilder[k], f)
+                val neu = arrayOfNulls<Bezugsbild.Fund>(n).also { z -> jedes(n) { z[it] = bezug.finde(bilder[it]) } }.map { it!! }
+                if (funde.isEmpty() || neu.count { it.gefunden } > funde.count { it.gefunden }) funde = neu
+                if (funde.count { it.gefunden } >= 0.6 * n) break
+            }
+            val da = funde.indices.filter { funde[it].gefunden }
+            if (da.size < min(MINDESTENS, n)) return Standbild(YuvBild.median(bilder), DoubleArray(n) { Double.NaN })
+            val mitte = DoubleArray(3) { c -> median(DoubleArray(da.size) { funde[da[it]].w[c] }) }
+            val j = da.minByOrNull { i -> (0..2).sumOf { c -> (funde[i].w[c] - mitte[c]) * (funde[i].w[c] - mitte[c]) } }!!
+            val rel = funde.map { Drehung.relativ(funde[j].w, it.w) }
+            val weg = DoubleArray(n) { if (funde[it].gefunden) Drehung.weite(rel[it], f, w, h) else Double.NaN }
+            val nimm = da.sortedBy { weg[it] }.filterIndexed { k, i -> weg[i] <= NAH || k < MINDESTENS }
+            if (nimm.maxOf { weg[it] } >= 1) jedes(nimm.size) { val i = nimm[it]; bilder[i] = Drehung.zurueck(bilder[i], rel[i], f) }
+            return Standbild(YuvBild.median(nimm.map { bilder[it] }), weg)
+        }
+    }
+}
+
+/** Prüft laufend, ob unter den berechneten Platzlinien noch helle Linien liegen. */
+class Linienkontrolle(private val fps: Double) {
+    private val bild = ArrayList<Int>()
+    private val deckung = ArrayList<Double>()
+
+    fun messung(i: Int, d: Double) { bild += i; deckung += d }
+
+    /**
+     * Abschnitte (erstes und letztes Bild) von mindestens 5 s, in denen die Linien nicht mehr zum Platz passen: Die Kamera
+     * wurde dort versetzt, nicht nur gedreht. Verglichen wird mit dem übrigen Video, denn blasse Linien drücken alle Werte.
+     */
+    fun daneben(n: Int): List<IntRange> {
+        if (deckung.size < 5) return emptyList()
+        val s = deckung.sorted()
+        val gut = s[3 * (s.size - 1) / 4]
+        if (gut < 0.35) return emptyList() // Linien im einzelnen Bild kaum zu sehen: keine Aussage
+        // Median dreier Nachbarn, damit ein Spieler auf der Linie nicht stört
+        val schlecht = deckung.indices.map { i -> median(DoubleArray(3) { deckung[(i - 1 + it).coerceIn(0, deckung.size - 1)] }) < 0.5 * gut }
+        val aus = ArrayList<IntRange>()
+        var i = 0
+        while (i < schlecht.size) {
+            if (!schlecht[i]) { i++; continue }
+            var k = i
+            while (k + 1 < schlecht.size && schlecht[k + 1]) k++
+            val von = if (i == 0) 0 else (bild[i - 1] + bild[i]) / 2
+            val bis = if (k == schlecht.size - 1) n - 1 else (bild[k] + bild[k + 1]) / 2
+            if (bis - von >= 5 * fps) aus += von..bis
+            i = k + 1
+        }
+        return aus
+    }
+}
+
+/** Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde gemessen. */
+class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
+    val takt = max(1, rundeGanz(fps / 10))
+    var jetzt = DoubleArray(3); private set
+    private val wann = ArrayList<Int>()
+    private val lage = ArrayList<DoubleArray>()
+    private var verloren = 0
+
+    /** Bild i ansehen (nur jedes [takt]-te zählt). Unklare Bilder ändern nichts. */
+    fun bild(i: Int, b: YuvBild) {
+        if (i % takt != 0) return
+        // Ruck: überall suchen, aber höchstens zweimal je Sekunde
+        val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0)
+        if (r.gefunden) { jetzt = r.w; verloren = 0; wann += i; lage += r.w } else verloren++
+    }
+
+    /** Geglättete Drehung je Bild; null, wenn die Kamera stillstand. Der Median erhält Rucke als Stufe. */
+    fun jeBild(n: Int): List<DoubleArray>? {
+        if (wann.isEmpty()) return null
+        val glatt = wann.map { a ->
+            val k = wann.indices.filter { abs(wann[it] - a) <= 0.25 * fps }
+            DoubleArray(3) { c -> median(DoubleArray(k.size) { lage[k[it]][c] }) }
+        }
+        if (glatt.maxOf { Drehung.weite(it, bezug.f, bezug.w, bezug.h) } < STILL) return null
+        var k = 0
+        return List(n) { i ->
+            while (k + 1 < wann.size && abs(wann[k + 1] - i) < abs(wann[k] - i)) k++
+            glatt[k]
+        }
+    }
+
+    /** Stellen, an denen sich die Kamera binnen 1 s um mindestens 5 Pixel bewegt hat: Bild und Pixel. */
+    fun rucke(lagen: List<DoubleArray>): List<Pair<Int, Double>> {
+        val d = max(1, rundeGanz(fps / 2))
+        val schritt = max(1, d / 4)
+        val s = (lagen.indices step schritt).map {
+            Drehung.weite(Drehung.relativ(lagen[max(0, it - d)], lagen[min(lagen.size - 1, it + d)]), bezug.f, bezug.w, bezug.h)
+        }
+        val aus = ArrayList<Pair<Int, Double>>()
+        var i = 0
+        while (i < s.size) {
+            if (s[i] < 5) { i++; continue }
+            var k = i
+            while (k + 1 < s.size && s[k + 1] >= 5) k++
+            val m = (i..k).maxByOrNull { s[it] }!!
+            aus += m * schritt to s[m]
+            i = k + 1
+        }
+        return aus
+    }
+
+    private companion object { const val STILL = 1.0 } // Pixel; so wenig gilt als unbewegt, dann bleibt alles wie ohne Ausgleich
+}

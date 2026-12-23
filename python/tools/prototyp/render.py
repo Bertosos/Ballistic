@@ -6,6 +6,7 @@ import subprocess
 import cv2
 import numpy as np
 
+from ballistic.camera_motion import rotated
 from ballistic.court import COURT_LINES, HALF_LENGTH, Side
 from ballistic.shots import call_text
 
@@ -73,14 +74,19 @@ def court_map(res, t: float, scale: float = 11.0, last_s: float | None = None) -
     return cv2.resize(img, None, fx=1 / aa, fy=1 / aa, interpolation=cv2.INTER_AREA)
 
 
-def render(video, out, cam, lens, uv, res, fps, start=0, stop=None):
+def render(video, out, cam, lens, uv, res, fps, start=0, stop=None, turn=None):
     cap = cv2.VideoCapture(video)
     sc = W / cap.get(cv2.CAP_PROP_FRAME_WIDTH)
 
-    def img_pt(p3):
-        return lens.distort(cam.project(np.atleast_2d(p3))) * sc
+    now = cam
 
-    lines = [img_pt(np.c_[np.linspace(a[0], b[0], 40), np.linspace(a[1], b[1], 40), np.zeros(40)]).astype(np.int32) for a, b in COURT_LINES]
+    def img_pt(p3):
+        return lens.distort(now.project(np.atleast_2d(p3))) * sc
+
+    def court():
+        return [img_pt(np.c_[np.linspace(a[0], b[0], 40), np.linspace(a[1], b[1], 40), np.zeros(40)]).astype(np.int32) for a, b in COURT_LINES]
+
+    lines = court()
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
     i = 0
@@ -90,6 +96,9 @@ def render(video, out, cam, lens, uv, res, fps, start=0, stop=None):
             break
         if i >= start:
             img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+            if turn is not None and i < len(turn):
+                now = rotated(cam, turn[i])
+                lines = court()
             cv2.polylines(img, lines, False, (0, 200, 255), 1, cv2.LINE_AA)
             for j in range(max(0, i - 12), i + 1):
                 if not np.isnan(uv[j, 0]):

@@ -34,6 +34,12 @@ class Kamera(val f: Double, val r: DoubleArray, val t: DoubleArray, val breite: 
         return d
     }
 
+    /** Dieselbe Kamera am selben Ort, um w gedreht (siehe [Drehung]). */
+    fun gedreht(w: DoubleArray): Kamera {
+        val d = Drehung.matrix(w)
+        return Kamera(f, M3.mal(d, r), DoubleArray(3) { d[3 * it] * t[0] + d[3 * it + 1] * t[1] + d[3 * it + 2] * t[2] }, breite, hoehe)
+    }
+
     /** Schnitt des Sehstrahls mit der Ebene Höhe z -> (x, y). */
     fun aufHoehe(u: Double, v: Double, z: Double): DoubleArray {
         val d = strahl(u, v)
@@ -106,10 +112,10 @@ class Linse(val k1: Double, val k2: Double, w: Int, h: Int) {
         return doubleArrayOf(cx + a * s, cy + b * s)
     }
 
-    fun verzerre(u: Double, v: Double): DoubleArray {
+    fun verzerre(u: Double, v: Double, runden: Int = 30): DoubleArray {
         val a = u - cx; val b = v - cy
         var x = a; var y = b
-        repeat(30) {
+        repeat(runden) {
             val q = (x * x + y * y) / r2
             val s = 1 + k1 * q + k2 * q * q
             x = a / s; y = b / s

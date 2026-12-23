@@ -26,7 +26,11 @@ class Ergebnis(
     val uri: Uri, val name: String, val breite: Int, val hoehe: Int, val fps: Double,
     val zeitenUs: LongArray, val u: DoubleArray, val v: DoubleArray,
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
+    /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
 ) {
+    /** Kamera, wie sie bei diesem Bild stand. */
+    fun kameraBei(bild: Int): Kamera = lagen?.let { kamera.gedreht(it[bild.coerceIn(0, it.size - 1)]) } ?: kamera
+
     fun speichere(ctx: Context) {
         val j = JSONObject().put("format", FORMAT)
             .put("uri", uri.toString()).put("name", name).put("breite", breite).put("hoehe", hoehe).put("fps", fps)
@@ -37,6 +41,7 @@ class Ergebnis(
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
             }))
+        lagen?.let { l -> j.put("lagen", JSONArray(l.flatMap { w -> w.map { Math.rint(it * 1e6) / 1e6 } })) }
         val ziel = datei(ctx, uri)
         val neu = File(ziel.path + ".neu")
         neu.writeText(j.toString())
@@ -84,6 +89,7 @@ class Ergebnis(
                     }
                 },
                 j.getString("bericht"),
+                j.optJSONArray("lagen")?.zahlen()?.let { l -> List(l.size / 3) { l.copyOfRange(3 * it, 3 * it + 3) } },
             )
         }
 
@@ -105,7 +111,7 @@ class Ergebnis(
             }
             val text = kopf + "\n" + e.protokoll.joinToString("\n") +
                 s("\n\nSchläge: %d, Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufsprung })
-            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text)
+            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text, e.lagen)
         }
     }
 }

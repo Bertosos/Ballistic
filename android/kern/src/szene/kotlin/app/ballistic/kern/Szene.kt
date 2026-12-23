@@ -4,8 +4,8 @@ import kotlin.math.abs
 import kotlin.math.exp
 
 /** Gezeichneter Tennisplatz mit einem Ball, der nach dem Flugmodell aufschlägt: Testvideo mit bekannter Wahrheit. */
-class Szene(private val w: Int, private val h: Int) {
-    val kamera = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, w, h)
+class Szene(private val w: Int, private val h: Int, /** so weit ist das Handy verrutscht */ drehung: DoubleArray = DoubleArray(3)) {
+    val kamera = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, w, h).gedreht(drehung)
     val leer by lazy { platz(Linse(0.0, 0.0, w, h)) }
 
     private val v0 = doubleArrayOf(-1.6, 30.0, -0.9)
@@ -25,7 +25,8 @@ class Szene(private val w: Int, private val h: Int) {
         for (y in 0 until h) for (x in 0 until w) {
             val p = linse.entzerre(x.toDouble(), y.toDouble())
             var hell = 80.0
-            if (kamera.strahl(p[0], p[1])[2] < -1e-3) {
+            val strahl = kamera.strahl(p[0], p[1])
+            if (strahl[2] < -1e-3) {
                 val g = kamera.aufHoehe(p[0], p[1], 0.0)
                 val f = kamera.bodenfehler(g[0], g[1])
                 for (l in Kalibrierung.LINIENMITTEN) {
@@ -35,9 +36,18 @@ class Szene(private val w: Int, private val h: Int) {
                     else g[1] in minOf(l[1], l[3]) - 0.025..maxOf(l[1], l[3]) + 0.025
                     if (drin) hell = maxOf(hell, 80 + 130 / (1 + exp((abstand - 0.025) / (0.25 * f[if (quer) 1 else 0]))))
                 }
-            }
+            } else if (strahl[1] > 0) hell = wand(strahl[0] / strahl[1], strahl[2] / strahl[1])
             b.y[y * w + x] = hell.toInt().toByte()
         }
+    }
+
+    /** Unregelmäßig gefleckter Hintergrund hinter dem Platz (Wand, Zaun, Bäume); ohne ihn fehlt jeder Halt für [Bezugsbild]. */
+    private fun wand(quer: Double, hoch: Double): Double {
+        fun fleck(i: Int, k: Int) = 60 + 70 * (((i * 73856093) xor (k * 19349663)) * 1103515245 ushr 16 and 255) / 255.0
+        val x = quer / 0.07; val y = hoch / 0.05
+        val i = kotlin.math.floor(x).toInt(); val k = kotlin.math.floor(y).toInt()
+        val p = x - i; val q = y - k
+        return (fleck(i, k) * (1 - p) + fleck(i + 1, k) * p) * (1 - q) + (fleck(i, k + 1) * (1 - p) + fleck(i + 1, k + 1) * p) * q
     }
 
     private fun ort(s: Double) = if (s * 1000 < auf) Flug.bahn(doubleArrayOf(0.4, -11.9, 2.6), v0, doubleArrayOf(s), spin)

@@ -24,6 +24,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.TextView
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Szene
@@ -443,6 +444,21 @@ class Geraetetest : Instrumentation() {
             foto("gezogen")
             tippe(a, "Linien anpassen")
             warte("Linien wieder gefunden", 60_000) { sicht.kalibrierung }
+            // Kreis weit daneben: gesperrt, der Ausweg erscheint und weist unsinnige Punkte trotzdem ab
+            val x0 = e.x(ecke[0]); val y0 = e.y(ecke[1])
+            ziehe(sicht, floatArrayOf(x0, y0) to floatArrayOf(x0 + 90 * e.m, y0 - 60 * e.m))
+            tippe(a, "Linien anpassen")
+            warte("Ausweg angeboten", 60_000) { suche<Button>(a) { it.text == "Meine Punkte verwenden" && it.visibility == View.VISIBLE && it.width > 0 } }
+            check(sicht.kalibrierung == null) { "Falsche Linien gelten" }
+            Thread.sleep(300)
+            foto("eigene_punkte")
+            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten ▶")) mitte(a, k)
+            tippe(a, "Meine Punkte verwenden")
+            warte("Hinweis auf falsche Punkte") { suche<TextView>(a) { it.text.startsWith(VideoActivity.KEIN_PLATZ) } }
+            check(sicht.kalibrierung == null) { "Unsinnige Punkte gelten" }
+            ziehe(sicht, floatArrayOf(e.x(ecke[0]), e.y(ecke[1])) to floatArrayOf(x0, y0))
+            tippe(a, "Linien anpassen")
+            warte("Linien erneut gefunden", 60_000) { sicht.kalibrierung }
             // Ohne Ballmodell muss die App anbieten, es gleich zu laden
             tippe(a, "Auswerten ▶")
             warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }

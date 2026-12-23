@@ -76,7 +76,8 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
 class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
     private val w = hintergrund.w / 2
     private val h = hintergrund.h / 2
-    private val bg = halb(hintergrund, IntArray(w * h))
+    private val leer = halb(hintergrund, IntArray(w * h))
+    private var bg = leer
     private var vor2: IntArray? = null
     private var vor1: IntArray? = null
     private var frei: IntArray? = null // Puffer zum Wiederverwenden
@@ -103,6 +104,21 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
         return z
     }
 
+    /** Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild, f: Brennweite im Vollbild). */
+    fun drehe(d: DoubleArray, f: Double) {
+        val r = Drehung.matrix(Drehung.minus(d))
+        val neu = IntArray(w * h)
+        val g = f / 2
+        for (y in 0 until h) for (x in 0 until w) {
+            val a = (x - w / 2.0) / g; val b = (y - h / 2.0) / g
+            val t = r[6] * a + r[7] * b + r[8]
+            val u = rundeGanz(g * (r[0] * a + r[1] * b + r[2]) / t + w / 2.0)
+            val v = rundeGanz(g * (r[3] * a + r[4] * b + r[5]) / t + h / 2.0)
+            neu[y * w + x] = if (u in 0 until w && v in 0 until h) leer[v * w + u] else UNBEKANNT
+        }
+        bg = neu
+    }
+
     private fun anders(a: Int, b: Int, s: Int) = abs((a shr 16) - (b shr 16)) > s ||
         abs((a shr 8 and 255) - (b shr 8 and 255)) > s || abs((a and 255) - (b and 255)) > s
 
@@ -126,7 +142,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
         val t = bild - 2
         if (t % 4 == 0 || t == 1) {
             maske.fill(0)
-            for (i in m.indices) if (anders(m[i], bg[i], 40)) maske[i] = 1
+            for (i in m.indices) if (bg[i] != UNBEKANNT && anders(m[i], bg[i], 40)) maske[i] = 1
             schliesse()
             kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
                 .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
@@ -179,6 +195,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null) {
     }
 
     companion object {
+        private const val UNBEKANNT = -1
         private val BREITE = intArrayOf(0, 2, 3, 3, 3, 2, 0)
 
         /** Alle Flecken einer Maske; die Maske ist danach leer. */

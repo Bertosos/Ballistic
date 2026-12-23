@@ -193,13 +193,70 @@ class KernTest {
     fun `Vom Bild bis zum Aufsprung`() {
         val fps = 60.0
         val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ)
-        val e = a.use {
+        val r = a.use {
             for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { szene.zeichne(it, i / fps) })
-            a.fertig().ereignisse
+            a.fertig()
         }
+        val e = r.ereignisse
+        assertEquals(null, r.lagen) // Kamera stand still
         assertEquals(listOf(false, true), e.map { it.aufsprung })
         assertEquals(null, szene.pruefeAufsprung(e[1].t, e[1].ort[0], e[1].ort[1]))
         assertEquals(szene.abflugKmh, e[0].kmh, 9.0)
+    }
+
+    /** Das Handy rutscht zwischen zwei Punkten weg; Aufsprung und Tempo müssen danach trotzdem stimmen. */
+    @Test
+    fun `Verrutschte Kamera wird ausgeglichen`() {
+        val fps = 60.0
+        val schief = Szene(W, H, VERRUTSCHT)
+        val a = Auswerter(fps, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ)
+        val r = a.use {
+            repeat(36) { a.bild(a.leeresBild().also { b -> szene.zeichne(b, 0.0) }) }
+            for (i in 0 until szene.bilder(fps)) a.bild(a.leeresBild().also { schief.zeichne(it, i / fps) })
+            a.fertig()
+        }
+        assertTrue(Drehung.weite(VERRUTSCHT, kamera.f, W, H) > 40)
+        val rest = Drehung.weite(Drehung.relativ(VERRUTSCHT, r.lagen!!.last()), kamera.f, W, H)
+        assertTrue("Kamera auf $rest Pixel genau verfolgt", rest < 0.8)
+        assertEquals(listOf(false, true), r.ereignisse.map { it.aufsprung })
+        assertEquals(null, szene.pruefeAufsprung(r.ereignisse[1].t - 36 / fps, r.ereignisse[1].ort[0], r.ereignisse[1].ort[1]))
+        assertEquals(szene.abflugKmh, r.ereignisse[0].kmh, 9.0)
+        assertTrue(r.protokoll.joinToString("\n"), r.protokoll.any { it.startsWith("Kamera bewegt bei 0:00,") })
+    }
+
+    @Test
+    fun `Standbild bleibt scharf, wenn die Kamera verrutscht und absackt`() {
+        val vorher = szene.leer
+        val nachher = List(7) { Szene(W, H, DoubleArray(3) { c -> VERRUTSCHT[c] * (1 - 0.03 * it) }).leer }
+        val bilder = MutableList(31) { if (it < 9) vorher else nachher[(it - 9) * 7 / 22] }
+        val grob = PUNKTE.associateWith { n -> val q = Platz.PUNKTE.getValue(n); Szene(W, H, DoubleArray(3) { VERRUTSCHT[it] * 0.9 }).kamera.projiziere(q[0], q[1]) }
+        val einfach = Kalibrierung.ausLinien(YuvBild.median(bilder).grau(), grob)
+        val s = Standbild.aus(bilder)
+        val k = Kalibrierung.ausLinien(s.bild.grau(), grob)
+        assertTrue("Deckung ${k.deckung}, ohne Ausgleich ${einfach.deckung}", k.deckung > 0.85 && k.deckung > einfach.deckung)
+        assertEquals(3.0, k.kamera.zentrum[2], 0.1)
+        assertTrue(s.verschiebung.joinToString(), s.verschiebung.take(9).all { it > 30 } && s.verschiebung.drop(9).all { it < 12 })
+    }
+
+    @Test
+    fun `Eigene Punkte reichen, wenn keine Linien zu finden sind`() {
+        val leer = YuvBild(W, H).also { it.y.fill(80) }
+        val grob = PUNKTE.withIndex().associate { (i, n) -> val q = Platz.PUNKTE.getValue(n); n to kamera.projiziere(q[0], q[1]).also { it[i % 2] += 1.0 } }
+        assertTrue(runCatching { Kalibrierung.ausLinien(leer.grau(), grob) }.isFailure)
+        val k = Kalibrierung.ausPunkten(leer.grau(), grob)
+        assertTrue(k.vonHand && !k.passt)
+        assertEquals(3.0, k.kamera.zentrum[2], 0.25)
+    }
+
+    @Test
+    fun `Versetzte Kamera faellt an den Linien auf`() {
+        val l = Linienkontrolle(30.0)
+        // 60 Messungen im Abstand von 1 s: ein einzelner Aussetzer (Spieler) und ab 40 s eine versetzte Kamera
+        for (i in 0 until 60) l.messung(30 * i, if (i == 12) 0.2 else if (i < 40) 0.8 else 0.25)
+        assertEquals(listOf(1185..1799), l.daneben(1800))
+        val blass = Linienkontrolle(30.0)
+        for (i in 0 until 60) blass.messung(30 * i, if (i < 40) 0.3 else 0.05)
+        assertEquals(emptyList<IntRange>(), blass.daneben(1800))
     }
 
     @Test
@@ -209,5 +266,10 @@ class KernTest {
         assertEquals("Netz kaputt", f?.message)
     }
 
-    private companion object { const val W = 1280; const val H = 720 }
+    private companion object {
+        const val W = 1280
+        const val H = 720
+        val VERRUTSCHT = doubleArrayOf(0.035, -0.008, 0.03)
+        val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
+    }
 }

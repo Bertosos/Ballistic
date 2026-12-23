@@ -108,7 +108,8 @@ class MotionDetector:
 
     def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5):
         self.sc, self.overlay, self.every = scale, overlay, player_every
-        self.bg = self._small(background)
+        self.bg = self.bg0 = self._small(background)
+        self.valid = None  # Bildteile, die das gedrehte Hintergrundbild abdeckt
         self.prev: list = []
         self.hits: dict[int, list] = {}
         self.near: dict[int, list] = {}
@@ -122,6 +123,15 @@ class MotionDetector:
             x0, y0, x1, y1 = (int(v * self.sc) for v in self.overlay)
             s[y0:y1, x0:x1] = 0
         return s
+
+    def turn(self, w, focal: float) -> None:
+        """Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild)."""
+        R, _ = cv2.Rodrigues(np.asarray(w, float))
+        h, b = self.bg0.shape[:2]
+        K = np.array([[focal * self.sc, 0, b / 2], [0, focal * self.sc, h / 2], [0, 0, 1.0]])
+        H = K @ R @ np.linalg.inv(K)
+        self.bg = cv2.warpPerspective(self.bg0, H, (b, h), flags=cv2.INTER_LINEAR)
+        self.valid = cv2.warpPerspective(np.full((h, b), 255, np.uint8), H, (b, h), flags=cv2.INTER_NEAREST)
 
     @staticmethod
     def _diff(a, b, thr):
@@ -137,7 +147,10 @@ class MotionDetector:
         self.prev.pop(0)
         t = i - 1
         if t % self.every == 0 or not self.players:
-            fg = cv2.morphologyEx(self._diff(m, self.bg, 40), cv2.MORPH_CLOSE, self.K)
+            other = self._diff(m, self.bg, 40)
+            if self.valid is not None:
+                other = cv2.bitwise_and(other, self.valid)
+            fg = cv2.morphologyEx(other, cv2.MORPH_CLOSE, self.K)
             n, _, st, _ = cv2.connectedComponentsWithStats(fg)
             self._boxes = [[v / self.sc for v in st[k, :4]] for k in range(1, n) if st[k, 4] > 150 and st[k, 3] > 15]
         self.players[t] = self._boxes
