@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
@@ -42,13 +43,14 @@ class VideoActivity : Activity() {
     private lateinit var uri: Uri
     private val abbruch = AtomicBoolean(false)
     private val exportAbbruch = AtomicBoolean(false)
-    private var spieler: Abspieler? = null
+    internal var spieler: Abspieler? = null
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Color.BLACK)
+        volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten hier immer dem Video
         uri = intent.data ?: return finish()
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) return zeigePlayer(fertig)

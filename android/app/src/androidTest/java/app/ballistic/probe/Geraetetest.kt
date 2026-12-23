@@ -285,7 +285,7 @@ class Geraetetest : Instrumentation() {
 
     private fun player() {
         val e = ergebnis ?: error("keine Auswertung")
-        val a = oeffne(VideoActivity::class.java, video)
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         try {
             val sicht = warte("Einblendung") { suche<Einblendung>(a) }
             val tv = suche<TextureView>(a)!!
@@ -365,9 +365,28 @@ class Geraetetest : Instrumentation() {
             warte("Ende des Videos") { if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null }
             val soll = (e.zeitenUs.size - j) / e.fps
             melde("  Rest abgespielt in %.2f s (richtig: %.2f s)".format((System.nanoTime() - t) / 1e9, soll))
+            ton(a)
         } finally {
             runOnMainSync { a.finish() }
         }
+    }
+
+    /** Bei 1× läuft der Ton mit und passt zum Bild; bei Pause und in Zeitlupe ist er still. */
+    private fun ton(a: VideoActivity) {
+        val s = warte("Abspieler") { a.spieler }
+        warte("Stille nach dem Ende") { if (!s.tonLaeuft) true else null }
+        tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
+        warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt > 5) true else null }
+        val versatz = List(12) { Thread.sleep(50); s.tonVoraus }.sorted()
+        melde("  Ton dem Bild voraus: Mitte %.0f ms, zwischen %.0f und %.0f ms".format(versatz[6], versatz.first(), versatz.last()))
+        check(s.tonLaeuft) { "Ton setzt aus" }
+        check(kotlin.math.abs(versatz[6]) < 80) { "Ton passt nicht zum Bild: $versatz ms" }
+        runOnMainSync { s.tempo = 0.25 }
+        warte("Stille in Zeitlupe") { if (!s.tonLaeuft && s.spielt) true else null }
+        runOnMainSync { s.tempo = 1.0 }
+        warte("Ton wieder bei 1×") { if (s.tonLaeuft) true else null }
+        runOnMainSync { s.spiele(false) }
+        warte("Stille bei Pause") { if (!s.tonLaeuft) true else null }
     }
 
     private fun export() {

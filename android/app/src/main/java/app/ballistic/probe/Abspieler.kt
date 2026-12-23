@@ -6,7 +6,8 @@ import android.view.Surface
 
 /**
  * Bildgenauer Player: Zeitlupe, Einzelbilder vor und zurück, Sprung zu jedem Bild. Eigener Decoder, weil
- * der MediaPlayer von Android weder jedes Bild trifft noch sagt, welches gerade zu sehen ist.
+ * der MediaPlayer von Android weder jedes Bild trifft noch sagt, welches gerade zu sehen ist. Ton gibt es bei
+ * normalem Tempo ([Begleitton]); in Zeitlupe wäre er nur ein Brummen.
  */
 class Abspieler(
     private val ctx: Context, private val uri: Uri, private val zeiten: LongArray, private val flaeche: Surface,
@@ -22,6 +23,10 @@ class Abspieler(
 
     /** Zuletzt an die Anzeige geschicktes Bild. */
     @Volatile var gezeigt = 0; private set
+
+    /** Hört man gerade den Ton? Und wie weit war er dem Bild zuletzt voraus (ms)? */
+    @Volatile var tonLaeuft = false; private set
+    @Volatile var tonVoraus = 0.0; private set
 
     val spielt get() = synchronized(sperre) { laeuft }
 
@@ -55,27 +60,61 @@ class Abspieler(
 
     private fun schleife() {
         try {
-            Dekoder(ctx, uri, flaeche).use { d -> schleife(d) }
+            Dekoder(ctx, uri, flaeche).use { d ->
+                try { schleife(d) } finally { tonLaeuft = false; ton?.close() }
+            }
         } catch (t: Throwable) {
             if (!synchronized(sperre) { ende }) beiFehler(t)
         }
     }
 
+    private var ton: Begleitton? = null // nur im eigenen Thread
+    private var tonGesucht = false
+
+    /** Der Ton darf das Abspielen nie verhindern: Klemmt er, läuft das Bild allein weiter. */
+    private fun <T> mitTon(tu: (Begleitton) -> T): T? {
+        if (!tonGesucht) { tonGesucht = true; ton = Begleitton.oeffne(ctx, uri) }
+        val wert = try {
+            ton?.let(tu)
+        } catch (_: IllegalStateException) {
+            ton?.close()
+            ton = null
+            null
+        }
+        tonLaeuft = ton?.an == true
+        return wert
+    }
+
     private fun schleife(d: Dekoder) {
         var uhr = 0L // wann das zuletzt gezeigte Bild fällig war (ns)
+        var haenger = 0 // so oft kam das Bild zuletzt dem Ton nicht hinterher
+        var letzterHaenger = 0L
+
         while (true) {
-            val z: Int
+            var z = -1
+            val spielt: Boolean
             synchronized(sperre) {
-                while (!ende && ziel < 0 && !laeuft) { uhr = 0; sperre.wait() }
                 if (ende) return
-                z = ziel
-                unterwegs = z
-                ziel = -1
+                if (ziel >= 0) {
+                    z = ziel
+                    unterwegs = z
+                    ziel = -1
+                }
+                spielt = laeuft
+            }
+            if (z >= 0 || !spielt) {
+                uhr = 0
+                haenger = 0
+                if (tonLaeuft) mitTon { it.halte() }
             }
             if (z >= 0) {
-                uhr = 0
                 if (z != bild) zeigeGenau(d, z)
                 synchronized(sperre) { unterwegs = -1 }
+                continue
+            }
+            if (!spielt) {
+                mitTon { } // schon öffnen, damit er bei ▶ gleich da ist
+                synchronized(sperre) { while (!ende && ziel < 0 && !laeuft) sperre.wait() }
                 continue
             }
             val o = d.naechstes()
@@ -85,9 +124,28 @@ class Abspieler(
                 continue
             }
             val i = nummer(d.zeitUs)
+            if (tempo != 1.0) {
+                if (tonLaeuft) mitTon { it.halte() }
+            } else if (!tonLaeuft && haenger < 3) {
+                if (mitTon { it.spieleAb(zeiten[i]) } != null) uhr = 0
+            }
             val jetzt = System.nanoTime()
             val dauer = ((zeiten[i] - zeiten[maxOf(0, i - 1)]) * 1000 / tempo).toLong()
-            uhr = if (uhr == 0L || jetzt - uhr > 200_000_000 + dauer) jetzt else uhr + dauer
+            val takt = mitTon { it.faellig(zeiten[i]) }
+            val neu = uhr == 0L || jetzt - uhr > 200_000_000 + dauer
+            uhr = when {
+                takt == null -> if (neu) jetzt else uhr + dauer
+                uhr == 0L -> takt
+                else -> (uhr + dauer).let { it + (takt - it) / 8 } // die Tonuhr springt in ganzen ms, deshalb sanft folgen
+            }
+            if (takt != null) {
+                // Kommt das Bild nicht mit, setzt der Ton neu an; hilft das nicht, bleibt er bis zur nächsten Pause aus
+                if (jetzt - takt > 300_000_000) {
+                    mitTon { it.halte() }
+                    haenger = if (jetzt - letzterHaenger > 10_000_000_000) 1 else haenger + 1
+                    letzterHaenger = jetzt
+                }
+            }
             // In Zeitlupe lange warten, aber auf Pause, Sprung oder neues Tempo sofort reagieren
             synchronized(sperre) {
                 while (laeuft && ziel < 0 && !ende) {
@@ -96,6 +154,7 @@ class Abspieler(
                     sperre.wait(rest)
                 }
             }
+            if (takt != null) tonVoraus = (System.nanoTime() - takt) / 1e6
             // Mehr als 60 Bilder je Sekunde zeigt der Bildschirm kaum: verspätete Bilder überspringen
             val sichtbar = System.nanoTime() - uhr < 12_000_000 || i == zeiten.size - 1
             if (sichtbar) gezeigt = i

@@ -23,6 +23,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Kamera-Modell, Kalibrierung aus 4+ Linienkreuzungen, 3D-Rückprojektion | `python/ballistic/camera.py`, `io.py` | ✅ getestet |
 | Ballflug mit Luftwiderstand + Spin, Speed-Schätzung | `python/ballistic/physics.py` | ✅ getestet |
 | Aufsprung/Schlag-Erkennung aus 2D-Ballspur (3D-Fit, Aufsprung als Anker) | `python/ballistic/trajectory.py` | ✅ synthetisch getestet |
+| Aufschläge und Punktanfänge aus der Ballspur | `python/ballistic/serves.py` | ✅ an Halle und Hartplatz gut, auf Sand lückenhaft; noch nicht in der App |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
@@ -99,7 +100,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 2. **„▶ Video auswerten“**, Video wählen. Die vier Kreise mit ihrer Mitte auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
    Die App sagt, wenn die Linien nicht zum Platz passen.
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
-4. Im Player: Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
+4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
 5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“).
 

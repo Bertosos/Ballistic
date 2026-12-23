@@ -27,14 +27,15 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 75 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 86 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
 `stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV), `lens.py` (Objektiv), `autocalib.py`
 (Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
 `arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
-aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen).
+aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
+`serves.py` (Aufschläge und Punktanfänge, **noch nicht in der App**).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -45,14 +46,17 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.5.4, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.5.5, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.4** (auf dem S23 noch nicht gelaufen): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
+- **v0.5.5** (auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
+  Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche und gibt bei 1× den Takt vor; bei anderem Tempo, Pause und Sprung ist er
+  still. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
+- **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
   gesperrt. Jetzt 0,80 mit denselben Punkten.
@@ -186,7 +190,22 @@ das jetzt über `CalibrationFit.ok`).
 **5-min-Hallenvideo mit verrutschtem Handy** (`12-22-2026-Alle-Punkte.mp4`, 9000 Bilder, Kamera 1,30 m hoch): Die mitgeführten Platzlinien
 passen in 298 von 300 geprüften Sekunden, nur bei 15–16 s nicht, als das Handy nicht auf dem Stativ war (dort entsteht mindestens ein Scheinschlag, 15,1 s). 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
 92 der Schläge nur geschätzt. Ohne Ausgleich (`--no-turn`) läge der Aufsprung bei 7,4 s um 2,7 m falsch. Die Schlagliste ist **nicht** von Hand
-geprüft.
+geprüft, nur die Aufschläge.
+
+**Aufschläge und Punktbeginn** (`ballistic/serves.py`, gemessen mit `prototyp/eval_serves.py`, Tabelle in `prototyp/README.md`): Alle 27 Aufschläge des
+5-min-Videos sind im Bild geprüft und markiert (`pruefdaten/halle_5min_aufschlaege.json`, 18 Punkte: Spiel 1 mit 10, Spiel 2 mit 5, Spiel 3 läuft).
+- **Ehrliche Erstmessung** (Fassung vorher eingefroren): letzte 110 s der Halle 10 von 10, 1 Fehlalarm, 7 von 8 Punktanfängen; Sand 3 von 6.
+- **Danach nachgebessert**, also optimistisch: Halle 27 von 27 und 18 von 18 Punktanfängen, Hartplatz 9 von 9, Sand 4 von 6, kein Fehlalarm. Ein neuer
+  ehrlicher Test braucht ein neues Video.
+- **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
+  am Ballwurf), deshalb auch das Tempo zu niedrig.
+- **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
+  Feld; darum galten zwei zu lange Aufschläge (138,2 und 202,8 s) als IN. Mit `serves.py` zählt nur das richtige Aufschlagfeld: Von 21 Aufschlägen
+  mit sichtbarem Aufsprung stimmen 17 mit dem Spielverlauf überein, 3 sind zu knapp oder unklar, einer (183,2 s) widerspricht. Er liegt im Bild knapp
+  hinter der Linie, es wurde aber weitergespielt.
+- Grenzen: 3 von 72 simulierten einzelnen Grundschlägen gelten als Aufschlag. Auf Sand fehlen Aufschläge, wenn die Ballspur um den Treffpunkt Lücken hat.
+- **Spielende ist aus der Aufschlagseite allein nur jedes zweite Mal zu sehen:** Nach ungeraden Spielen wechseln Seite *und* Aufschläger, der nächste
+  Aufschlag kommt also wieder vom selben Ende. Dafür braucht es den Punktgewinner oder die lange Pause.
 
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
 
@@ -220,8 +239,8 @@ geprüft.
   Tabelle in `python/tools/prototyp/README.md`): erklärt den ganzen Ballwechsel auf einmal, damit kein Punkt mehr
   leer bleibt. **Ehrliche Erstmessung** an Hartplatz 2, Teil 2 (vor dem Lauf markiert): Aufsprünge F1 **0,86**
   (alt 0,56), Schläge **0,83** (alt 0,27); kein Zeitversatz vorn. Restfehler dort meist vom Ballerkenner (folgt der
-  Schlaghand des Gegners bzw. einem rollenden Zweitball). **An den Sand-Daten noch nicht gemessen** – die lagen
-  nur auf dem Windows-PC, in der Cloud-Sitzung war kein PC verbunden.
+  Schlaghand des Gegners bzw. einem rollenden Zweitball). **Sand gemessen** (23.12.2026, ohne Nachbessern): Sand-Clip Aufsprünge
+  1,00 / Schläge 0,77 (alt 0,80 / 0,80), Teil A 0,78 / 1,00 (alt 0,53 / 0,78); Versatz nur noch −1 Bild statt rund 4. Teil B1 fehlt noch.
 
 ## Weg aufs Handy
 
@@ -276,21 +295,20 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 
 1. **Beide Ereigniserkennungen am selben Prüfdatensatz vergleichen** (`pruefdaten/`), die bessere bzw. eine Kombination in die App.
-2. **Neue Suche am Sand messen:** auf dem PC im Projektordner
+2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
-   (Sand-Clip, Teil A, Teil B1 = Entwicklungsdaten). Ohne PC genügen aus `medenspiel_lang` die `wasb.npy` und aus `medenspiel_lang_A`,
-   `medenspiel_lang_B` und `medenspiel_sand` jeweils, was da ist (`calib.json`, `camera.json`, `wasb.npy`).
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (Lupe, Anzeige, Bericht, v0.5.4 mit dem
-   5-min-Video). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.5.5: Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
 4. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Erster Test am 5-min-Video: Die Abschnitte von SwingVision sind keine einzelnen Punkte (bis 88 s lang). Drei im Bild sichtbare Aufschläge
-   von vorn (258,7 / 268,8 / 294,1 s) werden als Schlag gefunden, aber nicht als Aufschlag. Zuerst also Punktbeginn erkennen, dafür die Punkte
-   dieses Videos von Hand markieren. Volleys und Netzbälle fehlen. Auswertung als Hintergrunddienst.
+   Punktbeginn geht in Python (`serves.py`). **Als Nächstes nach Kotlin übertragen** (`Schlaege.kt`: `SERVE_PAUSE` durch `find_serves` ersetzen,
+   `suspected_cuts` in `Auswerter.schnitte()`), dann Punktende und Gewinner: Ergebnis je Punkt im 5-min-Video markieren, Netzbälle und Volleys.
+   Auswertung als Hintergrunddienst.
+   **Wunsch des Nutzers zur Minikarte:** Sie zeigt heute die letzten 5 Aufsprünge des ganzen Videos (`Einblendung.karte`), also auch die aus dem Punkt
+   oder Spiel davor. Sie soll nur die des laufenden Spiels zeigen; später Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision.
 8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
