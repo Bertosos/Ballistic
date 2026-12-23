@@ -27,6 +27,9 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
         invalidate()
     }
 
+    /** Wo im Video der gerade eingeblendete Aufsprung liegt; null: keiner. */
+    fun aufsprungOrt() = anzeige.aufsprungOrt(bild)
+
     private fun passung() = Einpassung(width, height, bildB, bildH, lupe)
 
     private val zweiFinger = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -68,12 +71,14 @@ class Anzeige(
     private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true,
     /** Von wann bis wann [s] jedes Spiel dauert: Die Karte zeigt nur die Aufsprünge des laufenden. Leer: die letzten fünf. */
     @Volatile var spiele: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    var stand: Boolean = true, @Volatile var tafel: List<Tafelbild> = emptyList(),
 ) {
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
     private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(215, 220, 228) }
-    private val tafel = Color.argb(175, 18, 24, 32)
+    private val dunkel = Color.argb(175, 18, 24, 32)
+    private val anzeigetafel = Anzeigetafel()
     private var p = 1f // ein Prozent der Bildhöhe
     private var kamera = erg.kamera // beim gerade gezeichneten Bild
 
@@ -93,14 +98,21 @@ class Anzeige(
         }
         if (spur) spur(c, e, bild, nah)
         // In der Lupe schon vor dem Aufsprung: So sieht man Bild für Bild, wie der Ball dorthin fliegt
-        if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + 1.5) aufsprung(c, e, m, breite, hoehe, nah)
+        if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + ZEIGEDAUER) aufsprung(c, e, m, breite, hoehe, nah)
         if (karte) karte(c, jetzt)
         erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.let { tempo(c, it) }
+        if (stand) tafel.lastOrNull { it.ab <= jetzt }?.let { anzeigetafel.zeichne(c, RAND * p, hoehe - (3 + 2 * STAND_H) * p, STAND_H * p, it.zeilen) }
+    }
+
+    fun aufsprungOrt(bild: Int): DoubleArray? {
+        val jetzt = bild / erg.fps
+        val m = erg.marken.lastOrNull { it.aufsprung && jetzt >= it.t && jetzt < it.t + ZEIGEDAUER } ?: return null
+        return erg.kameraBei(bild).projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
     }
 
     /** Immer gleich groß an derselben Stelle, bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
     private fun tempo(c: Canvas, m: Marke) {
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(RAND * p, RAND * p, (RAND + BREITE) * p, (RAND + TEMPO_H) * p, 1.2f * p, 1.2f * p, voll)
         gross.color = Color.WHITE
         // Mit einer breiten Schriftart des Handys wird der Text schmaler statt die Tafel größer
@@ -145,7 +157,7 @@ class Anzeige(
         val links = (x - b / 2).coerceIn(p, maxOf(p, breite - b - p))
         // Darunter, denn nach dem Aufsprung steigt der Ball und wäre sonst verdeckt
         val oben = if (y + ry + h + 3 * p < hoehe) y + ry + 1.8f * p else maxOf(p, y - ry - h - 1.8f * p)
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(links, oben, links + b, oben + h, 1.2f * p, 1.2f * p, voll)
         gross.color = farbe
         c.drawText(m.titel, links + 1.2f * p, oben + 2.9f * p, gross)
@@ -155,7 +167,7 @@ class Anzeige(
     /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp. */
     private fun karte(c: Canvas, jetzt: Double) {
         val k = RectF(RAND * p, KARTE_Y * p, (RAND + BREITE) * p, (KARTE_Y + KARTE_H) * p)
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(k, 1.2f * p, 1.2f * p, voll)
         val m = k.height() / 31f // Meter -> Pixel, rundum etwas Auslauf
         fun x(q: Double) = k.centerX() + (q.coerceIn(-7.6, 7.6) * m).toFloat()
@@ -191,5 +203,5 @@ class Anzeige(
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 9.6f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 9.6f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
 }

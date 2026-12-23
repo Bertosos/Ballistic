@@ -1,0 +1,91 @@
+package app.ballistic.probe
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import app.ballistic.kern.Kasten
+import app.ballistic.kern.Kleidung
+import app.ballistic.kern.Messdaten
+import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Punktzeile
+import app.ballistic.kern.Seite
+import app.ballistic.kern.YuvBild
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+/**
+ * Sieht sich nach der Auswertung die Spieler bei jedem Aufschlag noch einmal an: Die Farbe des Oberteils verrät, wer wo steht, und
+ * je Spieler bleibt ein kleines Bild für die Frage „Wer ist wer?“. Die Bilder liegen nur im privaten Speicher der App.
+ */
+object Spielersuche {
+    private const val HOEHE = 260 // Pixel der gespeicherten Bilder
+
+    private fun ordner(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "spieler"), Ergebnis.kennung(uri))
+    private fun name(t: Double, s: Seite) = "${(t * 1000).roundToInt()}_${if (s == Seite.VORN) "vorn" else "hinten"}"
+
+    /** leer: der Platz ohne Spieler. doppel: Dort stehen zwei auf jeder Seite, die Farbe sagt dann nichts. */
+    fun suche(
+        ctx: Context, uri: Uri, d: Dekoder, zeiten: LongArray, m: Messdaten, punkte: List<Punktvorschlag>, leer: YuvBild, doppel: Boolean,
+        abbruch: AtomicBoolean, fortschritt: (String) -> Unit,
+    ): List<Punktvorschlag> {
+        val ziel = ordner(ctx, uri).apply { deleteRecursively(); mkdirs() }
+        val bild = YuvBild(d.breite, d.hoehe)
+        return punkte.mapIndexed { nr, p ->
+            if (abbruch.get()) error("abgebrochen")
+            fortschritt("Spieler werden verglichen …\nPunkt ${nr + 1} von ${punkte.size}")
+            val t = p.aufschlaege.last()
+            val ansichten = m.ansichten(t)
+            val farben = Seite.entries.associateWith { ArrayList<DoubleArray>() }
+            val bestes = HashMap<Seite, Pair<Double, Bitmap>>()
+            val bilder = ansichten.values.flatten().map { it.first }.distinct().sorted().filter { it < zeiten.size }
+            if (bilder.isNotEmpty()) d.springe(zeiten[bilder[0]])
+            for (i in bilder) {
+                if (!lies(d, zeiten[i], bild)) break
+                for ((s, l) in ansichten) for ((j, k) in l) if (i == j) {
+                    Kleidung.farbe(bild, leer, k, m.lagen?.get(i), m.kamera.f)?.let { farben.getValue(s) += it }
+                    // Am besten aufrecht und mit angelegten Armen: Dann ist der Kasten gut zweieinhalbmal so hoch wie breit
+                    val krumm = abs(ln(k.h / (2.6 * k.b)))
+                    if (krumm < (bestes[s]?.first ?: Double.MAX_VALUE)) bestes[s] = krumm to ausschnitt(bild, k)
+                }
+            }
+            for ((s, b) in bestes) File(ziel, name(t, s) + ".jpg").outputStream().use { b.second.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            if (doppel) p else p.mit(Kleidung.mitte(farben.getValue(Seite.HINTEN)), Kleidung.mitte(farben.getValue(Seite.VORN)))
+        }
+    }
+
+    /** Vorwärts bis zum Bild mit dieser Zeit. */
+    private fun lies(d: Dekoder, us: Long, bild: YuvBild): Boolean {
+        while (true) {
+            val o = d.naechstes()
+            if (o < 0) return false
+            if (d.zeitUs >= us) { d.kopiere(o, bild); return true }
+            d.zeige(o, false)
+        }
+    }
+
+    private fun ausschnitt(b: YuvBild, k: Kasten): Bitmap {
+        val rand = 0.06 * k.h
+        val x0 = (k.x - rand).toInt().coerceIn(0, b.w - 2); val x1 = (k.x + k.b + rand).toInt().coerceIn(x0 + 1, b.w - 1)
+        val y0 = (k.y - rand).toInt().coerceIn(0, b.h - 2); val y1 = (k.y + k.h + rand).toInt().coerceIn(y0 + 1, b.h - 1)
+        val w = x1 - x0 + 1; val h = y1 - y0 + 1
+        val voll = Bitmap.createBitmap(IntArray(w * h) { b.rgb(x0 + it % w, y0 + it / w) or (255 shl 24) }, w, h, Bitmap.Config.ARGB_8888)
+        return if (h <= HOEHE) voll else Bitmap.createScaledBitmap(voll, maxOf(1, w * HOEHE / h), HOEHE, true)
+    }
+
+    /**
+     * Bis zu drei Bilder von jedem der beiden Spieler (0: beim ersten Punkt vorn), möglichst von beiden Seiten des Netzes und aus
+     * verschiedenen Punkten.
+     */
+    fun bilder(ctx: Context, uri: Uri, zeilen: List<Punktzeile>): List<List<Bitmap>> = List(2) { wer ->
+        fun von(s: Seite) = zeilen.filter { it.gewertet != null && (if (s == Seite.VORN) it.werVorn else 1 - it.werVorn) == wer }
+            .map { File(ordner(ctx, uri), name(it.punkt.aufschlaege.last(), s) + ".jpg") }.filter { it.exists() }
+        fun verteilt(l: List<File>, n: Int) = if (l.size <= n) l else List(n) { l[it * (l.size - 1) / maxOf(1, n - 1)] }
+        val vorn = von(Seite.VORN); val hinten = von(Seite.HINTEN)
+        val nah = verteilt(vorn, maxOf(2, 3 - hinten.size)) // vorn ist er größer zu sehen
+        (nah + verteilt(hinten, 3 - nah.size)).mapNotNull { BitmapFactory.decodeFile(it.path) }
+    }
+}

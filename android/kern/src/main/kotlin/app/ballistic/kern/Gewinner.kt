@@ -24,8 +24,13 @@ class Punktende(val vorn: Double, val t: Double, val grund: String) {
 }
 
 /** Ein erkannter Punkt mit dem Urteil allein aus dem Ball; den Spielstand dazu rechnet [Spielstand]. */
-class Punktvorschlag(val aufschlaege: List<Double>, val seite: Seite, val haelfte: Haelfte, val ende: Punktende) {
+class Punktvorschlag(
+    val aufschlaege: List<Double>, val seite: Seite, val haelfte: Haelfte, val ende: Punktende,
+    /** Farbe des Oberteils (Y, U, V) des Spielers hinten und vorn beim letzten Aufschlag, siehe [Kleidung]; null: nicht gemessen. */
+    val hemdHinten: DoubleArray? = null, val hemdVorn: DoubleArray? = null,
+) {
     val t get() = aufschlaege.first()
+    fun mit(hinten: DoubleArray?, vorn: DoubleArray?) = Punktvorschlag(aufschlaege, seite, haelfte, ende, hinten, vorn)
 }
 
 /** Kleinster Abstand Ball - Spieler in Körperhöhen und |y| seiner Füße; null: nicht zu sehen. */

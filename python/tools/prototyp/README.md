@@ -147,6 +147,7 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>` (ungeschnittenes Video: `halle_9min_punkte.json`).
 Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>] [--winners gewinner.csv]`.
 Ab App v0.7.0 liegt die Punkteliste dabei; das Werkzeug vergleicht dann die Vorschläge mit den Angaben des Nutzers.
+Ab App v0.8.0 stehen in `spieler.csv` die Farben der Oberteile je Punkt; das Werkzeug rechnet daraus die Seitenwechsel nach.
 
 | Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |
 |---|---|---|---|

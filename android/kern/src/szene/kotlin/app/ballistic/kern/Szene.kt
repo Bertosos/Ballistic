@@ -4,7 +4,10 @@ import kotlin.math.abs
 import kotlin.math.exp
 
 /** Gezeichneter Tennisplatz mit einem Ball, der nach dem Flugmodell aufschlägt: Testvideo mit bekannter Wahrheit. */
-class Szene(private val w: Int, private val h: Int, /** so weit ist das Handy verrutscht */ drehung: DoubleArray = DoubleArray(3)) {
+class Szene(
+    private val w: Int, private val h: Int, /** so weit ist das Handy verrutscht */ drehung: DoubleArray = DoubleArray(3),
+    /** Auf jeder Seite läuft ein Spieler quer über den Platz. */ private val menschen: Boolean = false,
+) {
     val kamera = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, w, h).gedreht(drehung)
     val leer by lazy { platz(Linse(0.0, 0.0, w, h)) }
 
@@ -57,10 +60,23 @@ class Szene(private val w: Int, private val h: Int, /** so weit ist das Handy ve
     fun zeichne(b: YuvBild, t: Double) {
         leer.y.copyInto(b.y); leer.u.copyInto(b.u); leer.v.copyInto(b.v)
         val s = t - VORLAUF
+        if (menschen) { mensch(b, 1.0 + 2 * t, 12.4, HEMD_HINTEN); mensch(b, -1.2 - 2 * t, -12.4, HEMD_VORN) }
         if (s < 0) return
         val q = ort(s)
         val p = kamera.projiziere(q[0], q[1], q[2])
         ball(b, p[0], p[1], maxOf(2.0, kamera.f * Platz.BALLRADIUS / kamera.tiefe(q[0], q[1], q[2])))
+    }
+
+    /** 1,80 m hoch, 50 cm breit: oben das Hemd, unten graue Hose. */
+    private fun mensch(b: YuvBild, x: Double, y: Double, hemd: IntArray) {
+        val fuss = kamera.projiziere(x, y, 0.0); val kopf = kamera.projiziere(x, y, 1.8)
+        val halb = kamera.projiziere(x + 0.25, y, 0.9)[0] - kamera.projiziere(x, y, 0.9)[0]
+        for (z in maxOf(0, kopf[1].toInt())..minOf(b.h - 1, fuss[1].toInt())) for (s in maxOf(0, (kopf[0] - halb).toInt())..minOf(b.w - 1, (kopf[0] + halb).toInt())) {
+            val oben = z < 0.5 * (kopf[1] + fuss[1])
+            b.y[z * b.w + s] = (if (oben) hemd[0] else 45).toByte()
+            val c = z / 2 * (b.w / 2) + s / 2
+            b.u[c] = (if (oben) hemd[1] else 128).toByte(); b.v[c] = (if (oben) hemd[2] else 128).toByte()
+        }
     }
 
     val abflugKmh = hypot2(hypot2(v0[0], v0[1]), v0[2]) * 3.6
@@ -77,6 +93,8 @@ class Szene(private val w: Int, private val h: Int, /** so weit ist das Handy ve
 
     companion object {
         const val VORLAUF = 0.1
+        val HEMD_HINTEN = intArrayOf(225, 128, 128) // weiß
+        val HEMD_VORN = intArrayOf(35, 160, 110) // dunkelblau
 
         fun ball(b: YuvBild, u: Double, v: Double, r: Double) {
             for (y in (v - r - 1).toInt()..(v + r + 2).toInt()) for (x in (u - r - 1).toInt()..(u + r + 2).toInt()) {

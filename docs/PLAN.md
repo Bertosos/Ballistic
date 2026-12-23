@@ -62,14 +62,14 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Ausrichthilfe für die Kamera | Kalibrierung aus groben Linienpunkten, Genauigkeitsrechnung | Live-Bild mit Platzschablone und Ampel | 1 |
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
-| Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe (v0.5.1) | Wischen | 2 |
+| Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe auf das gezeigte Bild (v0.8.0) | Wischen | 2 |
 | Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
 | Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0) | Favoriten, einzelne Punkte als Clip | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
-| Spieler zuordnen | Seitenwechsel aus der Zählung; Kleidung unterscheidet die Spieler in einem Video (geprüft) | Farben beim Auswerten messen, Namen, Bilderauswahl zur Bestätigung | 5 |
-| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0) | ehrlicher Test an neuem Video, Sätze, Tiebreak | 5 |
+| Spieler zuordnen | Namen, „Wer ist wer?“ mit Bildern, Seitenwechsel an der Kleidung (v0.8.0) | Test mit ähnlicher Kleidung, Doppel | 5 |
+| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0) | ehrlicher Test an neuem Video, Tiebreak | 5 |
 | Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |

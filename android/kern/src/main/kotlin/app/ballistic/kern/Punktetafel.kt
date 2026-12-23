@@ -1,17 +1,24 @@
 package app.ballistic.kern
 
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
- * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde.
+ * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
+ * Seiten gewechselt? null: wie erkannt.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
+    val wechsel: Boolean? = null,
 )
 
 /** Eine Zeile der Punkteliste: Vorschlag, Angabe des Nutzers und der Spielstand aus allen Punkten zusammen. */
-class Punktzeile(val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zählt nicht */ val gewertet: Gewertet?) {
+class Punktzeile(
+    val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zählt nicht */ val gewertet: Gewertet?,
+    /** Welcher der beiden Spieler vorn steht: 0 ist der, der beim ersten Punkt vorn war. */ val werVorn: Int = 0,
+    /** Vor diesem Punkt wurden die Seiten gewechselt. */ val wechsel: Boolean = false,
+) {
     val bestaetigt get() = angabe?.gewinner != null
     val eigen get() = angabe?.eigen == true
 
@@ -22,17 +29,20 @@ class Punktzeile(val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zähl
     val sicher get() = gewertet == null || bestaetigt || gewertet.wahrscheinlich >= 0.9
 
     /** Stand nach dem Punkt, Aufschläger zuerst. */
-    val stand get() = when {
+    val stand get() = stand(::wer)
+
+    /** Mit anderen Bezeichnungen als vorn und hinten, etwa Namen. */
+    fun stand(wer: (Seite) -> String) = when {
         gewertet == null -> "zählt nicht"
         !gewertet.bekannt -> "?"
         gewertet.nachher.vorbei -> "Spiel"
-        else -> text(gewertet.nachher, gewertet.seite)
+        else -> text(gewertet.nachher, gewertet.seite, wer)
     }
 
     companion object {
-        private val ZAHL = listOf("0", "15", "30", "40")
+        internal val ZAHL = listOf("0", "15", "30", "40")
 
-        fun text(s: Stand, auf: Seite) = when {
+        fun text(s: Stand, auf: Seite, wer: (Seite) -> String = ::wer) = when {
             s.auf == 4 -> "Vorteil ${wer(auf)}"
             s.rueck == 4 -> "Vorteil ${wer(auf.andere)}"
             else -> "${ZAHL[s.auf]}:${ZAHL[s.rueck]}"
@@ -41,6 +51,18 @@ class Punktzeile(val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zähl
         fun wer(s: Seite) = if (s == Seite.VORN) "vorn" else "hinten"
     }
 }
+
+/** Spielstand nach Spielern statt nach Seiten, wie auf einer Anzeigetafel. Spieler 0 stand beim ersten Punkt vorn. */
+class Tafelstand(
+    val ab: Double, // gilt von dieser Zeit [s] an
+    val zeile: Int, // in der Punkteliste
+    val danach: Boolean, // Stand nach diesem Punkt, sonst davor
+    val vorn: Int, // dieser Spieler steht vorn
+    val aufschlag: Int, // dieser schlägt auf
+    val saetze: List<List<Int>>, // beendete Sätze
+    val spiele: List<Int>,
+    val punkte: List<String>?, // null: unbekannt
+)
 
 object Punktetafel {
     private const val DERSELBE = 1.5 // s; so weit kann ein Aufschlag nach einer neuen Auswertung verschoben sein
@@ -60,7 +82,7 @@ object Punktetafel {
                 val p = punkte[i]
                 val (vor, nach) = p.aufschlaege.partition { it < a.t }
                 punkte[i] = Punktvorschlag(vor, p.seite, p.haelfte, offen(vor.last()))
-                punkte.add(i + 1, Punktvorschlag(nach, p.seite, p.haelfte, p.ende))
+                punkte.add(i + 1, Punktvorschlag(nach, p.seite, p.haelfte, p.ende, p.hemdHinten, p.hemdVorn))
             }
             punkte += Punktvorschlag(listOf(a.t), a.seite, a.haelfte, offen(a.t))
             punkte.sortBy { it.t }
@@ -72,16 +94,81 @@ object Punktetafel {
             sagt[i] = a
         }
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
+        val kleidung = Kleidung.seiten(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, zaehlen.map { punkte[it].haelfte == Haelfte.EINSTAND })
+        val gesagt = zaehlen.map { sagt[it]?.wechsel }
         val stand = Spielstand.passe(
             zaehlen.map { punkte[it].seite to punkte[it].haelfte },
             zaehlen.map { i -> when (sagt[i]?.gewinner) { Seite.VORN -> 1.0; Seite.HINTEN -> 0.0; null -> punkte[i].ende.vorn.coerceIn(1e-3, 1 - 1e-3) } },
             anfang,
+            kleidung.gewechselt.mapIndexed { k, w -> gesagt[k + 1] ?: w },
         )
-        val je = zaehlen.withIndex().associate { (k, i) -> i to stand[k] }
-        return punkte.indices.map { Punktzeile(punkte[it], sagt[it], je[it]) }
+        val vorn = werVorn(stand, gesagt, kleidung.vorn)
+        var k = -1 // zuletzt gezählter Punkt; wer nicht zählt, steht wie dabei
+        return punkte.indices.map { i ->
+            val zaehlt = sagt[i]?.zaehlt != false
+            if (zaehlt) k++
+            Punktzeile(punkte[i], sagt[i], if (zaehlt) stand[k] else null, vorn.getOrElse(max(k, 0)) { 0 }, zaehlt && k > 0 && vorn[k] != vorn[k - 1])
+        }
     }
 
-    private fun offen(t: Double) = Punktende(0.5, t, "kein Vorschlag")
+    /**
+     * Je gezähltem Punkt, welcher Spieler vorn steht. Zuerst gilt, was der Nutzer sagt, dann die Kleidung; ist sie nicht zu
+     * unterscheiden, der Spielstand: Ein neues Spiel mit Aufschlag von derselben Seite heißt Seitenwechsel.
+     */
+    private fun werVorn(stand: List<Gewertet>, gesagt: List<Boolean?>, kleidung: List<Int?>): List<Int> {
+        var jetzt = 0
+        var bezug: Int? = null // so übersetzt sich die Zählung der Kleidung in unsere
+        return stand.indices.map { k ->
+            val g = gesagt[k]; val h = kleidung[k]; val b = bezug
+            if (k > 0) {
+                val neuesSpiel = stand[k].spiel != stand[k - 1].spiel && stand[k].seite == stand[k - 1].seite
+                if (g != null) { if (g) jetzt = 1 - jetzt; bezug = null }
+                else if (h != null && b != null) jetzt = h xor b
+                else if (neuesSpiel) jetzt = 1 - jetzt
+            }
+            if (h != null && bezug == null) bezug = h xor jetzt
+            jetzt
+        }
+    }
+
+    private const val OFFEN = "kein Vorschlag"
+    private fun offen(t: Double) = Punktende(0.5, t, OFFEN)
+
+    /**
+     * Was wann auf der Anzeigetafel steht: Während des Ballwechsels der Stand davor, kurz nach seinem Ende der neue.
+     * anfang: gewonnene Spiele vor dem ersten Punkt.
+     */
+    fun tafel(zeilen: List<Punktzeile>, anfang: List<Int> = listOf(0, 0)): List<Tafelstand> {
+        val aus = ArrayList<Tafelstand>()
+        val zaehlen = zeilen.indices.filter { zeilen[it].gewertet != null }
+        val saetze = ArrayList<List<Int>>()
+        var spiele = anfang
+        fun Punktzeile.spieler(s: Seite) = if (s == Seite.VORN) werVorn else 1 - werVorn
+        fun punkte(s: Stand, auf: Int) = listOf(s.auf, s.rueck).map { if (it == 4) "AD" else Punktzeile.ZAHL[it] }.let { if (auf == 0) it else it.reversed() }
+        for ((k, i) in zaehlen.withIndex()) {
+            val z = zeilen[i]; val g = z.gewertet!!; val auf = z.spieler(g.seite)
+            val start = if (k == 0) 0.0 else max(aus.last().ab, z.punkt.t - 2)
+            aus += Tafelstand(start, i, false, z.werVorn, auf, saetze.toList(), spiele, if (g.bekannt) punkte(g.vorher, auf) else null)
+
+            val naechste = zaehlen.getOrNull(k + 1)?.let { zeilen[it] }
+            val spielEnde = if (naechste == null) g.bekannt && g.nachher.vorbei else naechste.gewertet!!.spiel != g.spiel
+            if (spielEnde) {
+                // Fehlt der letzte Punkt eines Spiels, hat es wohl gewonnen, wer vorn lag
+                val n = g.nachher
+                val sieger = if (!g.bekannt || n.vorbei || n.auf == n.rueck) z.spieler(g.gewinner) else if (n.auf > n.rueck) auf else 1 - auf
+                spiele = spiele.mapIndexed { s, x -> if (s == sieger) x + 1 else x }
+                val (a, b) = spiele
+                if (max(a, b) >= 6 && abs(a - b) >= 2 || max(a, b) == 7) { saetze += spiele; spiele = listOf(0, 0) }
+            }
+            val ende = if (z.punkt.ende.grund == OFFEN) z.punkt.aufschlaege.last() + 8 else z.punkt.ende.t + 1.5
+            val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: if (spielEnde) 1 - auf else auf
+            aus += Tafelstand(
+                max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, saetze.toList(), spiele,
+                if (spielEnde) listOf("0", "0") else if (g.bekannt) punkte(g.nachher, auf) else null,
+            )
+        }
+        return aus
+    }
 
     /** Von wann bis wann [s] dauert jedes Spiel? Das erste ab 0, jedes bis zum Beginn des nächsten. */
     fun spiele(zeilen: List<Punktzeile>): List<ClosedFloatingPointRange<Double>> {
@@ -95,13 +182,21 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
                 "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
                 z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
-                if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0).joinToString(";")).append('\n')
+                if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
+        }
+    }
+
+    /** Gemessene Farben der Oberteile für die Messdaten-Datei, damit sich auch die Seitenwechsel am PC nachrechnen lassen. */
+    fun farben(vorschlaege: List<Punktvorschlag>): String = buildString {
+        append("zeit_s;seite;y;u;v\n")
+        for (p in vorschlaege) for ((seite, h) in listOf("hinten" to p.hemdHinten, "vorn" to p.hemdVorn)) if (h != null) {
+            append("%.2f;%s;%s\n".format(java.util.Locale.US, p.t, seite, h.joinToString(";")))
         }
     }
 }

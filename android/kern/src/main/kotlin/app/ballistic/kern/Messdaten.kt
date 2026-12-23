@@ -77,6 +77,37 @@ class Messdaten(
         return weg.minOrNull() to (if (y.isEmpty()) null else median(y.toDoubleArray()))
     }
 
+    /** Beide Spieler in Bild i, soweit sie ganz zu sehen sind. */
+    fun spieler(i: Int): Map<Seite, Kasten> {
+        val zurueck = lagen?.let { Drehung.matrix(Drehung.minus(it[i])) }
+        fun gerade(u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck, kamera.f, w, h) }
+        val aus = HashMap<Seite, Kasten>()
+        for (k in bewegt[i].spieler) {
+            val a = gerade(k.x, k.y); val b = gerade(k.x + k.b, k.y + k.h)
+            val o = kamera.aufHoehe((a[0] + b[0]) / 2, b[1], 0.0)
+            if (Math.abs(o[0]) > 9 || Math.abs(o[1]) <= 3 || Math.abs(o[1]) >= 19) continue
+            if (!Kleidung.ganzerMensch(k, b[1] - kamera.projiziere(o[0], o[1], 1.8)[1])) continue
+            val seite = if (o[1] > 0) Seite.HINTEN else Seite.VORN
+            if (k.h > (aus[seite]?.h ?: 0.0)) aus[seite] = k
+        }
+        return aus
+    }
+
+    /**
+     * In welchen Bildern um einen Aufschlag zur Zeit t sind die Spieler gut zu sehen? Je Seite höchstens [ANSICHTEN], gleichmäßig
+     * verteilt und nie über einen Schnitt hinweg: Davor steht vielleicht noch der andere dort.
+     */
+    fun ansichten(t: Double): Map<Seite, List<Pair<Int, Kasten>>> {
+        val auf = rundeGanz(t * fps)
+        val von = maxOf(0, ((t - 0.9) * fps).toInt(), schnitte.filter { it <= auf }.maxOrNull() ?: 0)
+        val bis = minOf(bewegt.size - 1, ((t + 1.2) * fps).toInt(), (schnitte.filter { it > auf }.minOrNull() ?: bewegt.size) - 1)
+        val alle = (von..bis).map { it to spieler(it) }
+        return Seite.entries.associateWith { s ->
+            val da = alle.mapNotNull { (i, k) -> k[s]?.let { i to it } }
+            if (da.size <= ANSICHTEN) da else List(ANSICHTEN) { da[it * (da.size - 1) / (ANSICHTEN - 1)] }
+        }
+    }
+
     /** Kopfzeilen "Name Werte", nach der Zeile "bilder" je Bild: Netz;bewegte Bälle;am Spieler;Spieler x,y,b,h;Kameradrehung. */
     fun text(): String = buildString {
         fun zahlen(d: DoubleArray) = d.joinToString(" ")
@@ -108,6 +139,7 @@ class Messdaten(
     }
 
     companion object {
+        const val ANSICHTEN = 8
         const val KENNUNG = "ballistic-messdaten 1"
 
         fun lies(zeilen: Sequence<String>): Messdaten {

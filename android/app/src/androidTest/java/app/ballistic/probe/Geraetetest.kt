@@ -46,7 +46,7 @@ import java.util.zip.ZipInputStream
  */
 class Geraetetest : Instrumentation() {
     private val ctx: Context get() = targetContext
-    private val szene = Szene(W, H)
+    private val szene = Szene(W, H, menschen = true)
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -213,6 +213,15 @@ class Geraetetest : Instrumentation() {
         val frisch = Ergebnis.frischeAuf(ctx, alt)
         check(!frisch.veraltet && frisch.punkte.map { it.t to it.ende.vorn } == e.punkte.map { it.t to it.ende.vorn } && frisch.marken.size == e.marken.size) { "Aufgefrischtes weicht ab" }
         check(g.punkte.map { it.ende.grund } == e.punkte.map { it.ende.grund } && g.punkte.size == 1) { "${g.punkte.size} Punkte gespeichert statt 1" }
+        // Die Hemden der beiden Spieler, noch einmal aus dem Video gelesen, gespeichert und aufgefrischt
+        for ((was, p) in listOf("ausgewertet" to e, "gespeichert" to g, "aufgefrischt" to frisch).map { it.first to it.second.punkte.single() }) {
+            for ((hemd, soll) in listOf(p.hemdHinten to Szene.HEMD_HINTEN, p.hemdVorn to Szene.HEMD_VORN)) {
+                check(hemd != null && soll.indices.all { kotlin.math.abs(hemd[it] - soll[it]) < 12 }) { "Hemd $was: ${hemd?.toList()} statt ${soll.toList()}" }
+            }
+        }
+        melde("  Hemden hinten ${e.punkte[0].hemdHinten!!.toList()}, vorn ${e.punkte[0].hemdVorn!!.toList()}")
+        val koepfe = Spielersuche.bilder(ctx, video, Wertung(ctx, e).zeilen)
+        check(koepfe.size == 2 && koepfe.all { it.size == 1 }) { "Bilder der Spieler: ${koepfe.map { it.size }}" }
         ergebnis = g
     }
 
@@ -301,8 +310,17 @@ class Geraetetest : Instrumentation() {
 
     /** Eintrag oder Knopf im offenen Dialog antippen. */
     private fun klicke(text: String) {
-        val n = warte("Eintrag $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
+        val n = warte("Eintrag $text") { // Knöpfe in Dialogen zeigen ihren Text in Großbuchstaben
+            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) }
+        }
         check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
+        waitForIdleSync()
+    }
+
+    /** In ein Textfeld im offenen Dialog schreiben. */
+    private fun trageEin(feld: String, text: String) {
+        val n = warte("Feld $feld") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(feld)?.firstOrNull { it.isEditable } }
+        check(n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })) { "„$feld“ lässt sich nicht ausfüllen" }
         waitForIdleSync()
     }
 
@@ -357,8 +375,16 @@ class Geraetetest : Instrumentation() {
             foto("player")
             check(karteZuSehen(sicht)) { "Karte fehlt" }
             val j = Math.round(auf * e.fps).toInt()
+            // Die Lupe zeigt genau dieses Bild größer, den Ball in der Mitte; erst die Aufsprung-Knöpfe springen weiter
+            tippe(a, "+1"); bei(i + 23)
             tippe(a, "Lupe")
-            warte("Lupe") { if (sicht.lupe.an && sicht.bild == j) true else null }
+            check(sicht.lupe.an) { "Lupe geht nicht an" }
+            Thread.sleep(500)
+            check(sicht.bild == i + 23 && a.spieler!!.gezeigt == i + 23) { "Lupe springt von Bild ${i + 23} auf ${sicht.bild}" }
+            szene.ballBei((i + 23) / FPS.toDouble()).let { q -> check(hypot2(sicht.lupe.mx - q[0], sicht.lupe.my - q[1]) < 5) { "Lupe zeigt auf ${sicht.lupe.mx}, ${sicht.lupe.my} statt auf den Ball ${q.toList()}" } }
+            foto("lupe_hier")
+            tippe(a, "⏮ Aufsprung")
+            warte("Lupe am Aufsprung") { if (sicht.lupe.an && sicht.bild == j) true else null }
             Thread.sleep(300)
             foto("lupe")
             tippe(a, "Anzeige")
@@ -491,6 +517,7 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Punkt hinten")
             check(l.wertung.zeilen.single().run { bestaetigt && gewertet!!.gewinner == Seite.HINTEN && stand == "0:15" }) { "Angabe gilt nicht: ${l.wertung.zeilen.single().stand}" }
             mitte(a, "✓ Punkt hinten")
+            check(l.wertung.tafel().last().zeilen.map { "${it.name} ${it.spiele} ${it.punkte}" } == listOf("vorn 0 0", "hinten 0 15")) { "Anzeigetafel zeigt etwas anderes" }
             // Von Hand hinzufügen: Einen Aufschlag vorn gibt es dort schon, einen hinten nicht
             for ((wer, n) in listOf("vorn, Vorteilseite (15:0, 30:15, Vorteil)" to 1, "hinten, Einstandseite (0:0, 15:15, 40:40)" to 2)) {
                 runOnMainSync { s.spiele(false) }
@@ -521,12 +548,31 @@ class Geraetetest : Instrumentation() {
         try {
             check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" }) { "Angabe vergessen" }
             check("von dir angegeben" in m.wertung.bericht()) { "Angabe fehlt im Bericht" }
+            // Namen eingeben und an den Bildern zuordnen
+            tippe(b, "⋮")
+            klicke("Spielernamen")
+            trageEin("Name Spieler 1", "Anna")
+            trageEin("Name Spieler 2", "Ben")
+            klicke("Weiter")
+            warte("Wer ist wer?") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Wer ist wer?")?.firstOrNull() }
+            Thread.sleep(500)
+            foto("wer_ist_wer")
+            klicke("Links Ben, rechts Anna")
+            warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
+            m.wertung.zeilen.single().let { z -> check(m.wertung.wer(z, Seite.VORN) == "Ben" && m.wertung.wer(z, Seite.HINTEN) == "Anna") { "Namen falsch zugeordnet" } }
+            tippe(mitte(b, zeile(b, 1), "Zeile 1"))
+            mitte(b, "✓ Anna (hinten)"); mitte(b, "Ben (vorn)")
+            Thread.sleep(300)
+            foto("namen")
+            check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir" in m.wertung.bericht()) { "Namen vergessen" }
             val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
             try {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
-                    val q = generateSequence { z.nextEntry }.first { it.name == "punkte.csv" }
-                    val zeilen = z.bufferedReader().readText().trim().lines()
-                    check(q.name == "punkte.csv" && zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0")) { "Punkteliste in der Datei: $zeilen" }
+                    val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
+                    val zeilen = inhalt.getValue("punkte.csv").trim().lines()
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;")) { "Punkteliste in der Datei: $zeilen" }
+                    check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
+                    check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
             } finally { ctx.contentResolver.delete(ablage, null, null) }
             runOnMainSync { m.wertung.verwirf() }

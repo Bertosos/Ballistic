@@ -134,15 +134,14 @@ def sides(
     front: list[Optional[int]] = [sum(g <= i for g in found) % 2 for i in range(n)]
     for k in found:  # Lag der Wechsel genau hier, oder passt er daneben fast genauso gut?
         lo, hi = around(k)
-        least = _gain(F, N, spreads, k, lo, hi)[0] - CLOSE
+        # Beginnt mit diesem Punkt kein Spiel, ist er vielleicht nur schlecht gemessen, oder der Punkt davor wurde übersehen
+        least = _gain(F, N, spreads, k, lo, hi)[0] - (CLOSE if fits[k] else CAP)
         first = last = k
-        if not fits[k]:  # mit diesem Punkt beginnt kein Spiel: wohl um einen verschätzt
-            first, last = max(lo + 1, k - 1), min(hi - 1, k + 1)
         while first - 1 > lo and _gain(F, N, spreads, first - 1, lo, hi)[0] >= least:
             first -= 1
         while last + 1 < hi and _gain(F, N, spreads, last + 1, lo, hi)[0] >= least:
             last += 1
-        can = [g for g in range(first, last + 1) if fits[g]]
+        can = [g for g in range(first, last + 1) if fits[g]] if last > first else [k]
         for g in range(first, last + 1):
             changed[g - 1] = g == can[0] if len(can) == 1 else None
         for i in range(first, last):

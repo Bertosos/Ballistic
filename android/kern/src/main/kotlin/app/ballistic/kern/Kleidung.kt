@@ -134,12 +134,12 @@ object Kleidung {
         val wer = MutableList<Int?>(n) { i -> funde.count { it <= i } % 2 }
         for (k in funde) { // lag der Wechsel genau hier, oder passt er daneben fast genauso gut?
             val u = um(k)
-            val genug = gewinn(k, u).first - KNAPP
+            // Beginnt mit diesem Punkt kein Spiel, ist er vielleicht nur schlecht gemessen, oder der Punkt davor wurde übersehen
+            val genug = gewinn(k, u).first - (if (spielbeginn[k]) KNAPP else DECKEL)
             var erste = k; var letzte = k
-            if (!spielbeginn[k]) { erste = max(u.first + 1, k - 1); letzte = min(u.second - 1, k + 1) } // mit diesem Punkt beginnt kein Spiel: wohl um einen verschätzt
             while (erste - 1 > u.first && gewinn(erste - 1, u).first >= genug) erste--
             while (letzte + 1 < u.second && gewinn(letzte + 1, u).first >= genug) letzte++
-            val moeglich = (erste..letzte).filter { spielbeginn[it] }.let { if (it.size == 1) it[0] else null }
+            val moeglich = if (erste == letzte) k else (erste..letzte).filter { spielbeginn[it] }.let { if (it.size == 1) it[0] else null }
             for (g in erste..letzte) gewechselt[g - 1] = if (moeglich == null) null else g == moeglich
             val davor = wer[erste - 1]; val danach = wer[letzte]
             for (i in erste until letzte) wer[i] = if (moeglich == null) null else if (i < moeglich) davor else danach

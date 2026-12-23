@@ -63,6 +63,14 @@ def test_change_at_unmeasured_points():
     assert s.changed[4:7] == [None] * 3 and s.front[4:8] == [0, None, None, 1]
 
 
+def test_first_point_after_the_change_was_missed():
+    """Der erste Punkt des neuen Spiels fehlt in der Liste: Der Wechsel ist trotzdem genau dort, wo die Farben tauschen."""
+    rng = np.random.default_rng(7)
+    far, near, start = match(rng, [6, 10])
+    s = sides(far[:6] + far[7:], near[:6] + near[7:], start[:6] + start[7:])
+    assert s.front == [0] * 6 + [1] * 9 and s.changed[5]
+
+
 def planes(shape=(240, 320), y=90, u=110, v=120):
     return np.full(shape, y, np.uint8), np.full((shape[0] // 2, shape[1] // 2), u, np.uint8), np.full((shape[0] // 2, shape[1] // 2), v, np.uint8)
 

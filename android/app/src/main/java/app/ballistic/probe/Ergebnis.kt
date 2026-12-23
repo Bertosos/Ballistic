@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kamera
@@ -17,6 +18,7 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -36,7 +38,7 @@ class Ergebnis(
     val zeitenUs: LongArray, val u: DoubleArray, val v: DoubleArray,
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
     /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
-    /** Erkannte Punkte mit dem Vorschlag, wer gewonnen hat; was der Nutzer dazu sagt, steht in [Wertung]. */ val punkte: List<Punktvorschlag> = emptyList(),
+    /** Erkannte Punkte mit dem Vorschlag, wer gewonnen hat; was der Nutzer dazu sagt, steht in [Wertung]. */ var punkte: List<Punktvorschlag> = emptyList(),
     /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
     /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ private val messdaten: Messdaten? = null,
 ) {
@@ -56,6 +58,7 @@ class Ergebnis(
             .put("punkte", JSONArray(punkte.map {
                 JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
                     .put("vorn", it.ende.vorn).put("ende", it.ende.t).put("grund", it.ende.grund)
+                    .putOpt("hemdHinten", it.hemdHinten?.let(::zahlen)).putOpt("hemdVorn", it.hemdVorn?.let(::zahlen))
             }))
         lagen?.let { l -> j.put("lagen", JSONArray(l.flatMap { w -> w.map { Math.rint(it * 1e6) / 1e6 } })) }
         val ziel = datei(ctx, uri)
@@ -83,7 +86,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 5 // seit 0.7.1: Gewinner auch in ungeschnittenen Videos
+        private const val FORMAT = 6 // seit 0.8.0: Seitenwechsel an der Kleidung
 
         /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
         private const val AELTESTES = 2
@@ -97,13 +100,20 @@ class Ergebnis(
         fun hatMessdaten(ctx: Context, uri: Uri) = messdatei(ctx, uri).length() > 0
 
         /**
-         * Auswertung einer älteren App-Fassung aus ihren Messdaten neu berechnen: dauert Sekunden statt Minuten und braucht weder
-         * Video noch KI-Chip.
+         * Auswertung einer älteren App-Fassung aus ihren Messdaten neu berechnen: dauert Sekunden statt Minuten und braucht keinen
+         * KI-Chip. Nur für den Vergleich der Spieler sieht sie noch einmal ins Video; ist es weg, geht es ohne.
          */
-        fun frischeAuf(ctx: Context, alt: Ergebnis): Ergebnis {
+        fun frischeAuf(ctx: Context, alt: Ergebnis, abbruch: AtomicBoolean = AtomicBoolean(false), fortschritt: (String) -> Unit = {}): Ergebnis {
             val m = ZipFile(messdatei(ctx, alt.uri)).use { z -> z.getInputStream(z.getEntry("messdaten.txt")).bufferedReader().useLines { Messdaten.lies(it) } }
             val kopf = alt.bericht.substringBefore("\n\n").lines().filter { !it.startsWith(NACHGERECHNET) }.joinToString("\n") + "\n$NACHGERECHNET${fassung(ctx)}\n"
-            return aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, m.werteAus(), kopf)
+            val neu = aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, m.werteAus(), kopf)
+            if (neu.punkte.isNotEmpty()) runCatching {
+                Dekoder(ctx, alt.uri, null).use { d ->
+                    val leer = VideoActivity.leererPlatz(d, abbruch) { p -> fortschritt("Spieler werden verglichen …\n$p %") }
+                    neu.punkte = Spielersuche.suche(ctx, alt.uri, d, alt.zeitenUs, m, neu.punkte, leer, m.doppel, abbruch, fortschritt)
+                }
+            }.onFailure { Log.w("Ergebnis", "Spieler nicht verglichen", it) }
+            return neu
         }
 
         private const val NACHGERECHNET = "Nachgerechnet mit App "
@@ -125,7 +135,7 @@ class Ergebnis(
                     ZipOutputStream(cr.openOutputStream(ziel)!!.buffered()).use { aus ->
                         aus.putNextEntry(ZipEntry("messdaten.txt"))
                         z.getInputStream(z.getEntry("messdaten.txt")).use { it.copyTo(aus) }
-                        for ((n, text) in listOf("bericht.txt" to wertung.bericht(), "punkte.csv" to wertung.alsDatei())) {
+                        for ((n, text) in listOf("bericht.txt" to wertung.bericht(mitNamen = false), "punkte.csv" to wertung.alsDatei(), "spieler.csv" to wertung.farben())) {
                             aus.putNextEntry(ZipEntry(n))
                             aus.write(text.toByteArray())
                         }
@@ -175,7 +185,8 @@ class Ergebnis(
                     List(l.length()) { i ->
                         l.getJSONObject(i).run {
                             Punktvorschlag(getJSONArray("aufschlaege").zahlen().toList(), Seite.valueOf(getString("seite")), Haelfte.valueOf(getString("haelfte")),
-                                Punktende(getDouble("vorn"), getDouble("ende"), getString("grund")))
+                                Punktende(getDouble("vorn"), getDouble("ende"), getString("grund")),
+                                optJSONArray("hemdHinten")?.zahlen(), optJSONArray("hemdVorn")?.zahlen())
                         }
                     }
                 }.orEmpty(),
