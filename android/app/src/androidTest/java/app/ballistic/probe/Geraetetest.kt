@@ -362,7 +362,19 @@ class Geraetetest : Instrumentation() {
             bei(j)
             val t = System.nanoTime()
             tippe(a, "▶")
-            warte("Ende des Videos") { if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null }
+            val verlauf = StringBuilder()
+            var naechster = 0L
+            try {
+                warte("Ende des Videos") {
+                    if (System.nanoTime() > naechster) {
+                        naechster = System.nanoTime() + 400_000_000
+                        a.spieler?.let { verlauf.append(" %.1fs:%d%s".format((System.nanoTime() - t) / 1e9, it.gezeigt, if (it.tonLaeuft) "♪%+.0f".format(it.tonVoraus) else "")) }
+                    }
+                    if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null
+                }
+            } finally {
+                melde("  Abspielen ab Bild $j von ${e.zeitenUs.size} (Zeit:Bild, ♪ = Ton voraus in ms):$verlauf")
+            }
             val soll = (e.zeitenUs.size - j) / e.fps
             melde("  Rest abgespielt in %.2f s (richtig: %.2f s)".format((System.nanoTime() - t) / 1e9, soll))
             ton(a)

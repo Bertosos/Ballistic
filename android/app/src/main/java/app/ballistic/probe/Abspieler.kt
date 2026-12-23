@@ -2,7 +2,9 @@ package app.ballistic.probe
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
+import kotlin.math.abs
 
 /**
  * Bildgenauer Player: Zeitlupe, Einzelbilder vor und zurück, Sprung zu jedem Bild. Eigener Decoder, weil
@@ -76,7 +78,8 @@ class Abspieler(
         if (!tonGesucht) { tonGesucht = true; ton = Begleitton.oeffne(ctx, uri) }
         val wert = try {
             ton?.let(tu)
-        } catch (_: IllegalStateException) {
+        } catch (t: RuntimeException) {
+            Log.w("Abspieler", "Ton aufgegeben", t)
             ton?.close()
             ton = null
             null
@@ -87,7 +90,8 @@ class Abspieler(
 
     private fun schleife(d: Dekoder) {
         var uhr = 0L // wann das zuletzt gezeigte Bild fällig war (ns)
-        var haenger = 0 // so oft kam das Bild zuletzt dem Ton nicht hinterher
+        var verschoben = 0L // so weit hat der Ton die Uhr seit seinem Start verstellt (ns)
+        var haenger = 0 // so oft liefen Bild und Ton zuletzt auseinander
         var letzterHaenger = 0L
 
         while (true) {
@@ -127,23 +131,29 @@ class Abspieler(
             if (tempo != 1.0) {
                 if (tonLaeuft) mitTon { it.halte() }
             } else if (!tonLaeuft && haenger < 3) {
-                if (mitTon { it.spieleAb(zeiten[i]) } != null) uhr = 0
+                when (mitTon { it.spieleAb(zeiten[i]) }) {
+                    true -> { uhr = 0; verschoben = 0 }
+                    false -> { mitTon { it.halte() }; haenger = 3; letzterHaenger = System.nanoTime(); uhr = 0 } // kommt nicht in Gang
+                    null -> Unit
+                }
             }
             val jetzt = System.nanoTime()
             val dauer = ((zeiten[i] - zeiten[maxOf(0, i - 1)]) * 1000 / tempo).toLong()
-            val takt = mitTon { it.faellig(zeiten[i]) }
-            val neu = uhr == 0L || jetzt - uhr > 200_000_000 + dauer
-            uhr = when {
-                takt == null -> if (neu) jetzt else uhr + dauer
-                uhr == 0L -> takt
-                else -> (uhr + dauer).let { it + (takt - it) / 8 } // die Tonuhr springt in ganzen ms, deshalb sanft folgen
-            }
+            uhr = if (uhr == 0L || jetzt - uhr > 200_000_000 + dauer) jetzt else uhr + dauer
+            var takt = if (tonLaeuft) mitTon { it.faellig(zeiten[i]) } else null
             if (takt != null) {
-                // Kommt das Bild nicht mit, setzt der Ton neu an; hilft das nicht, bleibt er bis zur nächsten Pause aus
-                if (jetzt - takt > 300_000_000) {
+                // Die Tonuhr springt in ganzen ms, deshalb sanft folgen. Sie stellt das Bild nur nach und bremst es nie: Steht
+                // sie, geht sie falsch oder kommt das Bild nicht mit, setzt der Ton neu an; hilft das nicht, bleibt er bis zur
+                // nächsten Pause aus.
+                val schub = (takt - uhr) / 8
+                if (abs(verschoben + schub) > 250_000_000 || abs(takt - uhr) > 500_000_000) {
                     mitTon { it.halte() }
                     haenger = if (jetzt - letzterHaenger > 10_000_000_000) 1 else haenger + 1
                     letzterHaenger = jetzt
+                    takt = null
+                } else {
+                    uhr += schub
+                    verschoben += schub
                 }
             }
             // In Zeitlupe lange warten, aber auf Pause, Sprung oder neues Tempo sofort reagieren

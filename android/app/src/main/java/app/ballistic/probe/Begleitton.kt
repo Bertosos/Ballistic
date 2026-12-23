@@ -16,18 +16,19 @@ class Begleitton private constructor(private val player: MediaPlayer) : Closeabl
     /** Läuft der Ton gerade? */
     @Volatile var an = false; private set
 
-    /** Ab dieser Stelle spielen; kommt zurück, sobald wirklich etwas zu hören ist (oder nach einer halben Sekunde). */
-    fun spieleAb(us: Long) {
+    /** Ab dieser Stelle spielen; kommt zurück, sobald wirklich etwas zu hören ist. false: Nach einer halben Sekunde noch nichts. */
+    fun spieleAb(us: Long): Boolean {
         val ms = us / 1000
         player.seekTo(ms, MediaPlayer.SEEK_CLOSEST)
         player.start()
         an = true
         val los = System.nanoTime()
         while (System.nanoTime() - los < 500_000_000) {
-            if (player.currentPosition.let { it > ms && it < ms + 1000 }) return
-            if (!player.isPlaying && System.nanoTime() - los > 100_000_000) return // der Ton ist kürzer als das Bild
+            if (player.currentPosition.let { it > ms && it < ms + 1000 }) return true
+            if (!player.isPlaying && System.nanoTime() - los > 100_000_000) return false // der Ton ist kürzer als das Bild
             Thread.sleep(4)
         }
+        return false
     }
 
     fun halte() {
