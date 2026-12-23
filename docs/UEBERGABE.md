@@ -53,7 +53,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
 - **v0.5.4** (auf dem S23 noch nicht gelaufen): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
-  auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo ist das Handy bei 15 s um 50 px verrutscht. Im
+  auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
   gesperrt. Jetzt 0,80 mit denselben Punkten.
   - Ein Handy, das in der Halterung rutscht, **dreht** sich fast nur. Eine Drehung verschiebt jeden Bildpunkt unabhängig von der Entfernung, die
@@ -140,8 +140,9 @@ GitHub-Release-**Entwurf** „Testvideo“ (Tag `Testvideo-1`, nur für Repo-Bes
   Rasen 18 s (1080p50, Weitwinkel, Schnitt bei Bild 64).
 - `model_best.pt` – TrackNet-Gewichte (yastrebksv/TrackNet, Legacy-PyTorch-Format, keine Lizenz).
 - `wasb_tennis_best.pth.tar` – WASB-Tennis-Gewichte (nttcom/WASB-SBDT, MIT) – **empfohlener Ballerkenner**.
-- `12-22-2026-Alle-Punkte.mp4` – eigenes Hallenvideo, SwingVision-Export, 1080p30, 5 min, Kamera 1,30 m hoch. Das Handy ist
-  bei etwa 15 s verrutscht (rechts um 50 px) und danach langsam weiter abgesackt.
+- `12-22-2026-Alle-Punkte.mp4` – eigenes Hallenvideo, SwingVision-Export, 1080p30, 5 min, Kamera 1,30 m hoch. Bei 14,7–16,2 s ist das Handy
+  heruntergefallen oder war in der Hand; danach steht es fast an derselben Stelle, um rund 50 px verdreht, und sackt langsam weiter ab.
+  Echtes Match mit Aufschlägen von beiden Seiten und Seitenwechsel bei etwa 190 s.
 - `medenspiel_lang2.zip` – `wasb.npy`, `calib.json`, `camera.json` zum unmarkierten Sand-Video (3215 Bilder).
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
@@ -183,7 +184,7 @@ dieser Kamerahöhe teils nur auf ± 1 m genau. In Video 968 stand die Kamera and
 das jetzt über `CalibrationFit.ok`).
 
 **5-min-Hallenvideo mit verrutschtem Handy** (`12-22-2026-Alle-Punkte.mp4`, 9000 Bilder, Kamera 1,30 m hoch): Die mitgeführten Platzlinien
-passen in 298 von 300 geprüften Sekunden, nur während des Rutschers (15–16 s) nicht. 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
+passen in 298 von 300 geprüften Sekunden, nur bei 15–16 s nicht, als das Handy nicht auf dem Stativ war (dort entsteht mindestens ein Scheinschlag, 15,1 s). 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
 92 der Schläge nur geschätzt. Ohne Ausgleich (`--no-turn`) läge der Aufsprung bei 7,4 s um 2,7 m falsch. Die Schlagliste ist **nicht** von Hand
 geprüft.
 
@@ -287,7 +288,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Volleys und Netzbälle fehlen. Auswertung als Hintergrunddienst.
+   Erster Test am 5-min-Video: Die Abschnitte von SwingVision sind keine einzelnen Punkte (bis 88 s lang). Drei im Bild sichtbare Aufschläge
+   von vorn (258,7 / 268,8 / 294,1 s) werden als Schlag gefunden, aber nicht als Aufschlag. Zuerst also Punktbeginn erkennen, dafür die Punkte
+   dieses Videos von Hand markieren. Volleys und Netzbälle fehlen. Auswertung als Hintergrunddienst.
 8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
