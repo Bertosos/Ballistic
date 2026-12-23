@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.8.0** (Gerätetest auf dem Emulator bestanden, noch nicht auf dem S23 gelaufen; Tafel im Export dort nicht eigens geprüft): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
+- **v0.8.0** (auf dem S23 gelaufen: 9-min-Video aufgefrischt, Messdaten geteilt; eine ganze neue Auswertung und die Tafel im Export sind dort noch nicht bestätigt): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
   - **Ablauf:** „Auswerten“ fragt zuerst nach beiden Namen (`Spielerfrage.kt`, vorbelegt mit den letzten; im Doppel keine Frage). Nach der Ballsuche sieht `Spielersuche.kt` zu jedem Aufschlag bis zu 8 Bilder je Seite
     noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler. Beides auch später über „⋮ → Spielernamen“.
   - **Datenschutz:** Ausschnitte (`filesDir/spieler`) und Namen (`filesDir/wertungen`) bleiben im privaten Speicher der App. Geteilte Messdaten enthalten nur Farbwerte (`spieler.csv`) und „vorn/hinten“; „Bericht als Text“ nennt Namen.
@@ -269,6 +269,9 @@ geprüft, nur die Aufschläge.
   Der Grund im Bericht ist unsicherer als der Gewinner (Punkt 7: Gewinner richtig, falscher Schlag genannt).
 - **Hausregel in diesem Video:** Jeder hatte einen Doppelfehler frei; darum zählen in Punkt 10 vier Aufschläge.
 
+**Erster oder zweiter Aufschlag:** Die Zahl der Aufschläge je Punkt stimmt im 5-min-Video bei allen 15 Punkten mit der Punktliste des Nutzers überein (S23-Messdaten, v0.6.2). Quote und gewonnene Punkte je Aufschlag
+lassen sich daraus rechnen. Im 9-min-Video fehlt ein Aufschlag (470,8 s), einer ist falsch (507,1 s).
+
 **Aufschläge und Punktbeginn** (`ballistic/serves.py`, gemessen mit `prototyp/eval_serves.py`, Tabelle in `prototyp/README.md`): Alle 27 Aufschläge des
 5-min-Videos sind im Bild geprüft und markiert (`pruefdaten/halle_5min_aufschlaege.json`, 18 Punkte: Spiel 1 mit 10, Spiel 2 mit 5, Spiel 3 läuft).
 - **Ehrliche Erstmessung** (Fassung vorher eingefroren): letzte 110 s der Halle 10 von 10, 1 Fehlalarm, 7 von 8 Punktanfängen; Sand 3 von 6.
@@ -329,7 +332,7 @@ geprüft, nur die Aufschläge.
 
 **Spieler an der Kleidung** (`ballistic/players.py`, `Kleidung.kt`, seit v0.8.0): Farbe (Y, U, V) zwischen Schultern und Hüfte, nur an Pixeln, die vom leeren Platz abweichen; Median über die Bilder um den Aufschlag.
 Ein Seitenwechsel gilt, wenn hinten und vorn gegenläufig die Farbe tauschen und es zwei Messungen Unterschied erklärt, sonst „unklar“ (dann entscheidet wie bisher der Spielstand).
-- **Beide Hallenvideos genau richtig:** Wechsel vor Punkt 11 (5 min) und vor Punkt 7 (9 min), sonst keiner. Geprüft mit dem Kotlin-Code der App an Messdaten vom S23 und den echten Videobildern. Entwicklungsdaten, dieselben zwei Spieler (weiß und schwarz).
+- **Beide Hallenvideos genau richtig:** Wechsel vor Punkt 11 (5 min) und vor Punkt 7 (9 min), sonst keiner. Geprüft mit dem Kotlin-Code der App an Messdaten vom S23 und den echten Videobildern, das 9-min-Video auch am S23 selbst. (Helligkeiten vom S23 nutzen den vollen Bereich 0–255, ffmpeg am PC 16–235; dunkle Hemden sind dort daher etwa 14 Stufen dunkler.) Entwicklungsdaten, dieselben zwei Spieler (weiß und schwarz).
 - **Belastungsprobe** mit verfremdeten echten Farben (je 100 Fälle, Licht gleich, langsam dunkler, plötzlich dunkler, Farbunterschied bis 0,6-fach): mit Wechseln kein falscher und kein verschobener, höchstens einer verpasst, der Rest „unklar“; ohne Wechsel einer von 200 falsch, wenn das Licht plötzlich auf die Hälfte fällt.
 - **Grenzen:** Ähnliche Kleidung ist nicht an echten Videos geprüft. Zieht sich der hintere Spieler um, während der vordere nicht ganz im Bild ist, gilt das in 23 von 100 Proben als Seitenwechsel.
 - **Wirkung auf die Gewinner:** 5-min-Video weiter 17 von 17. Im 9-min-Video stimmen jetzt Zahl der Spiele und Endstand, die Gewinner aber nur bei 15 statt 16 von 17 (Punkt 13 und 15, beide als unsicher markiert).
