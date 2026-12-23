@@ -14,6 +14,7 @@ class Abspieler(
 ) {
     private val sperre = Object()
     private var ziel = 0 // gewünschtes Bild; -1 = keines
+    private var unterwegs = -1 // Bild, das gerade gesucht wird; -1 = keines
     private var laeuft = false
     private var ende = false
     @Volatile var tempo = 1.0
@@ -31,7 +32,8 @@ class Abspieler(
     /** Ein Bild vor (+1) oder zurück (-1), hält dabei an. */
     fun schritt(d: Int) = synchronized(sperre) {
         laeuft = false
-        ziel = ((if (ziel >= 0) ziel else bild) + d).coerceIn(0, zeiten.size - 1)
+        // Beim schnellen Tippen vom Bild aus zählen, das gerade erst gesucht wird, sonst geht ein Tipp verloren
+        ziel = ((if (ziel >= 0) ziel else if (unterwegs >= 0) unterwegs else bild) + d).coerceIn(0, zeiten.size - 1)
         sperre.notifyAll()
     }
 
@@ -67,11 +69,13 @@ class Abspieler(
                 while (!ende && ziel < 0 && !laeuft) { uhr = 0; sperre.wait() }
                 if (ende) return
                 z = ziel
+                unterwegs = z
                 ziel = -1
             }
             if (z >= 0) {
                 uhr = 0
                 if (z != bild) zeigeGenau(d, z)
+                synchronized(sperre) { unterwegs = -1 }
                 continue
             }
             val o = d.naechstes()

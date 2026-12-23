@@ -312,6 +312,12 @@ class Geraetetest : Instrumentation() {
             tippe(a, "−1"); bei(i)
             repeat(22) { tippe(a, "+1") }
             bei(i + 22)
+            // Schneller getippt, als der Decoder liefert: Kein Tipp darf verloren gehen
+            for ((text, ziel) in listOf("−1" to i + 12, "+1" to i + 22)) {
+                val b = suche<Button>(a) { it.text.toString() == text }!!
+                repeat(10) { runOnMainSync { b.performClick() }; Thread.sleep(5) }
+                bei(ziel)
+            }
             foto("player")
             check(karteZuSehen(sicht)) { "Karte fehlt" }
             val j = Math.round(auf * e.fps).toInt()

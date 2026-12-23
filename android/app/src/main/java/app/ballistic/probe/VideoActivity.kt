@@ -177,9 +177,9 @@ class VideoActivity : Activity() {
                         String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
                     } else {
                         selbst.visibility = View.VISIBLE
-                        val grund = if (k == null) "Die App findet die Platzlinien nicht." else
-                            String.format(Locale.GERMANY, "Die App findet nur %.0f %% der Linien (nötig: %.0f %%).", 100 * k.deckung, 100 * Kalibrierung.MIN_DECKUNG)
-                        "$grund Zieh die 4 Kreise genauer auf die Kreuzungen. Sitzen sie schon richtig, nimm „Meine Punkte verwenden“."
+                        val grund = if (k == null) "Keine Platzlinien gefunden." else
+                            String.format(Locale.GERMANY, "Nur %.0f %% der Linien gefunden, nötig sind %.0f %%.", 100 * k.deckung, 100 * Kalibrierung.MIN_DECKUNG)
+                        "$grund Kreise genauer setzen oder so übernehmen."
                     }
                 }
             }.start()

@@ -64,6 +64,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     nicht mehr passen, stehen im Bericht und werden nicht ausgewertet. **Es fehlt:** für so einen Abschnitt erneut nach den vier Punkten fragen.
   - Knopf **„Meine Punkte verwenden“**, wenn sich keine Linien finden lassen (`Kalibrierung.ausPunkten`, ungenauer), dazu eine Meldung mit dem
     gefundenen Anteil der Linien.
+  - Player: Schnelle Tipps auf „+1“/„−1“ gingen verloren, solange das vorige Bild noch gelesen wurde (alter Fehler, im Gerätetest aufgefallen).
   - Verworfen: empfindlichere Liniensuche. Auf Rasen fielen dann 4 von 5 richtigen Startwerten durch, falsche kamen auf bis zu 0,62.
 - **v0.5.3** (auf dem S23 noch nicht gelaufen): behebt einen Fehler aus 0.5.2. Langsame Flecken am nahen Spieler konnten eine gute Spur unter die
   Mindestgeschwindigkeit ziehen, dann fiel sie ganz weg (Video 964: zwei Schläge bei 31,8 und 33,2 s verloren). Ob eine Spur ein Ball ist,
