@@ -15,8 +15,11 @@ class Punktzeile(val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zähl
     val bestaetigt get() = angabe?.gewinner != null
     val eigen get() = angabe?.eigen == true
 
-    /** Ball und Spielstand sind sich einig, und der Ball allein war schon deutlich; oder der Nutzer hat es gesagt. */
-    val sicher get() = gewertet == null || bestaetigt || punkt.ende.gewinner == gewertet.gewinner && abs(punkt.ende.vorn - 0.5) >= 0.35
+    /**
+     * Über alle möglichen Spielstände deutlich der wahrscheinlichste Gewinner, oder der Nutzer hat es gesagt. Muss der Spielstand
+     * irgendeinen Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können.
+     */
+    val sicher get() = gewertet == null || bestaetigt || gewertet.wahrscheinlich >= 0.9
 
     /** Stand nach dem Punkt, Aufschläger zuerst. */
     val stand get() = when {

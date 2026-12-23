@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py oder points.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py oder players.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(_h, ".."))
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
@@ -157,24 +158,76 @@ def scores(seed: int) -> list[str]:
         out.append(f"pause {';'.join(map(str, t.tolist()))} {until_pause(t.tolist())}")
     for _ in range(400):
         side, a, b, games, serving, near = pick(Side), 0, 0, int(rng.integers(0, 2)), [], []
+        front, fronts = 0, []
         strong = rng.uniform(0.3, 0.7)
         for _ in range(rng.integers(1, 30)):
             won, half = rng.random() < strong, CourtHalf.DEUCE if (a + b) % 2 == 0 else CourtHalf.AD
             if rng.random() > 0.04:  # sonst übersehen
                 serving.append((side, half))
+                fronts.append(front)
                 p = 0.5 + (0.5 if (side is Side.NEAR) == won else -0.5) * rng.uniform(-0.3, 1)
                 near.append(float(won == (side is Side.NEAR)) if rng.random() < 0.2 else round(float(p), 3))
             if rng.random() < 0.03:  # Fehlalarm
                 serving.append((pick(Side), pick(CourtHalf)))
+                fronts.append(front)
                 near.append(0.5)
             a, b = (a + 1, b) if won else (a, b + 1)
             if max(a, b) >= 4 and abs(a - b) >= 2:
                 a, b, games = 0, 0, games + 1
                 side = side if games % 2 else side.other
+                front ^= games % 2
         start = [(0, 0), None, (2, 3), (4, 3), (2, 2)][int(rng.choice(5, p=[0.6, 0.2, 0.07, 0.06, 0.07]))]
-        got = fit_score(serving, near, start)
-        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r}" for (s, h), p in zip(serving, near)) + f"|{'-' if start is None else '%d,%d' % start}|"
-                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)}" for q in got))
+        changed = None
+        if rng.random() < 0.6:  # an der Kleidung erkannt, manchmal unklar oder falsch
+            changed = [None if q < 0.2 else (a != b) ^ (q > 0.98) for a, b, q in zip(fronts, fronts[1:], rng.random(len(fronts)))]
+        got = fit_score(serving, near, start, changed)
+        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r}" for (s, h), p in zip(serving, near)) + f"|{'-' if start is None else '%d,%d' % start}|{'-' if changed is None else marks(changed)}|"
+                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)}" for q in got)
+                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f}" for q in got))
+    return out
+
+
+def marks(values) -> str:
+    return "".join("?" if v is None else str(int(v)) for v in values)
+
+
+def clothes(seed: int) -> list[str]:
+    """`kleid`: ausgewürfelte Farben mit Seitenwechseln, Lücken, Lichtwechsel und neuen Hemden; `farbe`: Messung in einem Muster,
+    das der Kotlin-Test selbst nachbaut."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(150):
+        n, shirts = int(rng.integers(0, 40)), rng.uniform([20, 100, 100], [200, 156, 156], (2, 3))
+        if rng.random() < 0.2:
+            shirts[1] = shirts[0] + rng.normal(0, 5, 3)
+        front, since, light, lose = 0, 0, 1.0, rng.choice([0.05, 0.3, 0.9])
+        far, near, start = [], [], []
+        for k in range(n):
+            if since >= 4 and rng.random() < 0.12:
+                front, since = 1 - front, 0
+            if rng.random() < 0.02:
+                shirts[rng.integers(2)] = rng.uniform([20, 100, 100], [200, 156, 156])
+            if rng.random() < 0.03:
+                light = rng.uniform(0.6, 1.4)
+            for l, who, p in ((far, 1 - front, 0.05), (near, front, lose)):
+                c = np.round(shirts[who] * [light, 1, 1] + rng.normal(0, [8, 2, 2]), 1)
+                l.append(None if rng.random() < p else c.tolist())
+            start.append(bool(since % 2 == 0))
+            since += 1
+        s = sides(far, near, start)
+        g = lambda l: ";".join("-" if c is None else ",".join(map(str, c)) for c in l)  # noqa: E731
+        out.append(f"kleid {g(far)}|{g(near)}|{marks(start)}|{marks(s.front)}|{marks(s.changed)}")
+    r, c = np.mgrid[0:120, 0:200]
+    big = np.repeat(np.repeat(np.stack([r, c]), 2, axis=1), 2, axis=2)
+    empty = [((a // 10 * 37 + b // 14 * 53) % 160 + 40).astype(np.uint8) for a, b in (big, (r + 3, c), (r, c + 5))]
+    for _ in range(40):
+        x, y, w, h = int(rng.integers(-20, 380)), int(rng.integers(-20, 200)), int(rng.integers(8, 90)), int(rng.integers(30, 200))
+        turn, focal = np.round(rng.normal(0, 0.02, 3), 4), 420.0
+        x0, y0, x1, y1 = max(0, x + w // 4) // 2, max(0, y) // 2, max(0, x + 3 * w // 4) // 2, max(0, y + h) // 2
+        frame = [p.copy() for p in empty]
+        for p, v, d in zip(frame, (30, 140, 118), (2, 1, 1)):
+            p[y0 * d : y1 * d, x0 * d : x1 * d] = v
+        got = clothing(frame, empty, (x, y, w, h), turn, focal)
+        out.append(f"farbe {x},{y},{w},{h} {','.join(map(str, turn.tolist()))} {x0},{y0},{x1},{y1} {'-' if got is None else ','.join(map(str, got.tolist()))}")
     return out
 
 
@@ -208,7 +261,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
-            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1)]
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1), (clothes, 2)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

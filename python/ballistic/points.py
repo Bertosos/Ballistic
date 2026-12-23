@@ -133,6 +133,7 @@ class ScoredPoint:
     game: int  # laufende Nummer des Spiels ab 0
     before: tuple[int, int]  # Punkte Aufschläger : Rückschläger vor diesem Punkt
     known: bool = True  # sonst ist before nur einer von mehreren möglichen Spielständen
+    fitted: float = 0.5  # Wahrscheinlichkeit, dass der Aufschläger gewonnen hat, über alle möglichen Spielstände
 
     @property
     def winner(self) -> Side:
@@ -150,14 +151,17 @@ def _step(a: int, b: int, server: bool) -> tuple[int, int]:
     return a, b
 
 
-def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0)) -> list[ScoredPoint]:
+def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0),
+              changed: Optional[Sequence[Optional[bool]]] = None) -> list[ScoredPoint]:
     """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt.
 
     serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1
     steht fest und wird nie überstimmt. Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von hinten gesehen
     schlägt weiter dieselbe Seite auf, das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite.
-    start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt ist oder nicht zur Hälfte passt."""
+    start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt ist oder nicht zur Hälfte passt.
+    changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe players.py); None, wenn unklar."""
     n = len(serving)
+    changed = [None] * n if changed is None else [*(None if c is None else bool(c) for c in changed), None]
     if not n:
         return []
     # Zustand: (Punkte Aufschläger, Punkte Rückschläger, seit dem letzten Seitenwechsel des Aufschlags schon ein Spiel?)
@@ -169,8 +173,9 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
             if ((a + b) % 2 == 0) == (serving[0][1] is CourtHalf.DEUCE) and (start is None or (a, b) == tuple(start)):
                 for hidden in (False, True):
                     first[a, b, hidden] = (0.0, None)
+    edges = []  # je Punkt alle erlaubten Übergänge: Zustand davor, danach, gewonnen, Wahrscheinlichkeit
     if not first:
-        return fit_score(serving, near, None)
+        return fit_score(serving, near, None, changed[:-1])
     table = [first]
     for k in range(n):
         side = serving[k][0]
@@ -178,6 +183,7 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
         if 0 < p < 1:
             p = min(1 - 1e-3, max(1e-3, float(p)))
         step: dict = {}
+        edges.append([])
         for (a, b, hidden), (cost, _) in table[-1].items():
             for won in (True, False):
                 if (p if won else 1 - p) == 0:
@@ -185,18 +191,23 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
                 c = cost - np.log(p if won else 1 - p)
                 a2, b2 = _step(a, b, won)
                 nxt = serving[k + 1] if k + 1 < n else None
+                same = nxt is None or nxt[0] is side
                 if _over(a2, b2):
-                    state = (0, 0, True) if nxt is None or nxt[0] is side else (0, 0, False)
-                    # gleiche Seite: erst ein Spiel seit dem Wechsel; andere Seite: das zweite ist zu Ende
-                    allowed = nxt is None or nxt[1] is CourtHalf.DEUCE and (hidden if nxt[0] is not side else not hidden)
+                    state = (0, 0, same)
+                    # gleiche Seite: erst ein Spiel seit dem Wechsel; andere Seite: das zweite ist zu Ende. Sind die Spieler zu
+                    # erkennen, zählt nur, wer jetzt aufschlägt: der andere, also gleiche Seite und Seitenwechsel oder keins von beiden
+                    allowed = nxt is None or nxt[1] is CourtHalf.DEUCE and (hidden is not same if changed[k] is None else changed[k] is same)
                 else:
                     state = (a2, b2, hidden)
-                    allowed = nxt is None or nxt[0] is side and ((a2 + b2) % 2 == 0) == (nxt[1] is CourtHalf.DEUCE)
-                if allowed and (state not in step or c < step[state][0]):
-                    step[state] = (c, ((a, b, hidden), won))
+                    allowed = nxt is None or same and not changed[k] and ((a2 + b2) % 2 == 0) == (nxt[1] is CourtHalf.DEUCE)
+                if allowed:
+                    edges[-1].append(((a, b, hidden), state, won, p if won else 1 - p))
+                    if state not in step or c < step[state][0]:
+                        step[state] = (c, ((a, b, hidden), won))
         if not step:  # passt nicht zum nächsten Punkt (einer übersehen oder zu viel): dort neu beginnen
-            fresh = serving[k + 1][0] is not side  # die andere Seite schlägt auf: Da beginnt auf jeden Fall ein Spiel
-            head, tail = fit_score(serving[: k + 1], near[: k + 1], start), fit_score(serving[k + 1 :], near[k + 1 :], (0, 0) if fresh else None)
+            fresh = serving[k + 1][0] is not side or bool(changed[k])  # andere Seite oder anderer Spieler: Da beginnt auf jeden Fall ein Spiel
+            head = fit_score(serving[: k + 1], near[: k + 1], start, changed[:k])
+            tail = fit_score(serving[k + 1 :], near[k + 1 :], (0, 0) if fresh else None, changed[k + 1 : -1])
             return head + [replace(q, game=q.game + head[-1].game + 1) for q in tail]
         table.append(step)
     state = min(table[-1], key=lambda s: table[-1][s][0])
@@ -205,20 +216,49 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
         prev, won = table[k][state][1]
         path.append((prev, won))
         state = prev
+    fitted = _posterior(first, edges)
     out, game, known = [], 0, start is not None
     for k, (prev, won) in enumerate(reversed(path)):
         if k and prev[:2] == (0, 0):
             game += 1
         side = serving[k][0]
         known = known or k > 0 and side is not serving[k - 1][0]  # neues Spiel, also 0:0
-        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2], known))
+        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2], known, fitted[k]))
     return out
+
+
+def _posterior(first, edges) -> list[float]:
+    """Vorwärts und rückwärts über alle erlaubten Folgen: Wie wahrscheinlich hat der Aufschläger jeden Punkt gewonnen?"""
+    ahead = [dict.fromkeys(first, 1.0)]
+    for e in edges:
+        new: dict = {}
+        for a, b, _, p in e:
+            new[b] = new.get(b, 0.0) + ahead[-1].get(a, 0.0) * p
+        total = sum(new.values())
+        ahead.append({s: v / total for s, v in new.items()})
+    back = dict.fromkeys(ahead[-1], 1.0)
+    out = []
+    for e, before in zip(reversed(edges), reversed(ahead[:-1])):
+        won = lost = 0.0
+        new = {}
+        for a, b, w, p in e:
+            v = p * back.get(b, 0.0)
+            new[a] = new.get(a, 0.0) + v
+            if w:
+                won += before.get(a, 0.0) * v
+            else:
+                lost += before.get(a, 0.0) * v
+        total = max(new.values())
+        back = {s: v / total for s, v in new.items()}
+        out.append(won / (won + lost))
+    return out[::-1]
 
 
 # ------------------------------------------------------------------ Merkmale aus der Ballspur
 
 # (Zeit, Seite) -> kleinster Abstand Ball - Spieler in Körperhöhen (None: Spieler oder Ball nicht zu sehen), |y| der Füße
 PlayerAt = Callable[[float, Side], tuple[Optional[float], Optional[float]]]
+CERTAIN = 0.9  # ab dieser Wahrscheinlichkeit gilt ein Gewinner als sicher
 AT_BALL = 0.7  # Körperhöhen; so nah ist der Spieler beim Schlag am Ball
 AWAY = 1.5  # so weit weg kann er ihn nicht getroffen haben
 MIN_FLIGHT = 0.25  # s; kürzer gesehene Bahnen beweisen keinen Schlag
@@ -359,8 +399,9 @@ class PointResult:
 
     @property
     def sure(self) -> bool:
-        """Ball und Spielstand sind sich einig, und der Ball allein war schon deutlich."""
-        return self.end.winner is self.winner and abs(self.end.near - 0.5) >= 0.35
+        """Über alle möglichen Spielstände ist dieser Gewinner deutlich der wahrscheinlichste. Muss der Spielstand irgendeinen
+        Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können."""
+        return (self.scored.fitted if self.scored.server else 1 - self.scored.fitted) >= CERTAIN
 
 
 def until_pause(times: Sequence[float]) -> int:
@@ -369,7 +410,7 @@ def until_pause(times: Sequence[float]) -> int:
 
 
 def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
-                 start: Optional[tuple[int, int]] = (0, 0)) -> list[PointResult]:
+                 start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None) -> list[PointResult]:
     """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
     points, shots, out = res.points, res.shots(), []
     for n, p in enumerate(points):
@@ -380,5 +421,5 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
                     for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
     ends = [judge_rally(e) for e in out]
-    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start)
+    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

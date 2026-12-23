@@ -138,12 +138,50 @@ class KernTest {
         val alle = vorlage("stand")
         assertEquals(400, alle.size)
         for (z in alle) {
-            val (punkte, anfang, soll) = z.split("|")
+            val (punkte, anfang, wechsel, soll, sicher) = z.split("|")
             val p = punkte.split(";").filter { it.isNotEmpty() }.map { it.split(",") }
             val ist = Spielstand.passe(p.map { seite(it[0]) to if (it[1] == "deuce") Haelfte.EINSTAND else Haelfte.VORTEIL }, p.map { it[2].toDouble() },
-                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) })
+                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) }, if (wechsel == "-") null else zeichen(wechsel).map { it?.let { it == 1 } })
             assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0}" })
             for ((e, k) in p.zip(ist)) if (e[2] == "1.0" || e[2] == "0.0") assertEquals("Feststehendes überstimmt: $z", e[2] == "1.0", k.gewinner == Seite.VORN)
+            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) assertEquals(z, e.toDouble(), k.wahrscheinlich, 2e-6)
+        }
+    }
+
+    private fun zeichen(s: String) = s.map { if (it == '?') null else it.digitToInt() }
+
+    @Test
+    fun `Seitenwechsel an der Kleidung wie in Python`() {
+        val alle = vorlage("kleid")
+        assertEquals(150, alle.size)
+        for (z in alle) {
+            val (hinten, vorn, beginn, wer, wechsel) = z.split("|")
+            fun farben(s: String) = s.split(";").filter { it.isNotEmpty() }.map { c -> if (c == "-") null else c.split(",").map { it.toDouble() }.toDoubleArray() }
+            val s = Kleidung.seiten(farben(hinten), farben(vorn), zeichen(beginn).map { it == 1 })
+            assertEquals(z, zeichen(wer), s.vorn)
+            assertEquals(z, zeichen(wechsel), s.gewechselt.map { b -> b?.let { if (it) 1 else 0 } })
+        }
+        assertTrue(alle.count { '1' in it.substringAfterLast('|') } > 40)
+    }
+
+    @Test
+    fun `Farbe des Oberteils wie in Python`() {
+        val leer = YuvBild(400, 240)
+        fun muster(z: Int, s: Int) = ((z / 10 * 37 + s / 14 * 53) % 160 + 40).toByte()
+        for (z in 0 until 240) for (s in 0 until 400) leer.y[z * 400 + s] = muster(z / 2, s / 2)
+        for (z in 0 until 120) for (s in 0 until 200) { leer.u[z * 200 + s] = muster(z + 3, s); leer.v[z * 200 + s] = muster(z, s + 5) }
+        val alle = vorlage("farbe")
+        assertEquals(40, alle.size)
+        for (t in alle) {
+            val (kasten, drehung, hemd, soll) = t.split(" ")
+            val (x, y, b, h) = kasten.split(",").map { it.toDouble() }
+            val (x0, y0, x1, y1) = hemd.split(",").map { it.toInt() }
+            val bild = YuvBild(400, 240)
+            leer.y.copyInto(bild.y); leer.u.copyInto(bild.u); leer.v.copyInto(bild.v)
+            for (z in 2 * y0 until minOf(240, 2 * y1)) for (s in 2 * x0 until minOf(400, 2 * x1)) bild.y[z * 400 + s] = 30
+            for (z in y0 until minOf(120, y1)) for (s in x0 until minOf(200, x1)) { bild.u[z * 200 + s] = 140.toByte(); bild.v[z * 200 + s] = 118 }
+            val ist = Kleidung.farbe(bild, leer, Kasten(x, y, b, h), drehung.split(",").map { it.toDouble() }.toDoubleArray(), 420.0)
+            assertEquals(t, soll, ist?.joinToString(",") ?: "-")
         }
     }
 
@@ -160,7 +198,7 @@ class KernTest {
     fun `Punkteliste zeigt Spielstand und Unsicheres`() {
         val z = Punktetafel.zeilen(zweiSpiele, emptyList())
         assertEquals(listOf("0:15", "0:30", "0:40", "Spiel", "15:0", "30:0"), z.map { it.stand })
-        assertEquals(listOf(true, true, false, true, false, true), z.map { it.sicher }) // der dritte nur durch den Spielstand
+        assertEquals(listOf(true, true, true, true, false, true), z.map { it.sicher }) // der dritte durch den Spielstand: Nach vier Punkten war Schluss
         assertTrue(z.none { it.bestaetigt })
         assertEquals(listOf(0.0..50.0, 50.0..Double.POSITIVE_INFINITY), Punktetafel.spiele(z))
         assertEquals("Vorteil hinten", Punktzeile.text(Stand(3, 4), Seite.VORN))
@@ -195,7 +233,7 @@ class KernTest {
         val y = Punktetafel.zeilen(luecke, listOf(Angabe(20.0, Seite.HINTEN, V, Seite.VORN, eigen = true)))
         assertEquals(listOf(10.0, 20.0, 30.0, 40.0, 50.0, 60.0), y.map { it.punkt.t })
         assertEquals(listOf("0:15", "0:30", "0:40", "Spiel", "15:0", "30:0"), y.map { it.stand })
-        assertTrue(y[1].eigen && y[1].bestaetigt && !y[0].sicher)
+        assertTrue(y[1].eigen && y[1].bestaetigt && y[0].sicher)
         // Findet eine spätere Auswertung den Aufschlag selbst, steht er nicht doppelt da
         val spaeter = Punktetafel.zeilen(zweiSpiele, listOf(Angabe(20.7, Seite.HINTEN, V, Seite.VORN, eigen = true)))
         assertEquals(6, spaeter.size)

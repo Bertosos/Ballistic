@@ -6,7 +6,8 @@
 Die Datei enthält alles, was die Bildverarbeitung am Handy gemessen hat (Bälle, Spielerkästen, Schnitte, Kameradrehung),
 aber keine Bilder. Daraus entstehen hier dieselben Schläge, Aufsprünge und Aufschläge wie am Handy. Mit --serves wird gegen
 die von Hand markierten Aufschläge gezählt. Ab App 0.7.0 liegt auch die Punkteliste dabei: Was der Nutzer dort bestätigt oder
-berichtigt hat, wird mit dem Vorschlag verglichen, wie er ohne diese Angaben ausfällt. Format: siehe Messdaten.kt.
+berichtigt hat, wird mit dem Vorschlag verglichen, wie er ohne diese Angaben ausfällt. Ab 0.8.0 steht in spieler.csv die Farbe
+der Oberteile an jedem Punkt, daraus ergeben sich die Seitenwechsel. Format: siehe Messdaten.kt.
 """
 from __future__ import annotations
 
@@ -26,10 +27,11 @@ sys.path[:0] = [_h, os.path.join(_h, "..", "..")]
 
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.camera_motion import stabilize  # noqa: E402
-from ballistic.court import COURT_KEYPOINTS, Side  # noqa: E402
+from ballistic.court import COURT_KEYPOINTS, CourtHalf, Side  # noqa: E402
 from ballistic.io import Calibration  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.players import Sides, sides  # noqa: E402
 from ballistic.points import PointResult, find_winners  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 
@@ -53,6 +55,7 @@ class Measurements:
     mismatch: list[tuple[int, int]]  # Bilder von..bis, in denen die Linien nicht zum Platz passen
     report: str = ""
     points: list[dict] = field(default_factory=list)  # Punkteliste mit den Angaben des Nutzers (punkte.csv)
+    clothes: list[dict] = field(default_factory=list)  # Farbe der Oberteile je Punkt (spieler.csv)
 
 
 def read(path: str) -> Measurements:
@@ -66,6 +69,8 @@ def read(path: str) -> Measurements:
         m.report = z.read("bericht.txt").decode("utf-8") if "bericht.txt" in z.namelist() else ""
         if "punkte.csv" in z.namelist():
             m.points = list(csv.DictReader(io.StringIO(z.read("punkte.csv").decode("utf-8")), delimiter=";", quoting=csv.QUOTE_NONE))
+        if "spieler.csv" in z.namelist():
+            m.clothes = list(csv.DictReader(io.StringIO(z.read("spieler.csv").decode("utf-8")), delimiter=";", quoting=csv.QUOTE_NONE))
         return m
 
 
@@ -122,6 +127,16 @@ def _calibration(m: Measurements) -> Calibration:
     return Calibration.from_points({n: tuple(p) for n, p in zip(COURT_KEYPOINTS, corners)}, m.camera.width, m.camera.height)
 
 
+def who_stands_where(m: Measurements, points) -> Sides:
+    """Seitenwechsel aus den gemessenen Farben. points: Punktanfänge der Auswertung."""
+    seen = {"hinten": [None] * len(points), "vorn": [None] * len(points)}
+    for r in m.clothes:
+        k = next((k for k, p in enumerate(points) if abs(p.t - float(r["zeit_s"])) < SAME_SERVE), None)
+        if k is not None and r["seite"] in seen:
+            seen[r["seite"]][k] = [float(r[c]) for c in "yuv"]
+    return sides(seen["hinten"], seen["vorn"], [p.half is CourtHalf.DEUCE for p in points])
+
+
 def winners(m: Measurements, flat: np.ndarray, res) -> list[PointResult]:
     from pipeline import player_reach
 
@@ -129,7 +144,8 @@ def winners(m: Measurements, flat: np.ndarray, res) -> list[PointResult]:
     if m.points:  # Stand am Anfang des Videos, den der Nutzer eingestellt hat
         first = next((r for r in m.points if r["gewertet"]), None)
         start = tuple(int(x) for x in first["vorher"].split(":")) if first and first["vorher"] else None
-    return find_winners(m.camera, np.arange(len(flat)) / m.fps, flat, res, player_reach(m.players, _calibration(m), m.lens, m.fps, flat, m.turn), start)
+    return find_winners(m.camera, np.arange(len(flat)) / m.fps, flat, res, player_reach(m.players, _calibration(m), m.lens, m.fps, flat, m.turn), start,
+                        who_stands_where(m, res.points).changed if m.clothes else None)
 
 
 def compare(points: list[dict], proposed: list[PointResult]) -> list[str]:
@@ -179,6 +195,8 @@ def main() -> None:
             from pipeline import write_winners
 
             write_winners(args.winners, proposed)
+        if m.clothes:
+            print("Seitenwechsel vor Punkt", [k + 2 for k, c in enumerate(who_stands_where(m, res.points).changed) if c])
         if m.points:
             print("\n".join(compare(m.points, proposed)))
 
