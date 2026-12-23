@@ -2,7 +2,7 @@
  "video": "5-min-Hallenvideo (SwingVision-Export, 1080p30, Kamera 1,30 m)",
  "fps": 29.99966778,
  "frames": 9000,
- "hinweis": "Alle Aufschläge des Videos, im Bild geprüft, lückenlos in 0,25-s-Schritten (frame = Treffpunkt, +-2 Bilder). punkt = laufende Nummer; 2. Aufschläge und Wiederholungen zählen zum selben Punkt. half = Seite, von der aufgeschlagen wird. ergebnis fehler = der nächste Aufschlag kam von derselben Seite; Punkt 10: Der 2. Aufschlag war zu lang, nach Sonderregel (ein Doppelfehler frei) ging es mit einem 1. Aufschlag weiter; am Ende Doppelfehler. Spiel 1 = Punkt 1-10 (A hinten), Seitenwechsel, Spiel 2 = Punkt 11-15 (B hinten), Spiel 3 ab Punkt 16 (A vorn). SwingVision hat Pausen herausgeschnitten, 'cuts' sind nur die groben Schnitte des Szenenwechsels.",
+ "hinweis": "Alle Aufschläge des Videos, im Bild geprüft, lückenlos in 0,25-s-Schritten (frame = Treffpunkt, +-2 Bilder). punkt = laufende Nummer; 2. Aufschläge und Wiederholungen zählen zum selben Punkt. half = Seite, von der aufgeschlagen wird. ergebnis fehler = der nächste Aufschlag kam von derselben Seite; Punkt 10: Der 2. Aufschlag war zu lang, nach Sonderregel (ein Doppelfehler frei) ging es mit einem 1. Aufschlag weiter; am Ende Doppelfehler. Spiel 1 = Punkt 1-10 (A hinten), Seitenwechsel, Spiel 2 = Punkt 11-15 (B hinten), Spiel 3 ab Punkt 16 (A vorn). Punkt 18: Der 2. Aufschlag folgt erst nach dem Ende dieses Videos, siehe halle_9min_aufschlaege.json. SwingVision hat Pausen herausgeschnitten, 'cuts' sind nur die groben Schnitte des Szenenwechsels.",
  "entwicklung": [
   0,
   5700
@@ -38,6 +38,6 @@
   {"frame": 7760, "server": "A", "player": "near", "half": "deuce", "punkt": 16, "ergebnis": "im_spiel"},
   {"frame": 8060, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "fehler"},
   {"frame": 8389, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "im_spiel"},
-  {"frame": 8823, "server": "A", "player": "near", "half": "deuce", "punkt": 18, "ergebnis": "im_spiel"}
+  {"frame": 8823, "server": "A", "player": "near", "half": "deuce", "punkt": 18, "ergebnis": "fehler"}
  ]
 }

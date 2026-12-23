@@ -1,0 +1,33 @@
+{
+ "video": "Ungeschnittener Abschnitt desselben Matches (9:33, 1080p30, Kamera 1,30 m, ohne SwingVision-Schnitte)",
+ "fps": 29.998,
+ "frames": 17205,
+ "hinweis": "Alle Aufschläge, im Bild geprüft (Kontaktblätter mit 2 bis 4 Bildern/s, Treffpunkt in Einzelbildern, +-3 Bilder), markiert BEVOR ein Ergebnis der Erkennung angesehen wurde. Punktnummern und A/B laufen aus halle_5min_aufschlaege.json weiter; Bild 0-2270 deckt sich mit dessen letzten 45 s (dort geschnitten), neu ist erst der Bereich 'test'. ergebnis fehler = der nächste Aufschlag kam von derselben Seite (kann auch eine Wiederholung sein). Spiel 3 = Punkt 16-21 (A vorn), Seitenwechsel mit Pause 148-224 s, Spiel 4 = Punkt 22-27 (B vorn), Spiel 5 ab Punkt 28 (A hinten).",
+ "test": [
+  2270,
+  17205
+ ],
+ "serves": [
+  {"frame": 103, "server": "A", "player": "near", "half": "deuce", "punkt": 16, "ergebnis": "im_spiel"},
+  {"frame": 731, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "fehler"},
+  {"frame": 1060, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "im_spiel"},
+  {"frame": 2102, "server": "A", "player": "near", "half": "deuce", "punkt": 18, "ergebnis": "fehler"},
+  {"frame": 2374, "server": "A", "player": "near", "half": "deuce", "punkt": 18, "ergebnis": "im_spiel"},
+  {"frame": 3039, "server": "A", "player": "near", "half": "ad", "punkt": 19, "ergebnis": "im_spiel"},
+  {"frame": 3660, "server": "A", "player": "near", "half": "deuce", "punkt": 20, "ergebnis": "im_spiel"},
+  {"frame": 4150, "server": "A", "player": "near", "half": "ad", "punkt": 21, "ergebnis": "im_spiel"},
+  {"frame": 7647, "server": "B", "player": "near", "half": "deuce", "punkt": 22, "ergebnis": "im_spiel"},
+  {"frame": 8657, "server": "B", "player": "near", "half": "ad", "punkt": 23, "ergebnis": "im_spiel"},
+  {"frame": 9367, "server": "B", "player": "near", "half": "deuce", "punkt": 24, "ergebnis": "im_spiel"},
+  {"frame": 9824, "server": "B", "player": "near", "half": "ad", "punkt": 25, "ergebnis": "im_spiel"},
+  {"frame": 11017, "server": "B", "player": "near", "half": "deuce", "punkt": 26, "ergebnis": "im_spiel"},
+  {"frame": 11710, "server": "B", "player": "near", "half": "ad", "punkt": 27, "ergebnis": "im_spiel"},
+  {"frame": 12559, "server": "A", "player": "far", "half": "deuce", "punkt": 28, "ergebnis": "im_spiel"},
+  {"frame": 13282, "server": "A", "player": "far", "half": "ad", "punkt": 29, "ergebnis": "fehler"},
+  {"frame": 13518, "server": "A", "player": "far", "half": "ad", "punkt": 29, "ergebnis": "im_spiel"},
+  {"frame": 14124, "server": "A", "player": "far", "half": "deuce", "punkt": 30, "ergebnis": "fehler"},
+  {"frame": 14353, "server": "A", "player": "far", "half": "deuce", "punkt": 30, "ergebnis": "im_spiel"},
+  {"frame": 15700, "server": "A", "player": "far", "half": "ad", "punkt": 31, "ergebnis": "im_spiel"},
+  {"frame": 16944, "server": "A", "player": "far", "half": "deuce", "punkt": 32, "ergebnis": "im_spiel"}
+ ]
+}
