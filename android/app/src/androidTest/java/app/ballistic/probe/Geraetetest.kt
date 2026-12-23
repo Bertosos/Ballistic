@@ -28,9 +28,11 @@ import android.widget.TextView
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.hypot2
+import org.json.JSONObject
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,6 +65,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
+        pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
@@ -190,7 +193,7 @@ class Geraetetest : Instrumentation() {
         check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs) && !g.veraltet) { "Gespeichertes weicht ab" }
         // Messdaten: über die Download-Ablage gelesen ergeben sie dieselbe Auswertung
         check(Ergebnis.hatMessdaten(ctx, video)) { "Messdaten fehlen" }
-        val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4")
+        val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", Wertung(ctx, e))
         try {
             ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                 check(z.nextEntry.name == "messdaten.txt") { "Messdaten nicht im ZIP" }
@@ -201,10 +204,14 @@ class Geraetetest : Instrumentation() {
         // Ergebnisse der vorigen Fassung bleiben ansehbar
         val datei = File(ctx.filesDir, "auswertungen").listFiles()!!.maxBy { it.lastModified() }
         val neu = datei.readText()
-        datei.writeText(neu.replace("\"format\":3", "\"format\":2"))
+        datei.writeText(JSONObject(neu).put("format", 3).apply { remove("punkte") }.toString())
         val alt = Ergebnis.lade(ctx, video)
         datei.writeText(neu)
-        check(alt != null && alt.veraltet && alt.marken.size == e.marken.size) { "Ältere Auswertung nicht lesbar" }
+        check(alt != null && alt.veraltet && alt.marken.size == e.marken.size && alt.punkte.isEmpty()) { "Ältere Auswertung nicht lesbar" }
+        // und lassen sich aus ihren Messdaten auf den neuen Stand bringen
+        val frisch = Ergebnis.frischeAuf(ctx, alt)
+        check(!frisch.veraltet && frisch.punkte.map { it.t to it.ende.vorn } == e.punkte.map { it.t to it.ende.vorn } && frisch.marken.size == e.marken.size) { "Aufgefrischtes weicht ab" }
+        check(g.punkte.map { it.ende.grund } == e.punkte.map { it.ende.grund } && g.punkte.size == 1) { "${g.punkte.size} Punkte gespeichert statt 1" }
         ergebnis = g
     }
 
@@ -232,8 +239,9 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Mitte des Knopfs auf dem Bildschirm; er muss ganz zu sehen und frei von System-Leisten und Kameraloch sein. */
-    private fun mitte(a: Activity, text: String): FloatArray {
-        val b = warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }
+    private fun mitte(a: Activity, text: String): FloatArray = mitte(a, warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }, text)
+
+    private fun mitte(a: Activity, b: View, text: String): FloatArray {
         val teil = Rect(); val ganz = Rect(); val frei = Rect()
         val ort = IntArray(2)
         runOnMainSync {
@@ -250,8 +258,10 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Echte Berührung, damit auch auffällt, wenn etwas über dem Knopf liegt. */
-    private fun tippe(a: Activity, text: String) {
-        val (x, y) = mitte(a, text)
+    private fun tippe(a: Activity, text: String) = tippe(mitte(a, text))
+
+    private fun tippe(ort: FloatArray) {
+        val (x, y) = ort
         val t = SystemClock.uptimeMillis()
         for (art in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), art, x, y, 0)
@@ -441,6 +451,77 @@ class Geraetetest : Instrumentation() {
         warte("Ton wieder bei 1×") { if (s.tonLaeuft) true else null }
         runOnMainSync { s.spiele(false) }
         warte("Stille bei Pause") { if (!s.tonLaeuft) true else null }
+    }
+
+    private fun punkteliste() {
+        val e = ergebnis ?: error("keine Auswertung")
+        fun oeffneListe() = (oeffne(VideoActivity::class.java, video) as VideoActivity).let { a ->
+            warte("Fenster") { if (a.hasWindowFocus() && a.spieler != null) true else null }
+            a to warte("Punkteliste") { suche<Punkteliste>(a) { it.isShown } }
+        }
+        fun zeile(a: Activity, nr: Int) = warte("Zeile $nr") { suche<View>(a) { it.contentDescription == "Punkt $nr" && it.width > 0 } }
+        val (a, l) = oeffneListe()
+        try {
+            val vorschlag = l.wertung.zeilen.single()
+            melde("  Vorschlag: ${vorschlag.stand}, vorn ${"%.2f".format(vorschlag.punkt.ende.vorn)}, ${vorschlag.punkt.ende.grund}")
+            check(vorschlag.gewertet!!.gewinner == Seite.VORN && vorschlag.stand == "15:0" && !vorschlag.bestaetigt) { "Vorschlag ${vorschlag.stand}" }
+            val s = a.spieler!!
+            s.springe(60)
+            warte("Sprung") { if (s.gezeigt == 60) true else null }
+            // Antippen spielt den Ballwechsel ab und klappt die Auswahl auf
+            tippe(mitte(a, zeile(a, 1), "Zeile 1"))
+            warte("Ballwechsel von vorn") { if (s.gezeigt < 50) true else null }
+            Thread.sleep(300)
+            foto("punkte")
+            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "zählt nicht", "Punkte")) mitte(a, k)
+            tippe(a, "zählt nicht")
+            check(l.wertung.zeilen.single().run { gewertet == null && stand == "zählt nicht" }) { "Punkt zählt noch" }
+            tippe(a, "Punkt hinten")
+            check(l.wertung.zeilen.single().run { bestaetigt && gewertet!!.gewinner == Seite.HINTEN && stand == "0:15" }) { "Angabe gilt nicht: ${l.wertung.zeilen.single().stand}" }
+            mitte(a, "✓ Punkt hinten")
+            // Von Hand hinzufügen: Einen Aufschlag vorn gibt es dort schon, einen hinten nicht
+            for ((wer, n) in listOf("vorn, Vorteilseite (15:0, 30:15, Vorteil)" to 1, "hinten, Einstandseite (0:0, 15:15, 40:40)" to 2)) {
+                runOnMainSync { s.spiele(false) }
+                s.springe(48)
+                warte("Sprung") { if (s.gezeigt == 48 && suche<Einblendung>(a)!!.bild == 48) true else null }
+                tippe(a, "⋮")
+                warte("Menü") { if (!a.hasWindowFocus()) true else null }
+                klicke("Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
+                klicke(wer)
+                warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
+                check(l.wertung.zeilen.size == n) { "${l.wertung.zeilen.size} Punkte statt $n" }
+            }
+            check(l.wertung.zeilen[0].bestaetigt && l.wertung.zeilen[1].eigen) { "Hinzufügen hat die Liste durcheinandergebracht" }
+            Thread.sleep(500)
+            foto("punkte2")
+            tippe(a, "löschen")
+            check(l.wertung.zeilen.size == 1) { "Hinzugefügter Punkt bleibt" }
+            val breite = suche<Einblendung>(a)!!.width
+            tippe(a, "Punkte")
+            warte("Liste zu") { if (!l.isShown && suche<Einblendung>(a)!!.width > breite) true else null }
+            tippe(a, "Punkte")
+            warte("Liste wieder da") { if (l.isShown) true else null }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+        // Beim nächsten Öffnen und in der geteilten Datei steht die Angabe noch
+        val (b, m) = oeffneListe()
+        try {
+            check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" }) { "Angabe vergessen" }
+            check("von dir angegeben" in m.wertung.bericht()) { "Angabe fehlt im Bericht" }
+            val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
+            try {
+                ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
+                    val q = generateSequence { z.nextEntry }.first { it.name == "punkte.csv" }
+                    val zeilen = z.bufferedReader().readText().trim().lines()
+                    check(q.name == "punkte.csv" && zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0")) { "Punkteliste in der Datei: $zeilen" }
+                }
+            } finally { ctx.contentResolver.delete(ablage, null, null) }
+            runOnMainSync { m.wertung.verwirf() }
+            check(Wertung(ctx, e).zeilen.single().let { !it.bestaetigt && it.stand == "15:0" }) { "Verwerfen wirkt nicht" }
+        } finally {
+            runOnMainSync { b.finish() }
+        }
     }
 
     private fun export() {

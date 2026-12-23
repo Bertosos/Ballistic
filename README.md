@@ -24,6 +24,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Ballflug mit Luftwiderstand + Spin, Speed-Schätzung | `python/ballistic/physics.py` | ✅ getestet |
 | Aufsprung/Schlag-Erkennung aus 2D-Ballspur (3D-Fit, Aufsprung als Anker) | `python/ballistic/trajectory.py` | ✅ synthetisch getestet |
 | Aufschläge und Punktanfänge aus der Ballspur | `python/ballistic/serves.py` | ✅ an Halle und Hartplatz gut, auf Sand lückenhaft; in der App ab v0.6.0 |
+| Gewinner je Punkt mit Spielstand, als Vorschlag zum Bestätigen | `python/ballistic/points.py`, `Gewinner.kt` | 🔧 in der App ab v0.7.0; an einem Video entwickelt, ehrlicher Test offen |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |

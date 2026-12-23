@@ -190,7 +190,12 @@ class KernTest {
         val spaeter = Punktetafel.zeilen(zweiSpiele, listOf(Angabe(20.7, Seite.HINTEN, V, Seite.VORN, eigen = true)))
         assertEquals(6, spaeter.size)
         assertTrue(spaeter[1].bestaetigt)
-        assertEquals(7, Punktetafel.datei(y).trim().lines().size)
+        val beide = Punktetafel.zeilen(zweiSpiele, listOf(Angabe(20.0, Seite.HINTEN, V, Seite.HINTEN), Angabe(20.7, Seite.HINTEN, V, eigen = true)))
+        assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
+        assertTrue(beide[1].bestaetigt)
+        val datei = Punktetafel.datei(y).trim().lines()
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1", datei[2])
+        assertEquals(7, datei.size)
     }
 
     @Test

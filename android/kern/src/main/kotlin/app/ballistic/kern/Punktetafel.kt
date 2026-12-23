@@ -42,9 +42,13 @@ class Punktzeile(val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zähl
 object Punktetafel {
     private const val DERSELBE = 1.5 // s; so weit kann ein Aufschlag nach einer neuen Auswertung verschoben sein
 
+    private fun gehoert(a: Angabe, p: Punktvorschlag) = p.hatAufschlag(a.t, a.seite)
+
+    /** Gehört ein Aufschlag zur Zeit t schon zu diesem Punkt? */
+    fun Punktvorschlag.hatAufschlag(t: Double, von: Seite) = von == seite && aufschlaege.any { abs(it - t) < DERSELBE }
+
     /** anfang: Spielstand beim ersten Punkt des Videos; null, wenn unbekannt. */
     fun zeilen(vorschlaege: List<Punktvorschlag>, angaben: List<Angabe>, anfang: Stand? = Stand(0, 0)): List<Punktzeile> {
-        fun gehoert(a: Angabe, p: Punktvorschlag) = a.seite == p.seite && p.aufschlaege.any { abs(it - a.t) < DERSELBE }
         val punkte = vorschlaege.toMutableList()
         // Ein eigener Punkt zwischen zwei Aufschlägen trennt sie: Der spätere gehört dann zum übernächsten Punkt
         for (a in angaben.filter { it.eigen && vorschlaege.none { p -> gehoert(it, p) } }) {
@@ -59,7 +63,8 @@ object Punktetafel {
             punkte.sortBy { it.t }
         }
         val sagt = arrayOfNulls<Angabe>(punkte.size)
-        for (a in angaben) {
+        // Hinzugefügte zuerst: Wird ihr Aufschlag später doch erkannt, gilt, was der Nutzer zu dem erkannten sagt
+        for (a in angaben.sortedBy { !it.eigen }) {
             val i = punkte.indices.filter { gehoert(a, punkte[it]) }.minByOrNull { q -> punkte[q].aufschlaege.minOf { abs(it - a.t) } } ?: continue
             sagt[i] = a
         }
@@ -81,14 +86,18 @@ object Punktetafel {
         return beginn.indices.map { (if (it == 0) 0.0 else beginn[it])..(beginn.getOrNull(it + 1) ?: Double.POSITIVE_INFINITY) }
     }
 
-    /** Eine Zeile je Punkt für die Messdaten-Datei: Vorschläge und Angaben, damit sich die Erkennung am PC messen lässt. */
+    /**
+     * Eine Zeile je Punkt für die Messdaten-Datei: Vorschläge und Angaben, damit sich die Erkennung am PC messen lässt.
+     * vorher: Stand vor dem Punkt als Zahl der Punkte, Aufschläger zuerst; leer, wenn unbekannt.
+     */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;gewertet;stand;angabe;eigen\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
-                "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund, s(z.gewertet?.gewinner), z.stand,
+                "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
+                z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
                 if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0).joinToString(";")).append('\n')
         }
     }

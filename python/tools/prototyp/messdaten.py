@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Messdaten aus der App (Bericht -> Teilen -> Messdaten) am PC nachrechnen.
 
-    python tools/prototyp/messdaten.py "Messdaten halle.zip" [--serves pruefdaten/halle_5min_aufschlaege.json]
+    python tools/prototyp/messdaten.py "Messdaten halle.zip" [--serves pruefdaten/halle_5min_aufschlaege.json] [--winners gewinner.csv]
 
 Die Datei enthält alles, was die Bildverarbeitung am Handy gemessen hat (Bälle, Spielerkästen, Schnitte, Kameradrehung),
 aber keine Bilder. Daraus entstehen hier dieselben Schläge, Aufsprünge und Aufschläge wie am Handy. Mit --serves wird gegen
-die von Hand markierten Aufschläge gezählt. Format: siehe Messdaten.kt.
+die von Hand markierten Aufschläge gezählt. Ab App 0.7.0 liegt auch die Punkteliste dabei: Was der Nutzer dort bestätigt oder
+berichtigt hat, wird mit dem Vorschlag verglichen, wie er ohne diese Angaben ausfällt. Format: siehe Messdaten.kt.
 """
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import os
 import sys
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -23,14 +26,16 @@ sys.path[:0] = [_h, os.path.join(_h, "..", "..")]
 
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.camera_motion import stabilize  # noqa: E402
-from ballistic.court import COURT_KEYPOINTS  # noqa: E402
+from ballistic.court import COURT_KEYPOINTS, Side  # noqa: E402
 from ballistic.io import Calibration  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.points import PointResult, find_winners  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 
 MAGIC = "ballistic-messdaten 1"
 MAX_BYTES = 200_000_000  # entpackt; ein Zweistundenvideo liegt weit darunter
+SAME_SERVE = 1.5  # s; wie DERSELBE in Punktetafel.kt
 
 
 @dataclass
@@ -47,6 +52,7 @@ class Measurements:
     suspected: list[int]
     mismatch: list[tuple[int, int]]  # Bilder von..bis, in denen die Linien nicht zum Platz passen
     report: str = ""
+    points: list[dict] = field(default_factory=list)  # Punkteliste mit den Angaben des Nutzers (punkte.csv)
 
 
 def read(path: str) -> Measurements:
@@ -58,6 +64,8 @@ def read(path: str) -> Measurements:
             raise ValueError("Datei ist ungewöhnlich groß")
         m = parse(z.read("messdaten.txt").decode("utf-8"))
         m.report = z.read("bericht.txt").decode("utf-8") if "bericht.txt" in z.namelist() else ""
+        if "punkte.csv" in z.namelist():
+            m.points = list(csv.DictReader(io.StringIO(z.read("punkte.csv").decode("utf-8")), delimiter=";", quoting=csv.QUOTE_NONE))
         return m
 
 
@@ -104,20 +112,56 @@ def analyze(m: Measurements):
         flat = stabilize(flat, m.turn, m.camera.focal_px, m.camera.width, m.camera.height)
     for lo, hi in m.mismatch:
         flat[lo : hi + 1] = np.nan
-    corners = m.camera.project([[x, y, 0.0] for x, y in COURT_KEYPOINTS.values()])
-    cal = Calibration.from_points({n: tuple(p) for n, p in zip(COURT_KEYPOINTS, corners)}, m.camera.width, m.camera.height)
-    res = analyze_segments(m.camera, flat, m.fps, split_segments(flat, m.fps, m.cuts), player_locator(m.players, cal, m.lens, m.fps, turn=m.turn),
+    res = analyze_segments(m.camera, flat, m.fps, split_segments(flat, m.fps, m.cuts), player_locator(m.players, _calibration(m), m.lens, m.fps, turn=m.turn),
                            cuts=m.cuts, suspected=m.suspected)
-    return uv, res
+    return uv, flat, res
+
+
+def _calibration(m: Measurements) -> Calibration:
+    corners = m.camera.project([[x, y, 0.0] for x, y in COURT_KEYPOINTS.values()])
+    return Calibration.from_points({n: tuple(p) for n, p in zip(COURT_KEYPOINTS, corners)}, m.camera.width, m.camera.height)
+
+
+def winners(m: Measurements, flat: np.ndarray, res) -> list[PointResult]:
+    from pipeline import player_reach
+
+    start = (0, 0)
+    if m.points:  # Stand am Anfang des Videos, den der Nutzer eingestellt hat
+        first = next((r for r in m.points if r["gewertet"]), None)
+        start = tuple(int(x) for x in first["vorher"].split(":")) if first and first["vorher"] else None
+    return find_winners(m.camera, np.arange(len(flat)) / m.fps, flat, res, player_reach(m.players, _calibration(m), m.lens, m.fps, flat, m.turn), start)
+
+
+def compare(points: list[dict], proposed: list[PointResult]) -> list[str]:
+    """Vorschläge gegen die Angaben des Nutzers. Punkte ohne Angabe zählen nicht mit."""
+    side = {"vorn": Side.NEAR, "hinten": Side.FAR}
+    out, right, ball, sure, sure_right, n = [], 0, 0, 0, 0, 0
+    for r in points:
+        if r["angabe"] not in side:
+            continue
+        t, truth = float(r["zeit_s"]), side[r["angabe"]]
+        q = next((p for p in proposed if abs(p.t - t) < SAME_SERVE and p.scored.side is side[r["aufschlag"]]), None)
+        if q is None:
+            continue
+        n += 1
+        ok = q.winner is truth
+        right, ball = right + ok, ball + (q.end.winner is truth)
+        sure, sure_right = sure + q.sure, sure_right + (q.sure and ok)
+        if not ok:
+            out.append(f"  falsch: {t:7.2f} s, Vorschlag {q.winner.value} ({q.end.reason}), richtig {truth.value}{', als sicher gemeldet' if q.sure else ''}")
+    wrong, own = sum(r["angabe"] == "zählt nicht" for r in points), sum(r["eigen"] == "1" for r in points)
+    return [f"Angaben zu {n} von {len(proposed)} erkannten Punkten: Gewinner {right} richtig, nur aus dem Ball {ball}, als sicher gemeldet {sure_right} von {sure}",
+            *out, f"  {wrong} Punkte zählen nicht, {own} von Hand hinzugefügt"]
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
     ap.add_argument("--serves", help="Markierte Aufschläge (JSON) zum Vergleich")
+    ap.add_argument("--winners", help="Gewinner je Punkt hierhin schreiben (CSV für eval_points.py)")
     args = ap.parse_args()
     m = read(args.file)
-    uv, res = analyze(m)
+    uv, flat, res = analyze(m)
     print(f"{len(uv)} Bilder, {np.sum(~np.isnan(uv[:, 0]))} mit Ball, {len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge, {len(res.points)} Punktanfänge")
     for s in res.serves:
         print(f"  Aufschlag {s.t:7.2f} s {s.side.value} {s.half.value} (Kosten {s.cost:.1f})")
@@ -128,6 +172,15 @@ def main() -> None:
         missed = [t for t in true if min((abs(t - g) for g in got), default=9) > 0.35]
         wrong = [g for g in got if min((abs(t - g) for t in true), default=9) > 0.35]
         print(f"{len(true) - len(missed)} von {len(true)} Aufschlägen gefunden; verpasst: {[round(t, 1) for t in missed]}, falsch: {[round(g, 1) for g in wrong]}")
+
+    if args.winners or m.points:
+        proposed = winners(m, flat, res)
+        if args.winners:
+            from pipeline import write_winners
+
+            write_winners(args.winners, proposed)
+        if m.points:
+            print("\n".join(compare(m.points, proposed)))
 
 
 if __name__ == "__main__":

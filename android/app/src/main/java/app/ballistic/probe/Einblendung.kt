@@ -66,6 +66,8 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
  */
 class Anzeige(
     private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true,
+    /** Von wann bis wann [s] jedes Spiel dauert: Die Karte zeigt nur die Aufsprünge des laufenden. Leer: die letzten fünf. */
+    @Volatile var spiele: List<ClosedFloatingPointRange<Double>> = emptyList(),
 ) {
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -163,11 +165,13 @@ class Anzeige(
         for (l in Platz.LINIEN) c.drawLine(x(l[0]), y(l[1]), x(l[2]), y(l[3]), strich)
         strich.color = Color.WHITE
         c.drawLine(x(-6.4), y(0.0), x(6.4), y(0.0), strich)
-        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt }
-        for (a in auf.takeLast(5)) {
-            val letzter = a === auf.last()
+        val spiel = spiele.lastOrNull { jetzt >= it.start - 1 }
+        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (spiel == null || it.t >= spiel.start - 1) }.let { if (spiel == null) it.takeLast(5) else it }
+        for ((i, a) in auf.withIndex()) {
+            val letzter = i == auf.size - 1
             val farbe = farbeFuer(a.urteil)
-            voll.color = if (letzter) farbe else Color.argb(130, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
+            // Die letzten fünf deutlich, ältere aus demselben Spiel blasser
+            voll.color = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 150 else 80, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
             strich.color = voll.color
             strich.strokeWidth = 0.4f * p
             val r = (if (letzter) 1.1f else 0.75f) * p

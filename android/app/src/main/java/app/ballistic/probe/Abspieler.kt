@@ -45,7 +45,7 @@ class Abspieler(
     }
 
     fun spiele(an: Boolean) = synchronized(sperre) {
-        if (an && bild >= zeiten.size - 1) ziel = 0
+        if (an && ziel < 0 && bild >= zeiten.size - 1) ziel = 0 // am Ende von vorn, außer es wurde gerade woandershin gesprungen
         laeuft = an
         sperre.notifyAll()
     }

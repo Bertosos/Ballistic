@@ -64,12 +64,12 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
 | Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe (v0.5.1) | Wischen | 2 |
 | Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
-| Punktliste mit Sprung ins Video | `PointRecord` mit Start- und Endzeit | Oberfläche | 2 |
+| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0) | Favoriten, einzelne Punkte als Clip | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Seitenwechsel aus der Zählung | Bilderauswahl zur Bestätigung | 5 |
-| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte (Python, `points.py`) | ehrlicher Test an neuem Video, App, Tiebreak | 5 |
+| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0) | ehrlicher Test an neuem Video, Sätze, Tiebreak | 5 |
 | Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |
@@ -138,7 +138,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 - **Karte der Aufschlag-Platzierung:** Punkte im Aufschlagfeld, getrennt nach 1./2. Aufschlag und Einstand/Vorteil, je Zone
   Anteil, Tempo und gewonnene Punkte. Antippen spielt den Aufschlag ab.
 - Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand.
-- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (heute die letzten 5 des ganzen Videos). Mit Phase 7 Vorhand und Rückhand
+- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (fertig, v0.7.0). Mit Phase 7 Vorhand und Rückhand
   farblich getrennt, wie bei SwingVision.
 
 ### Phase 7 – Feinheiten

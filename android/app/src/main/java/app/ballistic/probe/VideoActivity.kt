@@ -32,6 +32,7 @@ import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
 import java.util.Locale
@@ -55,7 +56,8 @@ class VideoActivity : Activity() {
         uri = intent.data ?: return finish()
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) {
-            if (fertig.veraltet) Toast.makeText(this, "Aufschläge werden jetzt besser erkannt. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+            if (fertig.veraltet && Ergebnis.hatMessdaten(this, uri)) return frischeAuf(fertig)
+            if (fertig.veraltet) Toast.makeText(this, "Neu: Punkteliste mit Gewinnern. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
             return zeigePlayer(fertig)
         }
         if (Ergebnis.gibtEs(this, uri)) Toast.makeText(this, "Die Auswertung wurde verbessert. Bitte dieses Video neu auswerten.", Toast.LENGTH_LONG).show()
@@ -264,10 +266,25 @@ class VideoActivity : Activity() {
         }
     }
 
+    /** Mit einer älteren Fassung ausgewertet: aus den Messdaten neu rechnen. Klappt das nicht, bleibt die alte Auswertung. */
+    private fun frischeAuf(alt: Ergebnis) {
+        val text = hinweis("Auswertung wird auf den neuesten Stand gebracht …\nDas dauert einige Sekunden.")
+        setContentView(FrameLayout(this).apply { addView(text, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) })
+        Thread {
+            val neu = runCatching { Ergebnis.frischeAuf(this, alt).also { it.speichere(this) } }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (neu.isFailure) Toast.makeText(this, "Auffrischen hat nicht geklappt. Die alte Auswertung bleibt, neu geht es mit Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+                zeigePlayer(neu.getOrDefault(alt))
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------ Schritt 3: ansehen
     private fun zeigePlayer(e: Ergebnis) {
+        val wertung = Wertung(this, e)
         val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
-            prefs.getBoolean("zeige_inout", true))
+            prefs.getBoolean("zeige_inout", true), Punktetafel.spiele(wertung.zeilen))
         val video = TextureView(this)
         lateinit var lupenKnopf: Button
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
@@ -279,12 +296,14 @@ class VideoActivity : Activity() {
         val uhr = hinweis("")
         val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
         lateinit var play: Button
+        lateinit var liste: Punkteliste
         var tempo = 1.0
 
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
             uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
+            liste.stelleZeit(i / e.fps)
         }
 
         video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -360,6 +379,27 @@ class VideoActivity : Activity() {
             override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
             override fun onStopTrackingTouch(b: SeekBar) = Unit
         })
+        liste = Punkteliste(this, wertung, spieleAb = { t ->
+            if (einblendung.lupe.an) einblendung.lupe { aus() }
+            spieler?.springe((t * e.fps).roundToInt())
+            spieler?.spiele(true)
+            play.text = "⏸"
+        }, zeit = { einblendung.bild / e.fps }) {
+            anzeige.spiele = Punktetafel.spiele(wertung.zeilen)
+            einblendung.invalidate()
+        }
+        val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
+        liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
+        val punkteKnopf = knopf("Punkte") {
+            if (!hatPunkte) AlertDialog.Builder(this).setTitle("Noch keine Punkte").setMessage("Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
+                .setPositiveButton("OK", null).show()
+            else {
+                val an = liste.visibility != View.VISIBLE
+                liste.visibility = if (an) View.VISIBLE else View.GONE
+                if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
+                prefs.edit().putBoolean("zeige_punkte", an).apply()
+            }
+        }
         val rahmen = object : FrameLayout(this) {
             override fun onMeasure(bm: Int, hm: Int) { // Video im richtigen Seitenverhältnis
                 val b = MeasureSpec.getSize(bm); val h = MeasureSpec.getSize(hm)
@@ -374,12 +414,15 @@ class VideoActivity : Activity() {
         for (v in listOf(video, einblendung)) rahmen.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(rahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(geteilt(balken, uhr))
+            addView(LinearLayout(context).apply {
+                addView(rahmen, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+                addView(liste, LinearLayout.LayoutParams((LISTE_DP * resources.displayMetrics.density).toInt(), MATCH_PARENT))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(geteilt(balken, uhr, punkteKnopf))
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
-                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e) },
+                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") { spieler?.spiele(false); play.text = "▶"; exportiere(e, anzeige) },
             ))
         })
@@ -404,7 +447,7 @@ class VideoActivity : Activity() {
         Thread {
             // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
             val r = runCatching {
-                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut), exportAbbruch) { p ->
+                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut, a.spiele), exportAbbruch) { p ->
                     val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
                     runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
                 }.schreibe()
@@ -429,13 +472,13 @@ class VideoActivity : Activity() {
 
     private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
 
-    private fun teileBericht(e: Ergebnis) =
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.bericht), "Bericht teilen"))
+    private fun teileBericht(w: Wertung) =
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, w.bericht()), "Bericht teilen"))
 
-    private fun waehleTeilen(e: Ergebnis) {
+    private fun waehleTeilen(e: Ergebnis, w: Wertung) {
         AlertDialog.Builder(this).setTitle("Teilen")
             .setItems(arrayOf("Bericht als Text", "Messdaten als Datei (ohne Bilder, zur Fehlersuche)")) { _, i ->
-                if (i == 0) teileBericht(e) else runCatching { Ergebnis.messdatenAblegen(this, e.uri, e.name) }
+                if (i == 0) teileBericht(w) else runCatching { Ergebnis.messdatenAblegen(this, e.uri, e.name, w) }
                     .onSuccess { datei ->
                         AlertDialog.Builder(this).setTitle("Messdaten gespeichert").setMessage("Die Datei liegt im Ordner „Download/Ballistic“.")
                             .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
@@ -449,10 +492,10 @@ class VideoActivity : Activity() {
             }.show()
     }
 
-    private fun zeigeBericht(e: Ergebnis) {
-        AlertDialog.Builder(this).setTitle(e.name).setMessage(e.bericht)
+    private fun zeigeBericht(e: Ergebnis, w: Wertung) {
+        AlertDialog.Builder(this).setTitle(e.name).setMessage(w.bericht())
             .setPositiveButton("Schließen", null)
-            .setNeutralButton("Teilen") { _, _ -> if (Ergebnis.hatMessdaten(this, e.uri)) waehleTeilen(e) else teileBericht(e) }
+            .setNeutralButton("Teilen") { _, _ -> if (Ergebnis.hatMessdaten(this, e.uri)) waehleTeilen(e, w) else teileBericht(w) }
             .setNegativeButton("Neu auswerten") { _, _ -> spieler?.spiele(false); bereiteVor() }.show()
     }
 
@@ -460,6 +503,7 @@ class VideoActivity : Activity() {
         const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
 
         private const val BG_BILDER = 31
+        private const val LISTE_DP = 270
         private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 
@@ -533,12 +577,12 @@ class VideoActivity : Activity() {
             val s = (SystemClock.elapsedRealtime() - start) / 1000.0
             val kopf = String.format(
                 Locale.GERMANY,
-                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f ms%s\n",
-                name, bg.w, bg.h, fps, n / fps, s, chip, n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s, App %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f ms%s\n",
+                name, bg.w, bg.h, fps, n / fps, s, chip, Ergebnis.fassung(ctx), n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
                 a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n,
                 if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "",
             )
-            Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k, r, kopf)
+            Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k.kamera, k.linse, r, kopf)
         }
     }
 }
