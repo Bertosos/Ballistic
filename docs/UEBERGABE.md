@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.9.0** (am S23 noch nicht gelaufen): **Statistik je Spieler, Schnitt ohne Pausen, Clip je Punkt.**
+- **v0.9.0** (Gerätetest im Emulator grün, dort nur an einem 1,2 s langen gezeichneten Video: Bilder, Zeiten und Ton in Schnitt und Clip auf das Bild genau; am S23 und mit langen Videos noch nicht gelaufen): **Statistik je Spieler, Schnitt ohne Pausen, Clip je Punkt.**
   - **Knopf „Statistik“** (`Statistikfenster.kt`): links der Vergleich wie im Tennisfernsehen, rechts die Aufschlagfelder aus Sicht des Aufschlägers. Punkt = gewonnen, Ring = verloren, Kreuz = Fehler; Antippen spielt den
     Aufschlag ab. „Teilen“ gibt den Text aus, er steht auch im Bericht (in den Messdaten ohne Namen).
   - **Rechnung** im Kern (`Statistik.kt`, `KernTest`): eigene, kleine Zählung statt `android/core`, weil hier Aufschlag, Länge und Tempo unbekannt sein dürfen. Unbekanntes zählt nicht mit und steht als „–“ da.
