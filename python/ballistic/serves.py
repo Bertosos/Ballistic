@@ -47,6 +47,7 @@ SURE_TOSS = 8  # Bilder
 SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
 SMOOTH_COST = 4.0  # je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
 MAX_COST = 11.0
+NET_BALL = 1.2  # m; tiefer kommt am Netz nur ein Ball an, der hineingeht oder es streift
 SAME_LANDING = 0.1215  # s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
 K = K_AIR * CD
 
@@ -64,6 +65,7 @@ class Serve:
     toss: int = 0  # Bilder, in denen der Ballwurf zu sehen ist
     incoming: int = 0  # Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
+    at_net: float = np.nan  # m; Höhe der Bahn am Netz
 
 
 def half_of(x: float, side: Side) -> CourtHalf:
@@ -133,8 +135,10 @@ def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise
         return None
     side = Side.FAR if s > 0 else Side.NEAR
     t0 = float(t[0] - late[b])
+    to_net = HALF_LENGTH - CONTACT_IN
+    at_net = float(qz[b, 0] + qz[b, 1] * to_net - 0.5 * G * qz[b, 2] * (np.expm1(K * to_net) / (K * v[b])) ** 2)
     return Serve(t0, side, half_of(float(qx[b, 0]), side), np.array([qx[b, 0], y0, qz[b, 0]]),
-                 np.array([lx[b], ly[b]]), t0 + float(T[k[b]]), float(v[b] * np.sqrt(1 + qx[b, 1] ** 2 + qz[b, 1] ** 2) * 3.6), float(cost[b]))
+                 np.array([lx[b], ly[b]]), t0 + float(T[k[b]]), float(v[b] * np.sqrt(1 + qx[b, 1] ** 2 + qz[b, 1] ** 2) * 3.6), float(cost[b]), at_net=at_net)
 
 
 def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple[int, int]:
@@ -198,7 +202,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
         tries = [(k, True, 0.0), (k[:-1], True, 0.0)] if bounced else []  # aufgesprungen ist er dort oder kurz vorher
         for span in (SPAN, 0.4, 0.3):  # ein Ball ins Netz passt nur auf dem ersten Stück
             tries.append((k[t[k] - t[i] <= span + 1e-9], False, 6 * (1 - span / SPAN) + 3 * bounced))
-        best = None
+        worse = False  # ein längeres Stück passte, aber zu schlecht
         for q, down, extra in tries:
             if len(q) < MIN_POINTS or t[q[-1]] - t[i] < MIN_SPAN:
                 break
@@ -208,9 +212,10 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
             if fits:
                 best = min(fits, key=lambda f: f.cost)
                 best.cost += extra
-                break
-        if best and best.cost <= max_cost:
-            found.append(best)
+                if best.cost <= max_cost and (not worse or best.at_net < NET_BALL):
+                    found.append(best)
+                    break
+                worse = True  # vielleicht, weil der Ball im Netz landete: Dann passt ein kürzeres Stück
     out: list[Serve] = []
     for f in sorted(found, key=lambda f: f.cost):
         if all(abs(f.t - o.t) > 1.0 for o in out):

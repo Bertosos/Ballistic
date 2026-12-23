@@ -1,6 +1,7 @@
 package app.ballistic.kern
 
 import kotlin.math.abs
+import kotlin.math.expm1
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -18,6 +19,7 @@ class Aufschlag(
     var wurf = 0 // Bilder, in denen der Ballwurf zu sehen ist
     var anflug = 0 // Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
+    var amNetz = Double.NaN // m; Höhe der Bahn am Netz
 }
 
 /**
@@ -112,6 +114,9 @@ class Aufschlagsuche(private val kam: Kamera) {
             val t0 = s.t[k[0]] - spaet
             beste = Aufschlag(t0, seite, haelfte(x0, seite), doubleArrayOf(x0, y0, z0), doubleArrayOf(lx, ly), t0 + tl,
                 v * sqrt(1 + x1 * x1 + z1 * z1) * 3.6, kosten)
+            val zumNetz = Platz.HALBE_LAENGE - VOR_LINIE
+            val tNetz = expm1(K * zumNetz) / (K * v)
+            beste.amNetz = z0 + z1 * zumNetz - 0.5 * Flug.G * z2 * tNetz * tNetz
         }
         return beste
     }
@@ -188,14 +193,15 @@ class Aufschlagsuche(private val kam: Kamera) {
             }
             for (d in doubleArrayOf(DAUER, 0.4, 0.3)) // ein Ball ins Netz passt nur auf dem ersten Stück
                 versuche += Triple(k.filter { s.t[it] - s.t[i] <= d + 1e-9 }, false, 6 * (1 - d / DAUER) + if (gesprungen) 3 else 0)
+            var schlechter = false // ein längeres Stück passte, aber zu schlecht
             for ((q, unten, zuschlag) in versuche) {
                 if (q.size < MIN_PUNKTE || s.t[q.last()] - s.t[i] < MIN_DAUER) break
                 // Der hochgeworfene Ball steht fast still
                 if (max(q.maxOf { s.u[it] } - q.minOf { s.u[it] }, q.maxOf { s.v[it] } - q.minOf { s.v[it] }) < MIN_WEG * px) continue
                 val a = enden.mapNotNull { passe(s, quer, hoch, q, it, unten) }.minByOrNull { it.kosten } ?: continue
                 a.kosten += zuschlag
-                if (a.kosten <= MAX_KOSTEN) gefunden += a
-                break
+                if (a.kosten <= MAX_KOSTEN && (!schlechter || a.amNetz < NETZBALL)) { gefunden += a; break }
+                schlechter = true // vielleicht, weil der Ball im Netz landete: Dann passt ein kürzeres Stück
             }
         }
         val aus = ArrayList<Aufschlag>()
@@ -241,6 +247,7 @@ class Aufschlagsuche(private val kam: Kamera) {
 
     companion object {
         private const val ANFLUGZEIT = 2.5 // s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
+        private const val NETZBALL = 1.2 // m; tiefer kommt am Netz nur ein Ball an, der hineingeht oder es streift
         private const val VOR_LINIE = 0.3 // m; Treffpunkt so weit vor der Grundlinie
         private const val HOEHE = 2.75 // m; Treffhöhe
         private const val HOEHE_SD = 0.25

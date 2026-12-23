@@ -55,6 +55,21 @@ def test_ball_into_the_net_is_still_a_serve():
     assert len(s) == 1 and s[0].half is CourtHalf.DEUCE and abs(s[0].t - pause) < 0.1
 
 
+def test_ball_slowed_by_the_net_does_not_hide_the_serve():
+    """Das Netz bremst den Ball, ein paar Bilder ist er noch zu sehen: Dann passt nur das Stück bis zum Netz. Das längere passte
+    auch, aber schlecht, und verhinderte so den Aufschlag; an seiner Stelle erschien einer von der anderen Seite."""
+    t, uv, r, pause = _track(LOW, FAR[0], [((2.0, -3.6), 110, 0.0), *FAR[1][1:]])
+    k = int(np.argmax(r.t >= 0.36))
+    dt = np.arange(1, 5)[:, None] / FPS
+    slowed = r.pos[k] + 0.5 * (r.pos[k] - r.pos[k - 1]) * FPS * dt - [0, 0, 4.905] * dt**2
+    uv[t > pause + r.t[k]] = np.nan
+    first = int(np.argmax(t > pause + r.t[k]))
+    uv[first : first + 4] = LOW.project(slowed)
+    s = find_serves(LOW, t, uv)
+    assert [(x.side, x.half) for x in s] == [(Side.FAR, CourtHalf.DEUCE)] and abs(s[0].t - pause) < 0.1
+    assert s[0].at_net < 1.2
+
+
 def test_running_rally_rejects_only_doubtful_serves():
     """Schlug der Gegner eben erst, muss der Aufschlag fast perfekt passen: Auch gemeldete Schläge können falsch sein."""
     before = [(0.8, Side.NEAR)]

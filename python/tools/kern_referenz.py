@@ -116,11 +116,22 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
     return out
 
 
+def net_serve(name: str, fps: float, seed: int, kmh: float) -> list[str]:
+    """Aufschlag hinten ins Netz, danach ist der gebremste Ball noch 4 Bilder zu sehen: Nur das kürzere Stück passt."""
+    cam = CAMS[name]
+    r = make_rally([-0.8, 11.6, 2.75], [((2.0, -3.6), kmh, 0.0)], fps=fps)
+    k = int(np.argmax(r.t >= 0.36))
+    dt = np.arange(1, 5)[:, None] / fps
+    pos = np.vstack([r.pos[: k + 1], r.pos[k] + 0.5 * (r.pos[k] - r.pos[k - 1]) * fps * dt - [0, 0, 4.905] * dt**2])
+    uv = cam.project(pos) + np.random.default_rng(seed).normal(0, 0.6, (len(pos), 2))
+    return scene(name, fps, seed, np.vstack([np.full((int(1.5 * fps), 2), np.nan), uv, np.full((int(fps), 2), np.nan)]))
+
+
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
-            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5)]
+            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110)))]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:
