@@ -1,18 +1,23 @@
 package app.ballistic.probe
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
+import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Seite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild, zusatz kann mehrere Zeilen haben. */
 class Marke(
@@ -30,6 +35,7 @@ class Ergebnis(
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
     /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
     /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
+    /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ private val messdaten: Messdaten? = null,
 ) {
     /** Kamera, wie sie bei diesem Bild stand. */
     fun kameraBei(bild: Int): Kamera = lagen?.let { kamera.gedreht(it[bild.coerceIn(0, it.size - 1)]) } ?: kamera
@@ -49,6 +55,23 @@ class Ergebnis(
         val neu = File(ziel.path + ".neu")
         neu.writeText(j.toString())
         check(neu.renameTo(ziel)) { "Speichern fehlgeschlagen" }
+        speichereMessdaten(ctx)
+    }
+
+    /** Fehlen sie, etwa bei vollem Speicher, ist die Auswertung trotzdem vollständig. */
+    private fun speichereMessdaten(ctx: Context) {
+        val ziel = messdatei(ctx, uri)
+        ziel.delete()
+        val m = messdaten ?: return
+        runCatching {
+            ZipOutputStream(ziel.outputStream().buffered()).use { z ->
+                for ((n, text) in listOf("messdaten.txt" to m.text(), "bericht.txt" to bericht)) {
+                    z.putNextEntry(ZipEntry(n))
+                    z.write(text.toByteArray())
+                    z.closeEntry()
+                }
+            }
+        }.onFailure { ziel.delete() }
     }
 
     companion object {
@@ -60,9 +83,29 @@ class Ergebnis(
 
         private fun ordner(ctx: Context) = File(ctx.filesDir, "auswertungen").apply { mkdirs() }
 
-        private fun datei(ctx: Context, uri: Uri): File {
-            val h = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
-            return File(ordner(ctx), h.take(12).joinToString("") { "%02x".format(it) } + ".json")
+        private fun kennung(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        private fun datei(ctx: Context, uri: Uri) = File(ordner(ctx), kennung(uri) + ".json")
+        private fun messdatei(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "messdaten").apply { mkdirs() }, kennung(uri) + ".zip")
+
+        fun hatMessdaten(ctx: Context, uri: Uri) = messdatei(ctx, uri).length() > 0
+
+        /** Messdaten in den Ordner Download/Ballistic legen, damit man sie auch im Browser hochladen kann. */
+        fun messdatenAblegen(ctx: Context, uri: Uri, name: String): Uri {
+            val cr = ctx.contentResolver
+            val ziel = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "Messdaten " + name.substringBeforeLast('.') + ".zip")
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, "Download/Ballistic")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }) ?: error("Datei konnte nicht angelegt werden")
+            try {
+                cr.openOutputStream(ziel)!!.use { aus -> messdatei(ctx, uri).inputStream().use { it.copyTo(aus) } }
+                cr.update(ziel, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (t: Throwable) {
+                cr.delete(ziel, null, null)
+                throw t
+            }
+            return ziel
         }
 
         private fun zahlen(d: DoubleArray) = JSONArray(d.map { if (it.isFinite()) it else JSONObject.NULL })
@@ -125,7 +168,7 @@ class Ergebnis(
             val text = kopf + (if (punkte.isEmpty()) "" else "\nPunktanfänge, am Aufschlag erkannt:$punkte\n") + "\n" + e.protokoll.joinToString("\n") +
                 s("\n\nSchläge: %d (davon Aufschläge: %d), Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufschlag },
                     e.ereignisse.count { it.aufsprung })
-            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text, e.lagen)
+            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text, e.lagen, messdaten = e.messdaten)
         }
     }
 }

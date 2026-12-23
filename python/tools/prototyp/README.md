@@ -145,6 +145,7 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 ### Aufschläge und Punktanfänge (`ballistic/serves.py`, 23.12.2026)
 `eval_serves.py <Markierung.json> <calib.json> <spur.csv|wasb.npy|punkte.csv> [--scan scan.json]`, Toleranz 0,35 s.
 Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>`.
+Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>]`.
 
 | Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |
 |---|---|---|---|

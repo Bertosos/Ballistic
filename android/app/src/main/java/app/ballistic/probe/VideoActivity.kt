@@ -429,12 +429,30 @@ class VideoActivity : Activity() {
 
     private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
 
+    private fun teileBericht(e: Ergebnis) =
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.bericht), "Bericht teilen"))
+
+    private fun waehleTeilen(e: Ergebnis) {
+        AlertDialog.Builder(this).setTitle("Teilen")
+            .setItems(arrayOf("Bericht als Text", "Messdaten als Datei (ohne Bilder, zur Fehlersuche)")) { _, i ->
+                if (i == 0) teileBericht(e) else runCatching { Ergebnis.messdatenAblegen(this, e.uri, e.name) }
+                    .onSuccess { datei ->
+                        AlertDialog.Builder(this).setTitle("Messdaten gespeichert").setMessage("Die Datei liegt im Ordner „Download/Ballistic“.")
+                            .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
+                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, datei)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Messdaten teilen"))
+                            }.show()
+                    }
+                    .onFailure {
+                        AlertDialog.Builder(this).setTitle("Speichern hat nicht geklappt").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show()
+                    }
+            }.show()
+    }
+
     private fun zeigeBericht(e: Ergebnis) {
         AlertDialog.Builder(this).setTitle(e.name).setMessage(e.bericht)
             .setPositiveButton("Schließen", null)
-            .setNeutralButton("Teilen") { _, _ ->
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.bericht), "Bericht teilen"))
-            }
+            .setNeutralButton("Teilen") { _, _ -> if (Ergebnis.hatMessdaten(this, e.uri)) waehleTeilen(e) else teileBericht(e) }
             .setNegativeButton("Neu auswerten") { _, _ -> spieler?.spiele(false); bereiteVor() }.show()
     }
 
@@ -497,7 +515,9 @@ class VideoActivity : Activity() {
                     val t0 = System.nanoTime()
                     val o = d.naechstes()
                     if (o < 0) break
-                    val b = a.leeresBild()
+                    val t1 = System.nanoTime()
+                    val b = a.leeresBild() // wartet, wenn die Auswertung nicht nachkommt
+                    lesenNs -= System.nanoTime() - t1
                     d.kopiere(o, b)
                     lesenNs += System.nanoTime() - t0
                     a.bild(b)

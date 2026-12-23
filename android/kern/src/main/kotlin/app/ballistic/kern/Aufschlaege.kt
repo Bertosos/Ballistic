@@ -212,23 +212,35 @@ class Aufschlagsuche(private val kam: Kamera) {
     }
 
     /**
+     * Beweist ein Schlag zur Zeit t, dass der Ballwechsel beim Aufschlag a noch läuft? Zwischen den Punkten entstehen
+     * Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. schnitt: letzter Schnitt vor a.
+     */
+    private fun laeuft(s: Reihe, a: Aufschlag, t: Double, seite: Seite, schnitt: Double): Boolean {
+        if (t <= max(a.t - LAEUFT, schnitt)) return false
+        // derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
+        if (t >= a.t - if (seite == a.seite) 1.0 else 0.5) return false
+        // Im Ballwechsel kam der Ball vor dem Schlag angeflogen; gleich nach einem Schnitt springt er nur
+        return s.t.indices.any { s.t[it] > max(t - ANFLUGZEIT, schnitt) && s.t[it] < t - 0.1 && !s.u[it].isNaN() }
+    }
+
+    /**
      * Aufschläge der ganzen Spur. schlaege: alle Schläge als (Zeit, Seite); wurde eben erst geschlagen, läuft der Ballwechsel
      * noch. vermutet: mögliche Schnitte, an denen eine Pause fehlen kann (zerteilen die Spur nicht).
      */
     fun finde(s: Reihe, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList(), vermutet: List<Double> = emptyList()): List<Aufschlag> {
         val aus = ArrayList<Aufschlag>()
         for (a in kandidaten(s, schnitte)) {
-            val ab = max(a.t - LAEUFT, (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)
-            // derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
-            val laeuft = schlaege.any { (t, seite) -> t > ab && t < a.t - if (seite == a.seite) 1.0 else 0.5 } || aus.any { it.t > ab } // so schnell folgt kein zweiter
+            val schnitt = (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY
+            val laeuft = schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
             val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 // Ballwurf lange gesehen: Der Schlag davor war wohl keiner
-            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0
+            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
             if (kosten <= MAX_KOSTEN) aus += a
         }
         return aus
     }
 
     companion object {
+        private const val ANFLUGZEIT = 2.5 // s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
         private const val VOR_LINIE = 0.3 // m; Treffpunkt so weit vor der Grundlinie
         private const val HOEHE = 2.75 // m; Treffhöhe
         private const val HOEHE_SD = 0.25

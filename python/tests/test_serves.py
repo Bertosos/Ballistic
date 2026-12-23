@@ -58,11 +58,16 @@ def test_ball_into_the_net_is_still_a_serve():
 def test_running_rally_rejects_only_doubtful_serves():
     """Schlug der Gegner eben erst, muss der Aufschlag fast perfekt passen: Auch gemeldete Schläge können falsch sein."""
     before = [(0.8, Side.NEAR)]
+    approach = np.column_stack([np.linspace(900, 700, 10), np.linspace(500, 650, 10)])  # der Ball fliegt nach vorn
     t, uv, r, pause = _track(LOW, *FAR, pause=2.0)
+    uv[12:22] = approach
     assert len(find_serves(LOW, t, uv, before)) == 1
     t, uv, r, pause = _track(LOW, [-0.8, 11.6, 3.25], FAR[1], pause=2.0)  # ungewöhnlich hoch getroffen
     assert len(find_serves(LOW, t, uv)) == 1
+    assert len(find_serves(LOW, t, uv, before)) == 1  # niemand hat den Ball kommen sehen: kein echter Schlag
+    uv[12:22] = approach
     assert find_serves(LOW, t, uv, before) == []
+    assert len(find_serves(LOW, t, uv, before, cuts=[0.7])) == 1  # gleich nach dem Schnitt springt der Ball nur
     assert len(find_serves(LOW, t, uv, before, suspected=[1.0])) == 1  # dazwischen fehlt eine Pause
 
 

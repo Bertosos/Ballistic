@@ -26,6 +26,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
@@ -33,6 +34,7 @@ import app.ballistic.kern.hypot2
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipInputStream
 
 /**
  * Prüft auf einem echten Android (Emulator genügt), was sich am PC nicht testen lässt: Aufnahme in Teilen
@@ -186,6 +188,16 @@ class Geraetetest : Instrumentation() {
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
         check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs) && !g.veraltet) { "Gespeichertes weicht ab" }
+        // Messdaten: über die Download-Ablage gelesen ergeben sie dieselbe Auswertung
+        check(Ergebnis.hatMessdaten(ctx, video)) { "Messdaten fehlen" }
+        val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4")
+        try {
+            ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
+                check(z.nextEntry.name == "messdaten.txt") { "Messdaten nicht im ZIP" }
+                val nach = z.bufferedReader().useLines { Messdaten.lies(it) }.werteAus()
+                check(nach.ereignisse.size == e.marken.size && nach.spur.u.contentEquals(e.u)) { "Messdaten ergeben etwas anderes" }
+            }
+        } finally { ctx.contentResolver.delete(ablage, null, null) }
         // Ergebnisse der vorigen Fassung bleiben ansehbar
         val datei = File(ctx.filesDir, "auswertungen").listFiles()!!.maxBy { it.lastModified() }
         val neu = datei.readText()

@@ -42,6 +42,7 @@ MAX_RMS = 2.2  # in NOISE_PX
 TOSS = 1.0  # s; so lange vor dem Treffen verlässt der Ball die Hand
 TOSS_SIDE = 1.6  # m; so weit neben dem Treffpunkt wird er hochgeworfen
 RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
+APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
 SURE_TOSS = 8  # Bilder
 SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
 SMOOTH_COST = 4.0  # je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
@@ -222,16 +223,29 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
     return sorted(out, key=lambda f: f.t)
 
 
+def _running(t: np.ndarray, seen: np.ndarray, serve: Serve, hit: float, side: Side, cut: float) -> bool:
+    """Beweist ein Schlag zur Zeit hit, dass der Ballwechsel beim Aufschlag noch läuft? Zwischen den Punkten entstehen
+    Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. cut: letzter Schnitt vor dem Aufschlag."""
+    if hit <= max(serve.t - RUNNING, cut):
+        return False
+    # derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
+    if hit >= serve.t - (1.0 if side is serve.side else 0.5):
+        return False
+    # Im Ballwechsel kam der Ball vor dem Schlag angeflogen; gleich nach einem Schnitt springt er nur
+    return bool(np.any(seen & (t > max(hit - APPROACH, cut)) & (t < hit - 0.1)))
+
+
 def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), suspected=()) -> list[Serve]:
     """Aufschläge der ganzen Spur. hits: alle Schläge als (Zeit, Seite); wurde eben erst geschlagen, läuft der
     Ballwechsel noch. suspected: mögliche Schnitte, an denen eine Pause fehlen kann (zerteilen die Spur nicht)."""
     breaks = np.sort(np.r_[np.asarray(cuts, float), np.asarray(suspected, float)])
+    t = np.asarray(t, float)
+    seen = ~np.isnan(np.asarray(uv, float)[:, 0])
     out: list[Serve] = []
     for c in serve_candidates(cam, t, uv, cuts):
-        since = max((b for b in breaks if b <= c.t), default=-np.inf)
-        # derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
-        running = any(max(c.t - RUNNING, since) < h < c.t - (1.0 if side is c.side else 0.5) for h, side in hits)
-        running |= any(max(c.t - RUNNING, since) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
+        cut = max((b for b in breaks if b <= c.t), default=-np.inf)
+        running = any(_running(t, seen, c, h, side, cut) for h, side in hits)
+        running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
         sure = c.toss >= SURE_TOSS and not c.incoming  # Ballwurf lange gesehen: Der Schlag davor war wohl keiner
         flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
         if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST:

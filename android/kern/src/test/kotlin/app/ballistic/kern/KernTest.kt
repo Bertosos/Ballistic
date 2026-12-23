@@ -13,6 +13,7 @@ class KernTest {
         val spur = ArrayList<DoubleArray>()
         val ereignisse = ArrayList<List<String>>()
         val aufschlaege = ArrayList<List<String>>()
+        val schein = ArrayList<String>()
         var schnitte = emptyList<Int>()
         var vermutet = emptyList<Int>()
     }
@@ -38,6 +39,7 @@ class KernTest {
                 }
                 "ereignis" -> aus.last().ereignisse += rest.split(" ")
                 "aufschlag" -> aus.last().aufschlaege += rest.split(" ")
+                "schein" -> aus.last().schein += rest
             }
         }
         return aus
@@ -46,7 +48,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(6, alle.size)
+        assertEquals(7, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -80,6 +82,26 @@ class KernTest {
                 assertEquals(wo, e[8], mapOf("Aufschlagfeld Einstand" to "deuce", "Aufschlagfeld Vorteil" to "ad")[was] ?: was)
             }
         }
+    }
+
+    @Test
+    fun `Scheinschläge verdrängen dieselben Aufschläge wie in Python`() {
+        var faelle = 0; var verdraengt = 0
+        for (s in szenen().filter { it.schein.isNotEmpty() }) {
+            for (z in s.schein) {
+                val (gemeldet, ball, bleibt) = z.split("|")
+                val spur = s.spur.toMutableList()
+                for ((i, u, v) in punkte(ball)) spur[i.toInt()] = doubleArrayOf(u, v)
+                val reihe = Reihe(DoubleArray(spur.size) { it / s.fps }, DoubleArray(spur.size) { spur[it][0] }, DoubleArray(spur.size) { spur[it][1] })
+                val schlaege = gemeldet.split(";").filter { it.isNotEmpty() }.map { it.split(",") }.map { (t, q) -> t.toDouble() to if (q == "far") Seite.HINTEN else Seite.VORN }
+                val soll = bleibt.split(" ").filter { it.isNotEmpty() }.map { it.toDouble() }
+                val ist = Aufschlagsuche(s.kamera).finde(reihe, schlaege, s.schnitte.map { it / s.fps }, s.vermutet.map { it / s.fps }).map { it.t }
+                assertEquals("${s.name} $gemeldet: $ist", soll.size, ist.size)
+                for ((a, b) in soll.zip(ist)) assertEquals("${s.name} $gemeldet", a, b, 1e-3)
+                faelle++; if (soll.size < s.aufschlaege.size) verdraengt++
+            }
+        }
+        assertTrue("$verdraengt von $faelle", faelle == 75 && verdraengt in 5..70)
     }
 
     @Test
@@ -350,6 +372,27 @@ class KernTest {
         val blass = Linienkontrolle(30.0)
         for (i in 0 until 60) blass.messung(30 * i, if (i < 40) 0.3 else 0.05)
         assertEquals(emptyList<IntRange>(), blass.daneben(1800))
+    }
+
+    @Test
+    fun `Messdaten aus der Datei ergeben dieselbe Auswertung`() {
+        val z = Random(5)
+        val s = szenen().first { it.name.contains("aufschlag") || it.aufschlaege.isNotEmpty() }
+        val n = s.spur.size
+        val m = Messdaten(
+            s.fps, 1920, 1080, s.kamera, Linse(0.03, -0.01, 1920, 1080), false,
+            List(n) { i -> listOfNotNull(s.spur[i].takeIf { !it[0].isNaN() }?.let { doubleArrayOf(it[0] + z.nextDouble(-0.3, 0.3), it[1]) }) },
+            List(n) { i -> if (i % 5 > 0) Bewegt.NICHTS else Bewegt(listOf(doubleArrayOf(z.nextDouble(1920.0), 200.0)), listOf(Kasten(800.0, 420.0, 60.0, 130.0)), emptyList()) },
+            s.schnitte, s.vermutet, List(n) { doubleArrayOf(it * 1e-7, 0.0, -1e-5) }, listOf(40 to 12.345678901), listOf(3..7),
+        )
+        val datei = m.text()
+        val g = Messdaten.lies(datei.lineSequence())
+        assertEquals(datei, g.text())
+        val a = m.werteAus(); val b = g.werteAus()
+        assertTrue("${a.protokoll}", a.ereignisse.size >= 2)
+        assertEquals(a.protokoll, b.protokoll)
+        assertTrue(a.spur.u.contentEquals(b.spur.u) && a.spur.v.contentEquals(b.spur.v))
+        assertEquals(a.punkte.map { it.t }, b.punkte.map { it.t })
     }
 
     @Test

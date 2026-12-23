@@ -46,14 +46,24 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.6.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.6.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.6.0** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
+- **v0.6.1** (auf dem S23 noch nicht gelaufen):
+  - **Scheinschläge vor dem Aufschlag** (`Aufschlagsuche.laeuft`, `serves._running`): Ein Schlag beweist nur noch dann, dass der Ballwechsel läuft, wenn in den
+    2,5 s davor (und seit dem letzten Schnitt) ein Ball zu sehen war. Messung unten bei „App v0.6.0 am S23“.
+  - **Messdaten teilen** (`Messdaten.kt`; Bericht → Teilen → „Messdaten als Datei“): ZIP mit allem, was die Bildverarbeitung gemessen hat, ohne Bilder, rund
+    0,7 MB für 5 min; liegt in `Download/Ballistic`. Am PC: `prototyp/messdaten.py <zip> [--serves …]`. Gerechnet wird schon am Handy mit den gerundeten Werten der
+    Datei, darum ergibt das Nachspielen exakt dasselbe (Kern-Test und Gerätetest). Auswertungen aus älteren Fassungen haben keine Messdaten.
+    **Datei nicht ins Repo legen**, sie stammt aus einem echten Video.
+  - **Schneller:** Verkleinern, Netz, Bewegung und Schnittsuche laufen nebeneinander, die Bewegungserkennung zusätzlich zeilenweise auf 3 Helfern (`Zeilenhelfer`);
+    Ergebnis unverändert. Am PC im Wechsel gemessen 8,0 statt 12,3 ms je Bild (Median aus 3 Läufen, Netz mit 3 ms nachgeahmt). Wirkung am S23 offen.
+    „Lesen“ im Bericht enthält die Wartezeit auf freie Bilder nicht mehr, ist also nicht mit älteren Berichten vergleichbar.
+- **v0.6.0** (auf dem S23 gelaufen, Bericht unten): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
   Ballspuren findet er dieselben 40 Aufschläge wie Python). Aufschläge werden am richtigen Aufschlagfeld gemessen, der Bericht listet die Punktanfänge.
   Alte Auswertungen (`format` 2) bleiben lesbar, die App weist aber auf „Bericht → Neu auswerten“ hin.
   - **Hintergrund lernt mit** (`Bewegung.lerne`, `MotionDetector._learn`): Sackt das Handy nur 1–2 px nach, galten sonst Netz, Fenster und Pfosten dauerhaft als
@@ -226,10 +236,16 @@ geprüft, nur die Aufschläge.
   bei 202,9 s fehlen Tempo und Aufsprung: Dort entscheidet ein halber Pixel, ob der Knick als Aufsprung gilt (Python zeigt OUT).
 - **App v0.6.0 am S23** (Bericht des Nutzers, KI-Chip): **23 von 27 Aufschlägen, kein Fehlalarm, 15 von 18 Punktanfängen.** Es fehlen 17,1, 79,6, 191,2 und 212,1 s
   (Punkt 2 beginnt dadurch zu spät, 11 und 12 stecken in Punkt 10). An der Schwelle liegt es nicht (Kosten am PC 0,5–4,9 bei Grenze 11). Vor jedem dieser Aufschläge meldet
-  das Handy 1–2 s vorher einen „Schlag vorn“, den es am PC nicht gibt; dann gilt der Ballwechsel als noch laufend. Mit den Schlägen aus dem Bericht und der Ballspur vom PC fallen
-  191,2 und 212,1 s genauso weg. Bei 17,1 und 79,6 s reicht das nicht als Erklärung, dort weicht wohl auch die Ballspur ab. Bei 191,2 s liegt der Scheinschlag 0,02 s nach einem Schnitt:
-  Schläge direkt nach einem Schnitt sollten nicht zählen.
-  Auswertung 322,6 s statt 222,3 s mit v0.5.4; Lesen, Verkleinern und Bewegung sind alle rund 45 % langsamer, das Netz nicht. Ursache offen (Wärme/Energiesparen oder neuer Code).
+  das Handy 1–2 s vorher einen „Schlag vorn“, den die Pipeline am PC nicht hat; dann gilt der Ballwechsel als noch laufend. Mit den Schlägen aus dem Bericht und der Ballspur vom PC fallen
+  191,2 und 212,1 s genauso weg. Bei 17,1 und 79,6 s reicht das nicht als Erklärung, dort weicht wohl auch die Ballspur ab. Bei 191,2 s liegt der Scheinschlag 0,02 s nach einem Schnitt,
+  bei 212,1 s vor dem ersten Ballbild.
+  - **Behoben in v0.6.1:** 191,2 und 212,1 s (geprüft mit den Schlägen aus dem Bericht und der Ballspur vom PC: 27 von 27). **Offen:** 17,1 und 79,6 s, dafür braucht es die Messdaten vom Handy.
+  - **Nachbildung am PC** (Rechenkern wie am Handy, jedes Bild dreimal bewertet, alle 8998 Fenster gerechnet): 24 von 27, 1 Fehlalarm (132,9 s), aber andere
+    Fehler als am S23 (32,4, 69,0, 279,6 s fehlen). KI-Chip und Video-Decoder machen also einen Unterschied, den man am PC nicht nachstellen kann.
+  - **Härtetest** (Netztreffer zufällig weggelassen, Fremdbälle eingestreut, je 8 Läufe): Mit der neuen Regel 0,2–0,8 Aufschläge und 0,3–1,3 Punktanfänge mehr, Fehlalarme
+    höchstens +0,13. Verworfen: Schläge ignorieren, die länger als 1,7 oder 2,0 s zurückliegen (bis zu dreimal so viele Fehlalarme).
+  - Auswertung 322,6 s statt 222,3 s mit v0.5.4; Lesen, Verkleinern und Bewegung sind alle rund 45 % langsamer, das Netz nicht. Am neuen Code liegt nur ein kleiner Teil
+    (am PC rund 10 %), denn auch das unveränderte Verkleinern war 49 % langsamer. Wahrscheinlich war das Handy warm und gedrosselt.
 - **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
   am Ballwurf), deshalb auch das Tempo zu niedrig.
 - **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
@@ -331,8 +347,8 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.6.0: Aufschläge im 5-min-Video neu auswerten, Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
-4. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.6.1: 5-min-Video neu auswerten, **Messdaten teilen**, Dauer vergleichen; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+4. **Tempo der Auswertung bei 120 fps**: Lesen beschleunigen (Bewegungserkennung seit v0.6.1 schneller), Pausen zwischen den Punkten überspringen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.

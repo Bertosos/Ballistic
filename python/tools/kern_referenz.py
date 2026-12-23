@@ -18,8 +18,9 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_h, ".."))
 
 from ballistic.camera import Camera  # noqa: E402
-from ballistic.court import HALF_LENGTH  # noqa: E402
+from ballistic.court import HALF_LENGTH, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.synthetic import make_rally, observe  # noqa: E402
 
@@ -43,13 +44,15 @@ def rally_only(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]
     return scene(name, fps, seed, uv)
 
 
-def match(name: str, fps: float, seed: int) -> list[str]:
+def match(name: str, fps: float, seed: int, lift: float = 0.0) -> list[str]:
     """Aufschlag hinten ins Netz, 2. Aufschlag mit Ballwurf und Ballwechsel, nach einem versteckten Schnitt Aufschlag von der
-    anderen Hälfte, nach einem sicheren Schnitt Aufschlag vorn, der hinter der Aufschlaglinie landet."""
+    anderen Hälfte, nach einem sicheren Schnitt Aufschlag vorn, der hinter der Aufschlaglinie landet. lift: so viel höher getroffen, mit langen Pausen. Dann passen
+    die Aufschläge nur mäßig, und Scheinschläge davor geben den Ausschlag."""
     cam = CAMS[name]
     parts, cuts, suspected = [], [], []
 
     def add(start, shots, pause, toss=0.0, until=np.inf):
+        start, pause = [*start[:2], start[2] + lift], max(pause, 3.6 if lift else 0.0)
         r = make_rally(start, shots, fps=fps)
         uv = observe(cam, r, noise_px=0.6, seed=seed + len(parts), outliers=0)
         uv[r.t > until] = np.nan
@@ -94,6 +97,22 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
     for a in res.serves:
         out.append(f"aufschlag {a.t:.4f} {a.side.value} {a.half.value} " + " ".join(f"{x:.4f}" for x in [*a.pos, *a.landing, a.t_landing])
                    + f" {a.speed_kmh:.3f} {a.cost:.4f} {a.toss} {a.incoming} {int(a.smooth)}")
+    # Welche Aufschläge bleiben, wenn davor irgendwo Scheinschläge gemeldet sind und mal ein Ball zu sehen ist, mal nicht?
+    t, marks = np.arange(len(track)) / fps, [c / fps for c in [*cuts, *suspected]]
+    for _ in range(25 if marks else 0):
+        near = [a.t - rng.uniform(0.3, 3.3) for a in res.serves] + [c + rng.uniform(0.0, 0.3) for c in marks]
+        fake = [(round(h, 4), Side.FAR if rng.random() < 0.4 else Side.NEAR) for h in near if rng.random() < 0.6]
+        extra = {}
+        for a in res.serves:
+            if rng.random() < 0.6:  # eine Zehntelsekunde Ball, irgendwo davor
+                k, u, v = int((a.t - rng.uniform(1.2, 3.5)) * fps), rng.uniform(600, 1300), rng.uniform(400, 600)
+                extra |= {k + j: (round(u + 4 * j, 1), round(v + 3 * j, 1)) for j in range(3) if k + j >= 0 and np.isnan(track[k + j, 0])}
+        seen = track.copy()
+        for k, p in extra.items():
+            seen[k] = p
+        kept = find_serves(cam, t, seen, fake, [c / fps for c in cuts], [c / fps for c in suspected])
+        out.append("schein " + ";".join(f"{h:.4f},{s.value}" for h, s in fake) + "|" + ";".join(f"{k},{u},{v}" for k, (u, v) in extra.items())
+                   + "|" + " ".join(f"{a.t:.4f}" for a in kept))
     return out
 
 
@@ -101,7 +120,7 @@ def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
-            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6)]
+            (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

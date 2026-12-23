@@ -16,3 +16,6 @@ android/.idea/
 # eigene Aufnahmen nicht einchecken
 *.mp4
 *.mov
+# Messdaten aus der App stammen aus echten Videos
+Messdaten*.zip
+*.mess
