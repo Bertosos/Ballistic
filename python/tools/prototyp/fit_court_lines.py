@@ -48,7 +48,7 @@ for name, (x1, y1, x2, y2) in approx.items():
         m = (s > -5) & (s < L + 5) & (np.abs(e) < band)
         Q = P[m]
         if len(Q) < 20: print(name, 'too few', len(Q)); break
-        c = Q.mean(0); u, sv, vt = np.linalg.svd(Q - c); dd = vt[0]
+        c = Q.mean(0); u, sv, vt = np.linalg.svd(Q - c, full_matrices=False); dd = vt[0]
         nn = np.array([-dd[1], dd[0]])
         res = (Q - c) @ nn
         p1 = c + ((p1 - c) @ dd) * dd; p2 = c + ((p2 - c) @ dd) * dd

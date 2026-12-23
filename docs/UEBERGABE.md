@@ -1,7 +1,9 @@
-# Übergabe – Stand 19.12.2026
+# Übergabe – Stand 23.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
-Arbeitsbranch: `claude/clever-bell-tx5c81`. Kommunikation mit dem Nutzer auf Deutsch.
+Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
+(`claude/awesome-pascal-w65lxt`, bis v0.5.3) sowie Zähl-App und zweite Ereigniserkennung (`claude/relaxed-hypatia-7ulnse`).
+Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
 
 ## Ziel
 
@@ -16,7 +18,7 @@ Ballwechsel auf Zuruf/Knopfdruck als Highlight.
 |---|---|---|
 | Bildrate | **1080p, 120 fps, Constrained High-Speed, Belichtungskorrektur −2 EV** | Normale Streams für Dritt-Apps max. 30 fps (60 fps wird nicht angeboten) |
 | Belichtung | Automatik mit −2 EV → draußen **1/1108 s, ISO 50** gemessen | Manuelle Belichtung im High-Speed-Modus nicht möglich |
-| Analyse | **Aufnehmen, zwischen den Punkten auswerten** (keine Live-Analyse) | High-Speed-Session erlaubt keinen ImageReader |
+| Analyse | **Aufnehmen, nach dem Match auswerten** (keine Live-Analyse) | High-Speed-Session erlaubt keinen ImageReader |
 | 240 fps | verworfen | ~25 % Bildlücken auch bei Tageslicht |
 | Rückfallebene | 30 fps live mit manuell 1/1000 s (stabil) | |
 | Kamera-Aufstellung | **≥ 3 m hoch**, mittig, ~6–8 m hinter Grundlinie | Bei ≤ 2 m ist die hintere Hälfte nur ~15 px hoch (Fremdvideo-Test) |
@@ -25,26 +27,105 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 32 Tests grün, Vorlage für Kotlin-Port):
+**Python-Kern** (`python/ballistic/`, nur numpy, 75 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
-`stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV).
+`stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV), `lens.py` (Objektiv), `autocalib.py`
+(Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
+`arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
+aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
-Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Prototyp-Pipeline schreibt zusätzlich `schlaege.csv` und
-rechnet Schläge der Gegenseite aus der Anflugbahn des Aufsprungs zurück (als „zurückgerechnet“ markiert).
-Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`).
+Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
+markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; manche haben gar kein messbares Tempo.
+Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
-**Android-Kamera-Test-App** (`android/`, v0.2.1, reines SDK, APK per GitHub Actions
-„Android Kamera-Test-App“, Artefakt `ballistic-kamera-test-apk`, fester Debug-Schlüssel):
-Tests A/A2/B/C/D/E, 120-fps-Aufnahme mit EV-Wahl nach `Movies/Ballistic`.
+**Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
+In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Prototyp Ballerkennung auf echten Videos** (`python/tools/prototyp/`, siehe README dort):
-Linien-Kalibrierung automatisch (2–5 px), Objektiv-Entzerrung, klassische Erkennung,
-**TrackNet ohne torch** (Gewichte → ONNX, onnxruntime), Fusion, Auswertung, Kontrollvideo.
-Zweiter Ballerkenner **WASB** (MIT-Lizenz, Tennis-Gewichte, **jetzt empfohlen**) ebenfalls ohne torch als ONNX
-(`build_onnx_wasb.py`, `wasb_infer.py`), Vergleich ohne markierte Wahrheit mit `compare_detectors.py`.
+**Kamera-App** (`android/app/`, v0.5.4, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
+- `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
+  sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
+  Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
+- Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
+  5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.5.4** (auf dem S23 noch nicht gelaufen): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
+  auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
+  Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
+  gesperrt. Jetzt 0,80 mit denselben Punkten.
+  - Ein Handy, das in der Halterung rutscht, **dreht** sich fast nur. Eine Drehung verschiebt jeden Bildpunkt unabhängig von der Entfernung, die
+    Ballspur lässt sich also exakt in die kalibrierte Stellung zurückrechnen; eine Kalibrierung genügt. Gemessen wird rund zehnmal je Sekunde
+    gegen das Standbild (Helligkeit an verteilten Punkten; Ähnlichkeit ≥ 0,45, richtig 0,55–0,95, falsch höchstens 0,36). Unter 1 px bleibt alles
+    wie bisher. Einblendungen, Lupe und Export folgen dem Bild (`Ergebnis.kameraBei`).
+  - Wird das Handy **versetzt**, hilft die Drehung nicht. `Linienkontrolle` prüft jede Sekunde die Platzlinien; Abschnitte ab 5 s, in denen sie
+    nicht mehr passen, stehen im Bericht und werden nicht ausgewertet. **Es fehlt:** für so einen Abschnitt erneut nach den vier Punkten fragen.
+  - Knopf **„Meine Punkte verwenden“**, wenn sich keine Linien finden lassen (`Kalibrierung.ausPunkten`, ungenauer), dazu eine Meldung mit dem
+    gefundenen Anteil der Linien.
+  - Player: Schnelle Tipps auf „+1“/„−1“ gingen verloren, solange das vorige Bild noch gelesen wurde (alter Fehler, im Gerätetest aufgefallen).
+  - Verworfen: empfindlichere Liniensuche. Auf Rasen fielen dann 4 von 5 richtigen Startwerten durch, falsche kamen auf bis zu 0,62.
+- **v0.5.3** (auf dem S23 noch nicht gelaufen): behebt einen Fehler aus 0.5.2. Langsame Flecken am nahen Spieler konnten eine gute Spur unter die
+  Mindestgeschwindigkeit ziehen, dann fiel sie ganz weg (Video 964: zwei Schläge bei 31,8 und 33,2 s verloren). Ob eine Spur ein Ball ist,
+  entscheiden jetzt nur die echten Kandidaten. Außerdem fallen einzelne falsche Punkte auf einer sonst glatten Bahn weg (`_glitches` /
+  `einzelfehler`): Fliegt der Aufschlag vor dem Kopf des Aufschlägers vorbei, lag ein Treffer 5 px daneben und zerriss die ganze Bahn, der
+  Aufschlag in Video 964 hatte deshalb kein Tempo und kein In/Out. Echte Knicke bleiben (Grenze 10-fache Streuung, ein Knick erreicht 8,5).
+  Offen: Der Ballwurf ganz am Videoanfang zählt in 961 als zwei Schläge ohne Tempo.
+- **v0.5.2** (Gerätetest auf dem Emulator bestanden): Platz einpassen mit **vier** Kreisen, die gelben Linien laufen genau durch ihre Mitte, der Kreis
+  folgt dem Finger 1:1 (vorher Ausgleich über fünf Punkte und halbe Fingerbewegung, das verwirrte). Flecken am nahen Spieler verlängern
+  die Ballspur schon beim Verknüpfen (`spur(..., amSpieler)`), zählen aber höchstens so viel wie die KI-Treffer der Spur. Ein Aufsprung ohne
+  gesehenen Absprung gilt nicht, wenn der Ball danach weiter fällt. Damit ist der letzte Ball von Video 964 auch mit dem Handy-Modell OUT.
+- **v0.5.1** (Gerätetest auf dem Emulator bestanden): Tempo steht gleich groß immer oben links bis zum nächsten Schlag, ohne „vorn/hinten“.
+  Schalter „In/Out“ unter „Anzeige“, gilt auch für den Export. **Lupe** (`Lupe` in `Zeichnen.kt`): Knopf hält an und zeigt den nächstgelegenen
+  Aufsprung groß, Ring = Messgenauigkeit im Bild; zwei Finger zoomen, einer schiebt, Doppeltippen schaltet um, „Aufsprung ⏮ ⏭“ springt dabei
+  von Aufsprung zu Aufsprung. UNKLAR statt ZU KNAPP ab ± 50 cm. Gespeicherte Auswertungen älterer Fassungen werden nicht mehr gelesen
+  (`Ergebnis.FORMAT`), die App bittet um neues Auswerten.
+- **v0.5.0** (auf dem S23 bestanden: KI-Test, Videoauswertung, Export mit Ton): 16-Bit-Modell für den KI-Chip, sonst 8 Bit, sonst Prozessor; das übersetzte Modell wird
+  aufgehoben (`fertig_*.onnx`), damit das Laden nur beim ersten Mal rund 20 s dauert. Der Bericht nennt den Grund, wenn der Chip nicht geht.
+  Netz und Bewegungserkennung laufen parallel zum Lesen. `Export.kt` legt die Einblendungen per OpenGL übers Video, Ton wird kopiert.
+  Schriftgrößen hängen jetzt an der Bildhöhe (`Anzeige`). Gebaut wird ohne `debuggable`, sonst bremst Android die App.
+- v0.4.1: Ab Android 15 zeichnen Apps unter Titel- und Navigationsleiste; „Video auswerten“ war deshalb auf dem S23
+  verdeckt. `haltAbstand()` (`Rand.kt`) hält jede Ansicht frei. Der Gerätetest läuft jetzt mit Android 16 und S23-Maßen.
+- **120 fps mit Energiesparmodus:** drinnen nur 106–112 statt 118,5 fps, 3–6 Aussetzer je Sekunde, mit Ton nicht mehr als ohne. Vermutlich
+  bremst der Energiesparmodus (war an, Akku 25 %); Gegenprobe ohne ihn steht aus. Die App warnt jetzt davor.
+- **Gerätetest** (`Geraetetest.kt`, `geraetetest.sh`) auf dem Emulator in der CI, mit gezeichnetem Platz und bekanntem Ballflug
+  (`kern/src/szene`). Das neuronale Netz ist dort ersetzt, NPU und Kamera werden nicht geprüft. Bildschirmfotos stehen
+  als Base64 im Protokoll (Zeilen `FOTO …`).
+
+Schon länger drin: Tests A/A2/B/C/D/E, EV-Wahl, Speicherort `Movies/Ballistic`, **KI-Test** (`ModelBench.kt`) misst WASB
+auf Prozessor und KI-Chip (ONNX Runtime 1.22.0 mit Qualcomm QNN). Die Modelle kommen als `ballistic-modell-2.zip`
+über die Dateiauswahl (`handy_paket.py` baut sie), nicht ins Repo. ONNX Runtime nicht blind aktualisieren: 1.29.0 bringt
+Telemetrie und Internet-Berechtigung mit; der CI-Build prüft das.
+
+**Zähl-App „Ballistic“** (`android/ballistic/`, v0.1.0, Jetpack Compose, `applicationId` `app.ballistic`) – zählt
+von Hand, noch ohne Kamera. APK per GitHub Actions („Android-Apps“, Artefakt `ballistic-apk`):
+- Start (laufende/gespielte Matches), neues Match (Namen, 5 Formate, No-Ad, Aufschläger und Seite), Anzeigetafel
+  mit zwei großen Punktflächen, Platz in Kameraperspektive (wer steht wo, Zielfeld), Break-/Satz-/Matchball,
+  Seitenwechsel, Statistik (Zahlen je Satz, Punktevorsprung, Verlauf je Spiel), Teilen als Text, hell/dunkel,
+  Hoch-/Querformat.
+- Art des Punkts (Ass, Winner, leichter/erzwungener Fehler …) wird **nach** dem Punkt freiwillig nachgetragen.
+- Zählen vom Platz: Bluetooth-Auslöser/Lautstärketaste (1× Spieler 1, 2× Spieler 2, 3× Aufschlagfehler, lang =
+  zurück) und Ansage des Stands per Sprachausgabe; beides ab Werk aus.
+- Gespeichert werden je Match nur Konfiguration + Eingaben (`files/matches/<id>.json`), der Rest wird nachgespielt –
+  Rückgängig geht deshalb auch nach einem Neustart.
+- **Noch nicht am echten S23 ausprobiert**: Fernauslöser (welche Taste sendet er?), Sprachausgabe, Lesbarkeit in
+  der Sonne. Bisher nur Tests auf dem PC (Robolectric).
+
+**Kotlin-Kern der Zählung** (`android/core/`, reine JVM, keine Android-Abhängigkeit): Port von `scoring.py`, `stats.py` und der
+Platzgeometrie aus `court.py` (ohne Homographie). `Match` ist unveränderlich, `undo()` liefert den Vorgänger.
+Dazu Ansagetexte (`Announcer`), Klick-Deutung (`ClickDecoder`), Dateiformat (`SavedMatch`).
+**Parität mit Python:** `python/tools/export_golden_matches.py` erzeugt 20 Zufalls-Matches (4011 Eingaben),
+`GoldenMatchTest` vergleicht jeden Zwischenstand und die Statistik. Wer `scoring.py`/`stats.py` ändert, muss die
+Datei neu erzeugen und Kotlin nachziehen – sonst schlagen die Tests fehl.
+
+**Auswertung echter Videos** (`python/tools/prototyp/`, siehe README dort): `pipeline.py` macht in einem Befehl
+aus Video + groben Linienpunkten eine Schlagliste und ein Kontrollvideo. Ballerkenner ist **WASB** (MIT, ONNX),
+ergänzt um eine klassische Erkennung für große, nahe Bälle. TrackNet wird nicht mehr gebraucht.
+
+**Zwei Ereigniserkennungen** (Schläge und Aufsprünge aus der Ballspur), in getrennten Chats entstanden:
+- `ballistic/arcs.py` + `shots.py` (Kotlin: `Flugstuecke.kt`, `Schlaege.kt`): steckt in der App und in `pipeline.py`, gegen SwingVision geprüft.
+- `prototyp/rally_search.py` (globale Suche, nur Python): gegen bildgenau markierte Ereignisse geprüft (`pruefdaten/`, `messen.py`).
 
 **Recherche Open Source** ([RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md)): keine fertige App zum
 Übernehmen; WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
@@ -52,13 +133,17 @@ Unser jetziges TrackNet (yastrebksv) hat **keine Lizenz** → vor einer Veröffe
 
 ## Testdaten (nicht im Repo)
 
-GitHub-Release-**Entwurf** „Testvideo-1“ (Tag `Testvideo-1`, nur für Repo-Besitzer sichtbar; per
+GitHub-Release-**Entwurf** „Testvideo“ (Tag `Testvideo-1`, nur für Repo-Besitzer sichtbar; per
 `gh api repos/Bertosos/Ballistic/releases` und `.../releases/assets/<id>` mit
 `Accept: application/octet-stream` ladbar):
 - 3 Fremdvideos (YouTube, nur für private Tests): Hartplatz 26 s + 77 s (gleiche Kamera, 1080p60),
   Rasen 18 s (1080p50, Weitwinkel, Schnitt bei Bild 64).
 - `model_best.pt` – TrackNet-Gewichte (yastrebksv/TrackNet, Legacy-PyTorch-Format, keine Lizenz).
 - `wasb_tennis_best.pth.tar` – WASB-Tennis-Gewichte (nttcom/WASB-SBDT, MIT) – **empfohlener Ballerkenner**.
+- `12-22-2026-Alle-Punkte.mp4` – eigenes Hallenvideo, SwingVision-Export, 1080p30, 5 min, Kamera 1,30 m hoch. Bei 14,7–16,2 s ist das Handy
+  heruntergefallen oder war in der Hand; danach steht es fast an derselben Stelle, um rund 50 px verdreht, und sackt langsam weiter ab.
+  Echtes Match mit Aufschlägen von beiden Seiten und Seitenwechsel bei etwa 190 s.
+- `medenspiel_lang2.zip` – `wasb.npy`, `calib.json`, `camera.json` zum unmarkierten Sand-Video (3215 Bilder).
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
 Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt `*.mp4` aus).
@@ -69,14 +154,42 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
 
 ## Ergebnisse mit Fremdvideos
 
-- Hartplatz-Video 1: 4 Aufsprünge erkannt (3 vordere Hälfte, 1 hintere an der Aufschlaglinie, Bild
-  für Bild geprüft), Schläge 77–90 km/h, Aufsprung-Tempo 43–72 km/h.
-- Rasen-Video: 2 Aufsprünge vorne (geprüft); ein Schlag nahe am Körper wurde zunächst als Aufsprung
-  erkannt → per Tempo-Filter verworfen.
-- Schwächen: hintere Hälfte bei niedriger Kamera; TrackNet verwechselt weiße Kappen mit dem Ball;
-  Aufsprung vs. Schlag nahe am Spieler; Schlag-Höhe/Tempo für Schläge der hinteren Hälfte oft
-  unplausibel (werden verworfen). Hartplatz-Video 2 (77 s): 8 Schläge mit Kennzahlen (49–119 km/h, meist zurückgerechnet), 11 Aufsprünge;
-  Ball-Auftippen vor dem Aufschlag (< 35 km/h) wird ausgefiltert. Kamera-Schnitte bei Bild 199, 882, 2398, 2632, 2848, 3528.
+26 Aufsprünge (9 hinten) und 65 Schläge auf drei Videos, früher 17 und 21. Alle 26 im Bild geprüft, alle echt.
+Tabellen und Vergleich mit TrackNet: `python/tools/prototyp/README.md`. Nicht geprüft: Tempowerte (keine Referenz)
+und wie viele Aufsprünge fehlen.
+
+**Schlagerkennung gegen SwingVision** (sieben Hallenvideos): 71 von 74 Schlägen, 6 zusätzliche. Die beiden folgenden Absätze
+sind mit der **alten** Schlagerkennung entstanden und beschreiben vor allem die Kamera- und Aufschlagprobleme.
+
+**Eigenes Hallenvideo** (SwingVision-Export, 30 fps, Kamera nur 1,30 m hoch, 9,7 s): 3 von 4 Aufsprüngen gefunden.
+
+| | Ballistic: Abflug / Ø | SwingVision | Aufsprung Ballistic | Kartenpunkt SwingVision |
+|---|---|---|---|---|
+| Aufschlag (hinten) | 97 / 84 | 100 | −3,3 / −5,2 IN | −3,8 / −4,6 |
+| Schlag vorn | 96 / 75 | 69 | −0,5 / +9,7 IN (± 72 cm) | −0,4 / +7,7 |
+| Schlag hinten | 75 / 56 (zurückgerechnet) | 60 | +4,5 / −10,3 OUT | +3,2 / −10,5 (Ring) |
+| Schlag vorn | – | 49 | nicht gefunden | +0,5 / +8,1 |
+
+Der OUT-Ball liegt im Bild klar im Doppelkorridor. SwingVision zeigt laut eigener Hilfe den Durchschnitt (gerade Strecke
+durch Flugzeit). Schwächen: Unser Aufschlag startet 2,7 m vor der Grundlinie, was nicht sein kann; mit Treffpunkt an der
+Grundlinie ergeben sich 94–100 km/h Durchschnitt statt 84, passend zu SwingVision; beim letzten Ball verdecken Netzkante und
+Spieler den Aufsprung.
+
+**Sechs weitere Hallenvideos** (22.12.2026, SwingVision-Exporte, 30 fps, gleiche Halle, Kamera 1,30 m hoch): 24 Schläge,
+29 Aufsprünge. Durchschnittstempo gegen SwingVision: 21 Grundschläge im Median 8 km/h auseinander (größte Abweichung 30),
+drei Aufschläge 23–43 km/h. Sieben auffällige Aufsprünge im Bild angesehen, alle echt. Bei einem davon zeigt das Bild
+unseren Ort (2,8 m hinter dem Netz); SwingVision zeichnet ihn etwa 3 m weiter hinten ein. Bekannte Fehler:
+Aufschläge von hinten starten bis 7,6 m im Feld; ein Aufsprung mit unplausiblen 149 km/h Ankunft; hintere Grundlinie bei
+dieser Kamerahöhe teils nur auf ± 1 m genau. In Video 968 stand die Kamera anders: eigene Punkte nötig (Kalibrierung meldet
+das jetzt über `CalibrationFit.ok`).
+
+**5-min-Hallenvideo mit verrutschtem Handy** (`12-22-2026-Alle-Punkte.mp4`, 9000 Bilder, Kamera 1,30 m hoch): Die mitgeführten Platzlinien
+passen in 298 von 300 geprüften Sekunden, nur bei 15–16 s nicht, als das Handy nicht auf dem Stativ war (dort entsteht mindestens ein Scheinschlag, 15,1 s). 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
+92 der Schläge nur geschätzt. Ohne Ausgleich (`--no-turn`) läge der Aufsprung bei 7,4 s um 2,7 m falsch. Die Schlagliste ist **nicht** von Hand
+geprüft.
+
+**Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
+
 - **Sand-Video** (Medenspiel, YouTube-Ausschnitt, 1080p30, 14 s, lokal auf der GPU ausgewertet; Ordner
   `Ballistic-Daten\auswertung\medenspiel_sand\`): Kamera 3,5 m hoch, 7,0 m hinter der Grundlinie – fast unsere
   Zielaufstellung. Video ist ein **Bildausschnitt** (Hauptpunkt 889/436 statt Bildmitte) → 3D-Kamera aus der
@@ -103,23 +216,83 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   Schnitte 294, 684, 1151, 1606, 1799, 1965, 2447, 3151): WASB auf der GPU, `rally_events.py` → 41 Ereignisse,
   aber nur 2 Schläge mit Stufe gemessen/geschätzt. Noch nicht markiert – als nächster ehrlicher Testsatz aufheben.
 
+- **Globale Suche statt Anker-Regeln** (23.12.2026, `rally_search.py`, Standard in `rally_events.py`; Aufbau und
+  Tabelle in `python/tools/prototyp/README.md`): erklärt den ganzen Ballwechsel auf einmal, damit kein Punkt mehr
+  leer bleibt. **Ehrliche Erstmessung** an Hartplatz 2, Teil 2 (vor dem Lauf markiert): Aufsprünge F1 **0,86**
+  (alt 0,56), Schläge **0,83** (alt 0,27); kein Zeitversatz vorn. Restfehler dort meist vom Ballerkenner (folgt der
+  Schlaghand des Gegners bzw. einem rollenden Zweitball). **An den Sand-Daten noch nicht gemessen** – die lagen
+  nur auf dem Windows-PC, in der Cloud-Sitzung war kein PC verbunden.
+
+## Weg aufs Handy
+
+**Neue Grundentscheidung: Auswertung nach dem Match**, Phasen und Rechenbudget in [PLAN.md](PLAN.md). Die folgende Rechnung
+zwischen den Punkten gilt nur noch für ein späteres Live-Extra.
+
+Rechnung für einen Punkt von 8 s (118 fps, 944 Bilder), Pause zwischen Punkten ~20–25 s:
+
+| Baustein | Aufwand | Einschätzung |
+|---|---|---|
+| WASB, jedes Bild einmal | 315 Fenster à 28 GMAC | **Engpass**; NPU-Zeit muss gemessen werden (Ziel < 40 ms je Fenster) |
+| WASB, jedes 2. Bild (= 60 fps, so getestet) | 158 Fenster | Reserve, halbiert die Zeit |
+| klassische Erkennung + Verfeinern | ~14 ms je Bild am PC inkl. Dekodieren | auf der GPU in halber Auflösung unkritisch |
+| 3D-Auswertung | 0,3–0,5 s je Sekunde Ballwechsel in Python | in Kotlin erwartbar deutlich schneller |
+
+Anhaltspunkt: Das verwandte HRNet-Pose braucht laut Qualcomm AI Hub auf der NPU des S23 2,9 ms (FP16) bzw. ~1 ms (INT8),
+bei kleinerer Eingabe (256x192).
+
+**Gemessen auf dem S23 (v0.4.1), je Durchlauf mit 3 Bildern:** Prozessor 903 ms, Prozessor INT8 248 ms, KI-Chip INT8 41 ms (nur
+teilweise auf dem Chip, Laden 19 s), KI-Chip FP16 stürzt ab, Grafikchip geht nicht.
+
+**Gemessen auf dem S23 (v0.5.0), vollständig auf dem KI-Chip:** 16 Bit **14,5 ms** (12 von 12 Bällen wie am PC), 8 Bit 6,5 ms
+(10 von 12, wie am PC), Prozessor 8 Bit 194 ms. Laden 0,2 s, sobald das Modell einmal übersetzt ist. 300 Durchläufe ohne Erwärmung.
+
+**Ganzes Video** (1080p, 30 fps, 46 s, jedes Bild 3× bewertet): 29,4 s = 47 Bilder/s, vorher 3 Bilder/s. Je Bild: Netz 13,3 + Verkleinern
+5,5 ms (ein Thread), Bewegung 18,0 ms (eigener Thread), Lesen 20,8 ms (enthält das Warten auf die beiden anderen). Die drei
+Stufen sind also etwa gleich lang; ein schnelleres Netz allein bringt nichts mehr. Bei 120 fps wird jedes Bild nur 1× bewertet, dann bremst
+die Bewegungserkennung: grob 2,2–2,5 s Rechenzeit je Sekunde Video.
+
+**Schläge dieses Videos gegen SwingVision (v0.5.0):** 23 von 24 erkannt, 2 zusätzliche, Durchschnittstempo im Mittel 9,5 km/h niedriger
+(Schläge von vorn 15, von hinten 4), drei Schläge ohne messbares Tempo.
+
+**Prüfung unabhängig von SwingVision:** Treffpunkt, Aufsprung und Flugzeit von 20 Schlägen von vorn im Bild nachgemessen. v0.5.0 war wirklich
+zu niedrig (17 vergleichbare Schläge, im Mittel rund 8 km/h). Ursachen: Hinten war der Aufsprung oft nicht erkannt, die Flugzeit wurde
+zu lang geschätzt; und Bälle dicht am vorderen Spieler gingen verloren. Seit v0.5.1:
+
+| Schläge von vorn gegen Handmessung | Mittel | mittlere Abweichung (Median) |
+|---|---|---|
+| 13 Schläge, an denen verbessert wurde | −3,4 km/h | 3,0 km/h |
+| 7 Kontrollschläge aus anderen Videos | +2,3 km/h | 3,1 km/h |
+
+Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Treffern und leichtem Zittern: im Mittel rund 71 von 74 Schlägen, Tempo gleich genau.
+Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
+ein Video mitten im Ballwechsel, gilt der erste Schlag als Aufschlag, sein Tempo ist dann bis etwa 15 % daneben.
+**Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus (kleine Rutscher gleicht sie aus).
+
+Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
+kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
+
 ## Offene Punkte / nächste Schritte
 
-1. Eigene Videos des Nutzers vom Platz (S23, 120 fps, −2 EV, Kamera ≥ 3 m) auswerten – entscheidend.
-   Mit WASB als Ballerkenner (siehe Punkt 5) und `rally_events.py`.
-   Bis dahin: `rally_events.py` an Teil A + B1 verbessern (Entwicklungsdaten; Ursachen siehe Ergebnisse oben,
-   zuerst der verpasste Punkt 1 und der Versatz vorn) und **ehrlich an Teil B2** (Bild 2026–3091, noch nicht
-   markiert) bzw. am neuen Video `medenspiel_lang2` messen – diese erst nach den Änderungen markieren.
-2. Pose-Erkennung (MediaPipe) zur Unterscheidung Schlag/Aufsprung und Vorhand/Rückhand.
-3. Punkt-Segmentierung und automatische Zählung auf echten Videos (`rally.py` + `scoring.py`).
-4. App-Grundgerüst unabhängig von KI: Zählung per Tipp/Bluetooth-Auslöser, Statistik, Ringpuffer +
-   „Highlight speichern“; Zähl-/Statistiklogik aus Python nach Kotlin portieren.
-5. **Ballerkenner: WASB statt TrackNet** (Vergleich 19.12.2026, siehe `python/tools/prototyp/README.md`):
-   findet auf allen drei Fremdvideos mehr Bälle (v. a. hintere Hälfte), keine Kappen-/Schläger-Verwechslung,
-   6× schneller, 6 MB, MIT-Lizenz. Schwäche: große, nahe Bälle → klassische Erkennung ergänzen.
-   Gewichte `wasb_tennis_best.pth.tar` im Release-Entwurf; ONNX per `load_legacy_pt.py` + `build_onnx_wasb.py`.
-   Nächster Schritt: `pipeline.py` mit `wasb.npy` laufen lassen (Kalibrierung neu erzeugen), dann aufs Handy
-   (ONNX/LiteRT, NPU). Überblick über weitere Open-Source-Bausteine: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md).
+Reihenfolge und Ziele: [PLAN.md](PLAN.md).
+
+1. **Beide Ereigniserkennungen am selben Prüfdatensatz vergleichen** (`pruefdaten/`), die bessere bzw. eine Kombination in die App.
+2. **Neue Suche am Sand messen:** auf dem PC im Projektordner
+   `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
+   (Sand-Clip, Teil A, Teil B1 = Entwicklungsdaten). Ohne PC genügen aus `medenspiel_lang` die `wasb.npy` und aus `medenspiel_lang_A`,
+   `medenspiel_lang_B` und `medenspiel_sand` jeweils, was da ist (`calib.json`, `camera.json`, `wasb.npy`).
+   Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (Lupe, Anzeige, Bericht, v0.5.4 mit dem
+   5-min-Video). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+4. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
+5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
+   unabhängig nachgemessen.
+6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
+7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
+   Erster Test am 5-min-Video: Die Abschnitte von SwingVision sind keine einzelnen Punkte (bis 88 s lang). Drei im Bild sichtbare Aufschläge
+   von vorn (258,7 / 268,8 / 294,1 s) werden als Schlag gefunden, aber nicht als Aufschlag. Zuerst also Punktbeginn erkennen, dafür die Punkte
+   dieses Videos von Hand markieren. Volleys und Netzbälle fehlen. Auswertung als Hintergrunddienst.
+8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
+9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
 
 ## Umgebungshinweise für den nächsten Chat
 
@@ -132,8 +305,16 @@ Das Repo ist öffentlich – Videos daher nie committen (`.gitignore` schließt 
   `D:\Eigene Dateien\Ballistic-Daten\modelle\`.
 - Remote Control ist an: Der Nutzer steuert die lokale Session auch vom Handy oder von claude.ai/code.
 
-**Frühere Cloud-Umgebung** (falls wieder dort gearbeitet wird):
-- Kein Android-SDK (dl.google.com gesperrt) → APK nur über GitHub Actions bauen.
+**Cloud-Umgebung** (claude.ai/code):
+- `dl.google.com` ist in der Umgebung „Standard“ seit 22.12.2026 freigegeben → die Apps lassen sich dort bauen und
+  testen. Das SDK muss je Sitzung geladen werden (Command-line Tools von
+  `https://dl.google.com/android/repository/`, dann `sdkmanager "platforms;android-35" "build-tools;34.0.0"`),
+  `ANDROID_HOME` setzen, dann in `android/`: `gradle :kern:test :core:test :ballistic:testDebugUnitTest assembleDebug`.
+  Bilder aller Bildschirme liegen danach in `android/ballistic/build/outputs/roborazzi/`.
+- Maven Central (`repo1.maven.org`) antwortet dort oft mit 429; Googles Spiegel
+  `https://maven-central.storage-download.googleapis.com/maven2/` funktioniert (steht in `settings.gradle.kts`).
 - YouTube, Google Drive und Hugging Face nicht erreichbar; GitHub-Release-Downloads gehen.
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
 - TrackNet nur auf der CPU: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.
+- WASB auf der CPU in der Cloud: ~0,15 s pro Bild (4 Kerne) → Videos über 1 min im Hintergrund laufen lassen.
+- `cap.set(POS_FRAMES)` springt auf den Hartplatz-Videos 1 Bild daneben → zum Prüfen von vorn lesen.

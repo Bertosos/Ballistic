@@ -1,0 +1,511 @@
+package app.ballistic.probe
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import app.ballistic.kern.Auswerter
+import app.ballistic.kern.Ballnetz
+import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Standbild
+import app.ballistic.kern.YuvBild
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+
+/** Ein vorhandenes Video am Handy auswerten und ansehen: Platz einpassen, auswerten, Player. */
+class VideoActivity : Activity() {
+    private lateinit var uri: Uri
+    private val abbruch = AtomicBoolean(false)
+    private val exportAbbruch = AtomicBoolean(false)
+    private var spieler: Abspieler? = null
+    private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.setBackgroundColor(Color.BLACK)
+        uri = intent.data ?: return finish()
+        val fertig = Ergebnis.lade(this, uri)
+        if (fertig != null) return zeigePlayer(fertig)
+        if (Ergebnis.gibtEs(this, uri)) Toast.makeText(this, "Die Auswertung wurde verbessert. Bitte dieses Video neu auswerten.", Toast.LENGTH_LONG).show()
+        bereiteVor()
+    }
+
+    override fun onPause() {
+        spieler?.spiele(false)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        abbruch.set(true)
+        exportAbbruch.set(true)
+        super.onDestroy()
+    }
+
+    override fun setContentView(view: View) {
+        view.haltAbstand()
+        super.setContentView(view)
+    }
+
+    // ------------------------------------------------------------ kleine Bausteine
+    private fun knopf(text: String, tu: () -> Unit) = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
+        textSize = 14f
+        minWidth = 0
+        minimumWidth = 0
+        val p = (9 * resources.displayMetrics.density).toInt()
+        setPadding(p, paddingTop, p, paddingBottom)
+        setOnClickListener { tu() }
+    }
+
+    /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
+    private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 4, 12, 4)
+            v.forEach { addView(it) }
+        })
+    }
+
+    /** Eine dehnbare Ansicht und feste daneben. */
+    private fun geteilt(dehnbar: View, vararg fest: View) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(dehnbar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        fest.forEach { addView(it) }
+    }
+
+    private fun hinweis(s: String) = TextView(this).apply { text = s; setTextColor(Color.WHITE); textSize = 15f; setPadding(20, 8, 20, 8) }
+
+    private fun imHintergrund(tu: () -> Unit) = Thread {
+        try {
+            tu()
+        } catch (t: Throwable) {
+            if (!abbruch.get()) runOnUiThread { fehler(t) }
+        }
+    }.start()
+
+    private fun fehler(t: Throwable) {
+        if (isDestroyed) return
+        AlertDialog.Builder(this).setTitle("Das hat nicht geklappt").setMessage(t.message ?: t.toString())
+            .setPositiveButton("Zurück") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+    }
+
+    private fun dateiname(): String = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull() ?: uri.lastPathSegment ?: "Video"
+
+    // ------------------------------------------------------------ Schritt 1: Platz einpassen
+    private fun bereiteVor() {
+        val text = hinweis("Video wird gelesen …")
+        setContentView(FrameLayout(this).apply { addView(text, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) })
+        imHintergrund {
+            val bg = Dekoder(this, uri, null).use { d ->
+                check(d.drehung % 180 == 0) { "Das Video ist hochkant aufgenommen. Bitte das Handy quer halten." }
+                leererPlatz(d, abbruch) { p -> runOnUiThread { text.text = "Video wird gelesen … $p %" } }
+            }
+            val b = bitmap(bg)
+            runOnUiThread { if (!isDestroyed) zeigeKalibrierung(bg, b) }
+        }
+    }
+
+    private fun startpunkte(w: Int, h: Int): Map<String, DoubleArray> = VORGABE.mapValues { (n, p) ->
+        doubleArrayOf(prefs.getFloat("$n.x", p[0]).toDouble() * w, prefs.getFloat("$n.y", p[1]).toDouble() * h)
+    }
+
+    private fun merkePunkte(p: Map<String, DoubleArray>, w: Int, h: Int) = prefs.edit().apply {
+        for ((n, q) in p) { putFloat("$n.x", (q[0] / w).toFloat()); putFloat("$n.y", (q[1] / h).toFloat()) }
+    }.apply()
+
+    private fun zeigeKalibrierung(bg: YuvBild, b: Bitmap) {
+        val text = hinweis("")
+        lateinit var ansicht: KalibrierAnsicht
+        lateinit var los: Button
+        lateinit var anpassen: Button
+        lateinit var selbst: Button
+        fun haken(name: String, merker: String) = CheckBox(this).apply {
+            this.text = name
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean(merker, false)
+        }
+        val swing = haken("SwingVision-Einblendung", "swing")
+        val gruendlich = haken("Gründlich (dauert 3×)", "gruendlich")
+        val doppel = haken("Doppel", "doppel")
+
+        fun passeAn() {
+            anpassen.isEnabled = false
+            selbst.visibility = View.GONE
+            ansicht.isEnabled = false
+            text.text = "Linien werden gesucht …"
+            val p = ansicht.punkte.mapValues { it.value.copyOf() }
+            Thread {
+                val r = runCatching { Kalibrierung.ausLinien(bg.grau(), p) }
+                runOnUiThread {
+                    anpassen.isEnabled = true
+                    ansicht.isEnabled = true
+                    val k = r.getOrNull()
+                    val gut = k != null && k.passt && k.kamera.zentrum[2] in 0.5..15.0
+                    ansicht.kalibrierung = if (gut) k else null
+                    los.isEnabled = gut
+                    text.text = if (k != null && gut) {
+                        String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
+                    } else {
+                        selbst.visibility = View.VISIBLE
+                        val grund = if (k == null) "Keine Platzlinien gefunden." else
+                            String.format(Locale.GERMANY, "Nur %.0f %% der Linien gefunden, nötig sind %.0f %%.", 100 * k.deckung, 100 * Kalibrierung.MIN_DECKUNG)
+                        "$grund Kreise genauer setzen oder so übernehmen."
+                    }
+                }
+            }.start()
+        }
+
+        /** Ausweg, wenn die Linien zu blass sind: Die vier Punkte legen die Kamera allein fest. */
+        fun nimmPunkte() {
+            val k = runCatching { Kalibrierung.ausPunkten(bg.grau(), ansicht.punkte.mapValues { it.value.copyOf() }) }.getOrNull()
+            if (k == null || k.kamera.zentrum[2] !in 0.5..15.0 || k.fehlerPx > bg.w / 100.0) {
+                text.text = "$KEIN_PLATZ Bitte alle Kreise prüfen."
+                return
+            }
+            ansicht.kalibrierung = k
+            los.isEnabled = true
+            selbst.visibility = View.GONE
+            text.text = String.format(Locale.GERMANY, "Deine Punkte gelten (Kamera %.1f m hoch). In/Out und Tempo sind damit ungenauer, vor allem hinten.", k.kamera.zentrum[2])
+        }
+
+        ansicht = KalibrierAnsicht(this, b, startpunkte(bg.w, bg.h)) {
+            los.isEnabled = false
+            text.text = "Gelbe Linien grob auf den Platz legen, dann „Linien anpassen“."
+        }
+        anpassen = knopf("Linien anpassen") { passeAn() }
+        selbst = knopf("Meine Punkte verwenden") { nimmPunkte() }.apply { visibility = View.GONE }
+        los = knopf("Auswerten ▶") {
+            val k = ansicht.kalibrierung ?: return@knopf
+            if (!Modell.vorhanden(this)) {
+                AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
+                    .setMessage("Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.")
+                    .setPositiveButton("ZIP auswählen") { _, _ ->
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
+                    }.setNegativeButton("Abbrechen", null).show()
+                return@knopf
+            }
+            merkePunkte(ansicht.punkte, bg.w, bg.h)
+            prefs.edit().putBoolean("swing", swing.isChecked).putBoolean("gruendlich", gruendlich.isChecked).putBoolean("doppel", doppel.isChecked).apply()
+            werteAus(bg, k, swing.isChecked, gruendlich.isChecked, doppel.isChecked)
+        }.apply { isEnabled = false }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(geteilt(text, anpassen, selbst, los))
+            addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(zeile(swing, gruendlich, doppel))
+        })
+        passeAn()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val zip = data?.data
+        if (requestCode != MODELL || resultCode != RESULT_OK || zip == null) return
+        Thread {
+            val meldung = runCatching { Modell.importiere(this, zip) }
+                .fold({ "Ballmodell geladen. Jetzt „Auswerten“ antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
+            runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setMessage(meldung).setPositiveButton("OK", null).show() }
+        }.start()
+    }
+
+    // ------------------------------------------------------------ Schritt 2: auswerten
+    private fun werteAus(bg: YuvBild, k: Kalibrierung, swing: Boolean, gruendlich: Boolean, doppel: Boolean) {
+        val text = hinweis("Modell wird geladen …\nBeim ersten Mal dauert das bis zu einer Minute.")
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(text, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(knopf("Abbrechen") { finish() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        })
+        imHintergrund {
+            val e = Modell.lade(this).use { m ->
+                val chip = m.chip + if (m.hinweis.isEmpty()) "" else "\n(${m.hinweis})"
+                werteVideoAus(this, uri, dateiname(), bg, k, m, chip, m.schnell, swing, gruendlich, doppel, abbruch) { s -> runOnUiThread { text.text = s } }
+            }
+            e.speichere(this)
+            runOnUiThread { if (!isDestroyed) zeigePlayer(e) }
+        }
+    }
+
+    // ------------------------------------------------------------ Schritt 3: ansehen
+    private fun zeigePlayer(e: Ergebnis) {
+        val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
+            prefs.getBoolean("zeige_inout", true))
+        val video = TextureView(this)
+        lateinit var lupenKnopf: Button
+        val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
+            val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
+            video.setTransform(Matrix().apply { setScale(l.faktor, l.faktor); postTranslate(p.x0, p.y0) })
+            video.invalidate() // sonst bleibt ein angehaltenes Bild stehen, bis das nächste kommt
+            lupenKnopf.setTextColor(if (l.an) Color.rgb(255, 210, 60) else Color.WHITE)
+        }
+        val uhr = hinweis("")
+        val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
+        lateinit var play: Button
+        var tempo = 1.0
+
+        fun zeigeStand(i: Int) {
+            einblendung.bild = i
+            balken.progress = i
+            uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
+        }
+
+        video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, b: Int, h: Int) {
+                val s = Abspieler(this@VideoActivity, e.uri, e.zeitenUs, Surface(st),
+                    beiPause = { runOnUiThread { play.text = "▶" } },
+                    beiFehler = { runOnUiThread { fehler(it) } })
+                s.tempo = tempo
+                spieler = s
+            }
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, b: Int, h: Int) = Unit
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                spieler?.beende()
+                spieler = null
+                return true
+            }
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                // st.timestamp gehört hier noch zum vorigen Bild, deshalb zählt der Abspieler mit
+                spieler?.let { zeigeStand(it.gezeigt) }
+            }
+        }
+        play = knopf("▶") {
+            spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
+        }
+        fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
+        /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
+        fun nah(m: Marke) {
+            spieler?.spiele(false)
+            play.text = "▶"
+            spieler?.springe((m.t * e.fps).roundToInt())
+            val kamera = e.kameraBei((m.t * e.fps).roundToInt())
+            fun bild(x: Double) = kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
+            val q = bild(m.x)
+            val meter = bild(m.x + 0.5)[0] - bild(m.x - 0.5)[0] // Bildpunkte je Meter dort
+            // Rund 2 m Platz zeigen, ganz hinten etwas mehr, sonst wird es zu grob
+            einblendung.lupe { stelle(q[0].toFloat(), q[1].toFloat(), (e.breite / (2.1 * meter)).toFloat().coerceIn(4f, 12f)) }
+        }
+        fun lupe() {
+            val jetzt = einblendung.bild / e.fps
+            // Meist geht es um den Aufsprung, der gerade zu sehen war, deshalb zählt der Abstand zurück nur halb
+            fun fern(m: Marke) = if (m.t <= jetzt) (jetzt - m.t) / 2 else m.t - jetzt
+            val m = e.marken.filter { it.aufsprung }.minByOrNull(::fern)
+            if (einblendung.lupe.an) einblendung.lupe { aus() }
+            else if (m != null && fern(m) < 2) nah(m)
+            else einblendung.lupe { stelle(e.breite / 2f, e.hoehe / 2f, 3f) }
+        }
+        /** Kurz vor den nächsten oder vorigen Aufsprung; mit Lupe genau dorthin. */
+        fun aufsprung(d: Int) {
+            val vorlauf = if (einblendung.lupe.an) 0.0 else 0.3
+            val jetzt = einblendung.bild / e.fps + vorlauf
+            val a = e.marken.filter { it.aufsprung }
+            val m = (if (d > 0) a.firstOrNull { it.t > jetzt + 0.05 } else a.lastOrNull { it.t < jetzt - 0.05 }) ?: return
+            if (einblendung.lupe.an) nah(m) else spieler?.springe(((m.t - vorlauf) * e.fps).toInt())
+        }
+        lateinit var tempoKnopf: Button
+        tempoKnopf = knopf("1×") {
+            AlertDialog.Builder(this).setTitle("Tempo").setItems(TEMPI.map { tempoText(it) }.toTypedArray()) { _, i ->
+                tempo = TEMPI[i]
+                spieler?.tempo = tempo
+                tempoKnopf.text = tempoText(tempo)
+            }.show()
+        }
+        lupenKnopf = knopf("Lupe") { lupe() }
+        balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
+            override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
+            override fun onStopTrackingTouch(b: SeekBar) = Unit
+        })
+        val rahmen = object : FrameLayout(this) {
+            override fun onMeasure(bm: Int, hm: Int) { // Video im richtigen Seitenverhältnis
+                val b = MeasureSpec.getSize(bm); val h = MeasureSpec.getSize(hm)
+                setMeasuredDimension(b, h)
+                val m = minOf(b.toFloat() / e.breite, h.toFloat() / e.hoehe)
+                for (i in 0 until childCount) getChildAt(i).measure(
+                    MeasureSpec.makeMeasureSpec((m * e.breite).toInt(), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec((m * e.hoehe).toInt(), MeasureSpec.EXACTLY),
+                )
+            }
+        }
+        for (v in listOf(video, einblendung)) rahmen.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(rahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(geteilt(balken, uhr))
+            addView(zeile(
+                knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
+                knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
+                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e) },
+                knopf("Export") { spieler?.spiele(false); play.text = "▶"; exportiere(e, anzeige) },
+            ))
+        })
+    }
+
+    private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
+        AlertDialog.Builder(this).setTitle("Einblenden")
+            .setMultiChoiceItems(arrayOf("Ballspur", "Platzkarte", "Platzlinien", "In/Out"), booleanArrayOf(a.spur, a.karte, a.linien, a.inOut)) { _, i, an ->
+                when (i) { 0 -> a.spur = an; 1 -> a.karte = an; 2 -> a.linien = an; else -> a.inOut = an }
+                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
+                    .putBoolean("zeige_inout", a.inOut).apply()
+                einblendung.invalidate()
+            }.setPositiveButton("OK", null).show()
+    }
+
+    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. */
+    private fun exportiere(e: Ergebnis, a: Anzeige) {
+        exportAbbruch.set(false)
+        val stand = AlertDialog.Builder(this).setTitle("Video wird gespeichert").setMessage("0 %")
+            .setNegativeButton("Abbrechen") { _, _ -> exportAbbruch.set(true) }.setCancelable(false).show()
+        val start = SystemClock.elapsedRealtime()
+        Thread {
+            // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
+            val r = runCatching {
+                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut), exportAbbruch) { p ->
+                    val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
+                    runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
+                }.schreibe()
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                stand.dismiss()
+                val neu = r.getOrNull()
+                if (neu != null) {
+                    AlertDialog.Builder(this).setTitle("Gespeichert").setMessage("Das Video liegt in der Galerie im Ordner „Ballistic“.")
+                        .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
+                            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, neu)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Video teilen"))
+                        }.show()
+                } else if (!exportAbbruch.get()) {
+                    AlertDialog.Builder(this).setTitle("Speichern hat nicht geklappt")
+                        .setMessage(r.exceptionOrNull()?.let { it.message ?: it.toString() }).setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
+
+    private fun zeigeBericht(e: Ergebnis) {
+        AlertDialog.Builder(this).setTitle(e.name).setMessage(e.bericht)
+            .setPositiveButton("Schließen", null)
+            .setNeutralButton("Teilen") { _, _ ->
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.bericht), "Bericht teilen"))
+            }
+            .setNegativeButton("Neu auswerten") { _, _ -> spieler?.spiele(false); bereiteVor() }.show()
+    }
+
+    companion object {
+        const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
+
+        private const val BG_BILDER = 31
+        private const val MODELL = 1
+        private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
+
+        /** Ungefähre Lage der Punkte, wenn noch nie eingepasst wurde (Anteil an Breite und Höhe). */
+        private val VORGABE = linkedMapOf(
+            "near_left_singles" to floatArrayOf(0.05f, 0.64f),
+            "near_right_singles" to floatArrayOf(0.91f, 0.66f),
+            "near_service_left" to floatArrayOf(0.263f, 0.532f),
+            "near_service_right" to floatArrayOf(0.714f, 0.543f),
+            "near_service_T" to floatArrayOf(0.486f, 0.538f),
+        )
+
+        /** Der leere Platz ohne Spieler aus gleichmäßig verteilten Bildern; gleicht ein verrutschtes Handy aus. */
+        fun leererPlatz(d: Dekoder, abbruch: AtomicBoolean, fortschritt: (Int) -> Unit): YuvBild {
+            val z = d.zeiten()
+            check(z.size >= 30) { "Das Video ist zu kurz." }
+            val bilder = ArrayList<YuvBild>()
+            for (k in 0 until BG_BILDER) {
+                if (abbruch.get()) error("abgebrochen")
+                val ziel = z[((z.size - 1L) * k / (BG_BILDER - 1)).toInt()]
+                d.springe(ziel)
+                while (true) {
+                    val o = d.naechstes()
+                    if (o < 0) break
+                    if (d.zeitUs >= ziel) { bilder += YuvBild(d.breite, d.hoehe).also { d.kopiere(o, it) }; break }
+                    d.zeige(o, false)
+                }
+                fortschritt(100 * (k + 1) / BG_BILDER)
+            }
+            return Standbild.aus(bilder).bild
+        }
+
+        /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. */
+        fun werteVideoAus(
+            ctx: Context, uri: Uri, name: String, bg: YuvBild, k: Kalibrierung, netz: Ballnetz, chip: String, schnell: Boolean,
+            swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, fortschritt: (String) -> Unit,
+        ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
+            val zeiten = d.zeiten()
+            val fps = (zeiten.size - 1) * 1e6 / (zeiten.last() - zeiten.first())
+            var netzNs = 0L
+            var lesenNs = 0L
+            val gemessen = Ballnetz { x -> val a = System.nanoTime(); netz.rechne(x).also { netzNs += System.nanoTime() - a } }
+            // Auf dem KI-Chip ist Zeit genug, jedes Bild dreimal zu bewerten; bei vielen Bildern je Sekunde bringt das wenig
+            val dreimal = gruendlich || (schnell && fps < 70)
+            // SwingVision blendet oben rechts Karte und Tempo ein; dort nichts suchen
+            val ausblenden = if (swing) intArrayOf((0.846 * bg.w).toInt(), 0, bg.w, (0.44 * bg.h).toInt()) else null
+            val a = Auswerter(fps, bg, k, gemessen, ausblenden, dreimal, doppel)
+            val start = SystemClock.elapsedRealtime()
+            var n = 0
+            val r = a.use {
+                while (true) {
+                    if (abbruch.get()) error("abgebrochen")
+                    val t0 = System.nanoTime()
+                    val o = d.naechstes()
+                    if (o < 0) break
+                    val b = a.leeresBild()
+                    d.kopiere(o, b)
+                    lesenNs += System.nanoTime() - t0
+                    a.bild(b)
+                    n++
+                    if (n % 10 == 0) {
+                        val s = (SystemClock.elapsedRealtime() - start) / 1000.0
+                        fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %.0f s", n, zeiten.size, chip, n / s, (zeiten.size - n) * s / n))
+                    }
+                }
+                fortschritt("Flugbahnen werden berechnet …")
+                a.fertig()
+            }
+            val s = (SystemClock.elapsedRealtime() - start) / 1000.0
+            val kopf = String.format(
+                Locale.GERMANY,
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f ms%s\n",
+                name, bg.w, bg.h, fps, n / fps, s, chip, n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
+                a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n,
+                if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "",
+            )
+            Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k, r, kopf)
+        }
+    }
+}

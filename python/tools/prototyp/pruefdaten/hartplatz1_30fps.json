@@ -1,0 +1,26 @@
+{
+ "video": "Hartplatz-Video 1 (1080p60), auf 30 fps reduziert: Bild n hier = Bild 2n im Original",
+ "zweck": "Entwicklungsdaten für die globale Suche (rally_search.py). Markiert, bevor die Erkennung darauf lief.",
+ "fps": 29.97,
+ "range": [40, 657],
+ "ignore": [[60, 285]],
+ "hinweis": "frame = Bild mit Boden- bzw. Schlägerkontakt (±1 Bild, Bildreihen mit label_sheet.py). Erster Aufschlag landet im Netz, letzter Schlag hinten ebenfalls (Bild 655). 'unsicher' = Kontakt verdeckt.",
+ "events": [
+  {"frame": 49, "kind": "hit", "player": "near", "tags": ["serve", "netz"]},
+  {"frame": 296, "kind": "hit", "player": "near", "tags": ["serve"]},
+  {"frame": 316, "kind": "bounce", "side": "far", "tags": ["serve"]},
+  {"frame": 346, "kind": "hit", "player": "far", "tags": ["unsicher"]},
+  {"frame": 388, "kind": "bounce", "side": "near"},
+  {"frame": 404, "kind": "hit", "player": "near"},
+  {"frame": 434, "kind": "bounce", "side": "far"},
+  {"frame": 454, "kind": "hit", "player": "far"},
+  {"frame": 492, "kind": "bounce", "side": "near"},
+  {"frame": 507, "kind": "hit", "player": "near", "tags": ["unsicher"]},
+  {"frame": 533, "kind": "bounce", "side": "far"},
+  {"frame": 552, "kind": "hit", "player": "far"},
+  {"frame": 580, "kind": "bounce", "side": "near"},
+  {"frame": 596, "kind": "hit", "player": "near"},
+  {"frame": 623, "kind": "bounce", "side": "far"},
+  {"frame": 639, "kind": "hit", "player": "far", "tags": ["netz"]}
+ ]
+}

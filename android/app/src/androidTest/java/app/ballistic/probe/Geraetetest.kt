@@ -1,0 +1,504 @@
+package app.ballistic.probe
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.TextView
+import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Platz
+import app.ballistic.kern.Szene
+import app.ballistic.kern.YuvBild
+import app.ballistic.kern.hypot2
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Prüft auf einem echten Android (Emulator genügt), was sich am PC nicht testen lässt: Aufnahme in Teilen
+ * mit Ton, Lesen eines Videos, Auswertung und bildgenauer Player. Bewusst ohne Testbibliothek:
+ *   adb shell am instrument -w app.ballistic.probe.test/app.ballistic.probe.Geraetetest
+ */
+class Geraetetest : Instrumentation() {
+    private val ctx: Context get() = targetContext
+    private val szene = Szene(W, H)
+
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        var fehler = 0
+        fun pruefe(name: String, tu: () -> Unit) {
+            val t = System.nanoTime()
+            val r = runCatching(tu)
+            val s = "%.1f s".format((System.nanoTime() - t) / 1e9)
+            melde(if (r.isSuccess) "OK      $name ($s)" else "FEHLER  $name ($s): ${Log.getStackTraceString(r.exceptionOrNull()).take(1500)}")
+            if (r.isFailure) { fehler++; runCatching { foto("fehler$fehler") } }
+        }
+        pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
+        pruefe("Auswertung eines Videos", ::auswertung)
+        pruefe("Player trifft jedes Bild", ::player)
+        pruefe("Export mit Einblendung und Ton", ::export)
+        pruefe("Platz einpassen", ::einpassen)
+        pruefe("Startbildschirm", ::start0)
+        melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
+        finish(if (fehler == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle())
+    }
+
+    private fun melde(s: String) {
+        Log.i("Geraetetest", s)
+        sendStatus(0, Bundle().apply { putString("stream", s + "\n") })
+    }
+
+    // ------------------------------------------------------------ Testvideo über den echten Aufnahmeweg
+    private fun schreibe(name: String, mitTon: Boolean, trenneBei: Int): List<Uri> {
+        szene.leer // vorher rechnen: Danach muss es ungefähr in Echtzeit gehen, sonst läuft der Ton davon
+        val aus = Teilschreiber(ctx, name, mitTon, 60_000_000L, ::melde)
+        val ton = if (mitTon) Tonaufnahme(ctx, aus) else null
+        warte("Ton bereit") { if (aus.tonBereit) true else null } // sonst fehlt die erste Sekunde
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000)
+            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        val basis = System.nanoTime() / 1000
+        val bild = YuvBild(W, H)
+        val n = szene.bilder(FPS.toDouble())
+        var i = 0
+        var ende = false
+        while (!ende) {
+            val e = if (i <= n) codec.dequeueInputBuffer(10_000) else -1
+            if (e >= 0) {
+                if (i == n) {
+                    codec.queueInputBuffer(e, 0, 0, zeit(basis, i), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                } else {
+                    if (i == trenneBei) {
+                        aus.trenne()
+                        codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+                    }
+                    szene.zeichne(bild, i / FPS.toDouble())
+                    val z = codec.getInputImage(e)!!
+                    for ((nr, q) in listOf(bild.y, bild.u, bild.v).withIndex()) {
+                        val p = z.planes[nr]
+                        val b = if (nr == 0) W else W / 2
+                        val zeile = ByteArray((b - 1) * p.pixelStride + 1)
+                        for (y in 0 until q.size / b) {
+                            p.buffer.position(y * p.rowStride)
+                            if (p.pixelStride == 1) { p.buffer.put(q, y * b, b); continue }
+                            // U und V liegen verschränkt: das jeweils andere Byte stehen lassen
+                            p.buffer.get(zeile).position(y * p.rowStride)
+                            for (x in 0 until b) zeile[x * p.pixelStride] = q[y * b + x]
+                            p.buffer.put(zeile)
+                        }
+                    }
+                    codec.queueInputBuffer(e, 0, W * H * 3 / 2, zeit(basis, i), 0)
+                }
+                i++
+            }
+            while (true) {
+                val o = codec.dequeueOutputBuffer(info, 0)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { aus.bildFormat(codec.outputFormat); continue }
+                if (o < 0) break
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) aus.bild(codec.getOutputBuffer(o)!!, info)
+                ende = ende || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                codec.releaseOutputBuffer(o, false)
+            }
+        }
+        codec.stop()
+        codec.release()
+        // Der Ton läuft in Echtzeit: warten, bis er so lang ist wie das Bild
+        if (ton != null) { Thread.sleep(500 + maxOf(0L, zeit(basis, n) / 1000 - System.nanoTime() / 1_000_000)); melde("  " + ton.stopp()) }
+        aus.ende()
+        return aus.fertigeTeile.sortedBy { it.toString() }
+    }
+
+    private fun zeit(basis: Long, i: Int) = basis + i * 1_000_000L / FPS
+
+    private fun teile() {
+        val t = schreibe("geraetetest_teile", mitTon = true, trenneBei = 40)
+        check(t.size == 2) { "${t.size} Teile statt 2" }
+        var bilder = 0
+        for (u in t) {
+            val x = MediaExtractor().apply { setDataSource(ctx, u, null) }
+            val arten = (0 until x.trackCount).map { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!! }
+            check(arten.any { it.startsWith("audio/") } && arten.any { it.startsWith("video/") }) { "Spuren: $arten" }
+            x.release()
+            Dekoder(ctx, u, null).use { d ->
+                val z = d.zeiten()
+                check(z.first() in 0..40_000) { "Teil beginnt bei ${z.first()} µs" }
+                var n = 0
+                while (true) { val o = d.naechstes(); if (o < 0) break; d.zeige(o, false); n++ }
+                check(n == z.size) { "$n Bilder gelesen, ${z.size} in der Datei" }
+                bilder += n
+            }
+        }
+        check(bilder == szene.bilder(FPS.toDouble())) { "$bilder Bilder in den Teilen statt ${szene.bilder(FPS.toDouble())}" }
+    }
+
+    // ------------------------------------------------------------ Auswertung und Anzeige
+    private val video by lazy { schreibe("geraetetest_ganz", mitTon = true, trenneBei = -1).single() }
+    private var ergebnis: Ergebnis? = null
+
+    private fun grob() = PUNKTE.withIndex().associate { (i, n) ->
+        val q = Platz.PUNKTE.getValue(n)
+        val p = szene.kamera.projiziere(q[0], q[1])
+        n to doubleArrayOf(p[0] + if (i % 2 == 0) 4 else -4, p[1] + if (i % 3 == 0) 3 else -3)
+    }
+
+    private fun auswertung() {
+        val nein = AtomicBoolean(false)
+        val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
+        val k = Kalibrierung.ausLinien(bg.grau(), grob())
+        melde("  Kamera %.2f m hoch (richtig: 3,00), Linien %.2f px".format(k.kamera.zentrum[2], k.fehlerPx))
+        check(kotlin.math.abs(k.kamera.zentrum[2] - 3) < 0.15) { "Kamerahöhe ${k.kamera.zentrum[2]}" }
+        val e = VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { }
+        melde("  " + e.bericht.replace("\n", "\n  "))
+        check(e.zeitenUs.size == szene.bilder(FPS.toDouble())) { "${e.zeitenUs.size} Bilder" }
+        val b = e.marken.first { it.aufsprung }
+        szene.pruefeAufsprung(b.t, b.x, b.y)?.let { error(it) }
+        e.speichere(ctx)
+        val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
+        check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs)) { "Gespeichertes weicht ab" }
+        ergebnis = g
+    }
+
+    private fun oeffne(klasse: Class<*>, uri: Uri?): Activity {
+        val a = startActivitySync(Intent(ctx, klasse).setData(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForIdleSync()
+        return a
+    }
+
+    private fun alle(v: View): Sequence<View> = sequence {
+        yield(v)
+        if (v is ViewGroup) for (i in 0 until v.childCount) v.getChildAt(i)?.let { yieldAll(alle(it)) }
+    }
+
+    private inline fun <reified T : View> suche(a: Activity, passt: (T) -> Boolean = { true }): T? =
+        alle(a.window.decorView).filterIsInstance<T>().firstOrNull(passt)
+
+    private fun <T> warte(was: String, ms: Long = 20_000, f: () -> T?): T {
+        val bis = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < bis) {
+            f()?.let { return it }
+            Thread.sleep(50)
+        }
+        error("Zeit abgelaufen: $was")
+    }
+
+    /** Mitte des Knopfs auf dem Bildschirm; er muss ganz zu sehen und frei von System-Leisten und Kameraloch sein. */
+    private fun mitte(a: Activity, text: String): FloatArray {
+        val b = warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }
+        val teil = Rect(); val ganz = Rect(); val frei = Rect()
+        val ort = IntArray(2)
+        runOnMainSync {
+            if (!b.getGlobalVisibleRect(teil)) teil.setEmpty()
+            b.getLocationInWindow(ort)
+            ganz.set(ort[0], ort[1], ort[0] + b.width, ort[1] + b.height)
+            val decor = a.window.decorView
+            val r = decor.rootWindowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            frei.set(r.left, r.top, decor.width - r.right, decor.height - r.bottom)
+            b.getLocationOnScreen(ort)
+        }
+        check(teil == ganz && frei.contains(ganz)) { "Knopf „$text“ verdeckt: Lage $ganz, sichtbar $teil, frei $frei" }
+        return floatArrayOf(ort[0] + ganz.width() / 2f, ort[1] + ganz.height() / 2f)
+    }
+
+    /** Echte Berührung, damit auch auffällt, wenn etwas über dem Knopf liegt. */
+    private fun tippe(a: Activity, text: String) {
+        val (x, y) = mitte(a, text)
+        val t = SystemClock.uptimeMillis()
+        for (art in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), art, x, y, 0)
+            sendPointerSync(e)
+            e.recycle()
+        }
+        waitForIdleSync()
+    }
+
+    /** Finger von a nach b ziehen (je ein Paar x, y); zwei Finger zoomen. Punkte bezogen auf die Ansicht v. */
+    private fun ziehe(v: View, vararg finger: Pair<FloatArray, FloatArray>) {
+        val ort = IntArray(2)
+        runOnMainSync { v.getLocationOnScreen(ort) }
+        val t = SystemClock.uptimeMillis()
+        val art = Array(finger.size) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        fun sende(aktion: Int, wo: Float, n: Int = finger.size) {
+            val k = Array(n) { i ->
+                MotionEvent.PointerCoords().apply {
+                    x = ort[0] + finger[i].first[0] + wo * (finger[i].second[0] - finger[i].first[0])
+                    y = ort[1] + finger[i].first[1] + wo * (finger[i].second[1] - finger[i].first[1])
+                    pressure = 1f; size = 1f
+                }
+            }
+            val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), aktion, n, art, k, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            sendPointerSync(e)
+            e.recycle()
+        }
+        val zweiter = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        sende(MotionEvent.ACTION_DOWN, 0f, 1)
+        if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_DOWN or zweiter, 0f)
+        for (i in 1..10) { sende(MotionEvent.ACTION_MOVE, i / 10f); Thread.sleep(15) }
+        if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_UP or zweiter, 1f)
+        sende(MotionEvent.ACTION_UP, 1f, 1)
+        waitForIdleSync()
+    }
+
+    /** Eintrag oder Knopf im offenen Dialog antippen. */
+    private fun klicke(text: String) {
+        val n = warte("Eintrag $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
+        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
+        waitForIdleSync()
+    }
+
+    /** Ist links die dunkle Tafel der Karte zu sehen? Gemessen unterhalb der Tempo-Tafel. */
+    private fun karteZuSehen(v: View): Boolean {
+        val ort = IntArray(2)
+        runOnMainSync { v.getLocationOnScreen(ort) }
+        val f = uiAutomation.takeScreenshot().getPixel(ort[0] + v.height * 3 / 100, ort[1] + v.height * 25 / 100)
+        return Color.red(f) + Color.green(f) + Color.blue(f) < 3 * 60
+    }
+
+    private fun player() {
+        val e = ergebnis ?: error("keine Auswertung")
+        val a = oeffne(VideoActivity::class.java, video)
+        try {
+            val sicht = warte("Einblendung") { suche<Einblendung>(a) }
+            val tv = suche<TextureView>(a)!!
+            fun bei(i: Int) {
+                warte("Bild $i (steht bei ${sicht.bild})") { if (sicht.bild == i) i else null }
+                Thread.sleep(150)
+                check(sicht.bild == i) { "Bild ${sicht.bild} statt $i" }
+                // Ist wirklich dieses Bild zu sehen? Der Ball muss an seiner berechneten Stelle sein.
+                lateinit var b: Bitmap
+                runOnMainSync { b = tv.getBitmap(W, H)!! }
+                val p = szene.ballBei(i / FPS.toDouble())
+                val g = gelb(b) ?: error("Bild $i: kein Ball zu sehen")
+                check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
+            }
+            warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
+            for (k in listOf("⏮ Aufsprung", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
+            tippe(a, "Aufsprung ⏭")
+            val auf = e.marken.first { it.aufsprung }.t
+            val i = ((auf - 0.3) * e.fps).toInt()
+            bei(i)
+            tippe(a, "+1"); bei(i + 1)
+            tippe(a, "+1"); bei(i + 2)
+            tippe(a, "−1"); bei(i + 1)
+            tippe(a, "−1"); bei(i)
+            repeat(22) { tippe(a, "+1") }
+            bei(i + 22)
+            // Schneller getippt, als der Decoder liefert: Kein Tipp darf verloren gehen
+            for ((text, ziel) in listOf("−1" to i + 12, "+1" to i + 22)) {
+                val b = suche<Button>(a) { it.text.toString() == text }!!
+                repeat(10) { runOnMainSync { b.performClick() }; Thread.sleep(5) }
+                bei(ziel)
+            }
+            foto("player")
+            check(karteZuSehen(sicht)) { "Karte fehlt" }
+            val j = Math.round(auf * e.fps).toInt()
+            tippe(a, "Lupe")
+            warte("Lupe") { if (sicht.lupe.an && sicht.bild == j) true else null }
+            Thread.sleep(300)
+            foto("lupe")
+            tippe(a, "Anzeige")
+            val auswahl = warte("Auswahl der Einblendungen") { if (!a.hasWindowFocus()) true else null }
+            check(auswahl)
+            Thread.sleep(500)
+            foto("anzeige")
+            for (k in listOf("Ballspur", "Platzkarte", "Platzlinien", "In/Out", "OK")) klicke(k)
+            warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
+            check(sicht.anzeige.run { !spur && !karte && linien && !inOut }) { "Häkchen wirken nicht" }
+            warte("Karte verschwindet") { if (!karteZuSehen(sicht)) true else null }
+            /** Ist der Ball in der Lupe dort zu sehen, wo die Einblendung ihn erwartet? Das Tempo zeigt nichts Gelbes. */
+            fun lupePasst(was: String) {
+                Thread.sleep(300)
+                val ort = IntArray(2)
+                lateinit var p: Einpassung
+                runOnMainSync { sicht.getLocationOnScreen(ort); p = Einpassung(sicht.width, sicht.height, W, H, sicht.lupe) }
+                val b = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+                val g = gelb(Bitmap.createBitmap(b, ort[0], ort[1], sicht.width, sicht.height)) ?: error("$was: kein Ball in der Lupe")
+                val q = szene.ballBei(j / FPS.toDouble())
+                val daneben = hypot2(g[0] - p.x(q[0]), g[1] - p.y(q[1])) / p.m
+                melde("  $was: %.1f-fach, Ball %.1f Bildpunkte neben der Rechnung".format(sicht.lupe.faktor, daneben))
+                check(daneben < 3) { "$was: Ball bei ${g.toList()} statt ${p.x(q[0])}, ${p.y(q[1])}" }
+            }
+            lupePasst("Lupe")
+            foto("nur_linien")
+            val mx = sicht.lupe.mx; val vorher = sicht.lupe.faktor
+            val bx = sicht.width / 2f; val by = sicht.height / 2f
+            ziehe(sicht, floatArrayOf(bx, by) to floatArrayOf(bx + 150, by))
+            check(sicht.lupe.mx < mx - 5) { "Schieben wirkt nicht: ${sicht.lupe.mx} statt vorher $mx" }
+            lupePasst("Geschoben")
+            ziehe(sicht, floatArrayOf(0.15f * bx, by) to floatArrayOf(0.45f * bx, by), floatArrayOf(1.85f * bx, by) to floatArrayOf(1.55f * bx, by))
+            check(sicht.lupe.faktor < 0.9 * vorher && sicht.lupe.an) { "Zoomen wirkt nicht: ${sicht.lupe.faktor} statt vorher $vorher" }
+            lupePasst("Gezoomt")
+            tippe(a, "Lupe")
+            check(!sicht.lupe.an) { "Lupe geht nicht aus" }
+            bei(j)
+            val t = System.nanoTime()
+            tippe(a, "▶")
+            warte("Ende des Videos") { if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null }
+            val soll = (e.zeitenUs.size - j) / e.fps
+            melde("  Rest abgespielt in %.2f s (richtig: %.2f s)".format((System.nanoTime() - t) / 1e9, soll))
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    private fun export() {
+        val e = ergebnis ?: error("keine Auswertung")
+        val t = System.nanoTime()
+        val uri = Export(ctx, e, Anzeige(e, spur = false), AtomicBoolean(false)) { }.schreibe()
+        melde("  %d Bilder in %.1f s gespeichert".format(e.zeitenUs.size, (System.nanoTime() - t) / 1e9))
+        val x = MediaExtractor().apply { setDataSource(ctx, uri, null) }
+        val ton = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+        x.selectTrack(ton ?: error("Kein Ton im exportierten Video"))
+        var tonUs = 0L
+        while (x.sampleTime >= 0) { tonUs = x.sampleTime; x.advance() }
+        x.release()
+        check(tonUs > e.zeitenUs.last() - 500_000) { "Ton endet nach $tonUs µs, Bild nach ${e.zeitenUs.last()} µs" }
+        val gezeichnet = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        Dekoder(ctx, uri, null).use { d ->
+            val z = d.zeiten()
+            check(z.size == e.zeitenUs.size) { "${z.size} Bilder statt ${e.zeitenUs.size}" }
+            for (i in z.indices) check(kotlin.math.abs((z[i] - z[0]) - (e.zeitenUs[i] - e.zeitenUs[0])) < 100) { "Bild $i hat eine falsche Zeit" }
+            val b = YuvBild(W, H)
+            for (i in z.indices) {
+                val o = d.naechstes()
+                check(o >= 0) { "Bild $i fehlt" }
+                if (i % 20 != 0) { d.zeige(o, false); continue }
+                d.kopiere(o, b)
+                val bild = bitmap(b)
+                val p = szene.ballBei(i / FPS.toDouble())
+                val um = Rect((p[0] - 25).toInt(), (p[1] - 25).toInt(), (p[0] + 25).toInt(), (p[1] + 25).toInt())
+                // Die Karte oben links zeichnet selbst Gelbes
+                if (um.intersect(0, 0, W, H) && !(um.left < 0.25 * W && um.top < 0.45 * H)) {
+                    val g = gelb(Bitmap.createBitmap(bild, um.left, um.top, um.width(), um.height()))
+                    if (g != null) check(hypot2(g[0] + um.left - p[0], g[1] + um.top - p[1]) < 4) { "Bild $i: Ball bei ${g[0] + um.left}, ${g[1] + um.top} statt ${p.toList()}" }
+                    else check(e.u[i].isNaN()) { "Bild $i: kein Ball zu sehen" }
+                }
+                // Die Karte muss da liegen, wo sie auch im Player liegt: oben links dunkel
+                val hell = { x1: Int, y1: Int -> bild.getPixel(x1, y1).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 } }
+                val vorher = szene.leer.rgb(24, 110).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+                check(hell(24, 110) < 0.6 * vorher + 20) { "Bild $i: keine Karte zu sehen (${hell(24, 110)} statt vorher $vorher)" }
+                if (i == z.size / 20 / 2 * 20) android.graphics.Canvas(gezeichnet).drawBitmap(bild, 0f, 0f, null)
+            }
+        }
+        foto("export", gezeichnet)
+        ctx.contentResolver.delete(uri, null, null)
+        // Abbrechen darf keine halbe Datei hinterlassen
+        val r = runCatching { Export(ctx, e, Anzeige(e), AtomicBoolean(true)) { }.schreibe() }
+        check(r.isFailure) { "Abbruch wurde ignoriert" }
+    }
+
+    /** Schwerpunkt der gelben Pixel. */
+    private fun gelb(b: Bitmap): DoubleArray? {
+        val p = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        var n = 0; var x = 0L; var y = 0L
+        for (i in p.indices) if (Color.red(p[i]) - Color.blue(p[i]) > 50) { n++; x += i % b.width; y += i / b.width }
+        return if (n == 0) null else doubleArrayOf(x.toDouble() / n, y.toDouble() / n)
+    }
+
+    private fun einpassen() {
+        ctx.getSharedPreferences("platz", Context.MODE_PRIVATE).edit().apply {
+            for ((n, p) in grob()) { putFloat("$n.x", (p[0] / W).toFloat()); putFloat("$n.y", (p[1] / H).toFloat()) }
+        }.commit()
+        // Dasselbe Video unter anderer Adresse: dafür gibt es noch keine Auswertung
+        val a = oeffne(VideoActivity::class.java, video.buildUpon().appendQueryParameter("neu", "1").build())
+        try {
+            warte("Linien gefunden", 60_000) { suche<Button>(a) { it.text.startsWith("Auswerten") && it.isEnabled } }
+            Thread.sleep(300)
+            foto("einpassen")
+            // Kreis ziehen: Er muss dem Finger genau folgen, und danach findet die App die Linien wieder
+            val sicht = suche<KalibrierAnsicht>(a)!!
+            val e = Einpassung(sicht.width, sicht.height, W, H)
+            val ecke = sicht.punkte.getValue("near_left_singles")
+            val von = floatArrayOf(e.x(ecke[0]), e.y(ecke[1]))
+            val nach = floatArrayOf(von[0] + 12 * e.m, von[1] - 8 * e.m)
+            ziehe(sicht, von to nach)
+            check(kotlin.math.abs(e.x(ecke[0]) - nach[0]) < 2 && kotlin.math.abs(e.y(ecke[1]) - nach[1]) < 2) {
+                "Kreis bei ${e.x(ecke[0])}, ${e.y(ecke[1])} statt beim Finger (${nach.toList()})"
+            }
+            check(sicht.kalibrierung == null) { "Alte Linien gelten noch" }
+            foto("gezogen")
+            tippe(a, "Linien anpassen")
+            warte("Linien wieder gefunden", 60_000) { sicht.kalibrierung }
+            // Kreis weit daneben: gesperrt, der Ausweg erscheint und weist unsinnige Punkte trotzdem ab
+            val x0 = e.x(ecke[0]); val y0 = e.y(ecke[1])
+            ziehe(sicht, floatArrayOf(x0, y0) to floatArrayOf(x0 + 90 * e.m, y0 - 60 * e.m))
+            tippe(a, "Linien anpassen")
+            warte("Ausweg angeboten", 60_000) { suche<Button>(a) { it.text == "Meine Punkte verwenden" && it.visibility == View.VISIBLE && it.width > 0 } }
+            check(sicht.kalibrierung == null) { "Falsche Linien gelten" }
+            Thread.sleep(300)
+            foto("eigene_punkte")
+            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten ▶")) mitte(a, k)
+            tippe(a, "Meine Punkte verwenden")
+            warte("Hinweis auf falsche Punkte") { suche<TextView>(a) { it.text.startsWith(VideoActivity.KEIN_PLATZ) } }
+            check(sicht.kalibrierung == null) { "Unsinnige Punkte gelten" }
+            ziehe(sicht, floatArrayOf(e.x(ecke[0]), e.y(ecke[1])) to floatArrayOf(x0, y0))
+            tippe(a, "Linien anpassen")
+            warte("Linien erneut gefunden", 60_000) { sicht.kalibrierung }
+            // Ohne Ballmodell muss die App anbieten, es gleich zu laden
+            tippe(a, "Auswerten ▶")
+            warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }
+            foto("modell")
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    private fun start0() {
+        val a = oeffne(MainActivity::class.java, null)
+        try {
+            warte("Fenster") { if (a.hasWindowFocus()) true else null }
+            Thread.sleep(500)
+            foto("start")
+            mitte(a, "▶ Video auswerten")
+            mitte(a, "Ballmodell laden (ZIP)")
+            tippe(a, "Ausgewertete Videos ansehen")
+            warte("Liste der Videos") { if (!a.hasWindowFocus()) true else null }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /** Bildschirmfoto verkleinert als Base64 ins Protokoll. */
+    private fun foto(name: String, b: Bitmap? = uiAutomation.takeScreenshot()) {
+        if (b == null) return
+        val aus = ByteArrayOutputStream()
+        Bitmap.createScaledBitmap(b, 960, 960 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 70, aus)
+        sendStatus(0, Bundle().apply { putString("stream", "FOTO foto_$name.jpg " + Base64.encodeToString(aus.toByteArray(), Base64.NO_WRAP) + "\n") })
+    }
+
+    private companion object {
+        const val W = 1280
+        const val H = 720
+        const val FPS = 60
+        val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
+    }
+}

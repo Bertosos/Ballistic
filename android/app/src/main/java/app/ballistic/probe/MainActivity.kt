@@ -2,10 +2,14 @@ package app.ballistic.probe
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -22,6 +26,7 @@ import android.widget.TextView
  *  - Funktioniert 1/1000 s Belichtung bei 60 fps?
  *  - Geht Analyse-Stream + Videoaufnahme gleichzeitig?
  *  - Wird das Handy nach 30 min zu heiß?
+ *  - Wie schnell läuft die Ballerkennung auf Prozessor und KI-Chip? (ModelBench)
  */
 class MainActivity : Activity() {
 
@@ -29,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var cams: Spinner
     private var tester: FpsTest? = null
+    private val bench by lazy { ModelBench(this) { log(it) } }
     private var busy = false
     @Volatile private var recording = false
     private var recordButton: Button? = null
@@ -40,8 +46,6 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 16, 16, 16) }
-        cams = Spinner(this)
-        left.addView(cams)
         fun button(text: String, action: () -> Unit) = Button(this).apply {
             this.text = text
             isAllCaps = false
@@ -49,18 +53,20 @@ class MainActivity : Activity() {
             buttons += this
             left.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
-        for (mode in FpsTest.Mode.entries) {
-            button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
+        fun abschnitt(name: String) = left.addView(TextView(this).apply { text = name; setPadding(16, 32, 16, 8) })
+
+        button("▶ Video auswerten") { pick(PICK_VIDEO, "video/*") }
+        button("Ausgewertete Videos ansehen") { zeigeAuswertungen() }
+        button("Ballmodell laden (ZIP)") { pick(PICK_MODELS, "*/*") }
+        button("KI-Test starten") {
+            if (Modell.vorhanden(this)) background(needsCamera = false) { bench.run() }
+            else log("Bitte zuerst „Ballmodell laden (ZIP)“ antippen und ${Modell.ZIP} auswählen.")
         }
-        button("Alle Tests nacheinander") {
-            background {
-                log(CameraReport.build(this))
-                for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
-                log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
-            }
-        }
-        // --- echte 120-fps-Aufnahme für Testvideos
+        button("Bericht teilen") { share() }
+
+        abschnitt("Aufnehmen")
+        cams = Spinner(this)
+        left.addView(cams)
         val evLabels = listOf("Belichtung: automatisch", "Belichtung: −1 EV", "Belichtung: −2 EV")
         val evSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, evLabels)
@@ -83,10 +89,19 @@ class MainActivity : Activity() {
                 }
             }
         }
-        button("Dauertest 30 min (B)") {
-            background { tester().run(selectedCamera(), FpsTest.Mode.ANALYSIS_RECORD_MANUAL, 30 * 60, reportEvery = 60) }
+
+        abschnitt("Kamera-Tests")
+        button("Fähigkeiten auslesen") { background { log(CameraReport.build(this)) } }
+        for (mode in FpsTest.Mode.entries) {
+            button(mode.title) { background { tester().run(selectedCamera(), mode, 10) } }
         }
-        button("Bericht teilen") { share() }
+        button("Alle Tests nacheinander") {
+            background {
+                log(CameraReport.build(this))
+                for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
+                log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
+            }
+        }
 
         out = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -97,21 +112,20 @@ class MainActivity : Activity() {
         scroll = ScrollView(this).apply { addView(out) }
         root.addView(ScrollView(this).apply { addView(left) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         root.addView(scroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
+        root.haltAbstand()
         setContentView(root)
 
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         log("Ballistic Kamera-Test v$version. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.\n")
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
-        } else {
-            loadCameras()
-        }
+        if (RECHTE.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) requestPermissions(RECHTE, 1)
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadCameras()
-        else log("Ohne Kamera-Berechtigung kann nichts getestet werden.")
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
+        else log("Ohne Kamera-Berechtigung geht nur „Video auswerten“.")
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) log("Ohne Mikrofon-Berechtigung wird ohne Ton aufgenommen.")
     }
 
     private var cameraIds: List<String> = emptyList()
@@ -126,13 +140,57 @@ class MainActivity : Activity() {
 
     private fun tester(): FpsTest = tester ?: FpsTest(this) { log(it) }.also { tester = it }
 
-    private fun background(block: () -> Unit) {
+    private fun pick(wofuer: Int, art: String) {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(art)
+        startActivityForResult(pick, wofuer)
+    }
+
+    private fun zeigeAuswertungen() {
+        val alle = Ergebnis.alle(this)
+        if (alle.isEmpty()) return log("Noch kein Video ausgewertet.")
+        AlertDialog.Builder(this).setTitle("Ausgewertete Videos")
+            .setItems(alle.map { it.first }.toTypedArray()) { _, i -> oeffneVideo(alle[i].second) }.show()
+    }
+
+    private fun oeffneVideo(uri: Uri) = startActivity(Intent(this, VideoActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == PICK_MODELS && resultCode == RESULT_OK && uri != null) {
+            background(needsCamera = false) {
+                Modell.importiere(this, uri)
+                log("✓ Ballmodell geladen.")
+            }
+        }
+        if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && uri != null) {
+            // Zugriff behalten, damit sich das Video auch später noch ansehen lässt
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            oeffneVideo(uri)
+        }
+    }
+
+    /** Lauter-Taste (auch die eines Bluetooth-Auslösers) beginnt während der Aufnahme einen neuen Teil. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP || !recording) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            tester().trenne()
+            log("  – neuer Teil –")
+        }
+        return true
+    }
+
+    private fun background(needsCamera: Boolean = true, block: () -> Unit) {
         if (busy) return
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+        if (needsCamera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(RECHTE, 1)
             return
         }
         setBusy(true)
+        if (getSystemService(PowerManager::class.java).isPowerSaveMode) {
+            log("⚠ Der Energiesparmodus ist an. Er bremst das Handy: Für Aufnahmen und Messungen bitte ausschalten.")
+        }
         Thread {
             try {
                 block()
@@ -166,5 +224,11 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         tester?.shutdown()
         super.onDestroy()
+    }
+
+    private companion object {
+        val RECHTE = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        const val PICK_MODELS = 2
+        const val PICK_VIDEO = 3
     }
 }

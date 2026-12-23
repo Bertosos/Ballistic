@@ -1,7 +1,9 @@
 package app.ballistic.probe
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -17,9 +19,8 @@ import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.media.MediaMuxer
-import android.content.ContentValues
-import android.provider.MediaStore
+import android.os.StatFs
+import android.os.Environment
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,8 +54,12 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         HIGH_SPEED_MAX("E: High-Speed maximale fps (z. B. 240)"),
     }
 
-    /** Stoppsignal für die Dauer-Aufnahme. */
+    /** Stoppsignal für die Aufnahme. */
     val stopRecording = AtomicBoolean(false)
+
+    /** Läuft gerade eine Aufnahme: beim nächsten Schlüsselbild einen neuen Teil beginnen (z. B. nach einem Game). */
+    fun trenne() { teile?.trenne() }
+    @Volatile private var teile: Teilschreiber? = null
 
     private val mgr = ctx.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera").apply { start() }
@@ -130,14 +135,13 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         return ses ?: error("Diese Kombination wird von der Kamera abgelehnt (onConfigureFailed)")
     }
 
-    /** H.264-Encoder; Ausgabe wird gezählt und optional als MP4 gespeichert. */
-    private inner class CountingEncoder(size: Size, fps: Int, private val muxer: MediaMuxer? = null) {
+    /** H.264-Encoder; Ausgabe wird gezählt und optional in MP4-Dateien gespeichert. */
+    private inner class CountingEncoder(size: Size, fps: Int, private val ziel: Teilschreiber? = null) {
         val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val surface: Surface
         val stamps = Stamps()
         private val running = AtomicBoolean(true)
         private var bytes = 0L
-        private var track = -1
         private val drain: Thread
 
         init {
@@ -154,16 +158,13 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
                 val info = MediaCodec.BufferInfo()
                 while (running.get()) {
                     val idx = codec.dequeueOutputBuffer(info, 10_000)
-                    if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && muxer != null && track < 0) {
-                        track = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
+                    if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        ziel?.bildFormat(codec.outputFormat)
                     } else if (idx >= 0) {
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
                             stamps.t.add(info.presentationTimeUs * 1000)
                             bytes += info.size
-                            if (muxer != null && track >= 0) {
-                                codec.getOutputBuffer(idx)?.let { muxer.writeSampleData(track, it, info) }
-                            }
+                            if (ziel != null) codec.getOutputBuffer(idx)?.let { ziel.bild(it, info) }
                         }
                         codec.releaseOutputBuffer(idx, false)
                     }
@@ -177,11 +178,6 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             runCatching { codec.stop() }
             codec.release()
             surface.release()
-            val m = muxer
-            if (m != null) {
-                if (track >= 0) runCatching { m.stop() }
-                m.release()
-            }
             val s = synchronized(stamps.t) { stamps.t.toList() }
             val span = if (s.size > 1) (s.last() - s.first()) / 1e9 else 1.0
             return "Datenrate %.1f MBit/s".format(bytes * 8 / span / 1e6)
@@ -288,7 +284,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         seconds: Int,
         evStops: Double,
         maxFps: Boolean,
-        saveName: String? = null,
+        ziel: Teilschreiber? = null,
     ) {
         val ch = mgr.getCameraCharacteristics(id)
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("keine Stream-Konfiguration")
@@ -308,23 +304,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         log("  High-Speed ${size.width}x${size.height} @ [${range.lower},${range.upper}]" +
             if (steps != 0) ", Belichtungskorrektur $evStops EV ($steps Schritte)" else "")
 
-        var uri: android.net.Uri? = null
-        var pfd: android.os.ParcelFileDescriptor? = null
-        val muxer = saveName?.let { name ->
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Ballistic")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }
-            uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("Video-Datei konnte nicht angelegt werden")
-            val fd = ctx.contentResolver.openFileDescriptor(uri!!, "rw") ?: error("Datei nicht beschreibbar")
-            pfd = fd
-            MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        }
-
-        val encoder = CountingEncoder(size, range.upper, muxer)
+        val encoder = CountingEncoder(size, range.upper, ziel)
         val results = Results()
         val sensorStamps = Stamps()
         val dev = open(id)
@@ -344,13 +324,23 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
                 }
             }, handler)
             Thread.sleep(1000)
-            if (saveName == null) {
-                encoder.stamps.t.clear()
-            }
+            encoder.stamps.t.clear()
             sensorStamps.t.clear(); results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
             stopRecording.set(false)
-            val end = System.currentTimeMillis() + seconds * 1000L
-            while (System.currentTimeMillis() < end && !stopRecording.get()) Thread.sleep(100)
+            val start = System.currentTimeMillis()
+            var naechsterBericht = 60
+            while (!stopRecording.get()) {
+                val s = ((System.currentTimeMillis() - start) / 1000).toInt()
+                if (s >= seconds) break
+                if (ziel != null && s >= naechsterBericht) {
+                    log("  [${s / 60} min] " + sensorStamps.summary("Kamera") + " | Temperatur: ${thermal()}, frei: ${freiGb()} GB")
+                    sensorStamps.t.clear(); encoder.stamps.t.clear()
+                    results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
+                    naechsterBericht += 60
+                    if (freiGb() < 2) { log("  Speicher fast voll – Aufnahme beendet"); break }
+                }
+                Thread.sleep(100)
+            }
             ses.stopRepeating()
             ses.close()
         } finally {
@@ -358,27 +348,38 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         }
         log("  " + sensorStamps.summary("Kamera (Sensor)"))
         log("  " + encoder.stamps.summary("Encoder (Video)") + ", " + encoder.stop())
-        pfd?.close()
         log("  " + results.summary() + "  (Belichtung hier nur automatisch + Korrektur steuerbar)")
-        uri?.let {
-            ctx.contentResolver.update(it, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            log("  ✓ Video gespeichert: Movies/Ballistic/$saveName (Galerie → Alben)")
-        }
     }
 
-    /** 120-fps-Video aufnehmen und speichern (bis stopRecording oder maxSeconds). */
-    fun record(id: String, evStops: Double, maxSeconds: Int = 15 * 60) {
-        val name = "ballistic_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.GERMANY).format(Date()) + ".mp4"
-        log("\n● Aufnahme 120 fps, ${if (evStops == 0.0) "Auto-Belichtung" else "$evStops EV"} – Kamera $id, Temperatur: ${thermal()}")
+    private fun freiGb() = StatFs(Environment.getExternalStorageDirectory().path).availableBytes / 1_000_000_000
+
+    /** 120-fps-Video mit Ton in nummerierten Teilen aufnehmen (bis stopRecording oder maxSeconds). */
+    fun record(id: String, evStops: Double, maxSeconds: Int = 3 * 3600) {
+        val name = "ballistic_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.GERMANY).format(Date())
+        val mitTon = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        log("\n● Aufnahme 120 fps ${if (mitTon) "mit Ton" else "OHNE Ton (Mikrofon nicht erlaubt)"}, " +
+            "${if (evStops == 0.0) "Auto-Belichtung" else "$evStops EV"} – Kamera $id, Temperatur: ${thermal()}, frei: ${freiGb()} GB")
+        log("  Neuer Teil alle ${TEIL_MINUTEN} min oder mit der Lauter-Taste (z. B. nach jedem Game).")
+        val schreiber = Teilschreiber(ctx, name, mitTon, TEIL_MINUTEN * 60_000_000L, log)
+        var ton: Tonaufnahme? = null
         try {
-            highSpeed(id, maxSeconds, evStops, maxFps = false, saveName = name)
+            if (mitTon) ton = Tonaufnahme(ctx, schreiber)
+            teile = schreiber
+            highSpeed(id, maxSeconds, evStops, maxFps = false, ziel = schreiber)
         } catch (t: Throwable) {
             log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            teile = null
+            ton?.let { log("  " + it.stopp()) }
+            schreiber.ende()
         }
+        if (schreiber.teile > 0) log("  ${schreiber.teile} Teil(e) in Movies/Ballistic (Galerie → Alben)")
         log("  Temperatur danach: ${thermal()}")
     }
 
     fun shutdown() {
         thread.quitSafely()
     }
+
+    private companion object { const val TEIL_MINUTEN = 5 }
 }

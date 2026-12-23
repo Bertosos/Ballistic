@@ -1,77 +1,144 @@
-# Prototyp: Ballerkennung auf echten Videos (Tests mit Fremdvideos)
+# Prototyp: vom Video zur Schlagliste
 
-Versuchsstand, Startwerte teils pro Video fest verdrahtet. Videos und Modellgewichte liegen **nicht** im Repo
-(Release-Entwurf „Testvideo-1“, nur für den Repo-Besitzer sichtbar).
+Videos und Modellgewichte liegen **nicht** im Repo (Release-Entwurf „Testvideo-1“, nur für den Repo-Besitzer sichtbar).
 
 ## Ablauf
-1. `find_cuts.py video.mp4 diff.npy` – Schnitte finden (bei fester Kamera nur schwache Ausschläge).
-2. Hintergrund = Median über ~80–120 Bilder (Spieler verschwinden).
-3. `fit_court_lines.py bg.png [band] --approx approx.json --out ordner [--tophat 15]` – Linien an weiße Pixel
-   fitten (grobe Lage je Linie in `approx.json`; `--tophat` findet auch blasse Linien, z. B. hinten auf Sand) →
-   `calib_from_lines.py lines.json W H calib.json [--net net.json]` – Schnittpunkte → `Calibration.from_points`.
-   Bei Weitwinkel (gebogene Linien) zuerst `lens.py` (radiales Modell k1/k2) an die Linienpunkte fitten
-   und alle Punkte entzerren (`--lens`).
-   **Videoausschnitte (Zoom/Crop):** Die 3D-Kamera aus der Homographie nimmt den Hauptpunkt in der Bildmitte an.
-   Liegen die Linien im Kontrollbild verdreht neben den echten (Skript warnt bei > 6 px), Netzpfosten
-   oben/unten und Netzmitte oben in `net.json` eintragen → `--net` fittet die Kamera mit freiem Hauptpunkt
-   und schreibt `camera.json`, die `pipeline.py` automatisch nimmt.
-4. Ballerkennung:
-   - `ball_candidates.py video bg.png cands2.json [scoreX,scoreY]` – 3-Bild-Differenz + Farbe, Spieler-Boxen.
-   - TrackNet: `load_legacy_pt.py model_best.pt weights.npz` (eingeschränkter Unpickler, kein torch nötig) →
-     `build_onnx.py weights.npz tracknet.onnx` → `tracknet_infer.py tracknet.onnx video tn.npy [start] [stop]`
-     (onnxruntime; nimmt automatisch die schnellste Ausführung: CUDA > DirectML > CPU, `--cpu` erzwingt CPU;
-     auf dem S23 später per NPU). Tempo siehe unten.
-   - **WASB (empfohlen)**: siehe Abschnitt „WASB statt TrackNet“ unten.
-5. `pipeline.py <ordner> <video> <fps> [--lens] [--cuts] [--start] [--render]` – Fusion (TrackNet findet,
-   klassischer Schwerpunkt verfeinert), Tracklets, `analyze_track` je Abschnitt, Plausibilitätsfilter,
-   Kontrollvideo. Verknüpfungs-Toleranzen wachsen unter 50 fps mit der Bildrate mit. Ohne installiertes
-   ffmpeg wird das aus `pip install imageio-ffmpeg` genommen.
+```bash
+pip install numpy opencv-python-headless onnx onnxruntime
+python load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz && python build_onnx_wasb.py wasb.npz wasb.onnx   # einmalig
+python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json --render
+```
+`punkte.json`: mindestens 5 grob (±10 px) angetippte Linienkreuzungen, optional eingeblendeter Spielstand:
+`{"near_left_singles": [190, 853], …, "overlay": [0, 0, 600, 190]}` (Namen in `ballistic/court.py`).
 
-### WASB statt TrackNet (empfohlen)
-`load_legacy_pt.py wasb_tennis_best.pth.tar wasb.npz` (liest auch das neue ZIP-Format) →
-`build_onnx_wasb.py wasb.npz wasb.onnx` → `wasb_infer.py wasb.onnx video out/wasb` → `out/wasb.npy` hat dasselbe
-Format wie `tn.npy` und kann direkt als `tn.npy` in `pipeline.py` verwendet werden.
-Ausführung wie bei TrackNet automatisch auf der Grafikkarte (`--cpu` erzwingt CPU).
-Vergleich zweier Erkenner ohne markierte Wahrheit: `compare_detectors.py a.npy b.npy --net-y … --sheet video png`.
+| Schritt | Code | Ergebnis im Ordner |
+|---|---|---|
+| Schnitte, Hintergrund ohne Spieler | `pipeline.scan` | `scan.json`, `bg.png` |
+| Kamera + Objektiv aus den Platzlinien | `ballistic/autocalib.py`, `lens.py` | `calib.json`, `lens.json` |
+| Ballerkennung und Kamerabewegung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch), `ballistic/camera_motion.py` | `cands.json` (`turn` = Drehung je Bild, `lines` = Linienkontrolle) |
+| eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
+| Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
+| Kontrollvideo mit Minikarte, Platzkarte | `render.py` | `kontrolle.mp4`, `karte.png` |
 
-**Vergleich WASB (nttcom, MIT, 6 MB) vs. TrackNet (yastrebksv, ohne Lizenz, 43 MB)** auf den Fremdvideos:
+Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). Weitere Werkzeuge:
+`compare_detectors.py` (zwei Erkenner vergleichen), `wasb_infer.py`/`tracknet_infer.py` (Erkenner einzeln),
+`quantize_wasb.py` (Modell für den KI-Chip), `handy_paket.py` (Modell-ZIP für die App), `../bench_fit.py` (3D-Fit gegen bekannte Wahrheit).
 
-| Video | Bilder | glatte Bahn WASB / TrackNet | über Netzkante | nur dieses Modell | Rechenzeit (CPU) |
+## Ergebnisse (22.12.2026)
+Alle 26 gemeldeten Aufsprünge wurden Bild für Bild angesehen, **alle 26 sind echt**. Wie viele fehlen, ist nicht
+gezählt. Die Tempowerte sind an echten Videos **nicht** überprüft (keine Radar-Referenz).
+
+| Video | Kalibrierfehler | Aufsprünge (davon hinten) | früher | Schläge | früher |
 |---|---|---|---|---|---|
-| Hartplatz 1 | 1573 | **478** / 320 | **235** / 193 | **136** / 53 | 4 / 24 min |
-| Rasen | 880 | **498** / 163 | **345** / 125 | **256** / 47 | 2 / 14 min |
-| Hartplatz 2 (Bild 0–1800) | 1800 | **843** / 568 | **487** / 391 | **193** / 52 | 5 / 29 min |
+| Hartplatz 1, 26 s | 0,6 px (früher 2–4) | 5 (2) | 4 | 8 | 3 |
+| Rasen, 18 s | 1,0 px (früher 4,7) | 4 (1) | 2 | 11 | 2 |
+| Hartplatz 2, 77 s | 0,6 px | 17 (6) | 11 | 46 | 16 |
 
-Keiner der beiden traf das Spielstand-Overlay oder stehende Objekte. Stichproben (Bild für Bild angesehen):
-„nur WASB“ war fast immer der echte Ball, vor allem klein in der hinteren Hälfte und am Netz. „Nur TrackNet“ war
-auf Rasen überwiegend die **weiße Kappe** des fernen Spielers, auf Hartplatz teils der **Schlägerkopf** – aber auch
-**große, nahe Bälle** (hohe Lobs vor der Kamera), die WASB verpasst (WASB ist auf kleine TV-Bälle trainiert).
-→ WASB als Haupterkenner; für große, nahe Bälle die klassische Erkennung (`ball_candidates.py`) dazunehmen.
+**Schläge gegen SwingVision** (sieben Hallenvideos, 30 fps, 74 von SwingVision gezeigte Schläge): 71 erkannt (früher 24), 6 zusätzliche.
+Durchschnittstempo im Median 8,5 km/h auseinander, wenn der Aufsprung gesehen wurde (26 Schläge), sonst 11 km/h (27, in der
+App „geschätzt“), bei Aufschlägen 19 km/h (nur 6, einer davon um 62 daneben). SwingVision ist dabei selbst keine Wahrheit.
 
-## Prüfdatensatz und neue Ereigniserkennung (`rally_events.py`)
+Gleiche Auswertung, anderer Erkenner (Hartplatz 2 nur Bild 0–1800):
+
+| Erkenner | Aufsprünge zusammen | hinten | Schläge |
+|---|---|---|---|
+| TrackNet + klassisch | 10 | 2 | 6 |
+| WASB allein | 12 | 4 | 9 |
+| **WASB + klassisch** | **14** | **5** | **10** |
+
+### Sparvarianten von WASB
+Anteil der Ballbilder, gemessen an der gemeinsamen Spur aller Erkenner (keine markierte Wahrheit):
+
+| Variante | findet | Rechenaufwand |
+|---|---|---|
+| jedes Bild 3× bewertet | 90 % | 3 |
+| jedes Bild 1×, benachbarte Bilder | 79 % | 1 |
+| **jedes Bild 1×, Bildabstand 2 (Standard bei 60 fps)** | **83 %** | **1** |
+| nur jedes 2. Bild | 84 % (der bewerteten) | 0,5 |
+| TrackNet | 66 % | ~7 |
+
+Der Bildabstand entspricht 30 fps wie im Trainingsmaterial, bei 120 fps also 4.
+
+### Fassungen für den KI-Chip (`quantize_wasb.py`)
+Je 1,7 statt 6 MB, Farbbytes hinein, Wahrscheinlichkeit als Byte heraus. Gemeinsame Treffer mit dem Original:
+
+| Video | 16 Bit | 8 Bit |
+|---|---|---|
+| Rasen | 96 % | 91 % |
+| Halle 962 | 99 % | 99 % |
+| Halle 968 | 100 % | 100 % |
+
+Gemessen auf dem S23 mit der **vorigen** 8-Bit-Fassung: 41 ms je Durchlauf, aber nur teilweise auf dem Chip, weil dieser das
+Hochskalieren mit `round_prefer_floor` nicht kann. Die neuen Fassungen nutzen `asymmetric/floor` und lassen sich am PC vollständig für
+den Chip übersetzen (HTP v73, onnxruntime-qnn 2.9.0). Kommazahlen (FP16) stürzen auf dem Chip des S23 ab.
+Mit den neuen Fassungen läuft auf dem S23 alles auf dem Chip: 14,5 ms (16 Bit) und 6,5 ms (8 Bit) je Durchlauf.
+
+## Erkenntnisse
+- Schläge aus der Flugrichtung zu lesen (weg/her) ist robuster als aus einzelnen Knicken: Innerhalb eines Ballwechsels müssen
+  sich die Seiten abwechseln, auch wenn der Rückflug nicht zu sehen war.
+- WASB verpasst große, nahe Bälle; TrackNet verwechselt Kappen und Schlägerköpfe mit dem Ball.
+- Kappen fallen durch die Schwerkraft-Prüfung: Ein fliegender Ball beschleunigt im Bild immer nach unten.
+- Bei tiefer Kamera sind „fliegt weg“ und „kommt zurück“ kaum zu unterscheiden. Die Aufsprung-Physik
+  (`BOUNCE_KEEP`) löst das; in der Simulation 27/27 statt 24/27 Aufsprünge.
+- Hinten bleibt In/Out längs ungenau (± 6–16 cm bei 1,8–2,1 m Kamerahöhe) → Kamera ≥ 3 m.
+
+## Kalibrierung bei Videoausschnitten (`fit_court_lines.py`, `calib_from_lines.py`)
+`pipeline.py` nimmt den Hauptpunkt in der Bildmitte an. Bei gezoomten oder beschnittenen Videos (YouTube-Ausschnitte) stimmt
+das nicht; die Linien liegen dann verdreht neben den echten. Dafür:
+`fit_court_lines.py bg.png [band] --approx approx.json --out ordner [--tophat 15]` →
+`calib_from_lines.py lines.json W H calib.json --net net.json` (Netzpfosten oben/unten und Netzmitte oben in `net.json`).
+Ergebnis ist `camera.json` mit freiem Hauptpunkt; `rally_events.py` und `messen.py` nehmen sie automatisch.
+
+## Prüfdatensatz und zweite Ereigniserkennung (`rally_events.py`)
+
+Es gibt zwei Wege von der Ballspur zu Schlägen und Aufsprüngen: `ballistic/arcs.py` + `shots.py` (steckt in `pipeline.py`
+**und in der App**, gegen SwingVision geprüft) und die globale Suche hier (nur Python, bildgenau geprüft). Entstanden in zwei
+getrennten Chats.
 
 **Prüfdatensatz** (`pruefdaten/*.json`): bildgenau markierte Schläge und Aufsprünge, Format
 `{"fps", "range", "ignore": [[lo, hi], …], "events": [{"frame", "kind": "hit"|"bounce", "player"/"side", "tags"}]}`
-(frame = Bild mit Schläger-/Bodenkontakt, ±1 Bild). Stand: 32 Ereignisse (15 Aufsprünge, 17 Schläge) aus dem
-Sand-Video (30 fps); Videos selbst liegen nicht im Repo.
+(frame = Bild mit Schläger-/Bodenkontakt, ±1 Bild). Stand: 56 Ereignisse aus dem
+Sand-Video und 97 aus den Hartplatz-Videos (je 30 fps); Videos selbst liegen nicht im Repo.
 - Markieren: `label_sheet.py video spur.npy bild.png F1 F2 … [--at x,y]` – je Kandidat eine Bildreihe F±4 um den Ball.
   Liest **fortlaufend**: Springen per `CAP_PROP_POS_FRAMES` landet bei H.264 teils ±1 Bild daneben.
 - Bewerten: `eval_events.py markierung.json events.json [--verbose]` – 1:1-Abgleich wie im
   tennis-bounce-hit-benchmark, Toleranz ±0,15 s; Präzision, Trefferquote, F1 je Klasse.
 
-**`rally_events.py <ordner> <fps> [--track wasb.npy] [--cuts …] [--range lo,hi]`** → `events_neu.json`
+**`rally_events.py <ordner> <fps> [--track wasb.npy] [--cuts …] [--range lo,hi] [--methode suche|anker]`** → `events_neu.json`
 1. Spur säubern (Teilspuren mit tempoabhängiger Toleranz; Nachbarplatz-Bälle, stehende Objekte fallen weg).
-2. Kandidaten: Knicke in **m/s statt Pixel** (ferne Ereignisse zählen gleich) + Lücken (Ball am Schläger verdeckt).
-3. **Anker = bestätigte Aufsprünge** (3D-Fit durch den Bodenpunkt, Fenster ≤ 10 Bilder bis zum nächsten starken
-   Knick, Schwelle wächst mit dem Bildtempo).
-4. **Reihenfolge als Regel**: Schlag hinten → Aufsprung vorn → Schlag vorn → Aufsprung hinten → … Fehlendes zwischen
-   zwei Ankern wird aus Kandidaten der richtigen Seite gefüllt (Schlag vorn = tiefster Bildpunkt bzw. Lücke danach;
-   Aufsprung = physikalisch plausibelster Kandidat; Mindestabstände 0,25/0,35 s), sonst zeitlich geschätzt.
-   Aufschlag = Tempo-Sprung 0,25–0,9 s vor dem ersten Aufsprung auf der Seite des Aufschlägers.
-5. **Kennzahlen mit Fehlerband**: ganzer Bogen Schlag → Aufsprung gefittet; Band = mittlere 68 % aus
+2. **Globale Suche (`rally_search.py`, Standard)**: Der ganze Ballwechsel wird auf einmal erklärt. Kandidaten für
+   Aufsprünge sind alle Stellen, an denen die Bildbahn nach oben abknickt, plus Lückenränder. An jeden Kandidaten
+   werden 3D-Flugbögen (Schwerkraft, Luftwiderstand, Spin) für alle möglichen Schlagzeiten angepasst; dynamische
+   Programmierung sucht die Folge Schlag → Aufsprung drüben → Schlag → … mit den kleinsten Gesamtkosten
+   (Abstand zur Ballspur, 3D-Stetigkeit am Schlag, Vorwissen zu Tempo/Treffpunkt/Zeiten, Strafe je unerklärtem Ball).
+   Nicht gesehene Aufsprünge werden aus dem sichtbaren Flug nach dem Schlag berechnet (`estimated`).
+   Grenzen: Volleys (Schlag ohne Aufsprung davor) fehlen; folgt der Ballerkenner länger etwas anderem als dem
+   Ball (Schlaghand, rollender Zweitball), fehlt dieses Stück.
+3. **Alter Weg (`--methode anker`)**, nur noch zum Vergleich: bestätigte Aufsprünge als Anker, dazwischen nach
+   Reihenfolge-Regeln gefüllt. Ohne Anker blieb ein Punkt ganz leer.
+4. **Kennzahlen mit Fehlerband**: ganzer Bogen Schlag → Aufsprung gefittet; Band = mittlere 68 % aus
    Wiederholungs-Fits mit verrauschten Bildpunkten + Schlagzeit ±1 Bild + Aufsprungzeit ±1 (vorn) bzw. ±3 Bilder
    (hinten/geschätzt). **Stufe**: *gemessen* (Ø ±≤ 6 km/h), *geschätzt* (±≤ 15 km/h oder Ereignis geschätzt),
    *unsicher* (mehr, oder Treffpunkt/Tempo unmöglich), *unbekannt* (kein Aufsprung danach).
+
+**Messen:** `messen.py <auswertung> [--verbose]` vergleicht alten und neuen Weg auf allen Prüfdatensätzen, deren
+Ordner da ist (schreibt nichts). Simulation mit bekannter Wahrheit: `sim_rallies.py --n 16 --cam sand|hart`.
+
+### Ergebnisse der globalen Suche (23.12.2026, F1, Toleranz ±4 Bilder bei 30 fps)
+
+| Prüfdatensatz | markiert | Aufsprünge alt → neu | Schläge alt → neu | Aussage |
+|---|---|---|---|---|
+| **Hartplatz 2, Teil 2 – Erstmessung** | 20 A / 22 S | 0,56 → **0,86** | 0,27 → **0,83** | **ehrlich**: vor dem ersten Lauf markiert |
+| Hartplatz 2, Teil 1 – Erstmessung (früherer Stand `0d2cbcf`) | 19 A / 20 S | 0,37 → **0,95** | 0,22 → **0,78** | **ehrlich** |
+| Hartplatz 1 / 2 Teil 1 / 2 Teil 2, heutiger Stand | 46 A / 51 S | → 1,00 / 1,00 / 0,92 | → 0,88 / 0,95 / 0,85 | daran abgestimmt, optimistisch |
+| Simulation Sand / Hartplatz (neue Startwerte) | 198 A / 198 S | → 0,97 / 0,97 | → 0,97 / 0,96 | nur Funktionsprüfung, gleiche Physik wie die Suche |
+| **Sand (Clip, Teil A, Teil B1)** | 26 A / 30 S | **noch nicht gemessen** | **noch nicht gemessen** | Daten liegen nur auf dem Windows-PC |
+
+Hartplatz 1/2 sind auf 30 fps reduziert (jedes 2. Bild). Kein Zeitversatz bei Aufsprüngen vorn (Median 0 Bilder);
+ob der Versatz von ~4 Bildern im Sand-Video weg ist, zeigt erst die Messung dort. Alle Hartplatz-Daten sind jetzt
+Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspiel_lang2` – erst nach Änderungen markieren.
+
+### Ergebnisse des alten Wegs (Sand)
 
 | Clip (1080p30) | markiert | Aufsprünge F1 vorher → jetzt | Schläge F1 vorher → jetzt |
 |---|---|---|---|
@@ -116,22 +183,3 @@ DirectML läuft auf jeder DirectX-12-Grafikkarte ohne CUDA-Installation und nutz
 aus (~8 TFLOP/s) – CUDA brächte kaum mehr. Achtung: `onnxruntime-gpu` ab 1.25 braucht CUDA 13, das
 Pascal-Karten (GTX 10xx) nicht mehr unterstützt; letzte CUDA-12-Version ist 1.24.4. Batch 8 ist langsamer
 als Batch 4.
-
-## Ergebnisse (19.12.2026)
-| Video | Kamera | Kalibrierung | Ergebnis |
-|---|---|---|---|
-| Hartplatz, 1080p60, 26 s | 1,84 m hoch, 5,1 m hinter Grundlinie | 2–4 px | 3 Aufsprünge nah + 1 fern (an Aufschlaglinie, geprüft), Schläge 77–90 km/h |
-| Rasen, 1080p50, 18 s, Weitwinkel | 2,1 m hoch, 6,7 m hinter Grundlinie | 4,7 px nach Entzerrung | 2 Aufsprünge nah (geprüft), Fehlalarm „Aufsprung“ beim Schlag per Tempo-Filter verworfen |
-| Sand (Medenspiel, YouTube-Ausschnitt), 1080p30, 14 s | 3,5 m hoch, 7,0 m hinter Grundlinie, mittig | 1,2 px im Mittel (16 Punkte inkl. Netz, Hauptpunkt frei) | Aufschlag hinten zurückgerechnet (Treffpunkt 2,5 m, Abflug 116 km/h) + Aufsprung im Aufschlagfeld IN (im Kontrollvideo geprüft); restlicher Ballwechsel (~4 Aufsprünge) bei 30 fps nicht erkannt |
-
-Erkenntnisse:
-- TrackNet (Gewichte yastrebksv, trainiert auf TV-Bildern) findet den Ball auch in der hinteren Hälfte,
-  verwechselt ihn aber mit weißen Kappen/Objekten → Kopf-Filter + Mindestbewegung nötig.
-- TrackNet-Position (640x360-Heatmap) ist gröber als der klassische Schwerpunkt → Fusion.
-- Niedrige Kamera (≤ 2 m): hintere Hälfte nur ~15 px hoch, Aufsprünge dort kaum als Knick sichtbar.
-  → Für die App: Kamera ≥ 3 m.
-- Aufsprung vs. Schlag nahe am Spieler wird teils verwechselt → Pose-Erkennung (Schläger/Hand) als nächster Schritt.
-- Sand-Video: Bildausschnitt mit verschobenem Hauptpunkt (889, 436 statt 960, 540) → 3D-Kamera aus der
-  Homographie lag bis 80 px daneben; mit Netzpunkten und freiem Hauptpunkt passt sie. WASB fand 347 von 420 Bildern
-  (TrackNet 230), Ballspur über den ganzen Ballwechsel sauber. Bei 30 fps erkennt `analyze_track` aber nur
-  Teile – die Knick-Erkennung braucht mehr Bilder pro Flugphase → für echte Auswertung 120 fps (S23) nötig.
