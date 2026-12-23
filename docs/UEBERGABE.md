@@ -181,6 +181,11 @@ Aufschläge von hinten starten bis 7,6 m im Feld; ein Aufsprung mit unplausiblen
 dieser Kamerahöhe teils nur auf ± 1 m genau. In Video 968 stand die Kamera anders: eigene Punkte nötig (Kalibrierung meldet
 das jetzt über `CalibrationFit.ok`).
 
+**5-min-Hallenvideo mit verrutschtem Handy** (`12-22-2026-Alle-Punkte.mp4`, 9000 Bilder, Kamera 1,30 m hoch): Die mitgeführten Platzlinien
+passen in 298 von 300 geprüften Sekunden, nur während des Rutschers (15–16 s) nicht. 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
+92 der Schläge nur geschätzt. Ohne Ausgleich (`--no-turn`) läge der Aufsprung bei 7,4 s um 2,7 m falsch. Die Schlagliste ist **nicht** von Hand
+geprüft.
+
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
 
 - **Sand-Video** (Medenspiel, YouTube-Ausschnitt, 1080p30, 14 s, lokal auf der GPU ausgewertet; Ordner
