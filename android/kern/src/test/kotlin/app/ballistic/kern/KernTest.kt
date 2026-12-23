@@ -354,7 +354,7 @@ class KernTest {
         val zeile = s.gruppen.first().zeilen.first { it.titel == "1. Aufschlag im Feld" }
         assertEquals(listOf("100 % 1/1", "60 % 3/5"), zeile.werte.map { "${it.text} ${it.zusatz}" })
         assertTrue(zeile.besser(0) && !zeile.besser(1))
-        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna – Ben\n6 Punkte · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 – 0\n  Doppelfehler: 1 – 0"))
+        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
     }
 
     @Test

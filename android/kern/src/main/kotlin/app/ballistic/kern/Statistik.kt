@@ -61,6 +61,8 @@ class Spielerwerte {
     val tempoErster = Tempo()
     val tempoZweiter = Tempo()
     val tempoSchlaege = Tempo()
+    /** Alle Aufschläge, auch die Fehler; [orte] nur, wenn der Aufsprung zu sehen war. */
+    var aufschlaege = 0; internal set
     val orte = ArrayList<Aufschlagort>()
 }
 
@@ -127,11 +129,11 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
 
     /** Als Text für den Bericht und zum Teilen. reihe: Spieler von links nach rechts mit ihren Namen. */
     fun text(reihe: List<Pair<Int, String>>): String = buildString {
-        append("Statistik: ").append(reihe.joinToString(" – ") { it.second })
+        append("Statistik: ").append(reihe.joinToString(" | ") { it.second })
         append("\n").append(kopf)
         for (g in gruppen) {
             append("\n\n").append(g.titel)
-            for (z in g.zeilen) append("\n  ").append(z.titel).append(": ").append(reihe.joinToString(" – ") { (s, _) ->
+            for (z in g.zeilen) append("\n  ").append(z.titel).append(": ").append(reihe.joinToString(" | ") { (s, _) ->
                 z.werte[s].run { if (zusatz.isEmpty()) text else "$text ($zusatz)" }
             })
         }
@@ -184,6 +186,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 Punktetafel.spielsieger(z, gezaehlt.getOrNull(k + 1))?.let { a.aufschlagspiele += it == auf }
 
                 val n = p.aufschlaege.size
+                a.aufschlaege += n
                 for ((i, t) in p.aufschlaege.withIndex()) {
                     val b = ball.indexOfFirst { it.aufschlag && abs(it.t - t) < GLEICH }.takeIf { it >= 0 } ?: continue
                     val letzter = i == n - 1

@@ -2,6 +2,7 @@ package app.ballistic.probe
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -34,6 +35,7 @@ import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Punktetafel
+import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
 import java.util.Locale
@@ -46,6 +48,7 @@ class VideoActivity : Activity() {
     private val abbruch = AtomicBoolean(false)
     private val exportAbbruch = AtomicBoolean(false)
     internal var spieler: Abspieler? = null
+    internal var statistik: Dialog? = null
     internal var nachgezogen = 0 // so oft blieb die Einblendung hinter dem Bild zurück (für den Gerätetest)
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
@@ -58,7 +61,7 @@ class VideoActivity : Activity() {
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) {
             if (fertig.veraltet && Ergebnis.hatMessdaten(this, uri)) return frischeAuf(fertig)
-            if (fertig.veraltet) Toast.makeText(this, "Neu: Punkteliste mit Gewinnern und Namen. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+            if (fertig.veraltet) Toast.makeText(this, "Neu: Statistik je Spieler. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
             return zeigePlayer(fertig)
         }
         if (Ergebnis.gibtEs(this, uri)) Toast.makeText(this, "Die Auswertung wurde verbessert. Bitte dieses Video neu auswerten.", Toast.LENGTH_LONG).show()
@@ -390,18 +393,27 @@ class VideoActivity : Activity() {
             override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
             override fun onStopTrackingTouch(b: SeekBar) = Unit
         })
-        liste = Punkteliste(this, wertung, spieleAb = { t ->
+        fun spieleAb(t: Double) {
             if (einblendung.lupe.an) einblendung.lupe { aus() }
             spieler?.springe((t * e.fps).roundToInt())
             spieler?.spiele(true)
             play.text = "⏸"
-        }, zeit = { einblendung.bild / e.fps }) {
+        }
+        fun halte() { spieler?.spiele(false); play.text = "▶" }
+        liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
+            halte()
+            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer)), "Punkt ${i + 1}")
+        }) {
             anzeige.spiele = Punktetafel.spiele(wertung.zeilen)
             anzeige.tafel = wertung.tafel()
             einblendung.invalidate()
         }
         val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
         liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
+        val statistikKnopf = knopf("Statistik") {
+            halte()
+            statistik = Statistikfenster.zeige(this, wertung) { t -> spieleAb(t - 1) }
+        }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
         val punkteKnopf = knopf("Punkte") {
             if (!hatPunkte) AlertDialog.Builder(this).setTitle("Noch keine Punkte").setMessage("Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
                 .setPositiveButton("OK", null).show()
@@ -430,12 +442,12 @@ class VideoActivity : Activity() {
                 addView(rahmen, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
                 addView(liste, LinearLayout.LayoutParams((LISTE_DP * resources.displayMetrics.density).toInt(), MATCH_PARENT))
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(geteilt(balken, uhr, punkteKnopf))
+            addView(geteilt(balken, uhr, punkteKnopf, statistikKnopf))
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
-                knopf("Export") { spieler?.spiele(false); play.text = "▶"; exportiere(e, anzeige) },
+                knopf("Export") { halte(); waehleExport(e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) },
             ))
         })
         if (wertung.ungeklaert) liste.frageWerIstWer()
@@ -452,8 +464,23 @@ class VideoActivity : Activity() {
             }.setPositiveButton("OK", null).show()
     }
 
-    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. */
-    private fun exportiere(e: Ergebnis, a: Anzeige) {
+    /** Ganz, ohne Pausen oder nur der Punkt, der gerade zu sehen ist. */
+    private fun waehleExport(e: Ergebnis, w: Wertung, a: Anzeige, punkt: Int) {
+        if (w.zeilen.none { it.gewertet != null }) return exportiere(e, a)
+        fun dauer(t: List<ClosedFloatingPointRange<Double>>) = t.sumOf { it.endInclusive - it.start }.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
+        val kurz = Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer)
+        val moeglich = arrayListOf<Pair<String, () -> Unit>>(
+            "Ganzes Video (${dauer(listOf(0.0..e.dauer))})" to { exportiere(e, a) },
+            "Nur die Punkte, ohne Pausen (${dauer(kurz)})" to { exportiere(e, a, kurz, "ohne Pausen") },
+        )
+        if (punkt >= 0) listOf(Schnitt.punkt(w.zeilen, punkt, e.ball, e.dauer)).let { c ->
+            moeglich += "Punkt ${punkt + 1} als Clip (${dauer(c)})" to { exportiere(e, a, c, "Punkt ${punkt + 1}") }
+        }
+        AlertDialog.Builder(this).setTitle("Mit Einblendung speichern").setItems(moeglich.map { it.first }.toTypedArray()) { _, i -> moeglich[i].second() }.show()
+    }
+
+    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]. */
+    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>? = null, zusatz: String = "ballistic") {
         exportAbbruch.set(false)
         val stand = AlertDialog.Builder(this).setTitle("Video wird gespeichert").setMessage("0 %")
             .setNegativeButton("Abbrechen") { _, _ -> exportAbbruch.set(true) }.setCancelable(false).show()
@@ -461,7 +488,7 @@ class VideoActivity : Activity() {
         Thread {
             // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
             val r = runCatching {
-                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut, a.spiele, a.stand, a.tafel), exportAbbruch) { p ->
+                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut, a.spiele, a.stand, a.tafel), exportAbbruch, teile, zusatz) { p ->
                     val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
                     runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
                 }.schreibe()

@@ -28,6 +28,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /** Videos im Ordner Movies/Ballistic der Galerie. Bis [fertig] sieht sie nur diese App. */
 object Galerie {
@@ -49,18 +50,34 @@ object Galerie {
 /**
  * Speichert das ausgewertete Video mit allem, was [Anzeige] einblendet, als neue MP4-Datei. Der Ton wird unverändert
  * übernommen. Decoder und Encoder arbeiten im Videochip; dazwischen legt der Grafikchip die Einblendung über das Bild.
+ *
+ * teile: nur diese Bereiche des Videos [s], aufsteigend und ohne Überlappung; null: das ganze. zusatz: Ende des Dateinamens.
  */
 class Export(
     private val ctx: Context, private val erg: Ergebnis, private val anzeige: Anzeige,
-    private val abbruch: AtomicBoolean, private val fortschritt: (Int) -> Unit,
+    private val abbruch: AtomicBoolean, teile: List<ClosedFloatingPointRange<Double>>? = null, private val zusatz: String = "ballistic",
+    private val fortschritt: (Int) -> Unit,
 ) {
+    /** Bilder von..bis und wie viel früher sie im neuen Video stehen. */
+    private class Teil(val bilder: IntRange, val vonUs: Long, val bisUs: Long, val abzugUs: Long)
+
+    private val teile: List<Teil> = if (teile == null) listOf(Teil(erg.zeitenUs.indices, Long.MIN_VALUE, Long.MAX_VALUE, 0)) else {
+        var laenge = 0L
+        teile.map { t ->
+            val letztes = erg.zeitenUs.size - 1
+            val a = (t.start * erg.fps).roundToInt().coerceIn(0, letztes); val b = (t.endInclusive * erg.fps).roundToInt().coerceIn(a, letztes)
+            val von = erg.zeitenUs[a]; val bis = erg.zeitenUs[b] + (1e6 / erg.fps).toLong()
+            Teil(a..b, von, bis, von - laenge).also { laenge += bis - von }
+        }
+    }
+
     fun schreibe(): Uri {
-        val uri = Galerie.neu(ctx, erg.name.substringBeforeLast('.') + "_ballistic.mp4")
+        val uri = Galerie.neu(ctx, erg.name.substringBeforeLast('.') + "_$zusatz.mp4")
         try {
             ctx.contentResolver.openFileDescriptor(uri, "rw").use { fd ->
                 val muxer = MediaMuxer(requireNotNull(fd) { "Datei nicht beschreibbar" }.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 try {
-                    Ton(ctx, erg.uri).use { schreibe(muxer, it) }
+                    Ton(ctx, erg.uri, teile).use { schreibe(muxer, it) }
                     muxer.stop()
                 } finally {
                     runCatching { muxer.release() }
@@ -117,17 +134,23 @@ class Export(
                 codec.start()
                 Mischer(eingang, erg.breite, erg.hoehe).use { mischer ->
                     Dekoder(ctx, erg.uri, mischer.videoFlaeche).use { d ->
-                        var n = 0
-                        while (n < erg.zeitenUs.size) {
-                            check(!abbruch.get()) { "abgebrochen" }
-                            val o = d.naechstes()
-                            if (o < 0) break
-                            val zeit = d.zeitUs
-                            d.zeige(o, true)
-                            mischer.bild(zeit) { anzeige.zeichne(it, erg.breite, erg.hoehe, n) }
-                            leere(false)
-                            n++
-                            if (n % 15 == 0) fortschritt(100 * n / erg.zeitenUs.size)
+                        val gesamt = teile.sumOf { it.bilder.count() }
+                        var fertig = 0
+                        for (teil in teile) {
+                            if (teil.bilder.first > 0) d.springe(teil.vonUs)
+                            var n = teil.bilder.first
+                            while (n <= teil.bilder.last) {
+                                check(!abbruch.get()) { "abgebrochen" }
+                                val o = d.naechstes()
+                                if (o < 0) break
+                                val zeit = d.zeitUs
+                                if (zeit < teil.vonUs) { d.zeige(o, false); continue } // seit dem Schlüsselbild davor
+                                d.zeige(o, true)
+                                mischer.bild(zeit - teil.abzugUs) { anzeige.zeichne(it, erg.breite, erg.hoehe, n) }
+                                leere(false)
+                                n++
+                                if (++fertig % 15 == 0) fortschritt(100 * fertig / gesamt)
+                            }
                         }
                     }
                     codec.signalEndOfInputStream()
@@ -144,12 +167,13 @@ class Export(
     }
 
     /** Tonspur des Originals; ohne Ton oder bei einem Format, das nicht in MP4 passt, passiert nichts. */
-    private class Ton(ctx: Context, uri: Uri) : Closeable {
+    private class Ton(ctx: Context, uri: Uri, private val teile: List<Teil>) : Closeable {
         private val quelle = MediaExtractor()
         private val info = MediaCodec.BufferInfo()
         private var format: MediaFormat? = null
         private var puffer = ByteBuffer.allocateDirect(0)
         private var spur = -1
+        private var nr = 0
 
         init {
             quelle.setDataSource(ctx, uri, null)
@@ -162,11 +186,20 @@ class Export(
 
         fun anmelden(m: MediaMuxer) { format?.let { spur = m.addTrack(it) } }
 
+        /** bisUs: Zeit im neuen Video. */
         fun schreibe(m: MediaMuxer, bisUs: Long) {
-            while (spur >= 0 && quelle.sampleTime in 0..bisUs) {
+            while (spur >= 0 && nr < teile.size) {
+                val teil = teile[nr]
+                val zeit = quelle.sampleTime
+                if (zeit < 0 || zeit >= teil.bisUs) {
+                    if (++nr < teile.size) quelle.seekTo(teile[nr].vonUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    continue
+                }
+                if (zeit < teil.vonUs) { quelle.advance(); continue }
+                if (zeit - teil.abzugUs > bisUs) return
                 val n = quelle.readSampleData(puffer, 0)
                 if (n < 0) return
-                info.set(0, n, quelle.sampleTime, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                info.set(0, n, zeit - teil.abzugUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
                 m.writeSampleData(spur, puffer, info)
                 quelle.advance()
             }

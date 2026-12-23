@@ -26,10 +26,11 @@ import java.util.Locale
 
 /**
  * Alle Punkte des Videos mit Spielstand und dem Vorschlag, wer gewonnen hat. Antippen zeigt das Ende des Ballwechsels; darunter
- * bestätigt oder berichtigt man den Gewinner. spieleAb: Video ab dieser Zeit [s] zeigen, zeit: gerade gezeigte Zeit.
+ * bestätigt oder berichtigt man den Gewinner. spieleAb: Video ab dieser Zeit [s] zeigen, zeit: gerade gezeigte Zeit, clip: diesen
+ * Punkt als eigenes Video speichern.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Double) -> Unit, private val zeit: () -> Double, private val beiAenderung: () -> Unit) : LinearLayout(ctx) {
+class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Double) -> Unit, private val zeit: () -> Double, private val clip: (Int) -> Unit, private val beiAenderung: () -> Unit) : LinearLayout(ctx) {
     private val dp = resources.displayMetrics.density
     private val stand = text(13f, GRAU)
     private val pruefen = knopf("Prüfen ▸") { naechsterOffener() }
@@ -147,6 +148,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             setPadding(0, px(5), 0, px(2))
             addView(wahl("▶ ganz", false) { spieleAb(z.punkt.aufschlaege.first() - 1) }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
             addView(wahl("▶ Ende", false) { zeigeEnde(z) }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
+            addView(wahl("Clip", false) { clip(i) }, LayoutParams(0, px(36), 0.8f).apply { marginEnd = px(5) })
             addView(wahl(if (z.eigen) "löschen" else "zählt nicht", g == null, haken = false) {
                 aendere { if (z.eigen) wertung.loesche(z) else if (g == null) wertung.setze(z, null) else wertung.setze(z, null, zaehlt = false) }
             }, LayoutParams(0, px(36), 1.2f).apply { marginEnd = px(5) })
@@ -210,6 +212,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         eintraege += "Punkt ab ${Ergebnis.uhr(t)} hinzufügen" to { fuegeHinzu(t) }
         val i = if (gewaehlt >= 0) gewaehlt else laeuft
         val z = wertung.zeilen.getOrNull(i)
+        val zweiter = z?.zweiter
+        if (z?.gewertet != null && zweiter != null) {
+            eintraege += "Punkt ${i + 1} lief mit dem ${if (zweiter) 1 else 2}. Aufschlag" to { aendere { wertung.setzeAufschlag(z, !zweiter) } }
+        }
         if (z?.gewertet != null && wertung.zeilen.take(i).any { it.gewertet != null }) {
             eintraege += (if (z.wechsel) "Kein Seitenwechsel vor Punkt ${i + 1}" else "Seitenwechsel vor Punkt ${i + 1}") to { aendere { wertung.setzeWechsel(z, !z.wechsel) } }
         }

@@ -8,6 +8,7 @@ import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Stand
+import app.ballistic.kern.Statistik
 import app.ballistic.kern.Tafelstand
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,7 +56,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     /** gewinner null und zaehlt: wieder der Vorschlag. */
     fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) {
         val rest = angaben.filter { it !== z.angabe }
-        aendere(if (gewinner == null && zaehlt && !z.eigen && z.angabe?.wechsel == null) rest
+        aendere(if (gewinner == null && zaehlt && !z.eigen && z.angabe?.wechsel == null && z.angabe?.zweiter == null) rest
         else rest + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(gewinner = gewinner, zaehlt = zaehlt))
     }
 
@@ -65,6 +66,10 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     /** Haben die Spieler vor diesem Punkt die Seiten gewechselt? */
     fun setzeWechsel(z: Punktzeile, ja: Boolean) =
         aendere(angaben.filter { it !== z.angabe } + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(wechsel = ja))
+
+    /** Lief der Punkt mit dem 2. Aufschlag? Etwa nach einem Netzroller stimmt die Zahl der Versuche nicht. */
+    fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) =
+        aendere(angaben.filter { it !== z.angabe } + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(zweiter = zweiter))
 
     /** Neue Namen gelten erst, wenn sie zugeordnet sind; dieselben bleiben, wie sie waren. */
     fun nenne(neu: Pair<String, String>?) {
@@ -91,6 +96,15 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
 
     /** Name des Spielers auf dieser Seite, sonst "vorn" oder "hinten". */
     fun wer(z: Punktzeile, s: Seite): String = istA(z, s)?.let { if (it) namen!!.a else namen!!.b } ?: Punktzeile.wer(s)
+
+    fun statistik() = Statistik.aus(zeilen, erg.ball)
+
+    /** Name eines der beiden Spieler (siehe [Punktzeile.werVorn]) ohne Bezug auf einen Punkt, denn die Seiten wechseln. */
+    fun spieler(p: Int, mitNamen: Boolean = true): String {
+        val z = zeilen.firstOrNull()
+        val s = if (z == null || z.werVorn == p) Seite.VORN else Seite.HINTEN
+        return if (mitNamen && z != null && istA(z, s) != null) wer(z, s) else "Zuerst ${Punktzeile.wer(s)}"
+    }
 
     /** Alle Stände der Anzeigetafel. Mit Namen steht der erste oben, sonst der Spieler, der zuerst vorn war. */
     fun tafel(): List<Tafelbild> = staende().map { bild(it) }
@@ -132,7 +146,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     private fun speichere() {
         val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
-                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel)
+                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter)
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
@@ -149,7 +163,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             l.getJSONObject(i).run {
                 Angabe(getDouble("t"), Seite.valueOf(getString("aufschlag")), Haelfte.valueOf(getString("haelfte")),
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
-                    if (has("wechsel")) getBoolean("wechsel") else null)
+                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null)
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(getString("a"), getString("b"), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
@@ -167,7 +181,8 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             })
         }
         val kopf = erg.bericht.substringBefore("\n\n")
-        return "$kopf\n\nPunkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" + erg.bericht.substringAfter("\n\n", "")
+        return "$kopf\n\nPunkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" +
+            statistik().text(reihe.map { it to spieler(it, mitNamen) }) + "\n\n" + erg.bericht.substringAfter("\n\n", "")
     }
 
     fun alsDatei() = Punktetafel.datei(zeilen)

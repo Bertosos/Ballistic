@@ -2,6 +2,7 @@ package app.ballistic.probe
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,9 +15,11 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -28,16 +31,19 @@ import android.widget.TextView
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.hypot2
 import org.json.JSONObject
+import java.nio.ByteBuffer
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+import kotlin.math.roundToInt
 
 /**
  * Prüft auf einem echten Android (Emulator genügt), was sich am PC nicht testen lässt: Aufnahme in Teilen
@@ -67,7 +73,9 @@ class Geraetetest : Instrumentation() {
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
+        pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Export mit Einblendung und Ton", ::export)
+        pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
         melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
@@ -211,6 +219,11 @@ class Geraetetest : Instrumentation() {
         check(alt != null && alt.veraltet && alt.marken.size == e.marken.size && alt.punkte.isEmpty()) { "Ältere Auswertung nicht lesbar" }
         // und lassen sich aus ihren Messdaten auf den neuen Stand bringen
         val frisch = Ergebnis.frischeAuf(ctx, alt)
+        datei.writeText(JSONObject(neu).put("format", 6).toString())
+        val frisch6 = Ergebnis.frischeAuf(ctx, Ergebnis.lade(ctx, video)!!)
+        datei.writeText(neu)
+        check(frisch6.punkte.single().hemdVorn.contentEquals(e.punkte.single().hemdVorn) && frisch6.punkte.single().ende.schlaege == 1) { "Auffrischen von 0.8.0 verliert etwas" }
+        check(g.ball.map { listOf(it.t, it.seite, it.aufschlag, it.kmh, it.geschaetzt) } == e.ball.map { listOf(it.t, it.seite, it.aufschlag, it.kmh, it.geschaetzt) }) { "Schläge falsch gespeichert" }
         check(!frisch.veraltet && frisch.punkte.map { it.t to it.ende.vorn } == e.punkte.map { it.t to it.ende.vorn } && frisch.marken.size == e.marken.size) { "Aufgefrischtes weicht ab" }
         check(g.punkte.map { it.ende.grund } == e.punkte.map { it.ende.grund } && g.punkte.size == 1) { "${g.punkte.size} Punkte gespeichert statt 1" }
         // Die Hemden der beiden Spieler, noch einmal aus dem Video gelesen, gespeichert und aufgefrischt
@@ -511,7 +524,7 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "zählt nicht", "Punkte")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "zählt nicht", "Punkte", "Statistik", "Export")) mitte(a, k)
             tippe(a, "zählt nicht")
             check(l.wertung.zeilen.single().run { gewertet == null && stand == "zählt nicht" }) { "Punkt zählt noch" }
             tippe(a, "Punkt hinten")
@@ -570,7 +583,7 @@ class Geraetetest : Instrumentation() {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
@@ -582,50 +595,178 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    private fun export() {
+    /** Im Testvideo gibt es genau einen Punkt: einen Aufschlag von vorn, der nicht zurückkommt. */
+    private fun statistik() {
         val e = ergebnis ?: error("keine Auswertung")
-        val t = System.nanoTime()
-        val uri = Export(ctx, e, Anzeige(e, spur = false), AtomicBoolean(false)) { }.schreibe()
-        melde("  %d Bilder in %.1f s gespeichert".format(e.zeitenUs.size, (System.nanoTime() - t) / 1e9))
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            val s = warte("Abspieler") { if (a.hasWindowFocus()) a.spieler else null }
+            s.springe(60)
+            warte("Sprung") { if (s.gezeigt == 60) true else null }
+            tippe(a, "Statistik")
+            val d = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            val ansichten = alle(d.window!!.decorView).toList()
+            val karte = ansichten.filterIsInstance<Aufschlagkarte>().single()
+            warte("Karte") { if (karte.width > 0) true else null }
+            // Anna steht hinten und hat nicht aufgeschlagen, Ben vorn
+            check(karte.orte.isEmpty()) { "Karte des hinteren Spielers zeigt ${karte.orte.size} Aufschläge" }
+            tippe(mitte(a, ansichten.first { it is Button && it.text == "Ben" }, "Ben"))
+            val o = warte("Karte mit Aufschlag") { karte.orte.singleOrNull() }
+            melde("  Aufschlag bei %.2f s auf %.2f, %.2f m, %s, %.0f km/h".format(o.t, o.x, o.y, o.zone.text, o.kmh ?: Double.NaN))
+            check(o.drin && o.gewonnen && o.zweiter == false && o.kmh != null) { "Aufschlag falsch gezählt" }
+            szene.pruefeAufsprung(e.marken.first { it.aufsprung }.t, o.x, o.y)?.let { error("Karte: $it") }
+            for (z in listOf("Asse: Anna 0, Ben 1", "1. Aufschlag im Feld: Anna –, Ben 100 %", "Punkte gewonnen: Anna 0 %, Ben 100 %")) {
+                check(ansichten.any { it.contentDescription == z }) { "Zeile fehlt: $z; da sind ${ansichten.mapNotNull { it.contentDescription }}" }
+            }
+            Thread.sleep(300)
+            foto("statistik")
+            for ((k, n) in listOf("2." to 0, "1." to 1)) {
+                tippe(mitte(a, ansichten.first { it is Button && it.text == k }, k))
+                warte("Auswahl $k") { if (karte.orte.size == n) true else null }
+            }
+            // Antippen schließt das Fenster und zeigt den Aufschlag
+            val ecke = IntArray(2)
+            runOnMainSync { karte.getLocationOnScreen(ecke) }
+            val fertig = AtomicBoolean(false)
+            val fruehestes = AtomicInteger(s.gezeigt)
+            val mitlesen = Thread { while (!fertig.get()) { fruehestes.accumulateAndGet(s.gezeigt, ::minOf); Thread.sleep(2) } }.apply { start() }
+            try {
+                tippe(karte.ort(o).let { floatArrayOf(ecke[0] + it[0], ecke[1] + it[1]) })
+                warte("Aufschlag von vorn") { if (!d.isShowing && fruehestes.get() == 0) true else null }
+            } finally {
+                fertig.set(true)
+                mitlesen.join()
+            }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /** Alle Tonstücke: Zeit und Inhalt. */
+    private fun toene(uri: Uri): List<Pair<Long, Int>> {
         val x = MediaExtractor().apply { setDataSource(ctx, uri, null) }
-        val ton = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
-        x.selectTrack(ton ?: error("Kein Ton im exportierten Video"))
-        var tonUs = 0L
-        while (x.sampleTime >= 0) { tonUs = x.sampleTime; x.advance() }
-        x.release()
-        check(tonUs > e.zeitenUs.last() - 500_000) { "Ton endet nach $tonUs µs, Bild nach ${e.zeitenUs.last()} µs" }
+        try {
+            x.selectTrack((0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") } ?: error("Kein Ton in $uri"))
+            val p = ByteBuffer.allocate(1 shl 16)
+            return buildList {
+                while (x.sampleTime >= 0) {
+                    p.clear()
+                    val n = x.readSampleData(p, 0)
+                    add(x.sampleTime to p.array().copyOf(n).contentHashCode())
+                    x.advance()
+                }
+            }
+        } finally { x.release() }
+    }
+
+    /**
+     * Das gespeicherte Video muss genau diese Bilder des Testvideos zeigen, lückenlos und mit dem Ton von derselben Stelle.
+     * ball: auch den Ball suchen; das geht nur ohne eingeblendete Spur.
+     */
+    private fun pruefeVideo(uri: Uri, teile: List<IntRange>, ball: Boolean): Bitmap {
+        val e = ergebnis!!
+        val quelle = teile.flatten()
+        val takt = 1e6 / e.fps
+        // Zeit im Original minus Zeit im neuen Video, je Teil
+        var laenge = 0L
+        val versatz = teile.map { t -> (e.zeitenUs[t.first] - laenge).also { laenge += e.zeitenUs[t.last] - e.zeitenUs[t.first] + takt.toLong() } }
+        val tonVersatz = if (quelle.size == e.zeitenUs.size) listOf(0L) else versatz // das ganze Video behält seine Zeiten
+        val alt = toene(video)
+        val neu = toene(uri)
+        check(neu.zipWithNext().all { (x, y) -> y.first > x.first }) { "Tonzeiten steigen nicht" }
+        check(neu.last().first > laenge - 100_000 - (if (teile.last().last > e.zeitenUs.size - 10) 400_000 else 0)) { "Ton endet nach ${neu.last().first} µs, Bild nach $laenge µs" }
+        var falsch = 0
+        for ((t, inhalt) in neu) if (tonVersatz.none { v -> alt.any { it.second == inhalt && kotlin.math.abs(it.first - v - t) < 1000 } }) falsch++
+        check(falsch == 0) { "$falsch von ${neu.size} Tonstücken stehen an der falschen Stelle" }
         val gezeichnet = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        var gesehen = 0
         Dekoder(ctx, uri, null).use { d ->
             val z = d.zeiten()
-            check(z.size == e.zeitenUs.size) { "${z.size} Bilder statt ${e.zeitenUs.size}" }
-            for (i in z.indices) check(kotlin.math.abs((z[i] - z[0]) - (e.zeitenUs[i] - e.zeitenUs[0])) < 100) { "Bild $i hat eine falsche Zeit" }
+            check(z.size == quelle.size) { "${z.size} Bilder statt ${quelle.size}" }
+            var j = 0
+            for ((nr, teil) in teile.withIndex()) for (i in teil) {
+                check(kotlin.math.abs((z[j] - z[0]) - (e.zeitenUs[i] - versatz[nr])) < 100) { "Bild $j hat eine falsche Zeit" }
+                j++
+            }
             val b = YuvBild(W, H)
-            for (i in z.indices) {
+            val abstand = if (quelle.size > 60) 20 else 6
+            for ((k, i) in quelle.withIndex()) {
                 val o = d.naechstes()
-                check(o >= 0) { "Bild $i fehlt" }
-                if (i % 20 != 0) { d.zeige(o, false); continue }
+                check(o >= 0) { "Bild $k fehlt" }
+                if (k % abstand != 0) { d.zeige(o, false); continue }
                 d.kopiere(o, b)
                 val bild = bitmap(b)
                 val p = szene.ballBei(i / FPS.toDouble())
                 val um = Rect((p[0] - 25).toInt(), (p[1] - 25).toInt(), (p[0] + 25).toInt(), (p[1] + 25).toInt())
                 // Die Karte oben links zeichnet selbst Gelbes
-                if (um.intersect(0, 0, W, H) && !(um.left < 0.25 * W && um.top < 0.45 * H)) {
+                if (ball && um.intersect(0, 0, W, H) && !(um.left < 0.25 * W && um.top < 0.45 * H)) {
                     val g = gelb(Bitmap.createBitmap(bild, um.left, um.top, um.width(), um.height()))
-                    if (g != null) check(hypot2(g[0] + um.left - p[0], g[1] + um.top - p[1]) < 4) { "Bild $i: Ball bei ${g[0] + um.left}, ${g[1] + um.top} statt ${p.toList()}" }
+                    if (g != null) { gesehen++; check(hypot2(g[0] + um.left - p[0], g[1] + um.top - p[1]) < 4) { "Bild $i: Ball bei ${g[0] + um.left}, ${g[1] + um.top} statt ${p.toList()}" } }
                     else check(e.u[i].isNaN()) { "Bild $i: kein Ball zu sehen" }
                 }
                 // Die Karte muss da liegen, wo sie auch im Player liegt: oben links dunkel
                 val hell = { x1: Int, y1: Int -> bild.getPixel(x1, y1).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 } }
                 val vorher = szene.leer.rgb(24, 110).let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
                 check(hell(24, 110) < 0.6 * vorher + 20) { "Bild $i: keine Karte zu sehen (${hell(24, 110)} statt vorher $vorher)" }
-                if (i == z.size / 20 / 2 * 20) android.graphics.Canvas(gezeichnet).drawBitmap(bild, 0f, 0f, null)
+                // und unten links die Anzeigetafel mit ihrem blauen Feld
+                val blau = (H * 86 / 100 until H).any { y -> (0 until W / 3).any { x -> bild.getPixel(x, y).let { Color.blue(it) > 150 && Color.red(it) < 60 } } }
+                check(blau) { "Bild $i: keine Anzeigetafel zu sehen" }
+                if (k == quelle.size / abstand / 2 * abstand) android.graphics.Canvas(gezeichnet).drawBitmap(bild, 0f, 0f, null)
             }
+            check(d.naechstes() < 0) { "Mehr Bilder als erwartet" }
         }
-        foto("export", gezeichnet)
+        if (ball) check(gesehen > 2) { "Ball nur in $gesehen Bildern verglichen" }
+        return gezeichnet
+    }
+
+    private fun export() {
+        val e = ergebnis ?: error("keine Auswertung")
+        val t = System.nanoTime()
+        val uri = Export(ctx, e, Anzeige(e, spur = false, tafel = Wertung(ctx, e).tafel()), AtomicBoolean(false)) { }.schreibe()
+        melde("  %d Bilder in %.1f s gespeichert".format(e.zeitenUs.size, (System.nanoTime() - t) / 1e9))
+        foto("export", pruefeVideo(uri, listOf(e.zeitenUs.indices), ball = true))
         ctx.contentResolver.delete(uri, null, null)
         // Abbrechen darf keine halbe Datei hinterlassen
         val r = runCatching { Export(ctx, e, Anzeige(e), AtomicBoolean(true)) { }.schreibe() }
         check(r.isFailure) { "Abbruch wurde ignoriert" }
+    }
+
+    private fun schnitt() {
+        val e = ergebnis ?: error("keine Auswertung")
+        // Zwei Teile, deren erste Bilder keine Schlüsselbilder sind
+        val teile = listOf(10..34, 50..(e.zeitenUs.size - 5))
+        val zeiten = teile.map { it.first / e.fps..it.last / e.fps }
+        val uri = Export(ctx, e, Anzeige(e, spur = false, tafel = Wertung(ctx, e).tafel()), AtomicBoolean(false), zeiten, "Schnitt") { }.schreibe()
+        try { pruefeVideo(uri, teile, ball = true) } finally { ctx.contentResolver.delete(uri, null, null) }
+
+        // Über die Oberfläche: der Punkt als Clip
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        var clip: Uri? = null
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            tippe(a, "Export")
+            for (k in listOf("Ganzes Video (", "Nur die Punkte, ohne Pausen (", "Punkt 1 als Clip (")) {
+                warte("Auswahl $k") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(k)?.firstOrNull() }
+            }
+            Thread.sleep(300)
+            foto("export_auswahl")
+            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
+            tippe(mitte(a, warte("Zeile 1") { suche<View>(a) { it.contentDescription == "Punkt 1" && it.width > 0 } }, "Zeile 1"))
+            tippe(a, "Clip")
+            warte("Clip gespeichert", 60_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
+            clip = ctx.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID),
+                "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("%_Punkt 1%"), null)!!.use {
+                check(it.count == 1 && it.moveToFirst()) { "${it.count} Clips in der Galerie" }
+                ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0))
+            }
+            klicke("OK")
+            val soll = Schnitt.punkt(l.wertung.zeilen, 0, e.ball, e.dauer)
+            foto("clip", pruefeVideo(clip, listOf((soll.start * e.fps).roundToInt()..minOf(e.zeitenUs.size - 1, (soll.endInclusive * e.fps).roundToInt())), ball = false))
+        } finally {
+            clip?.let { ctx.contentResolver.delete(it, null, null) }
+            runOnMainSync { a.finish() }
+        }
     }
 
     /** Schwerpunkt der gelben Pixel. */
