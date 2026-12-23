@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 97 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 98 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -53,7 +53,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.6.1** (auf dem S23 noch nicht gelaufen):
+- **v0.6.1** (auf dem S23 gelaufen, Messdaten geteilt; Ergebnis unten bei „App v0.6.1 am S23“):
   - **Scheinschläge vor dem Aufschlag** (`Aufschlagsuche.laeuft`, `serves._running`): Ein Schlag beweist nur noch dann, dass der Ballwechsel läuft, wenn in den
     2,5 s davor (und seit dem letzten Schnitt) ein Ball zu sehen war. Messung unten bei „App v0.6.0 am S23“.
   - **Messdaten teilen** (`Messdaten.kt`; Bericht → Teilen → „Messdaten als Datei“): ZIP mit allem, was die Bildverarbeitung gemessen hat, ohne Bilder, rund
@@ -61,7 +61,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Datei, darum ergibt das Nachspielen exakt dasselbe (Kern-Test und Gerätetest). Auswertungen aus älteren Fassungen haben keine Messdaten.
     **Datei nicht ins Repo legen**, sie stammt aus einem echten Video.
   - **Schneller:** Verkleinern, Netz, Bewegung und Schnittsuche laufen nebeneinander, die Bewegungserkennung zusätzlich zeilenweise auf 3 Helfern (`Zeilenhelfer`);
-    Ergebnis unverändert. Am PC im Wechsel gemessen 8,0 statt 12,3 ms je Bild (Median aus 3 Läufen, Netz mit 3 ms nachgeahmt). Wirkung am S23 offen.
+    Ergebnis unverändert. Am PC im Wechsel gemessen 8,0 statt 12,3 ms je Bild (Median aus 3 Läufen, Netz mit 3 ms nachgeahmt). Am S23: **164 s** für 5 min.
     Der Ton-Test im Gerätetest misst nur noch, solange das 1,2-s-Testvideo sicher läuft, und beginnt sonst neu; vorher fragte er manchmal zu spät („Ton setzt aus“).
     „Lesen“ im Bericht enthält die Wartezeit auf freie Bilder nicht mehr, ist also nicht mit älteren Berichten vergleichbar.
 - **v0.6.0** (auf dem S23 gelaufen, Bericht unten): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
@@ -168,6 +168,8 @@ GitHub-Release-**Entwurf** „Testvideo“ (Tag `Testvideo-1`, nur für Repo-Bes
 - `12-22-2026-Alle-Punkte.mp4` – eigenes Hallenvideo, SwingVision-Export, 1080p30, 5 min, Kamera 1,30 m hoch. Bei 14,7–16,2 s ist das Handy
   heruntergefallen oder war in der Hand; danach steht es fast an derselben Stelle, um rund 50 px verdreht, und sackt langsam weiter ab.
   Echtes Match mit Aufschlägen von beiden Seiten und Seitenwechsel bei etwa 190 s.
+- Ungeschnittener Abschnitt desselben Matches: 9:33 min, 1080p30, gleiche Kamera, keine SwingVision-Schnitte. Bild 0–2270 deckt sich mit den letzten 45 s des 5-min-Videos.
+  Aufschläge markiert in `pruefdaten/halle_9min_aufschlaege.json`; Gewinner sind bei 1,30 m Kamerahöhe im Bild nicht sicher abzulesen, dafür braucht es die Punktliste des Nutzers.
 - `medenspiel_lang2.zip` – `wasb.npy`, `calib.json`, `camera.json` zum unmarkierten Sand-Video (3215 Bilder).
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
@@ -240,13 +242,21 @@ geprüft, nur die Aufschläge.
   das Handy 1–2 s vorher einen „Schlag vorn“, den die Pipeline am PC nicht hat; dann gilt der Ballwechsel als noch laufend. Mit den Schlägen aus dem Bericht und der Ballspur vom PC fallen
   191,2 und 212,1 s genauso weg. Bei 17,1 und 79,6 s reicht das nicht als Erklärung, dort weicht wohl auch die Ballspur ab. Bei 191,2 s liegt der Scheinschlag 0,02 s nach einem Schnitt,
   bei 212,1 s vor dem ersten Ballbild.
-  - **Behoben in v0.6.1:** 191,2 und 212,1 s (geprüft mit den Schlägen aus dem Bericht und der Ballspur vom PC: 27 von 27). **Offen:** 17,1 und 79,6 s, dafür braucht es die Messdaten vom Handy.
+  - **Behoben in v0.6.1:** 191,2 und 212,1 s (geprüft mit den Schlägen aus dem Bericht und der Ballspur vom PC: 27 von 27). Die beiden anderen findet v0.6.1 am S23 ebenfalls (nächster Punkt).
   - **Nachbildung am PC** (Rechenkern wie am Handy, jedes Bild dreimal bewertet, alle 8998 Fenster gerechnet): 24 von 27, 1 Fehlalarm (132,9 s), aber andere
     Fehler als am S23 (32,4, 69,0, 279,6 s fehlen). KI-Chip und Video-Decoder machen also einen Unterschied, den man am PC nicht nachstellen kann.
   - **Härtetest** (Netztreffer zufällig weggelassen, Fremdbälle eingestreut, je 8 Läufe): Mit der neuen Regel 0,2–0,8 Aufschläge und 0,3–1,3 Punktanfänge mehr, Fehlalarme
     höchstens +0,13. Verworfen: Schläge ignorieren, die länger als 1,7 oder 2,0 s zurückliegen (bis zu dreimal so viele Fehlalarme).
   - Auswertung 322,6 s statt 222,3 s mit v0.5.4; Lesen, Verkleinern und Bewegung sind alle rund 45 % langsamer, das Netz nicht. Am neuen Code liegt nur ein kleiner Teil
     (am PC rund 10 %), denn auch das unveränderte Verkleinern war 49 % langsamer. Wahrscheinlich war das Handy warm und gedrosselt.
+- **App v0.6.1 am S23** (Messdaten vom Handy, KI-Chip): **27 von 27 Aufschlägen, kein Fehlalarm**, aber der Netzaufschlag bei 17,1 s stand auf der falschen Seite (vorn statt
+  hinten), deshalb 19 statt 18 Punktanfänge. Auswertung **164,2 s** (55 Bilder/s; v0.6.0 322,6 s, v0.5.4 222,3 s). Je Bild: Lesen 5,8, Verkleinern 6,4, Bewegung 17,3 ms, Netz 13,9 ms je
+  Durchlauf. `messdaten.py` ergibt am PC exakt denselben Bericht. Das Video ist Entwicklungsmaterial, die Trefferquote also optimistisch.
+  - **Ursache bei 17,1 s:** Die Suche nahm das längste Flugstück, das irgendwie passte (0,55 s, Kosten 14 bei Grenze 11), und versuchte das kürzere nicht mehr (0,4 s, Kosten 0,1).
+    Bei einem Netzaufschlag knickt die Bahn aber am Netz ab.
+  - **Behoben nach v0.6.1** (`serves.NET_BALL`, `Aufschlaege.NETZBALL`): Passt das längere Stück zu schlecht, wird weiter gekürzt; das kürzere zählt nur, wenn die Bahn am Netz unter
+    1,2 m liegt. Mit denselben Messdaten: 27 von 27 auf der richtigen Seite, 18 von 18 Punktanfängen. Simuliert: 20 statt 10 von 48 Netzaufschlägen richtig, der Rest gilt weiter als
+    Aufschlag von vorn.
 - **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
   am Ballwurf), deshalb auch das Tempo zu niedrig.
 - **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
@@ -348,7 +358,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (v0.6.1: 5-min-Video neu auswerten, **Messdaten teilen**, Dauer vergleichen; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (ungeschnittenes 9-min-Video auswerten, **Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
 4. **Tempo der Auswertung bei 120 fps**: Lesen beschleunigen (Bewegungserkennung seit v0.6.1 schneller), Pausen zwischen den Punkten überspringen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
