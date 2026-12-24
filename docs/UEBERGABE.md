@@ -47,14 +47,24 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.17.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.18.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.17.0** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Die schnellsten Aufschläge, Vorhände und Rückhände** (Wunsch des Nutzers).
+- **v0.18.0** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Statistik als Bild, Gewinner öfter richtig** (Wunsch des Nutzers; Auswertung seiner fertigen Punkteliste zum ganzen Match).
+  - **Statistik als Bild** (`Statistikbild`, im Statistikfenster „Teilen → Als Bild“): ein langes PNG im Hochformat, 1080 Pixel breit, für den gewählten Satz oder das ganze Match: Ergebnis je Satz, alle Werte, je Spieler die Karten für Aufschlag, Platzierung und Position.
+    Es liegt in `Pictures/Ballistic`. Tabelle, Legende und Karten sind dieselben Bauteile wie im Fenster, gezeichnet mit fester Dichte und Schriftgröße, damit es auf jedem Handy gleich aussieht.
+  - **Ergebnis des Matches nach den Angaben des Nutzers: 6:2, 3:6** (107 Punkte, 8 Fehlalarme, ein übersehener Punkt; `pruefdaten/halle_74min_punkte.json`). Ohne jede Angabe zählte v0.17.0 6:2, 5:3 und 85 von 106 Gewinnern richtig (als „sicher“ gemeldete: 46 von 50),
+    v0.18.0 zählt 6:2, 3:5 und **92 von 106** (sicher: 50 von 53). Nur die Punkte ab 35, die in keinem Entwicklungsvideo vorkommen: vorher 55, jetzt 62 von 74.
+    **Die neuen Zahlen sind zu gut**, denn eingestellt ist an denselben Punkten. Kreuzprobe je Spiel, nur aus dem Ball ohne Spielstand: 86 statt 81 von 106, Logverlust 0,402 statt 0,476. Der Nutzer sah die Vorschläge beim Angeben.
+  - **Vorwissen über Fehler je Seite** (`FAULT`, `Gewinnersuche.FEHLER`): vorn 0,12, hinten 0,45 statt überall 0,25. Endete die gesehene Kette mit einem Schlag von vorn, gewann in Wahrheit jedes zweite Mal vorn, weil der letzte Schlag von hinten übersehen war. Darum ging der Punkt zu oft nach hinten.
+  - **Vorteil des Aufschlägers** (`SERVER`, 0,6): Im Match gewann er 67 von 106 Punkten.
+  - **Kein Aufschlag von der anderen Hälfte innerhalb von 4 s** (`SIDESTEP`): Bei 72:33 galt ein hoher Ball mitten im Ballwechsel als neuer Punkt. Ein Doppelfehler bei 72:04 ist jetzt ein Fehler im Ballwechsel, was zur Ballspur passt. Die Aufschläge der beiden älteren Videos bleiben gleich, ihre Gewinner auch (17 und 16 von 17).
+  - **Ein Ass zählt erst, wenn der Nutzer den Punkt als Winner angibt:** Alle vier vermuteten Asse waren Fehler beim Return. **Winner und Fehler**, wenn der Gewinner feststeht (107 Punkte): 79 richtig, 8 falsch, 20 offen (v0.17.0: 82, 13, 12). Von 18 Winnern erkennt die App 8 statt 5, meldet aber auch 4 Fehler als Winner.
+- **v0.17.0** (Gerätetest grün; am S23 vom Nutzer für die ganze Punkteliste benutzt): **Die schnellsten Aufschläge, Vorhände und Rückhände** (Wunsch des Nutzers).
   - **Speichern-Fenster:** bei „Schlag für Schlag“ nur die 10 oder 5 schnellsten oder der schnellste, für jede Schlagart und jeden Spieler; bei „Punkt für Punkt → Filter“ nur Ballwechsel mit solchen Schlägen (`Tempowahl`). Die Tempi stehen in der Zeile darunter.
     Im Video bleiben sie in der Reihenfolge des Matches. Statistik: „Schnellste Vorhand“ und „Schnellste Rückhand“ sind neu.
   - **Regel** (`Schnellste`): nur gezählte Punkte, Aufsprung drüben, rechtzeitig und nicht im Aus zu sehen, kein zweiter Schlag desselben Spielers innerhalb von 1,5 s, Vorhand und Rückhand höchstens in 2,3 m Höhe getroffen.
@@ -62,7 +72,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Mit ihr: 60 von 106 Aufschlägen, 43 von 122 Vorhänden, 45 von 91 Rückhänden; Spitze 179, 115 und 133 km/h. **Mit keinem Radar verglichen**, die 179 und die 133 sind geschätzt und fallen aus der Reihe.
   - **Genauigkeit:** Bei 30 fps macht ein Bild Unterschied beim Aufschlag rund 8 % aus, die Reihenfolge der Schnellsten ist also nur ungefähr. Ein Aufsprung, der nur im Bild gesehen wurde, ergibt fast dasselbe Tempo wie einer aus der 3D-Bahn
     (57 Aufschläge mit beidem: 2 weichen mehr als 10 % ab; 163 andere Schläge: 8). Deshalb zählen auch „geschätzte“ mit, anders als vorher beim schnellsten Aufschlag; sie tragen ein „~“.
-- **v0.16.0** (Gerätetest grün; am S23 hat der Nutzer damit das ganze Match nachgerechnet und Punkt 1 bis 33 berichtigt: 29 von 31 Gewinnern stimmten, die beiden falschen trugen ein „?“, beide Fehlalarme waren erkannt. Kein ehrlicher Test: vier Angaben waren schon eingerechnet, und rund die Hälfte dieser Punkte kommt in den Entwicklungsvideos vor): **Spielstand hält Fehlalarme und übersehene Punkte aus, Bilder statt „Wer ist wer?“** (Rückmeldung zum ganzen Match, 74 min).
+- **v0.16.0** (Gerätetest grün; am S23 hat der Nutzer damit das ganze Match nachgerechnet und Punkt 1 bis 33 berichtigt: 29 von 31 Gewinnern stimmten, die beiden falschen trugen ein „?“, beide Fehlalarme waren erkannt. Kein ehrlicher Test: vier Angaben waren schon eingerechnet, und Punkt 1 bis 34 sind genau die Punkte der beiden Entwicklungsvideos): **Spielstand hält Fehlalarme und übersehene Punkte aus, Bilder statt „Wer ist wer?“** (Rückmeldung zum ganzen Match, 74 min).
   - **Anlass:** Im Match beendete ein einzelner falscher „Aufschlag von vorn“ nach 0:30 das Spiel, es stand 1:0. Außerdem wurden Aufschläge mit 43 bis 136 s Abstand zu einem Punkt zusammengelegt, einmal über den Seitenwechsel hinweg.
     Ab Minute 65 waren die Spieler nicht mehr zu erkennen, die App nahm trotzdem „kein Seitenwechsel“ an und zeigte den falschen Spieler.
   - **Zählung** (`Spielstand.passe`, Vorlage `fit_score`): Ein Punkt darf jetzt ein Fehlalarm sein (vorher angenommen: 30 % bei einem einzelnen Aufschlag ohne weiteren Schlag, sonst 1 %), und zwischen zwei Punkten dürfen bis zu sechs fehlen (je 3 %). Angaben des Nutzers gelten immer, auch zum Seitenwechsel (`gesagt`).
@@ -549,7 +559,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 - **5 min:** Bei allen 15 Punkten der Punktliste des Spielers stimmt, ob es der 1. oder 2. Aufschlag war, dazu Doppelfehler, Punkte je Aufschlag, Breakball und Aufschlagspiele. Der abgeschnittene 18. Punkt am Videoende zählt mit, bis man
   „zählt nicht“ wählt.
 - **9 min:** 1. oder 2. Aufschlag bei 15 von 17 richtig (ein übersehener Fehlaufschlag bei 470,8 s, ein Fehlalarm bei 507,1 s).
-- **Nicht geprüft:** Asse (in beiden Videos gibt es keins; falsch gemeldet wurde auch keins), Länge der Ballwechsel (nicht nachgezählt, etwa ±1), Tempo (keine Referenz), Aufschlagorte (Aufsprung bei 6 von 6, 15 von 21 und 12 von 15 zu sehen).
+- **Nicht geprüft:** Asse (in keinem Video gibt es eins; im ganzen Match waren vier falsch gemeldet, siehe v0.18.0), Länge der Ballwechsel (nicht nachgezählt, etwa ±1), Tempo (keine Referenz), Aufschlagorte (Aufsprung bei 6 von 6, 15 von 21 und 12 von 15 zu sehen).
 - **Schnitt:** 9:34 min werden 3:54 min. Alle 17 Punkte sind vollständig drin (Enden an Einzelbildern geprüft). Das 5-min-Video hatte SwingVision schon geschnitten, dort bleiben 4:06 von 5:00.
 
 1. **Beide Ereigniserkennungen am selben Prüfdatensatz vergleichen** (`pruefdaten/`), die bessere bzw. eine Kombination in die App.
@@ -562,11 +572,11 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0, die schnellsten Schläge seit v0.17.0.
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0, die schnellsten Schläge seit v0.17.0, Statistik als Bild seit v0.18.0.
    **Als Nächstes: Spieler nach einem Lichtwechsel.** Im ganzen Match fehlen ab Minute 65 fast alle Spieler. Die Fläche der Fenster (rechts oben) gilt dauerhaft als „bewegt“, ab Minute 65 fast die ganze obere Bildhälfte: Das Licht hat sich geändert, und der gelernte
    Hintergrund (`Bewegung` in `Bild.kt`) übernimmt nur, was 3 s lang unverändert ist. Prüfen lässt sich das am 9-min-Video, dort flackert die Fensterfläche auch. Danach muss das Match neu ausgewertet werden.
-   **Ganzes Match** (74 min, v0.14.0, mit v0.16.0 nachgerechnet): 6:2 und 5:3, das letzte Spiel ist am Videoende offen. Punkt 1 bis 34 passen in der Spielstruktur zu den bekannten Punktlisten, der Rest ist nicht geprüft; 57 von 115 Punkten sind unsicher. Der Nutzer geht die Punkteliste noch durch und nennt danach das echte Ergebnis. Winner und Fehler darin antippen
-   lassen, denn echte Winner fehlen in den Prüfdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
+   **Ganzes Match** (74 min): Der Nutzer hat die Punkteliste fertig, Ergebnis 6:2, 3:6 (siehe v0.18.0). Zwei Stellen soll er noch ansehen: 53:42 (vielleicht vertippt, der Ball spricht deutlich für hinten) und 72:33 (kein Punkt, verschwindet mit v0.18.0 von selbst).
+   Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.

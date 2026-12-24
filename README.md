@@ -113,6 +113,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
 5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern. Ab v0.17.0 auch die 5 schnellsten Aufschläge, Vorhände oder Rückhände.
+   Die Statistik gibt es ab v0.18.0 als langes Bild im Hochformat, je Satz oder fürs ganze Match: **„Statistik → Teilen → Als Bild“**.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.

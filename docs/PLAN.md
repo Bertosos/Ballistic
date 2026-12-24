@@ -70,7 +70,7 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Namen, Seitenwechsel an der Kleidung (v0.8.0), Bilder antippen (v0.16.0) | nach Lichtwechsel; Test mit ähnlicher Kleidung, Doppel | 5 |
 | Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0), Fehlalarme und übersehene Punkte (v0.16.0) | ehrlicher Test an neuem Video; Tiebreak (v0.13.0) an echtem Video prüfen, Match-Tiebreak | 5 |
-| Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0), je Satz (v0.13.0), Winner und Fehler (v0.15.0, Winner noch oft übersehen) | erzwungene Fehler, Schläge In %, Schläge pro Stunde | 6 |
+| Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0), je Satz (v0.13.0), Winner und Fehler (v0.15.0, Winner noch oft übersehen), als Bild zum Verschicken (v0.18.0) | erzwungene Fehler, Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0), Farbe und Filter für Vorhand/Rückhand (v0.12.0) | weitere Filter | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |

@@ -144,7 +144,7 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 
 ### Aufschläge und Punktanfänge (`ballistic/serves.py`, 23.12.2026)
 `eval_serves.py <Markierung.json> <calib.json> <spur.csv|wasb.npy|punkte.csv> [--scan scan.json]`, Toleranz 0,35 s.
-Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>` (ungeschnittenes Video: `halle_9min_punkte.json`).
+Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>` (ungeschnittenes Video: `halle_9min_punkte.json`; ganzes Match: `halle_74min_punkte.json`, dort über die Zeit `t` zuordnen, nicht über die Nummer).
 Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>] [--winners gewinner.csv] [--endings <Punkte.json>]`.
 `--endings` vergleicht, ob die Punkte mit Winner oder Fehler endeten (`ende` in `pruefdaten/*_punkte.json`). Ab App v0.15.0 hat `punkte.csv` dazu `abschluss` (Vorschlag) und `winner_angabe` (vom Nutzer: 1 = Winner, 0 = Fehler).
 Ab App v0.16.0 stehen dort auch `fehlalarm` (Wahrscheinlichkeit, dass es kein Punkt war), `fehlt_davor` (übersehene Punkte davor) und `bild_angabe` (auf einem Bild gezeigt: 1 = der erste der beiden Namen steht vorn).
