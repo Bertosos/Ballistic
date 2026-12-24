@@ -47,14 +47,17 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.13.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.14.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.13.1** (am S23 noch nicht gelaufen): Filterknöpfe im Speichern-Fenster nicht mehr abgeschnitten (Knopfreihen brauchen `isBaselineAligned = false`, weil `schalter` die Schrift verkleinert). Die Benachrichtigung beim Auswerten und Speichern kommt
+- **v0.14.0** (am S23 noch nicht gelaufen): **Vorschau im Speichern-Fenster** (`Vorschau.kt`, Wunsch des Nutzers). Rechts neben der Auswahl läuft ein kleiner Player, der nur die gewählten Ausschnitte nacheinander abspielt, mit denselben Einblendungen wie
+  beim Speichern; ⏮/⏭ springen zwischen den Ausschnitten, „Groß“ füllt das Fenster, „Zurück“ verkleinert es wieder. Welche Bilder das sind, rechnet `Schnittfolge` im Kern, auch für den Export. Der `Abspieler` kann seither Ausschnitte am Stück abspielen.
+  Player und Vorschau teilen sich `Videobild` (Bildfläche mit Abspieler). Vor dem Speichern gibt die Vorschau ihren Decoder frei.
+- **v0.13.1** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): Filterknöpfe im Speichern-Fenster nicht mehr abgeschnitten (Knopfreihen brauchen `isBaselineAligned = false`, weil `schalter` die Schrift verkleinert). Die Benachrichtigung beim Auswerten und Speichern kommt
   sofort; Android hält sie sonst bis zu 10 s zurück. Der Gerätetest rollt im Speichern-Fenster zu Knöpfen, die weiter unten stehen.
 - **v0.13.0** (dem Nutzer geschickt, Gerätetest rot wegen der beiden Punkte darüber): **Volley, Statistik je Satz, Tiebreak, Filter beim Speichern.**
   - **Volley** (`Schlagart.volley`, Vorlage `strokes.py`, 200 Vergleichswerte `volley` in `referenz.txt`): steht in der Tempo-Tafel, in Bericht, Statistik (Zahl, Punkte mit Volley gewonnen) und als Filter auf den Karten. Regel und Messwerte unten.
@@ -529,8 +532,8 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0.
-   **Als Nächstes:** v0.13.1 am S23 mit dem ganzen Match (rund 74 min, zwei Sätze) auswerten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0.
+   **Als Nächstes:** v0.14.0 am S23 mit dem ganzen Match (rund 74 min, zwei Sätze) auswerten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
    (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).

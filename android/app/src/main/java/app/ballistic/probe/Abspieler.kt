@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import android.view.Surface
+import app.ballistic.kern.Schnittfolge
 import kotlin.math.abs
 
 /**
@@ -20,6 +21,7 @@ class Abspieler(
     private var unterwegs = -1 // Bild, das gerade gesucht wird; -1 = keines
     private var laeuft = false
     private var ende = false
+    private var folge: Schnittfolge? = null // nur diese Ausschnitte abspielen; null: alles
     @Volatile var tempo = 1.0
     @Volatile private var bild = -1 // zuletzt gelesen
 
@@ -34,6 +36,9 @@ class Abspieler(
 
     private val faden = Thread(::schleife, "abspieler").apply { start() }
 
+    /** Ab jetzt nur diese Ausschnitte abspielen, einen nach dem anderen. Steht danach auf dem ersten Bild. */
+    fun zeige(f: Schnittfolge) = synchronized(sperre) { folge = f; laeuft = false; ziel = f.bild(0); sperre.notifyAll() }
+
     fun springe(i: Int) = synchronized(sperre) { ziel = i.coerceIn(0, zeiten.size - 1); sperre.notifyAll() }
 
     /** Ein Bild vor (+1) oder zurück (-1), hält dabei an. */
@@ -45,7 +50,7 @@ class Abspieler(
     }
 
     fun spiele(an: Boolean) = synchronized(sperre) {
-        if (an && ziel < 0 && bild >= zeiten.size - 1) ziel = 0 // am Ende von vorn, außer es wurde gerade woandershin gesprungen
+        if (an && ziel < 0 && nach(bild) < 0) ziel = folge?.bild(0) ?: 0 // am Ende von vorn, außer es wurde gerade woandershin gesprungen
         laeuft = an
         sperre.notifyAll()
     }
@@ -54,6 +59,9 @@ class Abspieler(
         synchronized(sperre) { ende = true; sperre.notifyAll() }
         faden.join(3000)
     }
+
+    /** Welches Bild beim Abspielen nach diesem kommt; -1: Schluss. Nur mit [sperre]. */
+    private fun nach(i: Int): Int = folge.let { if (it != null) it.nach(i) else if (i >= zeiten.size - 1) -1 else i + 1 }
 
     private fun nummer(us: Long): Int {
         val k = zeiten.binarySearch(us)
@@ -122,6 +130,17 @@ class Abspieler(
                 synchronized(sperre) { while (!ende && ziel < 0 && !laeuft) sperre.wait() }
                 continue
             }
+            // Am Ende eines Ausschnitts geht es gleich mit dem nächsten weiter
+            var schluss = false
+            val sprung = synchronized(sperre) {
+                val n = nach(bild)
+                if (folge == null || n == bild + 1) false else {
+                    if (ziel < 0) { if (n < 0) { laeuft = false; schluss = true } else ziel = n }
+                    true
+                }
+            }
+            if (schluss) beiPause()
+            if (sprung) continue
             val o = d.naechstes()
             if (o < 0) {
                 synchronized(sperre) { laeuft = false }
@@ -167,7 +186,7 @@ class Abspieler(
             }
             if (takt != null) tonVoraus = (System.nanoTime() - takt) / 1e6
             // Mehr als 60 Bilder je Sekunde zeigt der Bildschirm kaum: verspätete Bilder überspringen
-            val sichtbar = System.nanoTime() - uhr < 12_000_000 || i == zeiten.size - 1
+            val sichtbar = System.nanoTime() - uhr < 12_000_000 || synchronized(sperre) { nach(i) } < 0
             if (sichtbar) gezeigt = i
             d.zeige(o, sichtbar)
             bild = i

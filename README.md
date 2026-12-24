@@ -108,7 +108,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
 4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
-5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel.
+5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 

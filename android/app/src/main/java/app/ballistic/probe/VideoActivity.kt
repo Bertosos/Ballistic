@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
-import android.graphics.SurfaceTexture
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -20,7 +19,6 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Gravity
-import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -50,10 +48,11 @@ class VideoActivity : Activity() {
     private lateinit var uri: Uri
     private val abbruch = AtomicBoolean(false)
     private var auftrag: Auftrag? = null // was gerade im Hintergrund an diesem Video arbeitet, samt Anzeige hier
-    internal var spieler: Abspieler? = null
+    private var sicht: Videobild? = null
+    internal val spieler get() = sicht?.spieler
     internal var statistik: Dialog? = null
     internal var exportwahl: Dialog? = null
-    internal var nachgezogen = 0 // so oft blieb die Einblendung hinter dem Bild zurück (für den Gerätetest)
+    internal val nachgezogen get() = sicht?.nachgezogen
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -353,7 +352,7 @@ class VideoActivity : Activity() {
         val wertung = Wertung(this, e)
         val anzeige = Anzeige(e, wertung.punktbild(), prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
             prefs.getBoolean("zeige_inout", true), prefs.getBoolean("zeige_stand", true), prefs.getBoolean("zeige_nurpunkt", false))
-        val video = TextureView(this)
+        lateinit var video: TextureView
         lateinit var lupenKnopf: Button
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
             val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
@@ -385,32 +384,9 @@ class VideoActivity : Activity() {
             zeigeStern()
         }
 
-        video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, b: Int, h: Int) {
-                val s = Abspieler(this@VideoActivity, e.uri, e.zeitenUs, Surface(st),
-                    beiPause = { runOnUiThread { play.text = "▶" } },
-                    // Ersetzt ein Bild das vorige im letzten Moment, meldet Android es nicht mehr: dann hier nachziehen
-                    beiRuhe = {
-                        video.postDelayed({
-                            val p = spieler
-                            if (p != null && !p.spielt && einblendung.bild != p.gezeigt) { nachgezogen++; zeigeStand(p.gezeigt) }
-                        }, 100)
-                    },
-                    beiFehler = { runOnUiThread { fehler(it) } })
-                s.tempo = tempo
-                spieler = s
-            }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, b: Int, h: Int) = Unit
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                spieler?.beende()
-                spieler = null
-                return true
-            }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                // st.timestamp gehört hier noch zum vorigen Bild, deshalb zählt der Abspieler mit
-                spieler?.let { zeigeStand(it.gezeigt) }
-            }
-        }
+        val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo }, beiBild = ::zeigeStand, beiPause = { play.text = "▶" }, beiFehler = ::fehler)
+        sicht = rahmen
+        video = rahmen.video
         play = knopf("▶") {
             spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
         }
@@ -498,18 +474,6 @@ class VideoActivity : Activity() {
                 prefs.edit().putBoolean("zeige_punkte", an).apply()
             }
         }
-        val rahmen = object : FrameLayout(this) {
-            override fun onMeasure(bm: Int, hm: Int) { // Video im richtigen Seitenverhältnis
-                val b = MeasureSpec.getSize(bm); val h = MeasureSpec.getSize(hm)
-                setMeasuredDimension(b, h)
-                val m = minOf(b.toFloat() / e.breite, h.toFloat() / e.hoehe)
-                for (i in 0 until childCount) getChildAt(i).measure(
-                    MeasureSpec.makeMeasureSpec((m * e.breite).toInt(), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec((m * e.hoehe).toInt(), MeasureSpec.EXACTLY),
-                )
-            }
-        }
-        for (v in listOf(video, einblendung)) rahmen.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {

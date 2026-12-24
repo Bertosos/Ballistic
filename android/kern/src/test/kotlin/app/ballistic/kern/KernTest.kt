@@ -1,6 +1,7 @@
 package app.ballistic.kern
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -446,6 +447,23 @@ class KernTest {
         val (vorn, hinten) = Statistik.aus(z, ball).spieler
         assertEquals(listOf(0, 1), listOf(vorn.volleys, hinten.volleys))
         assertEquals(listOf(Quote(), Quote(1, 1)), listOf(vorn.volleyPunkte, hinten.volleyPunkte))
+    }
+
+    @Test
+    fun `Schnittfolge zählt die Ausschnitte wie das geschnittene Video`() {
+        val f = Schnittfolge.aus(listOf(0.1..0.3, 1.0..1.0, 2.0..9.0), 10.0, 25)!!
+        assertEquals(listOf(1..3, 10..10, 20..24), f.teile) // am Ende des Videos ist Schluss
+        val bilder = f.teile.flatten()
+        assertEquals(bilder.size, f.laenge)
+        assertEquals(bilder, List(f.laenge) { f.bild(it) })
+        assertEquals(List(f.laenge) { it }, bilder.map { f.stelle(it) })
+        // Abspielen von vorn trifft jedes Bild genau einmal
+        assertEquals(bilder + -1, generateSequence(1) { if (it < 0) null else f.nach(it) }.toList())
+        assertEquals(listOf(0, 0, 1, 2, 2), listOf(0, 3, 4, 11, 99).map { f.teil(it) })
+        assertEquals(listOf(0, 3, 4, 8), listOf(0, 7, 15, 99).map { f.stelle(it) }) // daneben: das nächste Bild danach, am Ende das letzte
+        assertEquals(listOf(1, 24), listOf(-5, 99).map { f.bild(it) })
+        assertEquals(listOf(0 until 25), Schnittfolge.aus(null, 10.0, 25)!!.teile)
+        assertNull(Schnittfolge.aus(emptyList(), 10.0, 25))
     }
 
     @Test

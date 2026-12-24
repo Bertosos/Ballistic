@@ -63,7 +63,7 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
 | Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe auf das gezeigte Bild (v0.8.0) | Wischen | 2 |
-| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0), Punkt für Punkt, Schlag für Schlag oder nur Highlights (v0.10.0) | am S23 prüfen | 2 |
+| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0), Punkt für Punkt, Schlag für Schlag oder nur Highlights (v0.10.0), Vorschau der Auswahl (v0.14.0) | am S23 prüfen | 2 |
 | Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0), Highlights (v0.10.0) | – | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | „Nur die Punkte, ohne Pausen“ beim Export (v0.9.0) | an einem ganzen Match prüfen; Pausen in der Originaldatei löschen | 3 |
 | Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0), schneller und im Hintergrund (v0.11.0, 5 min Video in 175 s) | Dauer bei 120 fps | 4 |

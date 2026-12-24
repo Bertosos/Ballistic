@@ -28,7 +28,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
+import app.ballistic.kern.Schnittfolge
 
 /** Videos im Ordner Movies/Ballistic der Galerie. Bis [fertig] sieht sie nur diese App. */
 object Galerie {
@@ -64,10 +64,9 @@ class Export(
     private val teile: List<Teil> = if (teile == null) listOf(Teil(erg.zeitenUs.indices, Long.MIN_VALUE, Long.MAX_VALUE, 0)) else {
         var laenge = 0L
         teile.map { t ->
-            val letztes = erg.zeitenUs.size - 1
-            val a = (t.start * erg.fps).roundToInt().coerceIn(0, letztes); val b = (t.endInclusive * erg.fps).roundToInt().coerceIn(a, letztes)
-            val von = erg.zeitenUs[a]; val bis = erg.zeitenUs[b] + (1e6 / erg.fps).toLong()
-            Teil(a..b, von, bis, von - laenge).also { laenge += bis - von }
+            val bilder = Schnittfolge.bilder(t, erg.fps, erg.zeitenUs.size)
+            val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + (1e6 / erg.fps).toLong()
+            Teil(bilder, von, bis, von - laenge).also { laenge += bis - von }
         }
     }
 
