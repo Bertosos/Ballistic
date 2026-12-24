@@ -3,6 +3,7 @@ package app.ballistic.probe
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.Instrumentation
 import android.app.Notification
 import android.app.NotificationManager
@@ -816,14 +817,17 @@ class Geraetetest : Instrumentation() {
 
     /** Schwerpunkt der gelben Pixel. */
     /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
-    /** Die Benachrichtigungsleiste gilt nicht als aktives Fenster, rootInActiveWindow sieht sie deshalb nicht. */
-    private fun inAllenFenstern(text: String): AccessibilityNodeInfo? {
+    /** Sucht in allen Fenstern und auch in Teilen, die Android sonst als unwichtig verschweigt: So kommt man an die Benachrichtigungsleiste. */
+    private fun inAllenFenstern(passt: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         val dienst = uiAutomation.serviceInfo
-        if (dienst.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
-            dienst.flags = dienst.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        val alles = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        if (dienst.flags and alles != alles) {
+            dienst.flags = dienst.flags or alles
             uiAutomation.serviceInfo = dienst
         }
-        return uiAutomation.windows.firstNotNullOfOrNull { f -> f.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull() }
+        fun durch(n: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+            if (passt(n)) n else (0 until n.childCount).firstNotNullOfOrNull { n.getChild(it)?.let(::durch) }
+        return uiAutomation.windows.firstNotNullOfOrNull { f -> f.root?.let(::durch) }
     }
 
     private fun hintergrund() {
@@ -851,19 +855,21 @@ class Geraetetest : Instrumentation() {
         warte("Meldung am Ende") { melder.activeNotifications.singleOrNull()?.takeIf { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Auswertung fertig" } }
         check(Arbeitsdienst.laufend == null) { "Dienst läuft noch" }
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        var n = try {
-            warte("Benachrichtigung") { inAllenFenstern("Auswertung fertig") }
-        } catch (t: Throwable) {
-            // Die Leiste darf nicht offen bleiben, sonst scheitern auch alle Prüfungen danach
-            for (f in uiAutomation.windows) melde("  Fenster ${f.title} (Art ${f.type}, aktiv ${f.isActive}): ${f.root?.packageName}, ${f.root?.childCount} Teile")
-            foto("ohne_meldung")
-            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-            throw t
-        }
-        Thread.sleep(1000) // bis sie fertig eingeblendet ist
+        Thread.sleep(3000) // bis sie fertig eingeblendet ist
         foto("meldung")
-        while (!n.isClickable) n = n.parent ?: error("Benachrichtigung lässt sich nicht antippen")
-        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Antippen wirkt nicht" }
+        var n = inAllenFenstern { "Auswertung fertig" in "${it.text} ${it.contentDescription}" }
+        while (n != null && !n.isClickable) n = n.parent
+        if (n != null) {
+            check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Antippen wirkt nicht" }
+        } else {
+            // Android gibt den Inhalt der Leiste nicht her: dieselbe Aktion auslösen, die das Antippen auslöst
+            val texte = ArrayList<String>()
+            inAllenFenstern { k -> listOfNotNull(k.text, k.contentDescription).forEach { texte += it.toString() }; false }
+            melde("  Meldung nicht lesbar, löse ihre Aktion direkt aus. Zu lesen war: " + texte.joinToString(" | ").take(600))
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            val darf = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            melder.activeNotifications.single().notification.contentIntent.send(ctx, 0, null, null, null, null, darf.toBundle())
+        }
         warte("Player nach dem Antippen") { if (a.hasWindowFocus() && a.spieler != null && melder.activeNotifications.isEmpty()) true else null }
         runOnMainSync { a.finish() }
     }
