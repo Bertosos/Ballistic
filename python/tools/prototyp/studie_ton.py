@@ -1,6 +1,8 @@
 """Studie: Was bringt der Schlagton? Gemessen an den eigenen Prüfdaten (Ergebnis: docs/RECHERCHE_OPEN_SOURCE.md, Nachtrag).
 
 1. Zeit: Lautester Anstieg (1,5 bis 6 kHz) um jeden markierten Aufschlag. Streut er wenig um einen festen Versatz, taugt er als Trefferzeit.
+   Genauer mit pruefdaten/halle_treffer_genau.json: Trefferzeit auf Bruchteile eines Bildes, ohne die +-2 Bilder der Handmarkierung.
+   Dazu der Versatz, wie ihn ballistic/sound.py selbst findet, und die Gegenprobe mit verschobenem, also falschem Ton.
 2. Filter: Ist der Ton bei echten Schlägen stärker als bei gemeldeten, die keine sind ("keiner" in halle_*_schlagart.json)?
 
 Aufruf: studie_ton.py halle_9min ton.wav   (Ton vorher als 16 kHz mono ablegen: ffmpeg -i video.mp4 -vn -ac 1 -ar 16000 ton.wav)
@@ -8,6 +10,7 @@ Braucht numpy und scipy."""
 import json, sys, wave
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parents[2]))
 import numpy as np
 from scipy.signal import butter, sosfilt
 
@@ -36,10 +39,32 @@ def auc(a, b):
     return float(np.mean([(b < q).mean() + 0.5 * (b == q).mean() for q in a]))
 
 
+def exact(name, sound):
+    """Ton gegen die genaue Trefferzeit, Laufzeit des Schalls abgezogen."""
+    from ballistic.sound import SPEED, contact, find_offset
+
+    way = {"near": 6.8, "far": 29.9}  # m vom Treffpunkt zur Kamera (18,2 m vor dem Netz)
+    S = json.loads((DATA / "halle_treffer_genau.json").read_text(encoding="utf-8"))[name]
+    hits = [(s["treffer"] / 30, way[s["player"]]) for s in S]
+    o = find_offset(sound, hits)
+    print(f"Genaue Trefferzeiten: Versatz {1000 * o.seconds:.0f} ms ({o.witnesses} von {o.of})")
+    gap = {"near": [], "far": []}
+    for s, (t, d) in zip(S, hits):
+        c = contact(sound, o, t, d)
+        if c is not None:
+            gap[s["player"]].append(1000 * (c + o.seconds - t))
+    for side, g in gap.items():
+        if g:
+            print(f"  {side:4s}: n={len(g)}, Median {np.median(g):+.0f} ms, Streuung (MAD) {np.median(abs(np.array(g) - np.median(g))):.0f} ms")
+    wrong = sum(find_offset(sound, [(t + k, d) for t, d in hits]) is not None for k in np.arange(7, 247, 2.0))
+    print(f"  falscher Ton (um 7 bis 245 s verschoben): {wrong} von 120 Versuchen ergeben einen Versatz")
+
+
 def main():
     name, wav = sys.argv[1], wave.open(sys.argv[2])
     assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (SR, 1, 2), "16 kHz, mono, 16 Bit"
-    o = onset(np.frombuffer(wav.readframes(wav.getnframes()), np.int16) / 32768)
+    x = np.frombuffer(wav.readframes(wav.getnframes()), np.int16) / 32768
+    o = onset(x)
     a, b = (json.loads((DATA / f"{name}_{k}.json").read_text(encoding="utf-8")) for k in ("aufschlaege", "schlagart"))
     shift = {}
     for side in ("near", "far"):
@@ -48,6 +73,9 @@ def main():
         print(f"Aufschläge {side:4s}: {len(d):2d}, Ton nach Bild {1000 * m:+.0f} ms, Streuung (MAD) {1000 * np.median(abs(d - m)):.0f} ms, "
               f"{(abs(d - m) <= 0.05).sum()} davon <= 50 ms daneben")
     print(f"Unterschied hinten - vorn {1000 * (shift['far'] - shift['near']):.0f} ms, Schall über 23,77 m: {23770 / 343:.0f} ms")
+    from ballistic.sound import Sound
+
+    exact(name, Sound(x, SR))
     for w in (0.1, 0.2):
         r, f = (np.array([peak(o, s["frame"] / b["fps"] + shift["near" if s["seite"] == "vorn" else "far"], w)[0] for s in b["schlaege"]
                           if (s["art"] == "keiner") == fake and s["art"] != "unklar"]) for fake in (False, True))

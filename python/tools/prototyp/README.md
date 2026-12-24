@@ -18,7 +18,7 @@ python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json 
 | Ballerkennung und Kamerabewegung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch), `ballistic/camera_motion.py` | `cands.json` (`turn` = Drehung je Bild, `lines` = Linienkontrolle) |
 | eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
 | Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |
-| Aufschläge und Punktanfänge | `ballistic/serves.py` | `punkte.csv`, `bericht.txt` |
+| Aufschläge und Punktanfänge | `ballistic/serves.py`, Trefferzeit aus dem Ton: `sound.py` (braucht `ffmpeg`, sonst ohne) | `punkte.csv`, `bericht.txt` |
 | Punktende, Gewinner, Spielstand | `ballistic/points.py` | `gewinner.csv`, `bericht.txt` |
 | Kontrollvideo mit Minikarte, Platzkarte | `render.py` | `kontrolle.mp4`, `karte.png` |
 
@@ -153,7 +153,8 @@ Ab App v0.8.0 stehen in `spieler.csv` die Farben der Oberteile je Punkt; das Wer
 Ab App v0.10.0 steht in `punkte.csv` zusätzlich `favorit` (1 = als Highlight markiert).
 Vorhand, Rückhand und Volley nachmessen (Regel in `ballistic/strokes.py`): `schlagart.py <Messdaten.zip> [--truth pruefdaten/halle_5min_schlagart.json]`, Ergebnisse in `docs/UEBERGABE.md`.
 
-Studien vom 24.12.2026, noch nicht in der App: `studie_ton.py` (Schlagton als Trefferzeit), `studie_pose.py` (Körperhaltung). Ergebnisse in `docs/RECHERCHE_OPEN_SOURCE.md`, Nachtrag.
+Was der Schlagton an den Aufschlägen ändert: `messdaten.py <Messdaten.zip> --video <Video>`.
+Studien vom 24.12.2026, noch nicht in der App: `studie_ton.py` (Schlagton als Trefferzeit, genaue Zeiten in `pruefdaten/halle_treffer_genau.json`), `studie_pose.py` (Körperhaltung). Ergebnisse in `docs/RECHERCHE_OPEN_SOURCE.md`, Nachtrag.
 Ab App v0.9.0 hat `punkte.csv` zwei Spalten mehr: `schlaege` (Länge des Ballwechsels, 0 = unbekannt) und `zweiter_angabe` (vom Nutzer berichtigt: 1 = 2. Aufschlag).
 
 | Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |

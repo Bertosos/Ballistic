@@ -19,6 +19,8 @@ import argparse
 import csv
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 
@@ -37,6 +39,7 @@ from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, lin
 from ballistic.points import find_winners  # noqa: E402
 from ballistic.serves import suspected_cuts  # noqa: E402
 from ballistic.shots import analyze_segments, call_text  # noqa: E402
+from ballistic.sound import Sound  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
 
 
@@ -61,6 +64,17 @@ def scan(video: str, start: int, n_bg: int = 90):
         i += 1
     cuts = find_cuts(np.array(diff), np.array(strong))
     return dict(frames=i, fps=fps, cuts=cuts, suspected=suspected_cuts(np.array(diff), np.array(local), cuts)), background(keep)
+
+
+def read_sound(video: str, rate: int = 16000) -> Sound | None:
+    """Tonspur mit ffmpeg auslesen, ab Zeit 0 des Videos; None ohne Ton oder ohne ffmpeg."""
+    exe = shutil.which("ffmpeg")
+    if exe is None:
+        return None
+    raw = subprocess.run([exe, "-v", "error", "-i", video, "-vn", "-ac", "1", "-af", "aresample=async=1:first_pts=0", "-ar", str(rate),
+                          "-f", "s16le", "-"], capture_output=True).stdout
+    x = np.frombuffer(raw[: len(raw) // 2 * 2], np.int16)
+    return Sound(x.astype(np.float32) / 32768, rate) if len(x) else None
 
 
 def find_cuts(d: np.ndarray, strong: np.ndarray) -> list[int]:
@@ -255,6 +269,7 @@ def main() -> None:
     ap.add_argument("--no-refine", action="store_true")
     ap.add_argument("--no-motion", action="store_true", help="nur WASB, ohne klassische Erkennung")
     ap.add_argument("--no-turn", action="store_true", help="Kamerabewegung nicht ausgleichen (zum Vergleich)")
+    ap.add_argument("--no-sound", action="store_true", help="Trefferzeit der Aufschläge nur aus dem Bild (zum Vergleich)")
     ap.add_argument("--fresh", action="store_true", help="Zwischenergebnisse neu berechnen")
     ap.add_argument("--render", action="store_true", help="Kontrollvideo schreiben")
     args = ap.parse_args()
@@ -316,7 +331,7 @@ def main() -> None:
         flat[lo : hi + 1] = np.nan
     t1 = time.time()
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
-                           suspected=() if args.cuts else info.get("suspected", []))
+                           suspected=() if args.cuts else info.get("suspected", []), sound=None if args.no_sound else read_sound(args.video))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
     winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn))
     text = "\n".join(res.log + describe_points(res.points) + describe_winners(winners))

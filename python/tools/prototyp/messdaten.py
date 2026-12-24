@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Messdaten aus der App (Bericht -> Teilen -> Messdaten) am PC nachrechnen.
 
-    python tools/prototyp/messdaten.py "Messdaten halle.zip" [--serves pruefdaten/halle_5min_aufschlaege.json] [--winners gewinner.csv]
+    python tools/prototyp/messdaten.py "Messdaten halle.zip" [--serves pruefdaten/halle_5min_aufschlaege.json] [--winners gewinner.csv] [--video halle.mp4]
 
 Die Datei enthält alles, was die Bildverarbeitung am Handy gemessen hat (Bälle, Spielerkästen, Schnitte, Kameradrehung),
 aber keine Bilder. Daraus entstehen hier dieselben Schläge, Aufsprünge und Aufschläge wie am Handy. Mit --serves wird gegen
 die von Hand markierten Aufschläge gezählt. Ab App 0.7.0 liegt auch die Punkteliste dabei: Was der Nutzer dort bestätigt oder
 berichtigt hat, wird mit dem Vorschlag verglichen, wie er ohne diese Angaben ausfällt. Ab 0.8.0 steht in spieler.csv die Farbe
-der Oberteile an jedem Punkt, daraus ergeben sich die Seitenwechsel. Format: siehe Messdaten.kt.
+der Oberteile an jedem Punkt, daraus ergeben sich die Seitenwechsel. Mit --video wird zusätzlich gezeigt, was der Schlagton an Zeit und
+Tempo der Aufschläge ändert (braucht ffmpeg; in den Messdaten selbst ist kein Ton). Format: siehe Messdaten.kt.
 """
 from __future__ import annotations
 
@@ -106,7 +107,7 @@ def parse(text: str) -> Measurements:
     )
 
 
-def analyze(m: Measurements):
+def analyze(m: Measurements, sound=None):
     from pipeline import player_locator
 
     uv = link_track(fuse_candidates(m.net, m.motion, players=m.players), m.fps, m.cuts, min_gravity_px=gravity_px(m.camera), near=m.near)
@@ -118,8 +119,27 @@ def analyze(m: Measurements):
     for lo, hi in m.mismatch:
         flat[lo : hi + 1] = np.nan
     res = analyze_segments(m.camera, flat, m.fps, split_segments(flat, m.fps, m.cuts), player_locator(m.players, _calibration(m), m.lens, m.fps, turn=m.turn),
-                           cuts=m.cuts, suspected=m.suspected)
+                           cuts=m.cuts, suspected=m.suspected, sound=sound)
     return uv, flat, res
+
+
+def compare_sound(m: Measurements, res, video: str) -> list[str]:
+    """Aufschläge ohne und mit Schlagton nebeneinander."""
+    from pipeline import read_sound
+
+    sound = read_sound(video)
+    if sound is None:
+        return ["Ton: keiner im Video, oder ffmpeg fehlt"]
+    heard = analyze(m, sound)[2]
+    out = [next(line for line in heard.log if line.startswith("Ton:"))]
+    if heard.sound is None:
+        return out
+    kmh = lambda e: "    -" if e.metrics is None else f"{e.speed_kmh:5.0f}"  # noqa: E731
+    pairs = [(a, min((b for b in heard.hits if b.serve and b.side is a.side), key=lambda b: abs(b.t - a.t), default=None)) for a in res.hits if a.serve]
+    for a, b in pairs:
+        if b is not None and abs(b.t - a.t) < 0.5:
+            out.append(f"  {a.t:7.2f} s {'hinten' if a.side is Side.FAR else 'vorn  '}  Treffer {1000 * (b.t - a.t):+5.0f} ms   {kmh(a)} -> {kmh(b)} km/h")
+    return out
 
 
 def _calibration(m: Measurements) -> Calibration:
@@ -194,6 +214,7 @@ def main() -> None:
     ap.add_argument("--serves", help="Markierte Aufschläge (JSON) zum Vergleich")
     ap.add_argument("--winners", help="Gewinner je Punkt hierhin schreiben (CSV für eval_points.py)")
     ap.add_argument("--endings", help="Von Hand notierte Punkte (halle_5min_punkte.json): Winner oder Fehler vergleichen")
+    ap.add_argument("--video", help="Das Video dazu: Aufschläge ohne und mit Schlagton vergleichen")
     args = ap.parse_args()
     m = read(args.file)
     uv, flat, res = analyze(m)
@@ -207,6 +228,8 @@ def main() -> None:
         missed = [t for t in true if min((abs(t - g) for g in got), default=9) > 0.35]
         wrong = [g for g in got if min((abs(t - g) for t in true), default=9) > 0.35]
         print(f"{len(true) - len(missed)} von {len(true)} Aufschlägen gefunden; verpasst: {[round(t, 1) for t in missed]}, falsch: {[round(g, 1) for g in wrong]}")
+    if args.video:
+        print("\n".join(compare_sound(m, res, args.video)))
 
     if args.winners or args.endings or m.points:
         proposed = winners(m, flat, res)

@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 135 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 146 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -36,7 +36,8 @@ Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung i
 `arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
 aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
 `serves.py` (Aufschläge und Punktanfänge, seit v0.6.0 auch in der App), `points.py` (Punktende, Gewinner, Abgleich mit dem Spielstand; seit v0.7.0 auch in der App),
-`players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App).
+`players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App),
+`sound.py` (Trefferzeit der Aufschläge aus dem Schlagton; **noch nicht in der App**).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -225,7 +226,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Im Gerätetest griff das bei 12 schnellen Tippfolgen und den Schritten davor 19-mal; auf dem trägen Emulator sind darunter auch nur verspätete Meldungen.
 - **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
   Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
-  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät. (**Nachgemessen am 24.12.2026** an allen 27 Aufschlägen, Ton mit ffmpeg ausgelesen: nur 0,12 bis 0,25 s, am Ende rund 0,08 s mehr.)
+  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät. (**Nachgemessen am 24.12.2026** an allen 27 Aufschlägen, Ton mit ffmpeg ausgelesen: nur 0,12 bis 0,25 s. Gegen die genaue Trefferzeit ist der Versatz sogar fest, rund 0,12 s; der scheinbare Anstieg kam von der Handmarkierung.)
 - **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
@@ -616,8 +617,12 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. **Schlagton zur genauen Trefferzeit** (Studie vom 24.12.2026: bei 20 von 21 Aufschlägen höchstens 50 ms Abweichung, Streuung 12 bis 14 ms; als Filter gegen Scheinschläge zu schwach). Zuerst beim Aufschlag, dort auch als Tempo-Vergleich ohne Radar;
-   danach bei **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben. Weitere Schritte in Reihenfolge: Nachtrag in [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md).
+9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in Python fertig (`sound.py`, 24.12.2026), `pipeline.py` benutzt ihn von selbst (`--no-sound` zum Vergleich). Ergebnisse: Nachtrag in [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md),
+   „Schlagton im Rechenkern“. **Als Nächstes:**
+   - Mit Messdaten vom S23 nachmessen: `messdaten.py <Messdaten.zip> --video <Video>` zeigt je Aufschlag Trefferzeit und Tempo ohne und mit Ton. Die bisherigen Zahlen stammen aus Ballspuren ohne WASB.
+   - Danach nach Kotlin: Ton rund um die Aufschläge mit `MediaExtractor`/`MediaCodec` lesen, Knalle mit in die Messdaten schreiben (sonst rechnet `Ergebnis.frischeAuf` ohne Ton). Ist der Treffer zu hören, darf auch ein Aufschlag mit `unterwegs` ein Tempo zeigen.
+   - „Kein Knall, kein Aufschlag“ als Fehlalarm-Filter: bisher 4 von 4 Fehlalarmen und 0 von 48 echten. Vorher an mehr Fehlalarmen und draußen prüfen.
+   - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
 
 ## Umgebungshinweise für den nächsten Chat
 
