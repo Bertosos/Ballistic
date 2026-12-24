@@ -96,6 +96,8 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
  * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke. Das gilt nur, wenn der Kasten ein Mensch sein kann
  * (dafür die Kamera, siehe [Kamera.menschMoeglich]). Ändert sich das Licht oder steht die Kamera anders, wird sonst eine riesige
  * Fläche zum Kasten, der nie verschwindet, solange sich ein Spieler darin bewegt oder das Fenster flimmert.
+ * Auch ein falsch gelernter Hintergrund kann so groß sein wie ein Mensch, etwa wo eben noch jemand dicht vor der Kamera stand. Weicht
+ * eine Stelle 10 s lang ununterbrochen ab und ist gerade 3 s still, gilt der Schutz deshalb nicht mehr.
  */
 class Bewegung(
     hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null,
@@ -111,7 +113,10 @@ class Bewegung(
     private val bg = Halb().also { nimm(leer, it) }
     private val unbekannt = BooleanArray(w * h) // hier zeigt die gedrehte Kamera, was der Hintergrund nicht kennt
     private val still = ShortArray(w * h) // so viele Prüfungen lang unverändert
+    private val ruhig = ShortArray(w * h) // dasselbe, aber ohne den Schutz großer Kästen
+    private val fremd = ShortArray(w * h) // so viele Prüfungen lang ununterbrochen anders als der Hintergrund
     private val lerneNach = max(2, rundeGanz(STILL_S * fps / JEDES))
+    private val loeseNach = max(lerneNach, rundeGanz(FREMD_S * fps / JEDES))
     private var zuletzt: Halb? = null // Bild bei der letzten Prüfung
     private var vor2: Halb? = null
     private var vor1: Halb? = null
@@ -128,7 +133,7 @@ class Bewegung(
         fun halb(z: Halb?) { d.writeBoolean(z != null); if (z != null) for (e in listOf(z.y, z.u, z.v)) d.write(e) }
         halb(bg); halb(zuletzt); halb(vor2); halb(vor1)
         d.write(ByteArray(w * h) { if (unbekannt[it]) 1 else 0 })
-        d.write(ByteBuffer.allocate(2 * w * h).also { it.asShortBuffer().put(still) }.array())
+        for (e in listOf(still, ruhig, fremd)) d.write(ByteBuffer.allocate(2 * w * h).also { it.asShortBuffer().put(e) }.array())
         d.kaesten(kaesten); d.writeInt(kaestenVon); d.writeInt(bild)
     }
 
@@ -139,7 +144,7 @@ class Bewegung(
         halb(bg); zuletzt = halb(); vor2 = halb(); vor1 = halb(); frei = null
         val b = ByteArray(w * h).also(d::readFully)
         for (i in b.indices) unbekannt[i] = b[i] != 0.toByte()
-        ByteBuffer.wrap(ByteArray(2 * w * h).also(d::readFully)).asShortBuffer().get(still)
+        for (e in listOf(still, ruhig, fremd)) ByteBuffer.wrap(ByteArray(2 * w * h).also(d::readFully)).asShortBuffer().get(e)
         kaesten = d.kaesten(); kaestenVon = d.readInt(); bild = d.readInt()
     }
 
@@ -182,7 +187,7 @@ class Bewegung(
             unbekannt[i] = u !in 0 until w || v !in 0 until h
             if (!unbekannt[i]) { val k = v * w + u; bg.y[i] = leer.y[k]; bg.u[i] = leer.u[k]; bg.v[i] = leer.v[k] }
         }
-        still.fill(0)
+        for (e in listOf(still, ruhig, fremd)) e.fill(0)
     }
 
     private fun lerne(m: Halb) {
@@ -190,11 +195,15 @@ class Bewegung(
         if (z != null) {
             if (Nativ.an) Nativ.zaehleStill(m.y, m.u, m.v, z.y, z.u, z.v, w * h, 4, 3, 4, STILL_GRENZE, still)
             else zeilen { von, bis -> for (i in von * w until bis * w) if (anders(m, z, i, 4, 3, 4, STILL_GRENZE)) still[i] = 0 else still[i]++ }
+            if (Nativ.an) Nativ.zaehleRuhig(still, ruhig, w * h)
+            else for (i in still.indices) ruhig[i] = if (still[i] == 0.toShort()) 0 else min(ruhig[i] + 1, 30000).toShort()
             fun zeilen(k: Kasten) = (k.y / 2).toInt() until ((k.y + k.h) / 2).toInt()
             fun spalten(k: Kasten) = (k.x / 2).toInt() until ((k.x + k.b) / 2).toInt()
             kaesten.filter { k -> // erst alle zählen, dann ändern: Kästen überlappen sich
                 k.h >= Kasten.NAH && jetzt?.menschMoeglich(k) != false && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
             }.forEach { k -> for (y in zeilen(k)) for (x in spalten(k)) still[y * w + x] = 0 }
+            if (Nativ.an) Nativ.loese(fremd, ruhig, still, w * h, loeseNach, lerneNach)
+            else for (i in still.indices) if (fremd[i] >= loeseNach && ruhig[i] >= lerneNach && still[i] < lerneNach) still[i] = lerneNach.toShort()
             val b = bg
             if (Nativ.an) Nativ.uebernimm(m.y, m.u, m.v, b.y, b.u, b.v, unbekannt, still, w * h, lerneNach)
             else zeilen { von, bis ->
@@ -250,6 +259,8 @@ class Bewegung(
                 maske.fill(0)
                 zeilen { von, bis -> for (i in von * w until bis * w) if (!unbekannt[i] && anders(m, b, i, 16, 10, 13, 40)) maske[i] = 1 }
             }
+            if (Nativ.an) Nativ.zaehleFremd(maske, fremd, w * h)
+            else for (i in fremd.indices) fremd[i] = if (maske[i] == 0.toByte()) 0 else min(fremd[i] + 1, 30000).toShort()
             if (Nativ.an) Nativ.schliesse(maske, dick, w, h) else schliesse()
             kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
                 .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
@@ -319,6 +330,7 @@ class Bewegung(
         private const val GRAU: Byte = -128 // Farbwert 128: keine Farbe
         private const val JEDES = 4 // Bilder zwischen zwei Prüfungen auf Spieler
         private const val STILL_S = 3.0
+        private const val FREMD_S = 10.0 // so lange steht kein Spieler so, dass dieselbe Stelle immer verdeckt und dabei 3 s ganz still ist
         private const val STILL_GRENZE = 12
         private const val SCHRITT = 10 // px; so weit kommt ein Fuß des nahen Spielers je Bild, die Kästen sind bis zu 3 Bilder alt
         private const val LEBT = 150 // so viele bewegte Punkte (halbe Auflösung) hat ein Spieler, der fast still steht

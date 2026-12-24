@@ -82,6 +82,28 @@ JNIEXPORT void JNICALL NAME(zaehleStill)(JNIEnv *env, jobject o, jbyteArray jy1,
     GIB(still); LASS(v2); LASS(u2); LASS(y2); LASS(v1); LASS(u1); LASS(y1);
 }
 
+/* fremd: so viele Prüfungen lang ununterbrochen anders als der Hintergrund */
+JNIEXPORT void JNICALL NAME(zaehleFremd)(JNIEnv *env, jobject o, jbyteArray jmaske, jshortArray jfremd, jint n) {
+    HOLE(uint8_t, maske); HOLE(int16_t, fremd);
+    for (int i = 0; i < n; i++) { const int16_t k = fremd[i] < 30000 ? (int16_t)(fremd[i] + 1) : fremd[i]; fremd[i] = maske[i] ? k : 0; }
+    GIB(fremd); LASS(maske);
+}
+
+/* ruhig: wie still gleich nach zaehleStill, aber ohne dass es der Schutz der Kästen später auf 0 setzt */
+JNIEXPORT void JNICALL NAME(zaehleRuhig)(JNIEnv *env, jobject o, jshortArray jstill, jshortArray jruhig, jint n) {
+    HOLE(int16_t, still); HOLE(int16_t, ruhig);
+    for (int i = 0; i < n; i++) { const int16_t k = ruhig[i] < 30000 ? (int16_t)(ruhig[i] + 1) : ruhig[i]; ruhig[i] = still[i] ? k : 0; }
+    GIB(ruhig); LASS(still);
+}
+
+/* Was schon lange anders ist als der Hintergrund und jetzt ruhig, gilt trotz Schutz als still. */
+JNIEXPORT void JNICALL NAME(loese)(JNIEnv *env, jobject o, jshortArray jfremd, jshortArray jruhig, jshortArray jstill, jint n, jint lange, jint ab) {
+    HOLE(int16_t, fremd); HOLE(int16_t, ruhig); HOLE(int16_t, still);
+    const int16_t l = (int16_t)lange, a = (int16_t)ab;
+    for (int i = 0; i < n; i++) still[i] = ((fremd[i] >= l) & (ruhig[i] >= a) & (still[i] < a)) ? a : still[i];
+    GIB(still); LASS(ruhig); LASS(fremd);
+}
+
 /* Was lange genug still ist, wird Hintergrund. */
 JNIEXPORT void JNICALL NAME(uebernimm)(JNIEnv *env, jobject o, jbyteArray jy1, jbyteArray ju1, jbyteArray jv1, jbyteArray jy2, jbyteArray ju2,
                                        jbyteArray jv2, jbooleanArray junbekannt, jshortArray jstill, jint n, jint ab) {

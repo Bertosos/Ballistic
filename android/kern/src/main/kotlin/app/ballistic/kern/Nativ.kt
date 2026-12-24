@@ -22,6 +22,9 @@ object Nativ {
         y1: ByteArray, u1: ByteArray, v1: ByteArray, y2: ByteArray, u2: ByteArray, v2: ByteArray, n: Int,
         dy: Int, du: Int, dv: Int, s: Int, still: ShortArray,
     )
+    external fun zaehleFremd(maske: ByteArray, fremd: ShortArray, n: Int)
+    external fun zaehleRuhig(still: ShortArray, ruhig: ShortArray, n: Int)
+    external fun loese(fremd: ShortArray, ruhig: ShortArray, still: ShortArray, n: Int, lange: Int, ab: Int)
     external fun uebernimm(
         y1: ByteArray, u1: ByteArray, v1: ByteArray, y2: ByteArray, u2: ByteArray, v2: ByteArray, unbekannt: BooleanArray, still: ShortArray, n: Int, ab: Int,
     )

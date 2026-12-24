@@ -1231,7 +1231,7 @@ class Geraetetest : Instrumentation() {
         warte("fertig", 90_000) { if (auftrag.ergebnis != null) true else null }
         val e = auftrag.ergebnis!!.getOrThrow() as Ergebnis
         check("s im Hintergrund" in e.bericht && e.marken.size == ergebnis!!.marken.size) { e.bericht }
-        check(Regex("\nHandy: Kerne \\d[-,\\d]*.*; Wärme: ").containsMatchIn(e.bericht)) { e.bericht }
+        check(Regex("\nHandy: Kerne \\d[-,\\d]*.*; Wärme: .*\nAkku \\d+ → \\d+ %, höchstens ").containsMatchIn(e.bericht)) { e.bericht }
         warte("Meldung am Ende") { melder.activeNotifications.singleOrNull()?.takeIf { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Auswertung fertig" } }
         check(Arbeitsdienst.laufend == null) { "Dienst läuft noch" }
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)

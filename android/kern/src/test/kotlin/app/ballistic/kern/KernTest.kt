@@ -1126,7 +1126,7 @@ class KernTest {
         fun nachher(kam: Kamera?): List<Kasten> {
             val bew = Bewegung(dunkel[0], fps = 30.0, kamera = kam)
             var letztes = Bewegt.NICHTS
-            for (i in 0..360) {
+            for (i in 0..300) { // vor Ablauf von 10 s, danach löst sich die Fläche auch ohne Kamera auf
                 val q = (if (i < 20) dunkel else hell)[i % 5]
                 val b = YuvBild(W, H).also { q.y.copyInto(it.y); q.u.copyInto(it.u); q.v.copyInto(it.v) }
                 val k = laeuft(i)
@@ -1135,9 +1135,38 @@ class KernTest {
             }
             return letztes.spieler.filter { it.h >= 100 }
         }
-        val soll = laeuft(358) // die Kästen sind bis zu drei Bilder alt
+        val soll = laeuft(298) // die Kästen sind bis zu drei Bilder alt
         assertTrue("ohne Kamera bliebe die Fläche", nachher(null).any { it.b > 900 })
         val alle = nachher(kamera)
+        assertEquals(alle.joinToString { "%.0f,%.0f %.0fx%.0f".format(it.x, it.y, it.b, it.h) }, 1, alle.size)
+        val k = alle.single()
+        for ((s, e) in listOf(soll.x to k.x, soll.y to k.y, soll.b to k.b, soll.h to k.h)) assertEquals(s, e, 20.0)
+    }
+
+    /**
+     * Jemand steht dicht vor der Kamera und wird zum Hintergrund. Danach weicht der leere Platz dort ab, so groß wie ein Mensch, und weil
+     * immer ein Spieler durchläuft, war er geschützt. Im Match verschwand der hintere Spieler so 94 s lang darin.
+     */
+    @Test
+    fun `Falsch gelernter Hintergrund löst sich auf, obwohl ein Spieler darin läuft`() {
+        val z = Random(7)
+        val bilder = List(5) { leer(z) }
+        val dicht = mensch(0.0, -12.0, 2.6).let { Kasten(it.x - 0.1 * it.h, it.y, it.b + 0.2 * it.h, it.h) }
+        fun laeuft(i: Int) = mensch(1.8 * (1 - abs(i / 90.0 % 4 - 2)), -9.0, 1.7) // hin und her quer durch die Fläche, nie länger als 3 s draußen
+        val bew = Bewegung(bilder[0], fps = 30.0, kamera = kamera)
+        val weg = 150
+        fun flaeche(b: Bewegt) = b.spieler.any { it.h > 0.9 * dicht.h && it.b > 0.9 * dicht.b }
+        val steht = ArrayList<Int>()
+        var letztes = Bewegt.NICHTS
+        for (i in 0..weg + 600) {
+            val b = YuvBild(W, H).also { val q = bilder[i % 5]; q.y.copyInto(it.y); q.u.copyInto(it.u); q.v.copyInto(it.v) }
+            val (k, wert) = if (i < weg) dicht to 200 else laeuft(i) to 30
+            if (i >= 10) for (y in k.y.toInt() until (k.y + k.h).toInt()) for (x in k.x.toInt() until (k.x + k.b).toInt()) b.y[y * W + x] = wert.toByte()
+            bew.bild(b)?.let { letztes = it; if (i > weg + 4 && flaeche(it)) steht += i - weg }
+        }
+        assertTrue("$steht", steht.contains(240)) // nach 8 s steht sie noch, sonst prüft das hier nichts
+        assertTrue("$steht", steht.last() in 290..400)
+        val soll = laeuft(weg + 598); val alle = letztes.spieler.filter { it.h >= 60 }
         assertEquals(alle.joinToString { "%.0f,%.0f %.0fx%.0f".format(it.x, it.y, it.b, it.h) }, 1, alle.size)
         val k = alle.single()
         for ((s, e) in listOf(soll.x to k.x, soll.y to k.y, soll.b to k.b, soll.h to k.h)) assertEquals(s, e, 20.0)
