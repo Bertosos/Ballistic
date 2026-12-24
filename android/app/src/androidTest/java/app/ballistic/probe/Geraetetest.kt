@@ -33,6 +33,8 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
+import app.ballistic.kern.Abschluss
+import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
@@ -50,6 +52,7 @@ import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
+import app.ballistic.kern.Zwischenstand
 import app.ballistic.kern.hypot2
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -95,6 +98,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
+        pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
         melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
@@ -198,6 +202,7 @@ class Geraetetest : Instrumentation() {
     // ------------------------------------------------------------ Auswertung und Anzeige
     private val video by lazy { schreibe("geraetetest_ganz", mitTon = true, trenneBei = -1).single() }
     private var ergebnis: Ergebnis? = null
+    private var gemessen = "" // Messdaten der Auswertung ohne Unterbrechung
 
     private fun grob() = PUNKTE.withIndex().associate { (i, n) ->
         val q = Platz.PUNKTE.getValue(n)
@@ -223,7 +228,8 @@ class Geraetetest : Instrumentation() {
             VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { _, _ -> }
         } finally { Nativ.an = true }
         melde("  nur Kotlin: " + ohneC.bericht.lines().first { "Bilder je Sekunde" in it })
-        check(ohneC.messdaten!!.text() == e.messdaten!!.text()) { "C und Kotlin rechnen verschieden" }
+        gemessen = e.messdaten!!.text()
+        check(ohneC.messdaten!!.text() == gemessen) { "C und Kotlin rechnen verschieden" }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
         check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs) && !g.veraltet) { "Gespeichertes weicht ab" }
@@ -578,6 +584,16 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Punkt hinten")
             check(l.wertung.zeilen.single().run { bestaetigt && gewertet!!.gewinner == Seite.HINTEN && stand == "0:15" }) { "Angabe gilt nicht: ${l.wertung.zeilen.single().stand}" }
             mitte(a, "✓ Punkt hinten")
+            // Womit der Punkt endete: antippen, umentscheiden, wieder offen lassen
+            for ((k, soll) in listOf("Winner hinten" to Abschluss.WINNER, "Fehler vorn" to Abschluss.FEHLER)) {
+                tippe(a, k)
+                check(l.wertung.zeilen.single().run { abschluss == soll && angabe!!.winner == (soll == Abschluss.WINNER) && gewertet!!.gewinner == Seite.HINTEN }) { "„$k“ gilt nicht: ${l.wertung.zeilen.single().abschluss}" }
+            }
+            Thread.sleep(300)
+            foto("winner")
+            tippe(a, "✓ Fehler vorn")
+            check(l.wertung.zeilen.single().run { angabe!!.winner == null && bestaetigt }) { "Angabe zum Ende bleibt" }
+            tippe(a, "Fehler vorn")
             check(l.wertung.tafel().last().zeilen.map { "${it.name} ${it.spiele} ${it.punkte}" } == listOf("vorn 0 0", "hinten 0 15")) { "Anzeigetafel zeigt etwas anderes" }
             // Von Hand hinzufügen: Einen Aufschlag vorn gibt es dort schon, einen hinten nicht
             for ((wer, n) in listOf("vorn, Vorteilseite (15:0, 30:15, Vorteil)" to 1, "hinten, Einstandseite (0:0, 15:15, 40:40)" to 2)) {
@@ -607,8 +623,8 @@ class Geraetetest : Instrumentation() {
         // Beim nächsten Öffnen und in der geteilten Datei steht die Angabe noch
         val (b, m) = oeffneListe()
         try {
-            check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" }) { "Angabe vergessen" }
-            check("von dir angegeben" in m.wertung.bericht()) { "Angabe fehlt im Bericht" }
+            check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" && angabe!!.winner == false }) { "Angabe vergessen" }
+            check("von dir angegeben: Fehler vorn" in m.wertung.bericht()) { "Angabe fehlt im Bericht: ${m.wertung.bericht()}" }
             // Namen eingeben und an den Bildern zuordnen
             tippe(b, "⋮")
             klicke("Spielernamen und Linkshänder")
@@ -633,13 +649,13 @@ class Geraetetest : Instrumentation() {
             mitte(b, "✓ Anna (hinten)"); mitte(b, "Ben (vorn)")
             Thread.sleep(300)
             foto("namen")
-            check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir" in m.wertung.bericht()) { "Namen vergessen" }
+            check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir angegeben: Fehler Ben" in m.wertung.bericht()) { "Namen vergessen" }
             val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
             try {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
@@ -706,7 +722,6 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Alle Tonstücke: Zeit und Inhalt. */
     /** Ein erfundener Ballwechsel, denn im Testvideo gibt es nur einen Aufschlag: Farben auf der Karte, Filter und Statistik. */
     private fun schlagarten() {
         val v = ergebnis ?: error("keine Auswertung")
@@ -796,6 +811,7 @@ class Geraetetest : Instrumentation() {
         val fps = 30.0; val bilder = (74 * 60 * fps).toInt()
         val punkte = ArrayList<Punktvorschlag>(); val marken = ArrayList<Marke>()
         var vorn = 0; var auf = 1; var spiele = 0
+        val winner = IntArray(2); val fehler = IntArray(2); var offen = 0
         fun spiel(sieger: Int) {
             for (k in 0..4) {
                 val n = punkte.size; val t = 10.0 + 46 * n
@@ -809,7 +825,10 @@ class Geraetetest : Instrumentation() {
                     s = s.andere
                 }
                 if (zeiten.size > 1) marken.add(marken.size - laenge, Marke(false, t, 1.0, if (seite == Seite.VORN) -12.0 else 12.0, 2.7, "120 km/h", "Aufschlag", "", 0.0, seite, true, 120.0))
-                punkte += Punktvorschlag(zeiten, seite, if (k % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(if (gewinner == vorn) 0.97 else 0.03, zeiten.last() + 1.3 * (laenge - 1), "Test", laenge))
+                punkte += Punktvorschlag(zeiten, seite, if (k % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, 
+                    // Jeder fünfte Punkt sieht nach einem Winner aus; von vorn traut die App dem nicht und fragt nach
+                    Ausgang(zeiten.last() + 1.3 * (laenge - 1), "Test", laenge, if (n % 5 == 3) 0.8 else 0.1).let { Punktende(if (gewinner == vorn) 0.97 else 0.03, it, it) })
+                if (n % 5 == 3) { if (gewinner == vorn) offen++ else winner[gewinner]++ } else fehler[1 - gewinner]++
             }
             auf = 1 - auf
             if (++spiele % 2 == 1) vorn = 1 - vorn
@@ -846,6 +865,12 @@ class Geraetetest : Instrumentation() {
                 waehle(satz, 0)
                 warte("$satz: $zeile") { alle(d.window!!.decorView).firstOrNull { it.contentDescription == "Punkte gewonnen: $zeile" } }
             }
+            waehle("Ganzes Match", 0)
+            for ((zeile, zahl) in listOf("Winner (ohne Asse)" to winner, "Fehler (ohne Doppelfehler)" to fehler)) {
+                warte("$zeile ${zahl.toList()}") { alle(d.window!!.decorView).firstOrNull { it.contentDescription == "$zeile: Anna ${zahl[0]}, Ben ${zahl[1]}" } }
+            }
+            melde("  Winner ${winner.toList()}, Fehler ${fehler.toList()}, offen $offen")
+            check(winner.sum() > 5 && offen > 5) { "Der Test prüft zu wenig" }
             Thread.sleep(300)
             foto("statistik_satz")
             runOnMainSync { d.dismiss() }
@@ -870,6 +895,11 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { rolle.scrollTo(0, rolle.getChildAt(0).height) }
             Thread.sleep(300)
             foto("export_filter_unten")
+            druecke("Mit Winner", 0)
+            val mitWinner = w.finde(Punktfilter(satz = 1, abschluesse = setOf(Abschluss.WINNER)))
+            check(mitWinner.isNotEmpty()) { "Kein Winner in Satz 2" }
+            steht("${mitWinner.size} von 95 Punkten")
+            druecke("Mit Winner", 0)
             druecke("5 längste", 0)
             steht("5 von 95 Punkten")
             druecke("Speichern (", 0)
@@ -958,6 +988,7 @@ class Geraetetest : Instrumentation() {
         }
     }
 
+    /** Alle Tonstücke: Zeit und Inhalt. */
     private fun toene(uri: Uri): List<Pair<Long, Int>> {
         val x = MediaExtractor().apply { setDataSource(ctx, uri, null) }
         try {
@@ -1098,8 +1129,6 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Schwerpunkt der gelben Pixel. */
-    /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
     /** Sucht in allen Fenstern und auch in Teilen, die Android sonst als unwichtig verschweigt: So kommt man an die Benachrichtigungsleiste. */
     private fun inAllenFenstern(passt: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         val dienst = uiAutomation.serviceInfo
@@ -1113,6 +1142,7 @@ class Geraetetest : Instrumentation() {
         return uiAutomation.windows.firstNotNullOfOrNull { f -> f.root?.let(::durch) }
     }
 
+    /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
     private fun hintergrund() {
         val nein = AtomicBoolean(false)
         val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
@@ -1121,7 +1151,7 @@ class Geraetetest : Instrumentation() {
         lateinit var auftrag: Auftrag
         runOnMainSync {
             auftrag = Arbeitsdienst.starte(ctx, video, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
-                VideoActivity.werteVideoAus(ctx, video, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS }, a::melde)
+                VideoActivity.werteVideoAus(ctx, video, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS }, fortschritt = a::melde)
             }!!
             check(Arbeitsdienst.starte(ctx, video, Auftrag.Art.SPEICHERN, "zweiter") { error("darf nicht laufen") } == null) { "Zwei Aufträge zugleich" }
         }
@@ -1157,6 +1187,64 @@ class Geraetetest : Instrumentation() {
         runOnMainSync { a.finish() }
     }
 
+    /** Unterwegs „Abbrechen“ antippen, über den Startbildschirm wieder hinein, fortsetzen: Es muss Zeichen für Zeichen dasselbe herauskommen. */
+    private fun fortsetzen() {
+        val nein = AtomicBoolean(false)
+        val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
+        val k = Kalibrierung.ausLinien(bg.grau(), grob())
+        val uri = video.buildUpon().appendQueryParameter("neu", "2").build() // dafür gibt es noch keine Auswertung
+        val stand = Unterbrochen.stand(ctx, uri)
+        val langsam = Ballnetz { Thread.sleep(300); Szene.GELB_NETZ.rechne(it) }
+        check(Unterbrochen.zu(ctx, uri) == null && Unterbrochen.alle(ctx).isEmpty()) { "Von anderen Prüfungen ist etwas übrig" }
+        lateinit var auftrag: Auftrag
+        runOnMainSync {
+            auftrag = Arbeitsdienst.starte(ctx, uri, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
+                VideoActivity.werteVideoAus(ctx, uri, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS },
+                    stand, Unterbrochen.zusatz(uri, "Gerätetest.mp4", Spielerpaar("Anna", "Ben", linksB = true)), a::melde)
+            }!!
+        }
+        val a = oeffne(VideoActivity::class.java, uri) as VideoActivity
+        warte("Bild 40") { suche<TextView>(a) { it.text.startsWith("Bild 4") && it.isShown } }
+        tippe(a, "Abbrechen")
+        warte("abgebrochen", 60_000) { if (Arbeitsdienst.laufend == null) true else null }
+        val e = Unterbrochen.zu(ctx, uri) ?: error("Kein Zwischenstand nach dem Abbrechen: ${auftrag.ergebnis}")
+        melde("  Abgebrochen bei ${e.prozent} %, Bild ${stand.bis()}")
+        check(e.prozent in 30..90 && e.name == "Gerätetest.mp4" && e.namen == Spielerpaar("Anna", "Ben", linksB = true)) { "Gemerkt: ${e.prozent} %, ${e.name}, ${e.namen}" }
+
+        val start = oeffne(MainActivity::class.java, null)
+        val waechter = addMonitor(VideoActivity::class.java.name, null, false)
+        try {
+            warte("Fenster") { if (start.hasWindowFocus()) true else null }
+            Thread.sleep(500)
+            foto("start_fortsetzen")
+            tippe(start, "⏯ Auswertung fortsetzen (${e.prozent} %)")
+            val v = waechter.waitForActivityWithTimeout(20_000) ?: error("Das Video geht nicht auf")
+            warte("Frage") { suche<TextView>(v) { it.isShown && it.text.startsWith("Die Auswertung wurde bei ${e.prozent} % unterbrochen.") && v.hasWindowFocus() } }
+            Thread.sleep(300)
+            foto("fortsetzen")
+            mitte(v, "Von vorn beginnen")
+            tippe(v, "Fortsetzen ▶")
+            warte("Hinweis auf das fehlende Modell") { if (!v.hasWindowFocus()) true else null } // weiter kommt die Oberfläche im Emulator nicht
+            runOnMainSync { v.finish() }
+        } finally {
+            removeMonitor(waechter)
+            runOnMainSync { start.finish() }
+        }
+
+        var erstes = ""
+        val r = VideoActivity.setzeFort(ctx, uri, e.name, Szene.GELB_NETZ, "Ersatznetz", nein, stand = stand) { s, _ -> if (erstes.isEmpty()) erstes = s.lines()[0] }
+        melde("  Weiter mit „$erstes“. " + r.bericht.lines().first { "fortgesetzt" in it })
+        check(r.messdaten!!.text() == gemessen) { "Fortgesetzt kommt etwas anderes heraus" }
+        check(r.zeitenUs.contentEquals(ergebnis!!.zeitenUs) && r.marken.size == ergebnis!!.marken.size) { "${r.zeitenUs.size} Bilder, ${r.marken.size} Ereignisse" }
+        check(erstes.substringAfter("Bild ").substringBefore(' ').toInt() > 15) { "Es ging von vorn los: $erstes" }
+        // Ein anderes Video an derselben Stelle: lieber gar nicht als falsch
+        stand.beginne(stand.auftrag()!!.run { Zwischenstand.Auftrag(fps, hintergrund, kal, ausblenden, durchlaeufe, doppel, bilder + 1, zusatz) })
+        val falsch = runCatching { VideoActivity.setzeFort(ctx, uri, e.name, Szene.GELB_NETZ, "Ersatznetz", nein, stand = stand) { _, _ -> } }.exceptionOrNull()
+        check("geändert" in "${falsch?.message}") { "Geändertes Video: $falsch" }
+        stand.loesche()
+    }
+
+    /** Schwerpunkt der gelben Pixel. */
     private fun gelb(b: Bitmap): DoubleArray? {
         val p = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         var n = 0; var x = 0L; var y = 0L

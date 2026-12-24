@@ -1043,6 +1043,87 @@ class KernTest {
         assertTrue(c.lines().count { it.substringAfter(';').length > 20 } > 60) // es war auch etwas zu sehen
     }
 
+    /** Abgebrochen wird mitten im Ballwechsel, beim Verrutschen der Kamera und kurz vor Schluss, auch hart ohne Vorwarnung. */
+    @Test
+    fun `Nach einem Abbruch geht es weiter, als wäre nichts gewesen`() {
+        val fps = 30.0; val zahl = 155
+        val gerade = Szene(W, H, menschen = true); val schief = Szene(W, H, VERRUTSCHT, menschen = true)
+        fun bild(b: YuvBild, i: Int) {
+            (if (i < 40) gerade else schief).zeichne(b, i % 40 / fps)
+            val z = Random(i)
+            for (e in listOf(b.y, b.u, b.v)) repeat(20_000) { val o = z.nextInt(e.size); e[o] = (e[o] + z.nextInt(-9, 10)).toByte() }
+            // Eine Tasche steht neu da: Sie wird erst nach 3 s zum Hintergrund, und bis dahin ist zweimal abgebrochen worden
+            if (i >= 45) for (y in 560 until 640) {
+                b.y.fill(210.toByte(), y * W + 1100, y * W + 1160)
+                for (e in listOf(b.u, b.v)) e.fill(-128, y / 2 * W / 2 + 550, y / 2 * W / 2 + 580)
+            }
+        }
+        val kal = Kalibrierung(kamera, Linse(0.01, -0.002, W, H), 0.5, 100, 1.0)
+        val ordner = File.createTempFile("stand", "").also { it.delete() }
+        try {
+            for (art in Durchlaeufe.entries) {
+                fun neu(z: Zwischenstand?) = Auswerter(fps, gerade.leer, kal, Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), art, zwischenstand = z)
+                val ganz = neu(null).use { a -> for (i in 0 until zahl) a.bild(a.leeresBild().also { bild(it, i) }); a.fertig().messdaten!!.text() }
+                val tasche = Messdaten.lies(ganz.lineSequence()).bewegt.map { b -> b.spieler.any { it.x in 1050.0..1110.0 && it.b < 120 } }
+                assertTrue("$art: " + tasche.indices.filter { tasche[it] }, tasche[100] && !tasche[150])
+                val stand = { ms: Long -> Zwischenstand(ordner, ms) }
+                stand(0).beginne(Zwischenstand.Auftrag(fps, gerade.leer, kal, null, art, false, zahl))
+                assertEquals(0, stand(0).bis())
+                var weiter = 0
+                for ((k, bis) in listOf(31, 44, 71, 118, zahl).withIndex()) {
+                    // Beim ersten und dritten Mal hart: Es gilt, was bis dahin nebenbei gesichert wurde
+                    val hart = k % 2 == 0
+                    neu(stand(if (hart) 0 else 60_000)).use { a ->
+                        assertEquals("$art, Teil $k", weiter, stand(0).bis())
+                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 25..weiter)
+                        assertEquals(1000L * a.weiterAb - (if (a.weiterAb == weiter && weiter > 0) 999 else 0), a.weiterZeit)
+                        for (i in a.weiterAb until bis) a.bild(a.leeresBild().also { bild(it, i) }, 1000L * i)
+                        if (bis == zahl) assertEquals("$art", ganz, a.fertig().messdaten!!.text()) else if (!hart) a.unterbrich()
+                        assertEquals(null, a.sicherungsfehler)
+                    }
+                    weiter = stand(0).bis()
+                    assertTrue("$art, Teil $k: bis $weiter von $bis gesichert", if (hart && bis < zahl) weiter in 1..bis else weiter == bis)
+                    File(ordner, "verlauf").appendBytes(ByteArray(777) { 1 }) // mitten im nächsten Schreiben ausgegangen
+                }
+            }
+        } finally { ordner.deleteRecursively() }
+    }
+
+    @Test
+    fun `Zwischenstand merkt sich, womit ausgewertet wurde`() {
+        val ordner = File.createTempFile("stand", "").also { it.delete() }
+        try {
+            val z = Zwischenstand(ordner)
+            assertEquals(null, z.auftrag())
+            val kal = Kalibrierung(kamera, Linse(0.03, -0.01, W, H), 0.7, 321, 0.8, vonHand = true)
+            z.beginne(Zwischenstand.Auftrag(29.97, szene.leer, kal, intArrayOf(1, 2, 3, 4), Durchlaeufe.LUECKEN, true, 4321, "Anna & Ben"))
+            val a = Zwischenstand(ordner).auftrag()!!
+            assertTrue(a.hintergrund.y.contentEquals(szene.leer.y) && a.hintergrund.u.contentEquals(szene.leer.u) && a.hintergrund.v.contentEquals(szene.leer.v))
+            assertTrue(a.kal.kamera.r.contentEquals(kamera.r) && a.kal.kamera.t.contentEquals(kamera.t) && a.ausblenden.contentEquals(intArrayOf(1, 2, 3, 4)))
+            assertEquals(listOf(29.97, kamera.f, 0.03, -0.01, 0.7, 0.8), a.kal.run { listOf(a.fps, this.kamera.f, linse.k1, linse.k2, fehlerPx, deckung) })
+            assertEquals(listOf(321, true, Durchlaeufe.LUECKEN, true, 4321, "Anna & Ben"), listOf(a.kal.punkte, a.kal.vonHand, a.durchlaeufe, a.doppel, a.bilder, a.zusatz))
+            // Von einer anderen Fassung: gilt nicht
+            val datei = File(ordner, "auftrag"); val b = datei.readBytes(); b[3]++; datei.writeBytes(b)
+            assertEquals(null, z.auftrag())
+            z.loesche()
+            assertTrue(!ordner.exists())
+        } finally { ordner.deleteRecursively() }
+    }
+
+    /** Ein voller Speicher darf die Auswertung nicht kosten. */
+    @Test
+    fun `Ohne Platz zum Sichern geht die Auswertung trotzdem zu Ende`() {
+        val datei = File.createTempFile("voll", "") // ein Ordner lässt sich hier nicht anlegen
+        try {
+            val a = Auswerter(30.0, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, zwischenstand = Zwischenstand(File(datei, "x"), 0))
+            a.use {
+                repeat(20) { i -> a.bild(a.leeresBild().also { szene.zeichne(it, i / 30.0) }) }
+                assertEquals(20, a.fertig().spur.groesse)
+            }
+            assertTrue(a.sicherungsfehler != null)
+        } finally { datei.delete() }
+    }
+
     @Test
     fun `Standbild bleibt scharf, wenn die Kamera verrutscht und absackt`() {
         val vorher = szene.leer

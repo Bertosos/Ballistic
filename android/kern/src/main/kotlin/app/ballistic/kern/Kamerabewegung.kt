@@ -356,6 +356,8 @@ class Linienkontrolle(private val fps: Double) {
 
     fun messung(i: Int, d: Double) { bild += i; deckung += d }
 
+    internal val gedaechtnis = Gedaechtnis(listOf(Verlauf(bild, { writeInt(it) }, { readInt() }), Verlauf(deckung, { writeDouble(it) }, { readDouble() })), {}, {})
+
     /**
      * Abschnitte (erstes und letztes Bild) von mindestens 5 s, in denen die Linien nicht mehr zum Platz passen: Die Kamera
      * wurde dort versetzt, nicht nur gedreht. Verglichen wird mit dem übrigen Video, denn blasse Linien drücken alle Werte.
@@ -389,6 +391,11 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
     private val wann = ArrayList<Int>()
     private val lage = ArrayList<DoubleArray>()
     private var verloren = 0
+
+    internal val gedaechtnis = Gedaechtnis(
+        listOf(Verlauf(wann, { writeInt(it) }, { readInt() }), Verlauf(lage, { punkt(it) }, { punkt() })),
+        { it.punkt(jetzt); it.writeInt(verloren) }, { jetzt = it.punkt(); verloren = it.readInt() },
+    )
 
     /** Bild i ansehen (nur jedes [takt]-te zählt). Unklare Bilder ändern nichts. */
     fun bild(i: Int, b: YuvBild) {

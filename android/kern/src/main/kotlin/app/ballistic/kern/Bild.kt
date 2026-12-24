@@ -1,6 +1,9 @@
 package app.ballistic.kern
 
 import java.io.Closeable
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.math.abs
@@ -116,6 +119,24 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
     private val maske = ByteArray(w * h)
     private val dick = ByteArray(w * h)
     private val stapel = IntArray(w * h)
+
+    /** Alles, was sich die Bewegungserkennung seit dem Start gemerkt hat, für [Zwischenstand]. */
+    internal fun sichere(d: DataOutputStream) {
+        fun halb(z: Halb?) { d.writeBoolean(z != null); if (z != null) for (e in listOf(z.y, z.u, z.v)) d.write(e) }
+        halb(bg); halb(zuletzt); halb(vor2); halb(vor1)
+        d.write(ByteArray(w * h) { if (unbekannt[it]) 1 else 0 })
+        d.write(ByteBuffer.allocate(2 * w * h).also { it.asShortBuffer().put(still) }.array())
+        d.kaesten(kaesten); d.writeInt(kaestenVon); d.writeInt(bild)
+    }
+
+    internal fun stelleHer(d: DataInputStream) {
+        fun halb(z: Halb = Halb()) = if (d.readBoolean()) z.also { for (e in listOf(it.y, it.u, it.v)) d.readFully(e) } else null
+        halb(bg); zuletzt = halb(); vor2 = halb(); vor1 = halb(); frei = null
+        val b = ByteArray(w * h).also(d::readFully)
+        for (i in b.indices) unbekannt[i] = b[i] != 0.toByte()
+        ByteBuffer.wrap(ByteArray(2 * w * h).also(d::readFully)).asShortBuffer().get(still)
+        kaesten = d.kaesten(); kaestenVon = d.readInt(); bild = d.readInt()
+    }
 
     /** Auf die Helfer verteilt; in C ist ein Thread schneller, als die anderen zu wecken. */
     private fun zeilen(tu: (Int, Int) -> Unit) = if (Nativ.an) tu(0, h) else helfer?.zeilen(h, tu) ?: tu(0, h)
