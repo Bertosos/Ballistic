@@ -1,7 +1,10 @@
 package app.ballistic.probe
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -27,8 +30,10 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
+import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Messdaten
+import app.ballistic.kern.Nativ
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittregel
@@ -76,6 +81,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Schnitt und Clip", ::schnitt)
+        pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
         melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
@@ -192,11 +198,19 @@ class Geraetetest : Instrumentation() {
         val k = Kalibrierung.ausLinien(bg.grau(), grob())
         melde("  Kamera %.2f m hoch (richtig: 3,00), Linien %.2f px".format(k.kamera.zentrum[2], k.fehlerPx))
         check(kotlin.math.abs(k.kamera.zentrum[2] - 3) < 0.15) { "Kamerahöhe ${k.kamera.zentrum[2]}" }
-        val e = VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { }
+        val e = VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { _, _ -> }
         melde("  " + e.bericht.replace("\n", "\n  "))
         check(e.zeitenUs.size == szene.bilder(FPS.toDouble())) { "${e.zeitenUs.size} Bilder" }
         val b = e.marken.first { it.aufsprung }
         szene.pruefeAufsprung(b.t, b.x, b.y)?.let { error(it) }
+        // Die Pixelschleifen in C müssen auch auf dem Handy genau dasselbe liefern wie in Kotlin
+        check(Nativ.an) { "libballistic.so nicht geladen" }
+        val ohneC = try {
+            Nativ.an = false
+            VideoActivity.werteVideoAus(ctx, video, "Gerätetest", bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { _, _ -> }
+        } finally { Nativ.an = true }
+        melde("  nur Kotlin: " + ohneC.bericht.lines().first { "Bilder je Sekunde" in it })
+        check(ohneC.messdaten!!.text() == e.messdaten!!.text()) { "C und Kotlin rechnen verschieden" }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
         check(g.marken.size == e.marken.size && g.u.contentEquals(e.u) && g.zeitenUs.contentEquals(e.zeitenUs) && !g.veraltet) { "Gespeichertes weicht ab" }
@@ -800,6 +814,41 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Schwerpunkt der gelben Pixel. */
+    /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
+    private fun hintergrund() {
+        val nein = AtomicBoolean(false)
+        val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
+        val k = Kalibrierung.ausLinien(bg.grau(), grob())
+        val langsam = Ballnetz { Thread.sleep(150); Szene.GELB_NETZ.rechne(it) } // damit genug Zeit zum Wechseln bleibt
+        lateinit var auftrag: Auftrag
+        runOnMainSync {
+            auftrag = Arbeitsdienst.starte(ctx, video, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
+                VideoActivity.werteVideoAus(ctx, video, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS }, a::melde)
+            }!!
+            check(Arbeitsdienst.starte(ctx, video, Auftrag.Art.SPEICHERN, "zweiter") { error("darf nicht laufen") } == null) { "Zwei Aufträge zugleich" }
+        }
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        warte("Fortschritt") { suche<TextView>(a) { it.text.startsWith("Bild ") && it.isShown } }
+        foto("auswerten")
+        val melder = ctx.getSystemService(NotificationManager::class.java)
+        uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        warte("App verdeckt") { if (!auftrag.sichtbar) true else null }
+        warte("Benachrichtigung mit Fortschritt") { melder.activeNotifications.firstOrNull { it.notification.extras.getInt(Notification.EXTRA_PROGRESS) > 0 } }
+        warte("fertig", 90_000) { if (auftrag.ergebnis != null) true else null }
+        val e = auftrag.ergebnis!!.getOrThrow() as Ergebnis
+        check("s im Hintergrund" in e.bericht && e.marken.size == ergebnis!!.marken.size) { e.bericht }
+        warte("Meldung am Ende") { melder.activeNotifications.singleOrNull()?.takeIf { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Auswertung fertig" } }
+        check(Arbeitsdienst.laufend == null) { "Dienst läuft noch" }
+        uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+        Thread.sleep(1500)
+        foto("meldung")
+        var n = warte("Benachrichtigung") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Auswertung fertig")?.firstOrNull() }
+        while (!n.isClickable) n = n.parent ?: error("Benachrichtigung lässt sich nicht antippen")
+        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Antippen wirkt nicht" }
+        warte("Player nach dem Antippen") { if (a.hasWindowFocus() && a.spieler != null && melder.activeNotifications.isEmpty()) true else null }
+        runOnMainSync { a.finish() }
+    }
+
     private fun gelb(b: Bitmap): DoubleArray? {
         val p = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         var n = 0; var x = 0L; var y = 0L

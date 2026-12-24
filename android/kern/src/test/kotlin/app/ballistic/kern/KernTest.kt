@@ -3,6 +3,7 @@ package app.ballistic.kern
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.random.Random
 
 class KernTest {
@@ -749,6 +750,62 @@ class KernTest {
         assertEquals(null, szene.pruefeAufsprung(r.ereignisse[1].t - 36 / fps, r.ereignisse[1].ort[0], r.ereignisse[1].ort[1]))
         assertEquals(szene.abflugKmh, r.ereignisse[0].kmh, 9.0)
         assertTrue(r.protokoll.joinToString("\n"), r.protokoll.any { it.startsWith("Kamera bewegt bei 0:00,") })
+    }
+
+    /** Jedes Bild ist an seiner Helligkeit zu erkennen; so lässt sich mitschreiben, welche Bilder das Netz wann sieht. */
+    @Test
+    fun `Netz sieht nur dort erneut hin, wo der Ball kurz fehlt`() {
+        val n = Auswerter.B * Auswerter.H
+        fun fenster(fps: Double, art: Durchlaeufe, zahl: Int, ball: (List<Int>, Int) -> Boolean): Pair<List<List<Int>>, List<Boolean>> {
+            val gesehen = ArrayList<List<Int>>()
+            val netz = Ballnetz { e ->
+                val ids = List(3) { k -> val g = e[(3 * k + 1) * n + n / 2 + Auswerter.B / 2].toInt() and 255; (0 until 200).first { YuvBild.rgb(16 + it, 128, 128) and 255 == g } }
+                gesehen += ids
+                ByteArray(3 * n).also { z -> for (k in 0..2) if (ball(ids, k)) z[k * n + n / 2 + Auswerter.B / 2] = -1 }
+            }
+            fun bild(b: YuvBild, i: Int) = b.also { it.y.fill((16 + i).toByte()); it.u.fill(-128); it.v.fill(-128) }
+            val a = Auswerter(fps, bild(YuvBild(W, H), 0), Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), netz, durchlaeufe = art)
+            return a.use { for (i in 0 until zahl) a.bild(bild(a.leeresBild(), i)); gesehen to a.fertig().messdaten!!.netz.map { it.isNotEmpty() } }
+        }
+        for ((fps, d) in listOf(30.0 to 1, 60.0 to 2)) {
+            // Ball in den Bildern 60 bis 80; Bild 70 erkennt das Netz nur, wenn es das erste des Fensters ist, Bild 75 nie
+            fun ball(ids: List<Int>, k: Int) = ids[k] in 60..80 && ids[k] != 75 && (ids[k] != 70 || k == 0)
+            val (oft, da) = fenster(fps, Durchlaeufe.LUECKEN, 121, ::ball)
+            assertEquals(emptyList<List<Int>>(), oft.filter { (x, y, z) -> z != 120 && (y - x != d || z - y != d) })
+            assertEquals(oft.size, oft.toSet().size)
+            assertEquals((0..120).toSet(), oft.flatten().toSet())
+            assertEquals(((60..80) - 75).toList(), da.indices.filter { da[it] })
+            assertEquals(3, oft.count { 75 in it }) // vergeblich, aber alle Möglichkeiten versucht
+            assertEquals(1, oft.count { 20 in it }) // weit weg vom Ball
+            assertTrue("${oft.size} Fenster", oft.size <= 121 * 2 / 3)
+            val (einmal, nur) = fenster(fps, Durchlaeufe.EINMAL, 121, ::ball)
+            assertEquals(121 / 3, einmal.size) // für das letzte Bild allein lohnt es nicht
+            assertEquals(19, nur.count { it }) // auch Bild 70 fehlt
+            assertEquals(121 - 2 * d, fenster(fps, Durchlaeufe.DREIMAL, 121, ::ball).first.size)
+        }
+    }
+
+    /** Die C-Schleifen müssen Bit für Bit dasselbe liefern; hier mit Rauschen, Spielern, Ausblendung und verrutschter Kamera. */
+    @Test
+    fun `C rechnet genau wie Kotlin`() {
+        org.junit.Assume.assumeTrue("kein C-Übersetzer", File("/usr/bin/cc").exists())
+        assertTrue("libballistic.so nicht geladen", Nativ.an)
+        val fps = 30.0
+        val gerade = Szene(W, H, menschen = true); val schief = Szene(W, H, VERRUTSCHT, menschen = true)
+        fun messdaten(): String {
+            val z = Random(8)
+            val a = Auswerter(fps, gerade.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), Durchlaeufe.LUECKEN)
+            return a.use {
+                for (i in 0 until 130) a.bild(a.leeresBild().also { b ->
+                    (if (i < 40) gerade else schief).zeichne(b, i % 40 / fps)
+                    for (e in listOf(b.y, b.u, b.v)) for (k in 0 until 200_000) { val o = z.nextInt(e.size); e[o] = (e[o] + z.nextInt(-9, 10)).toByte() }
+                })
+                a.fertig().messdaten!!.text()
+            }
+        }
+        val c = messdaten()
+        try { Nativ.an = false; assertEquals(messdaten(), c) } finally { Nativ.an = true }
+        assertTrue(c.lines().count { it.substringAfter(';').length > 20 } > 60) // es war auch etwas zu sehen
     }
 
     @Test

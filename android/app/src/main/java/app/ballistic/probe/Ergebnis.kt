@@ -44,7 +44,7 @@ class Ergebnis(
     /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
     /** Erkannte Punkte mit dem Vorschlag, wer gewonnen hat; was der Nutzer dazu sagt, steht in [Wertung]. */ var punkte: List<Punktvorschlag> = emptyList(),
     /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
-    /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ private val messdaten: Messdaten? = null,
+    /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ internal val messdaten: Messdaten? = null,
 ) {
     /** Schläge und Aufsprünge für Statistik und Schnitt. */
     val ball: List<Ballkontakt> by lazy {

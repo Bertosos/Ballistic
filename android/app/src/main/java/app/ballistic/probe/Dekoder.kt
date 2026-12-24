@@ -8,6 +8,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.view.Surface
+import app.ballistic.kern.Nativ
 import app.ballistic.kern.YuvBild
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -156,6 +157,7 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
         val quer = p.pixelStride * teiler
         val ab = b.cropRect.left / f * p.pixelStride + if (zehnBit) 1 else 0 // bei 10 Bit genügt das obere Byte
         val puffer = p.buffer
+        if (Nativ.kopiere(puffer, b.cropRect.top / f * p.rowStride + ab, p.rowStride * teiler, quer, ziel, w, h)) return
         val laenge = (w - 1) * quer + 1
         if (zeile.size < laenge) zeile = ByteArray(laenge)
         for (y in 0 until h) {

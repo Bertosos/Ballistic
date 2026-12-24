@@ -6,16 +6,19 @@ plugins {
 android {
     namespace = "app.ballistic.probe"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.10.0"
+        versionCode = 21
+        versionName = "0.11.0"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }
+
+    externalNativeBuild { ndkBuild { path = file("src/main/c/Android.mk") } }
 
     // Fester Debug-Schlüssel (Passwort "android", kein Geheimnis): jeder CI-Build
     // ist gleich signiert, Updates lassen sich ohne Deinstallation einspielen.

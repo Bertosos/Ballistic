@@ -94,8 +94,9 @@ object Drehung {
 
 /** Verkleinertes Helligkeitsbild ohne großflächige Helligkeit (Belichtungsautomatik, Wolken) samt Steigungen. */
 private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
-    val gx by lazy { FloatArray(w * h) { val x = it % w; (d[it - x + min(x + 1, w - 1)] - d[it - x + max(x - 1, 0)]) / if (x == 0 || x == w - 1) 1f else 2f } }
-    val gy by lazy { FloatArray(w * h) { val x = it % w; val y = it / w; (d[min(y + 1, h - 1) * w + x] - d[max(y - 1, 0) * w + x]) / if (y == 0 || y == h - 1) 1f else 2f } }
+    /** Steigungen; nur an wenigen Stellen gebraucht, deshalb nicht für das ganze Bild vorab. */
+    fun gx(x: Int, o: Int) = if (x == 0) d[o + 1] - d[o] else if (x == w - 1) d[o] - d[o - 1] else (d[o + 1] - d[o - 1]) / 2f
+    fun gy(y: Int, o: Int) = if (y == 0) d[o + w] - d[o] else if (y == h - 1) d[o] - d[o - w] else (d[o + w] - d[o - w]) / 2f
 
     companion object {
         /** Die drei Verkleinerungen, grob nach fein. */
@@ -104,10 +105,15 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
             var w = b.w / fein; var h = b.h / fein
             var m = FloatArray(w * h)
             val s = 255f / 219 / (fein * fein)
-            for (y in 0 until h) for (x in 0 until w) {
-                var g = 0
-                for (j in y * fein until (y + 1) * fein) for (i in x * fein until (x + 1) * fein) g += b.y[j * b.w + i].toInt() and 255
-                m[y * w + x] = g * s
+            val summe = IntArray(w)
+            if (Nativ.an && fein == 4 && b.w <= Nativ.BREIT) Nativ.verkleinere(b.y, b.w, s, m, w, h)
+            else for (y in 0 until h) {
+                summe.fill(0)
+                for (j in y * fein until (y + 1) * fein) {
+                    var o = j * b.w
+                    for (x in 0 until w) { var g = 0; for (i in 0 until fein) g += b.y[o++].toInt() and 255; summe[x] += g }
+                }
+                for (x in 0 until w) m[y * w + x] = summe[x] * s
             }
             val aus = ArrayList<Stufe>()
             var q = fein
@@ -116,7 +122,8 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
                 if (q == LISTE.first()) return aus
                 val w2 = w / 2; val h2 = h / 2
                 val alt = m; val wa = w
-                m = FloatArray(w2 * h2) { val o = it / w2 * 2 * wa + it % w2 * 2; (alt[o] + alt[o + 1] + alt[o + wa] + alt[o + wa + 1]) / 4 }
+                m = FloatArray(w2 * h2)
+                for (y in 0 until h2) for (x in 0 until w2) { val o = 2 * (y * wa + x); m[y * w2 + x] = (alt[o] + alt[o + 1] + alt[o + wa] + alt[o + wa + 1]) / 4 }
                 w = w2; h = h2; q *= 2
             }
         }
@@ -134,13 +141,11 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
                 }
             }
             val aus = FloatArray(w * h)
-            for (x in 0 until w) {
-                var s = 0f
-                for (k in -r..r) s += z[k.coerceIn(0, h - 1) * w + x]
-                for (y in 0 until h) {
-                    aus[y * w + x] = a[y * w + x] - s / ((2 * r + 1) * (2 * r + 1))
-                    s += z[min(y + r + 1, h - 1) * w + x] - z[max(y - r, 0) * w + x]
-                }
+            val s = FloatArray(w) // je Spalte; zeilenweise, weil das den Speicher schont
+            for (k in -r..r) { val o = k.coerceIn(0, h - 1) * w; for (x in 0 until w) s[x] += z[o + x] }
+            for (y in 0 until h) {
+                val o = y * w; val unten = min(y + r + 1, h - 1) * w; val oben = max(y - r, 0) * w
+                for (x in 0 until w) { aus[o + x] = a[o + x] - s[x] / ((2 * r + 1) * (2 * r + 1)); s[x] += z[unten + x] - z[oben + x] }
             }
             return aus
         }
@@ -168,7 +173,8 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
             val k = ArrayList<Pair<Float, Int>>()
             for (j in max(2, y0) until min(s.h - 2, y1)) for (i in max(2, x0) until min(s.w - 2, x1)) {
                 val o = j * s.w + i
-                val m = sqrt(s.gx[o] * s.gx[o] + s.gy[o] * s.gy[o])
+                val gx = s.gx(i, o); val gy = s.gy(j, o)
+                val m = sqrt(gx * gx + gy * gy)
                 if (m > 0.7f) k += m to o
             }
             k.sortByDescending { it.first }
@@ -280,8 +286,10 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
         val x = u.toInt(); val y = v.toInt()
         val p = (u - x).toFloat(); val q = (v - y).toFloat()
         val o = y * s.w + x
-        fun an(d: FloatArray) = (d[o] * (1 - p) + d[o + 1] * p) * (1 - q) + (d[o + s.w] * (1 - p) + d[o + s.w + 1] * p) * q
-        aus[0] = an(s.d); aus[1] = an(s.gx); aus[2] = an(s.gy)
+        val d = s.d; val u2 = o + s.w
+        aus[0] = (d[o] * (1 - p) + d[o + 1] * p) * (1 - q) + (d[u2] * (1 - p) + d[u2 + 1] * p) * q
+        aus[1] = (s.gx(x, o) * (1 - p) + s.gx(x + 1, o + 1) * p) * (1 - q) + (s.gx(x, u2) * (1 - p) + s.gx(x + 1, u2 + 1) * p) * q
+        aus[2] = (s.gy(y, o) * (1 - p) + s.gy(y, o + 1) * p) * (1 - q) + (s.gy(y + 1, u2) * (1 - p) + s.gy(y + 1, u2 + 1) * p) * q
         return true
     }
 

@@ -98,40 +98,46 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
 class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null) {
     private val w = hintergrund.w / 2
     private val h = hintergrund.h / 2
-    private val leer = halb(hintergrund, IntArray(w * h))
-    private var bg = leer.copyOf()
+    /** Bild in halber Auflösung: Helligkeit gemittelt, Farbe wie im Vollbild. */
+    private inner class Halb { val y = ByteArray(w * h); val u = ByteArray(w * h); val v = ByteArray(w * h) }
+
+    private val leer = Halb().also { halb(hintergrund, it, 0, h) }
+    private val bg = Halb().also { nimm(leer, it) }
+    private val unbekannt = BooleanArray(w * h) // hier zeigt die gedrehte Kamera, was der Hintergrund nicht kennt
     private val still = ShortArray(w * h) // so viele Prüfungen lang unverändert
     private val lerneNach = max(2, rundeGanz(STILL_S * fps / JEDES))
-    private var zuletzt: IntArray? = null // Bild bei der letzten Prüfung
-    private var vor2: IntArray? = null
-    private var vor1: IntArray? = null
-    private var frei: IntArray? = null // Puffer zum Wiederverwenden
+    private var zuletzt: Halb? = null // Bild bei der letzten Prüfung
+    private var vor2: Halb? = null
+    private var vor1: Halb? = null
+    private var frei: Halb? = null // Puffer zum Wiederverwenden
     private var kaesten: List<Kasten> = emptyList()
     private var kaestenVon = 0
     private var bild = 0
     private val maske = ByteArray(w * h)
+    private val dick = ByteArray(w * h)
     private val stapel = IntArray(w * h)
 
-    private fun zeilen(tu: (Int, Int) -> Unit) = helfer?.zeilen(h, tu) ?: tu(0, h)
+    /** Auf die Helfer verteilt; in C ist ein Thread schneller, als die anderen zu wecken. */
+    private fun zeilen(tu: (Int, Int) -> Unit) = if (Nativ.an) tu(0, h) else helfer?.zeilen(h, tu) ?: tu(0, h)
 
-    /** Halbe Auflösung: Helligkeit gemittelt, Farbe direkt. */
-    private fun halb(b: YuvBild, z: IntArray): IntArray {
-        zeilen { von, bis -> halb(b, z, von, bis) }
-        ausblenden?.let { (x0, y0, x1, y1) ->
-            for (y in y0 / 2 until min(h, y1 / 2)) z.fill(0, y * w + x0 / 2, y * w + min(w, x1 / 2))
-        }
-        return z
-    }
+    private fun nimm(q: Halb, z: Halb) { q.y.copyInto(z.y); q.u.copyInto(z.u); q.v.copyInto(z.v) }
 
-    private fun halb(b: YuvBild, z: IntArray, von: Int, bis: Int) {
-        for (y in von until bis) {
-            var o = 2 * y * b.w
-            for (x in 0 until w) {
-                val i = y * w + x
-                val s = (b.y[o].toInt() and 255) + (b.y[o + 1].toInt() and 255) +
-                    (b.y[o + b.w].toInt() and 255) + (b.y[o + b.w + 1].toInt() and 255)
-                z[i] = YuvBild.rgb((s + 2) shr 2, b.u[i].toInt() and 255, b.v[i].toInt() and 255)
+    private fun halb(b: YuvBild, z: Halb, von: Int, bis: Int) {
+        val q = b.y; val y = z.y; val bw = b.w
+        if (Nativ.an && von == 0 && bis == h) Nativ.halb(q, bw, y, w, h)
+        else for (r in von until bis) {
+            var o = 2 * r * bw
+            for (i in r * w until (r + 1) * w) {
+                y[i] = (((q[o].toInt() and 255) + (q[o + 1].toInt() and 255) + (q[o + bw].toInt() and 255) + (q[o + bw + 1].toInt() and 255) + 2) shr 2).toByte()
                 o += 2
+            }
+        }
+        b.u.copyInto(z.u, von * w, von * w, bis * w)
+        b.v.copyInto(z.v, von * w, von * w, bis * w)
+        ausblenden?.let { (x0, y0, x1, y1) ->
+            for (r in max(von, y0 / 2) until min(bis, y1 / 2)) {
+                val a = r * w + x0 / 2; val e = r * w + min(w, x1 / 2)
+                z.y.fill(16, a, e); z.u.fill(GRAU, a, e); z.v.fill(GRAU, a, e) // schwarz
             }
         }
     }
@@ -139,32 +145,53 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
     /** Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild, f: Brennweite im Vollbild). */
     fun drehe(d: DoubleArray, f: Double) {
         val r = Drehung.matrix(Drehung.minus(d))
-        val neu = IntArray(w * h)
         val g = f / 2
         for (y in 0 until h) for (x in 0 until w) {
             val a = (x - w / 2.0) / g; val b = (y - h / 2.0) / g
             val t = r[6] * a + r[7] * b + r[8]
             val u = rundeGanz(g * (r[0] * a + r[1] * b + r[2]) / t + w / 2.0)
             val v = rundeGanz(g * (r[3] * a + r[4] * b + r[5]) / t + h / 2.0)
-            neu[y * w + x] = if (u in 0 until w && v in 0 until h) leer[v * w + u] else UNBEKANNT
+            val i = y * w + x
+            unbekannt[i] = u !in 0 until w || v !in 0 until h
+            if (!unbekannt[i]) { val k = v * w + u; bg.y[i] = leer.y[k]; bg.u[i] = leer.u[k]; bg.v[i] = leer.v[k] }
         }
-        bg = neu
         still.fill(0)
     }
 
-    private fun lerne(m: IntArray) {
+    private fun lerne(m: Halb) {
         val z = zuletzt
         if (z != null) {
-            zeilen { von, bis -> for (i in von * w until bis * w) if (anders(m[i], z[i], STILL_GRENZE)) still[i] = 0 else still[i]++ }
+            if (Nativ.an) Nativ.zaehleStill(m.y, m.u, m.v, z.y, z.u, z.v, w * h, 4, 3, 4, STILL_GRENZE, still)
+            else zeilen { von, bis -> for (i in von * w until bis * w) if (anders(m, z, i, 4, 3, 4, STILL_GRENZE)) still[i] = 0 else still[i]++ }
             fun zeilen(k: Kasten) = (k.y / 2).toInt() until ((k.y + k.h) / 2).toInt()
             fun spalten(k: Kasten) = (k.x / 2).toInt() until ((k.x + k.b) / 2).toInt()
             kaesten.filter { k -> // erst alle zählen, dann ändern: Kästen überlappen sich
                 k.h >= Kasten.NAH && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
             }.forEach { k -> for (y in zeilen(k)) for (x in spalten(k)) still[y * w + x] = 0 }
             val b = bg
-            zeilen { von, bis -> for (i in von * w until bis * w) if (still[i] >= lerneNach) { b[i] = m[i]; still[i] = lerneNach.toShort() } }
+            if (Nativ.an) Nativ.uebernimm(m.y, m.u, m.v, b.y, b.u, b.v, unbekannt, still, w * h, lerneNach)
+            else zeilen { von, bis ->
+                for (i in von * w until bis * w) if (still[i] >= lerneNach) {
+                    b.y[i] = m.y[i]; b.u[i] = m.u[i]; b.v[i] = m.v[i]
+                    unbekannt[i] = false
+                    still[i] = lerneNach.toShort()
+                }
+            }
         }
-        zuletzt = m.copyInto(z ?: IntArray(m.size))
+        zuletzt = (z ?: Halb()).also { nimm(m, it) }
+    }
+
+    /**
+     * Unterscheiden sich die Bilder an der Stelle i in Rot, Grün oder Blau um mehr als s? Fast immer entscheidet schon der billige
+     * Vergleich: Weichen Helligkeit und Farbe höchstens um dy, du, dv ab, kann kein Farbwert um mehr als s abweichen. Dafür muss
+     * 298·dy + 516·du, 298·dy + 409·dv und 298·dy + 100·du + 208·dv unter 256·s bleiben (siehe [YuvBild.rgb]).
+     */
+    private fun anders(a: Halb, b: Halb, i: Int, dy: Int, du: Int, dv: Int, s: Int): Boolean {
+        val y1 = a.y[i].toInt() and 255; val y2 = b.y[i].toInt() and 255
+        val u1 = a.u[i].toInt() and 255; val u2 = b.u[i].toInt() and 255
+        val v1 = a.v[i].toInt() and 255; val v2 = b.v[i].toInt() and 255
+        if (abs(y1 - y2) <= dy && abs(u1 - u2) <= du && abs(v1 - v2) <= dv) return false
+        return anders(YuvBild.rgb(y1, u1, v1), YuvBild.rgb(y2, u2, v2), s)
     }
 
     private fun anders(a: Int, b: Int, s: Int) = abs((a shr 16) - (b shr 16)) > s ||
@@ -177,29 +204,37 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
 
     /** Ergebnis gilt für das VORIGE Bild; null beim ersten und zweiten Aufruf. */
     fun bild(b: YuvBild): Bewegt? {
-        val c = halb(b, frei ?: IntArray(w * h))
+        val c = frei ?: Halb()
         val a = vor2; val m = vor1
         frei = a
         vor2 = m
         vor1 = c
         bild++
-        return if (a == null || m == null) null else auswerten(a, m, c)
+        if (a == null || m == null) { zeilen { von, bis -> halb(b, c, von, bis) }; return null }
+        return auswerten(a, m, c, b)
     }
 
-    private fun auswerten(a: IntArray, m: IntArray, c: IntArray): Bewegt {
+    private fun auswerten(a: Halb, m: Halb, c: Halb, neu: YuvBild): Bewegt {
         val t = bild - 2
         if (t % JEDES == 0 || t == 1) {
-            maske.fill(0)
             val b = bg
-            zeilen { von, bis -> for (i in von * w until bis * w) if (b[i] != UNBEKANNT && anders(m[i], b[i], 40)) maske[i] = 1 }
-            schliesse()
+            if (Nativ.an) Nativ.vordergrund(m.y, m.u, m.v, b.y, b.u, b.v, unbekannt, w * h, 16, 10, 13, 40, maske)
+            else {
+                maske.fill(0)
+                zeilen { von, bis -> for (i in von * w until bis * w) if (!unbekannt[i] && anders(m, b, i, 16, 10, 13, 40)) maske[i] = 1 }
+            }
+            if (Nativ.an) Nativ.schliesse(maske, dick, w, h) else schliesse()
             kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
                 .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
             lerne(m)
             kaestenVon = t
         }
-        maske.fill(0)
-        zeilen { von, bis -> ballstellen(a, m, c, von, bis) } // am Rand der Stücke schreiben beide höchstens dieselbe 1
+        zeilen { von, bis -> halb(neu, c, von, bis) }
+        if (Nativ.an) Nativ.ballstellen(a.y, a.u, a.v, m.y, m.u, m.v, c.y, c.u, c.v, w, h, 8, 6, 7, 22, maske)
+        else {
+            maske.fill(0)
+            zeilen { von, bis -> ballstellen(a, m, c, von, bis) } // am Rand der Stücke schreiben beide höchstens dieselbe 1
+        }
         val aus = ArrayList<DoubleArray>()
         val nah = ArrayList<DoubleArray>()
         for (f in flecken(maske, w, h, stapel)) {
@@ -218,10 +253,10 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
     }
 
     /** Ballfarbene Pixel, die sich vom Bild davor und danach unterscheiden, um eins verbreitert in die Maske. */
-    private fun ballstellen(a: IntArray, m: IntArray, c: IntArray, von: Int, bis: Int) {
+    private fun ballstellen(a: Halb, m: Halb, c: Halb, von: Int, bis: Int) {
         for (y in von until bis) for (x in 0 until w) {
             val i = y * w + x
-            if (ballfarbe(m[i]) && anders(m[i], a[i], 22) && anders(m[i], c[i], 22)) {
+            if (anders(m, a, i, 8, 6, 7, 22) && anders(m, c, i, 8, 6, 7, 22) && ballfarbe(YuvBild.rgb(m.y[i].toInt() and 255, m.u[i].toInt() and 255, m.v[i].toInt() and 255))) {
                 for (q in max(0, y - 1)..min(h - 1, y + 1)) for (p in max(0, x - 1)..min(w - 1, x + 1)) maske[q * w + p] = 1
             }
         }
@@ -229,7 +264,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
 
     /** Lücken schließen: erst mit einer 7er-Ellipse verbreitern, dann ebenso verschmälern. */
     private fun schliesse() {
-        val dick = ByteArray(w * h)
+        dick.fill(0)
         for (y in 0 until h) for (x in 0 until w) if (maske[y * w + x] != 0.toByte()) {
             for (dy in -3..3) {
                 val q = y + dy
@@ -254,7 +289,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
     }
 
     companion object {
-        private const val UNBEKANNT = -1
+        private const val GRAU: Byte = -128 // Farbwert 128: keine Farbe
         private const val JEDES = 4 // Bilder zwischen zwei Prüfungen auf Spieler
         private const val STILL_S = 3.0
         private const val STILL_GRENZE = 12
@@ -265,8 +300,10 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         /** Alle Flecken einer Maske; die Maske ist danach leer. */
         fun flecken(m: ByteArray, w: Int, h: Int, stapel: IntArray = IntArray(w * h)): List<Fleck> {
             val aus = ArrayList<Fleck>()
-            for (start in m.indices) {
-                if (m[start] == 0.toByte()) continue
+            var start = -1
+            while (true) {
+                start = Nativ.suche(m, start + 1, m.size, 255)
+                if (start == m.size) break
                 var n = 0
                 stapel[n++] = start
                 m[start] = 0

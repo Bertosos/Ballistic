@@ -16,6 +16,14 @@ fun interface Ballnetz {
     fun rechne(eingabe: ByteArray): ByteArray
 }
 
+/** Wie oft das Netz jedes Bild sieht. */
+enum class Durchlaeufe {
+    EINMAL,
+    /** Einmal; Bilder ohne Ball noch bis zu zweimal in anderer Gesellschaft, wenn der Ball kurz davor oder danach zu sehen ist. */
+    LUECKEN,
+    DREIMAL,
+}
+
 /**
  * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz,
  * Bewegungserkennung und Schnittsuche laufen auf eigenen Threads neben dem Lesen des Videos, damit der KI-Chip nie auf den
@@ -27,7 +35,7 @@ class Auswerter(
     private val kal: Kalibrierung,
     private val netz: Ballnetz,
     ausblenden: IntArray? = null,
-    private val jedesBildDreimal: Boolean = false,
+    private val durchlaeufe: Durchlaeufe = Durchlaeufe.EINMAL,
     private val doppel: Boolean = false,
 ) : Closeable {
     class Ergebnis(
@@ -57,7 +65,8 @@ class Auswerter(
         }
     }
 
-    private val platz = Semaphore(3 * abstand + 8) // so viele Bilder höchstens gleichzeitig im Speicher
+    private val weit = if (durchlaeufe == Durchlaeufe.LUECKEN) rundeGanz(LUECKE_S * fps) else 0
+    private val platz = Semaphore(5 * abstand + weit + 8) // so viele Bilder höchstens gleichzeitig im Speicher
     private val freieBilder = ArrayList<YuvBild>()
     private val kleinfaden = Executors.newSingleThreadExecutor() // reicht jedes Bild verkleinert an den Netz-Thread weiter
     private val netzfaden = Executors.newSingleThreadExecutor()
@@ -74,6 +83,9 @@ class Auswerter(
     private val halten = HashMap<Int, Unterwegs>()
     private val treffer = HashMap<Int, ArrayList<DoubleArray>>()
     private val kandidaten = ArrayList<List<DoubleArray>>()
+    private var einmal = 0 // so viele Bilder hat das Netz schon einmal gesehen
+    private var geprueft = 0 // Fenster, die mit einem früheren Bild beginnen, sind gerechnet oder unnötig
+    private var frei = 0
     private val fenster = ByteArray(9 * B * H)
     private val maske = ByteArray(B * H)
     private val stapel = IntArray(B * H)
@@ -148,30 +160,44 @@ class Auswerter(
     private fun netzschritt(i: Int, u: Unterwegs, eingabe: ByteArray) {
         halten[i] = u
         eingaben[i] = eingabe
-        if (jedesBildDreimal) {
-            if (i >= 2 * abstand) {
-                rechne(listOf(i - 2 * abstand, i - abstand, i))
-                val e = eingaben.remove(i - 2 * abstand)!!
-                synchronized(freieEingaben) { freieEingaben += e }
-            }
-        } else if (eingaben.size == 3 * abstand) {
-            val erst = i - 3 * abstand + 1
-            for (o in 0 until abstand) rechne(List(3) { erst + o + it * abstand })
-            leere()
+        if (durchlaeufe == Durchlaeufe.DREIMAL) {
+            if (i >= 2 * abstand) rechne(List(3) { i - (2 - it) * abstand })
+            geprueft = i - 2 * abstand + 1
+        } else if (i + 1 - einmal == 3 * abstand) {
+            for (o in 0 until abstand) rechne(List(3) { einmal + o + it * abstand })
+            einmal = i + 1
+            if (durchlaeufe == Durchlaeufe.EINMAL) geprueft = einmal
+            else while (geprueft + 2 * abstand + weit < einmal) fuelle(geprueft++)
         }
-        abschliessen(i - 3 * abstand - 1)
+        raeume()
+    }
+
+    /** Das Fenster ab Bild a noch rechnen, wenn es eine kurze Lücke der Ballspur füllen könnte. */
+    private fun fuelle(a: Int) {
+        if (a % (3 * abstand) < abstand) return // schon gerechnet
+        fun ball(i: Int) = if (i < kandidaten.size) kandidaten[i].isNotEmpty() else i in treffer
+        val ids = List(3) { a + it * abstand }
+        if (ids.any { i -> !ball(i) && (max(0, i - weit)..min(einmal - 1, i + weit)).any(::ball) }) rechne(ids)
+    }
+
+    /** Alles freigeben, was kein Fenster mehr braucht. */
+    private fun raeume() {
+        while (frei < geprueft) eingaben.remove(frei++)?.let { synchronized(freieEingaben) { freieEingaben += it } }
+        abschliessen(geprueft - 1)
     }
 
     fun fertig(): Ergebnis {
         kleinfaden.submit { }.get() // danach liegt alles beim Netz-Thread
         auf(netzfaden) {
-            if (!jedesBildDreimal && eingaben.size >= 3) {
-                val ids = eingaben.keys.sorted()
-                for (k in 0..ids.size - 3 step 3) rechne(ids.subList(k, k + 3))
-                if (ids.size % 3 != 0) rechne(ids.takeLast(3))
+            if (durchlaeufe != Durchlaeufe.DREIMAL) {
+                val rest = (einmal until n).toList()
+                for (k in 0..rest.size - 3 step 3) rechne(rest.subList(k, k + 3))
+                if (rest.size % 3 != 0) eingaben.keys.sorted().takeLast(3).let { if (it.size == 3) rechne(it) }
+                einmal = n
+                if (durchlaeufe == Durchlaeufe.LUECKEN) while (geprueft + 2 * abstand < n) fuelle(geprueft++)
             }
-            leere()
-            abschliessen(n - 1)
+            geprueft = n
+            raeume()
         }.get()
         bewegungsfaden.submit { }.get()
         schnittfaden.submit { }.get()
@@ -198,11 +224,6 @@ class Auswerter(
         helfer.close()
     }
 
-    private fun leere() {
-        synchronized(freieEingaben) { freieEingaben += eingaben.values }
-        eingaben.clear()
-    }
-
     /** Je Zielpixel die beiden Nachbarn im Vollbild und das Gewicht des zweiten (0..256); -1 = außerhalb. */
     private inner class Stuetzstellen(n: Int, quelle: Int, versatz: Double) {
         val a = IntArray(n); val b = IntArray(n); val g = IntArray(n)
@@ -220,6 +241,10 @@ class Auswerter(
     /** Auf 512 x 288 verkleinern (bilinear, wie im Trainingsmaterial). Gemittelt wird vor der Farbumrechnung. */
     private fun netzeingabe(b: YuvBild, z: ByteArray): ByteArray {
         val n = B * H
+        if (Nativ.an && w <= Nativ.BREIT) {
+            Nativ.netzeingabe(b.y, b.u, b.v, w, h, spalten.a, spalten.b, spalten.g, zeilen.a, zeilen.b, zeilen.g, B, H, z)
+            return z
+        }
         val wc = w / 2
         val cMax = wc - 1; val czMax = h / 2 - 1
         for (y in 0 until H) {
@@ -250,12 +275,15 @@ class Auswerter(
         fensterzahl++
         for ((k, i) in ids.withIndex()) {
             val ab = k * B * H
-            for (s in maske.indices) maske[s] = if (heat[ab + s] < 0) 1 else 0 // Byte < 0 heißt >= 128, also über 0,5
-            for (s in maske.indices) {
-                if (maske[s] == 0.toByte()) continue
+            maske.fill(0) // 1: schon gezählt
+            var s = -1
+            while (true) {
+                s = Nativ.suche(heat, ab + s + 1, ab + B * H, 128) - ab // oberstes Bit gesetzt heißt >= 128, also über 0,5
+                if (s == B * H) break
+                if (maske[s] != 0.toByte()) continue
                 var tiefe = 0
                 stapel[tiefe++] = s
-                maske[s] = 0
+                maske[s] = 1
                 var g = 0.0; var gu = 0.0; var gv = 0.0
                 while (tiefe > 0) {
                     val p = stapel[--tiefe]
@@ -263,7 +291,8 @@ class Auswerter(
                     val f = (heat[ab + p].toInt() and 255) / 255.0
                     g += f; gu += f * x; gv += f * y
                     for (q in max(0, y - 1)..min(H - 1, y + 1)) for (r in max(0, x - 1)..min(B - 1, x + 1)) {
-                        if (maske[q * B + r] != 0.toByte()) { maske[q * B + r] = 0; stapel[tiefe++] = q * B + r }
+                        val o = q * B + r
+                        if (heat[ab + o] < 0 && maske[o] == 0.toByte()) { maske[o] = 1; stapel[tiefe++] = o }
                     }
                 }
                 treffer.getOrPut(i) { ArrayList() } += doubleArrayOf((gu / g - versatzX) / massstab, (gv / g - versatzY) / massstab, g)
@@ -292,7 +321,8 @@ class Auswerter(
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
         val z = klein2 ?: IntArray(bz * hz)
-        for (r in 0 until hz) for (c in 0 until bz) {
+        if (Nativ.an && w <= Nativ.BREIT) Nativ.felder(b.y, w, s, z, bz, hz)
+        else for (r in 0 until hz) for (c in 0 until bz) {
             var g = 0
             for (y in r * s until (r + 1) * s step 2) for (x in c * s until (c + 1) * s step 2) g += b.y[y * w + x].toInt() and 255
             z[r * bz + c] = g
@@ -337,6 +367,7 @@ class Auswerter(
     companion object {
         const val B = 512
         const val H = 288
+        private const val LUECKE_S = 0.33 // so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
         private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
         private const val BLOCK_Y = 26
     }
