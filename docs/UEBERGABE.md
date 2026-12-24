@@ -44,17 +44,27 @@ markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; man
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
-In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers (`Punktetafel.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.12.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.13.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.12.0** (Gerätetest im Emulator grün, dem Nutzer geschickt; am S23 noch nicht gelaufen): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
+- **v0.13.0** (am S23 noch nicht gelaufen): **Volley, Statistik je Satz, Tiebreak, Filter beim Speichern.**
+  - **Volley** (`Schlagart.volley`, Vorlage `strokes.py`, 200 Vergleichswerte `volley` in `referenz.txt`): steht in der Tempo-Tafel, in Bericht, Statistik (Zahl, Punkte mit Volley gewonnen) und als Filter auf den Karten. Regel und Messwerte unten.
+  - **Drall:** Die App nennt nur noch **Topspin**; „Slice“ und „flach“ stimmten zu selten (Messwerte unten). `spinText` ist sonst leer.
+  - **Tiebreak** (`Punktetafel.Zaehlung`): Steht es 6:6, gehören die nächsten Punkte dazu, bis einer 7 mit zwei Vorsprung hat. Wer aufschlägt, steht dort nach der Nummer des Punkts fest; daraus folgt, wer wo steht, auch ohne Kleidung. Immer bei 6:6, auch
+    im letzten Satz; ein Match-Tiebreak bis 10 fehlt noch. Geprüft an durchgespielten Matches, noch an keinem Video.
+  - **Statistik je Satz:** Auswahl „Ganzes Match / Satz 1 / Satz 2“, sobald das Video mehr als einen Satz enthält. Der Bericht nennt alle Sätze.
+  - **Filter** (`Punktfilter`, im Speichern-Fenster unter „Filter“): Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt (0:30, 15:30, 30:30, Einstand, Breakball, Tiebreak), 1. Aufschlag drin, 2. Aufschlag, Ass, Doppelfehler, ab 5 oder
+    9 Schlägen, die 1, 5 oder 10 längsten. Alles kombinierbar. Bei „Schlag für Schlag“ dazu Aufschlag, Return, Vorhand, Rückhand, Volley. Grundlage ist die Punkteliste: Stimmt dort der Spielstand nicht, stimmen auch die Filter nicht.
+  - **Ganzes Match (74 min, 133 000 Bilder):** Am PC mit achtmal aneinandergehängten Messdaten gerechnet: 120 MB Speicher von erlaubten 512 MB, Rechenzeit wächst gleichmäßig mit (30 s statt 6,6 s für ein Achtel). Messdaten gehen jetzt gleich in die Datei statt
+    erst als Text in den Speicher. Der Gerätetest speichert und lädt eine Auswertung dieser Größe.
+- **v0.12.0** (vom Nutzer am S23 benutzt; 9-min-Video in **305 s**, 56 Bilder/s, davon 261 s im Hintergrund): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
   - **Kern:** `Schlagart.kt` (Vorlage `ballistic/strokes.py`, 200 Vergleichswerte in `referenz.txt`). Gespeichert wird `Ereignis.rechts` / `Marke.rechts`: Ball rechts vom Körper, vom Spieler aus. Erst die Schlaghand macht daraus
     Vorhand oder Rückhand; wer sie ändert, muss darum nicht neu auswerten.
   - **Linkshänder:** Haken bei den Namen (`Spielerfrage.namen`, später unter „⋮ → Spielernamen und Linkshänder“), gespeichert in `Wertung` (`Spielerpaar`). Folgt dem Spieler über die Seitenwechsel. Ohne Namen oder solange „Wer ist wer?“
@@ -392,9 +402,26 @@ Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitt
   Bei gemeldeten Schlägen, die keine sind, schweigt sie fast immer (45 von 48). `schlagart.py` rechnet mit dem Python-Kern und kommt auf 35/0/7 und 26/2/19, dort 44 von 48.
 - **Fehler:** alle vorn und bei geschätzter Trefferzeit. Der Schlag ist dort schon vorbei, der gesehene Ball fliegt bereits weg. **Offen bleibt** es hinten meist, weil der vordere Spieler den hinteren verdeckt oder der Ball fehlt.
 - **Mit den Messdaten aus v0.11.0** (dasselbe 5-min-Video, neu ausgewertet; fertiger Kern): 26 / 1 / 19, ein Schlag wurde nicht gefunden. Der fertige Kern und `schlagart.py` stimmen überein (26 / 2 / 19 mit den Messdaten aus v0.6.2, 35 / 0 / 7 im 9-min-Video).
-- **Nächste Schritte:** Trefferzeit vorn verbessern, etwa mit dem Schlagton; fehlende Ballorte aus der berechneten Flugbahn nehmen. In den offenen Fällen des 9-min-Videos war der Ball vor dem Treffer meist gar nicht zu sehen. Volley und Schlag
-  über Kopf brauchen eigene Regeln (ein Schlag über Kopf zählt bisher als Vorhand oder Rückhand). Ein Linkshänder kam noch in keinem Video vor. Für einen neuen ehrlichen Test braucht es ein neues Video.
+- **Nächste Schritte:** Trefferzeit vorn verbessern, etwa mit dem Schlagton; fehlende Ballorte aus der berechneten Flugbahn nehmen. In den offenen Fällen des 9-min-Videos war der Ball vor dem Treffer meist gar nicht zu sehen. Ein Schlag
+  über Kopf zählt bisher als Vorhand oder Rückhand (am Netz dazu als Volley). Ein Linkshänder kam noch in keinem Video vor. Für einen neuen ehrlichen Test braucht es ein neues Video.
 - **Nebenbefund:** Rund ein Drittel der gemeldeten Schläge in Ballwechseln sind keine (48 von 148 „keiner“). Teils ist der Spieler beim Schlag nicht im Bild, teils schlägt wirklich niemand. Schlagzahlen in der Statistik sind darum mit Vorsicht zu lesen.
+
+**Volley** (24.12.2026, `strokes.is_volley`; nachmessen mit `prototyp/schlagart.py`): kein Aufsprung auf der eigenen Seite seit dem Schlag des Gegners, der Ball höchstens 2 s unterwegs, der Spieler höchstens 9,5 m vom Netz (Median der Füße über ±0,6 s, sonst
+Treffpunkt aus der Flugbahn), nur im laufenden Ballwechsel, nie der Return. **Entwicklungsdaten, also optimistisch:** 10 von 11 echten Volleys in beiden Hallenvideos, eine Falschmeldung. Mit den Messdaten aus v0.11.0 sind es im 5-min-Video 7 statt 8 von 9.
+- Der Netzabstand ist nötig: An der Grundlinie wird fast jeder zweite Aufsprung übersehen. Volleyspieler standen bis 8,7 m vom Netz, alle anderen ab 10,4 m. Wird der Aufsprung eines kurzen Balls übersehen, hält die Regel den Schlag für einen Volley.
+- Schmetterbälle zählen mit. Der Ball war bei beiden gesehenen rund 0,3 Körperhöhen über dem Kopf, bei allen anderen höchstens 0,1; für eine eigene Regel sind zwei zu wenig.
+
+**Drall** (24.12.2026): Schlägerbewegung an 52 Schlägen angesehen (`schwung` in `halle_*_schlagart.json`), bevor das Urteil der App bekannt war.
+
+  | Schwung im Bild | App: Topspin | flach | Slice | nichts |
+  |---|---|---|---|---|
+  | aufwärts (32) | 20 | 5 | 6 | 1 |
+  | abwärts (5) | 0 | 0 | 4 | 1 |
+  | nicht erkennbar (15) | 3 | 7 | 5 | 0 |
+
+- „Topspin“ war also in allen 20 beurteilbaren Fällen richtig, „Slice“ nur in 4 von 10. Eine Grenze hilft nicht: Falsche und richtige Slices liegen beide am Anschlag (−0,25). Zwischen zwei Auswertungen desselben Videos bleibt das Urteil bei 120 von 127 Schlägen gleich,
+  der Fehler ist also systematisch: Die Flugbahn ist bei geschätzten Schlägen zu ungenau.
+- **Slice** ginge wohl nur über die Schlägerbewegung selbst; dafür müsste die App den Schläger erkennen.
 
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
 
@@ -500,9 +527,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0.
-   **Als Nächstes:** v0.12.0 am S23 (Farben, Export). Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
-   (Messdaten teilen, `messdaten.py`). Danach Tiebreak.
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0.
+   **Als Nächstes:** v0.13.0 am S23 mit dem ganzen Match (rund 74 min, zwei Sätze) auswerten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
+   (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.

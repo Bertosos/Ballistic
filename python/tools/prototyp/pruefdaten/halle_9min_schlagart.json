@@ -88,5 +88,33 @@
  "volleys": [
   {"frame": 12648, "seite": "hinten"},
   {"frame": 12750, "seite": "hinten", "schmetterball": true}
+ ],
+ "schwung_hinweis": "Schlaegerbewegung um den Treffer, an 8 Bildern beurteilt, bevor das Urteil der App angesehen wurde: aufwaerts = Topspin, abwaerts = Slice. Hinten nur eine Stichprobe.",
+ "schwung": [
+  {"frame": 204, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 1158, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 1280, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 3748, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 4186, "seite": "hinten", "schwung": "aufwaerts"},
+  {"frame": 7665, "seite": "hinten", "schwung": "unklar"},
+  {"frame": 7734, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 7765, "seite": "hinten", "schwung": "unklar"},
+  {"frame": 7837, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 7904, "seite": "hinten", "schwung": "unklar"},
+  {"frame": 8048, "seite": "hinten", "schwung": "unklar"},
+  {"frame": 8207, "seite": "hinten", "schwung": "aufwaerts"},
+  {"frame": 8697, "seite": "hinten", "schwung": "aufwaerts"},
+  {"frame": 8751, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 8868, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 9404, "seite": "hinten", "schwung": "aufwaerts"},
+  {"frame": 9920, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 10167, "seite": "vorn", "schwung": "unklar"},
+  {"frame": 10294, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 11855, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 12697, "seite": "vorn", "schwung": "aufwaerts"},
+  {"frame": 12781, "seite": "vorn", "schwung": "abwaerts"},
+  {"frame": 14702, "seite": "vorn", "schwung": "unklar"},
+  {"frame": 14794, "seite": "vorn", "schwung": "unklar"},
+  {"frame": 14913, "seite": "vorn", "schwung": "abwaerts"}
  ]
 }

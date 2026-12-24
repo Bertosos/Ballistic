@@ -29,6 +29,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Statistik je Spieler mit Aufschlagkarte, Schnitt ohne Pausen, Clip je Punkt | `Statistik.kt`, `Schnitt.kt`, `Statistikfenster.kt`, `Export.kt` | 🔧 in der App ab v0.9.0; Zahlen an der Punktliste eines Spielers geprüft |
 | Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; 5-min-Video am S23 in 175 s |
 | Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
+| Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
@@ -107,7 +108,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
 4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
-5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights.
+5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 
