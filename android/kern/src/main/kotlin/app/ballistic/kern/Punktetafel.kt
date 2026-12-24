@@ -6,24 +6,38 @@ import kotlin.math.max
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
- * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert.
+ * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert. winner:
+ * Endete der Punkt mit einem unerreichbaren Ball des Gewinners und nicht mit einem Fehler des anderen? null: wie erkannt. aVorn:
+ * Auf einem Bild von diesem Punkt hat er gezeigt, ob der erste der beiden Namen vorn steht.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
     val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
+    val winner: Boolean? = null, val aVorn: Boolean? = null,
 ) {
+    /** Was er über den Punkt sagt, setzt voraus, dass es einer war. Ein Highlight oder ein Bild geht auch ohne. */
+    val istPunkt get() = gewinner != null || eigen || wechsel != null || zweiter != null || winner != null
+
     /** Sagt sie überhaupt etwas? */
-    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit
+    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null && aVorn == null
 }
+
+/** Womit ein Punkt endete. Ob ein Fehler erzwungen war, ist nicht zu erkennen. */
+enum class Abschluss(val text: String) { WINNER("Winner"), FEHLER("Fehler"), ASS("Ass"), DOPPELFEHLER("Doppelfehler") }
 
 /** Eine Zeile der Punkteliste: Vorschlag, Angabe des Nutzers und der Spielstand aus allen Punkten zusammen. */
 class Punktzeile(
     val punkt: Punktvorschlag, val angabe: Angabe?, /** null: zählt nicht */ val gewertet: Gewertet?,
+    /** So wahrscheinlich ist der Aufschlag ein Fehlalarm der Erkennung. */ val fehlalarm: Double = 0.0,
+    /** So viele Punkte fehlen wohl direkt davor. */ val fehltDavor: Int = 0,
     /** Welcher der beiden Spieler vorn steht: 0 ist der, der beim ersten Punkt vorn war. */ val werVorn: Int = 0,
     /** Vor diesem Punkt wurden die Seiten gewechselt. */ val wechsel: Boolean = false,
 ) {
     val bestaetigt get() = angabe?.gewinner != null
     val eigen get() = angabe?.eigen == true
+
+    /** Nicht der Nutzer, sondern der Spielstand sagt, dass das kein Punkt war. Gibt der Nutzer einen Gewinner an, zählt er doch. */
+    val verworfen get() = gewertet == null && angabe?.zaehlt != false
 
     /** Lief der Punkt mit dem 2. Aufschlag? null: unbekannt, weil der Nutzer ihn ohne die Fehlversuche davor hinzugefügt hat. */
     val zweiter: Boolean? get() = angabe?.zweiter ?: if (eigen && punkt.offen) null else punkt.aufschlaege.size > 1
@@ -36,18 +50,40 @@ class Punktzeile(
         return if (i == n - 1 && (n < 3 || angabe?.zweiter != null)) zweiter else if (i == 0) false else null
     }
 
+    /** So endete der Punkt, passend zu dem, der ihn gewonnen hat. */
+    val ausgang: Ausgang get() = punkt.ende.falls(gewertet?.gewinner ?: punkt.ende.gewinner)
+
     /** Mit dem Aufschlag zu Ende, und der 2. war es: Dann passt auch der Gewinner dazu. */
-    val doppelfehler: Boolean get() = gewertet?.gewinner != null && punkt.ende.schlaege == 1 && passt && !gewertet.aufschlaeger && zweiter == true
+    val doppelfehler: Boolean get() = gewertet != null && ausgang.schlaege == 1 && passt && !gewertet.aufschlaeger && zweiter == true && angabe?.winner != true
 
     /**
-     * Schläge des Ballwechsels mit Aufschlag und letztem Schlag, ungefähr; 0 beim Doppelfehler, 1 beim Ass, null: unbekannt. Ein
+     * null: unklar. Kommt ein Ball nicht zurück, war er ein Winner, oder der letzte Schlag des anderen wurde übersehen. Vorn passiert
+     * das kaum, dort sind Spieler und Ball groß. Hinten fehlte an zwei echten Videos jeder vierte Fehler am Ende, und keiner der
+     * vermuteten Winner von vorn war einer. Die bleiben deshalb offen, bis der Nutzer sie angibt. Ebenso Asse: In einem ganzen Match
+     * wurden vier vermutet, und jedes Mal war es ein Fehler beim Return.
+     */
+    val abschluss: Abschluss? get() {
+        val g = gewertet ?: return null
+        val w = angabe?.winner
+        return when {
+            doppelfehler -> Abschluss.DOPPELFEHLER
+            schlaege == 1 -> Abschluss.ASS
+            ausgang.schlaege == 1 && w == null -> null
+            w != null -> if (w) Abschluss.WINNER else Abschluss.FEHLER
+            else -> ausgang.winner?.let { if (it <= 0.5) Abschluss.FEHLER else if (g.gewinner == Seite.HINTEN) Abschluss.WINNER else null }
+        }
+    }
+
+    /**
+     * Schläge des Ballwechsels mit Aufschlag und letztem Schlag, ungefähr; 0 beim Doppelfehler, 1 beim bestätigten Ass, null: unbekannt. Ein
      * einzelner Aufschlag im Aus wäre kein Punkt, sondern es käme ein zweiter: Dann wurde der Rest übersehen.
      */
     val schlaege: Int? get() = when {
         gewertet == null -> null
         doppelfehler -> 0
-        punkt.ende.schlaege == 1 && !(passt && gewertet.aufschlaeger) -> null
-        else -> punkt.ende.schlaege.takeIf { it > 0 }
+        ausgang.schlaege == 1 && !(passt && gewertet.aufschlaeger) -> null
+        ausgang.schlaege == 1 && angabe?.winner != true -> 2 // der Return war der Fehler
+        else -> ausgang.schlaege.takeIf { it > 0 }
     }
     private val passt get() = punkt.ende.gewinner == gewertet!!.gewinner
 
@@ -58,14 +94,17 @@ class Punktzeile(
      * Über alle möglichen Spielstände deutlich der wahrscheinlichste Gewinner, oder der Nutzer hat es gesagt. Muss der Spielstand
      * irgendeinen Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können.
      */
-    val sicher get() = gewertet == null || bestaetigt || gewertet.wahrscheinlich >= 0.9
+    val sicher get() = when {
+        gewertet == null -> !verworfen || fehlalarm >= SICHER
+        else -> bestaetigt || (1 - fehlalarm) * gewertet.wahrscheinlich >= SICHER
+    }
 
     /** Stand nach dem Punkt, Aufschläger zuerst. */
     val stand get() = stand(::wer)
 
     /** Mit anderen Bezeichnungen als vorn und hinten, etwa Namen. */
     fun stand(wer: (Seite) -> String) = when {
-        gewertet == null -> "zählt nicht"
+        gewertet == null -> if (verworfen) "wohl kein Punkt" else "zählt nicht"
         !gewertet.bekannt -> "?"
         gewertet.nachher.vorbei -> "Spiel"
         else -> text(gewertet.nachher, gewertet.seite, wer)
@@ -73,6 +112,7 @@ class Punktzeile(
 
     companion object {
         internal val ZAHL = listOf("0", "15", "30", "40")
+        private const val SICHER = 0.9 - 1e-9
 
         fun text(s: Stand, auf: Seite, wer: (Seite) -> String = ::wer) = when {
             s.tiebreak -> "TB ${s.auf}:${s.rueck}"
@@ -127,35 +167,38 @@ object Punktetafel {
             sagt[i] = a
         }
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
-        val kleidung = Kleidung.seiten(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, zaehlen.map { punkte[it].haelfte == Haelfte.EINSTAND })
+        val kleidung = Kleidung.seiten(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, zaehlen.map { punkte[it].haelfte == Haelfte.EINSTAND }, zaehlen.map { sagt[it]?.aVorn })
         val gesagt = zaehlen.map { sagt[it]?.wechsel }
         val stand = Zaehlung(
             zaehlen.map { punkte[it].seite to punkte[it].haelfte },
             zaehlen.map { i -> when (sagt[i]?.gewinner) { Seite.VORN -> 1.0; Seite.HINTEN -> 0.0; null -> punkte[i].ende.vorn.coerceIn(1e-3, 1 - 1e-3) } },
             kleidung.gewechselt.mapIndexed { k, w -> gesagt[k + 1] ?: w }, gesagt, kleidung.vorn,
+            zaehlen.map { i -> if (sagt[i]?.istPunkt == true) 0.0 else Spielstand.verdacht(punkte[i]) },
         ).zaehle(anfang, spiele)
         val vorn = werVorn(stand, gesagt, kleidung.vorn)
         var k = -1 // zuletzt gezählter Punkt; wer nicht zählt, steht wie dabei
         return punkte.indices.map { i ->
             val zaehlt = sagt[i]?.zaehlt != false
             if (zaehlt) k++
-            Punktzeile(punkte[i], sagt[i], if (zaehlt) stand[k] else null, vorn.getOrElse(max(k, 0)) { 0 }, zaehlt && k > 0 && vorn[k] != vorn[k - 1])
+            val g = if (zaehlt) stand[k] else null
+            Punktzeile(punkte[i], sagt[i], g?.takeIf { it.zaehlt }, g?.fehlalarm ?: 0.0, g?.fehlt ?: 0, vorn.getOrElse(max(k, 0)) { 0 }, zaehlt && k > 0 && vorn[k] != vorn[k - 1])
         }
     }
 
     /**
      * Zählt die Punkte und erkennt dabei Tiebreaks: Steht es 6:6, gehören die nächsten Punkte dazu, bis er gewonnen ist. Dort
      * wechselt der Aufschlag nach dem ersten und dann nach jedem zweiten Punkt; [Spielstand] hält das für lauter neue Spiele.
-     * auf, vorn, gewechselt: siehe [Spielstand.passe]; gesagt, kleidung: siehe [werVorn].
+     * auf, vorn, gewechselt, verdacht: siehe [Spielstand.passe]; gesagt, kleidung: siehe [werVorn].
      */
     private class Zaehlung(
         private val auf: List<Pair<Seite, Haelfte>>, private val vorn: List<Double>, private val gewechselt: List<Boolean?>,
-        private val gesagt: List<Boolean?>, private val kleidung: List<Int?>,
+        private val gesagt: List<Boolean?>, private val kleidung: List<Int?>, private val verdacht: List<Double>,
     ) {
         private val n = auf.size
+        private val fest = gesagt.drop(1).map { it != null }
 
         fun zaehle(anfang: Stand?, spiele: List<Int>): List<Gewertet> {
-            var stand = Spielstand.passe(auf, vorn, anfang, gewechselt)
+            var stand = Spielstand.passe(auf, vorn, anfang, gewechselt, verdacht, fest)
             while (true) stand = mitTiebreak(stand, beginn(stand, spiele) ?: return stand)
         }
 
@@ -163,16 +206,19 @@ object Punktetafel {
         private fun beginn(stand: List<Gewertet>, anfang: List<Int>): Int? {
             val wer = werVorn(stand, gesagt, kleidung)
             var spiele = anfang
-            for ((k, g) in stand.withIndex()) {
-                if (k > 0) spielsieger(stand[k - 1], wer[k - 1], g)?.let { spiele = nachSpiel(spiele, it) ?: listOf(0, 0) }
-                if (spiele == listOf(6, 6) && !g.vorher.tiebreak) return k
+            var davor = -1
+            for ((k, g) in stand.withIndex()) if (g.zaehlt) {
+                if (davor >= 0) spielsieger(stand[davor], wer[davor], g)?.let { spiele = nachSpiel(spiele, it) ?: listOf(0, 0) }
+                // Was gleich danach kommt, gehört schon dazu: Ständig andere Aufschläger sehen sonst wie Fehlalarme aus
+                if (spiele == listOf(6, 6) && !g.vorher.tiebreak) return davor + 1
+                davor = k
             }
             return null
         }
 
         private fun mitTiebreak(stand: List<Gewertet>, k: Int): List<Gewertet> {
             val davor = stand.subList(0, k)
-            val spiel = if (k == 0) 0 else davor.last().spiel + 1
+            val spiel = (davor.lastOrNull { it.zaehlt }?.spiel ?: -1) + 1
             // Wer wo steht, hängt nur davon ab, der wievielte Punkt es ist; wie lange der Tiebreak dauert, zeigt sich erst danach
             val wer = werVorn(davor + (k until n).map { Gewertet(auf[it].first, true, spiel, Stand(it - k, 0, true), true, 1.0) }, gesagt, kleidung)
             val aus = ArrayList(davor)
@@ -181,14 +227,15 @@ object Punktetafel {
                 val seite = auf[i].first
                 val a = if (seite == Seite.VORN) wer[i] else 1 - wer[i]
                 val p = if (seite == Seite.VORN) vorn[i] else 1 - vorn[i]
-                aus += Gewertet(seite, p >= 0.5, spiel, Stand(punkte[a], punkte[1 - a], true), true, max(p, 1 - p))
+                val falsch = verdacht[i] > 0.1 && (auf[i].second == Haelfte.EINSTAND) != (punkte.sum() % 2 == 0) // einzelner Aufschlag von der falschen Hälfte
+                aus += Gewertet(seite, p >= 0.5, spiel, Stand(punkte[a], punkte[1 - a], true), true, max(p, 1 - p), !falsch, if (falsch) 0.9 else 0.0)
+                if (falsch) continue
                 punkte[if (p >= 0.5) a else 1 - a]++
                 if (aus.last().nachher.vorbei) break
             }
             val m = aus.size
             if (m == n) return aus
-            return aus + Spielstand.passe(auf.subList(m, n), vorn.subList(m, n), Stand(0, 0), gewechselt.subList(m, n - 1))
-                .map { Gewertet(it.seite, it.aufschlaeger, it.spiel + spiel + 1, it.vorher, it.bekannt, it.wahrscheinlich) }
+            return aus + Spielstand.passe(auf.subList(m, n), vorn.subList(m, n), Stand(0, 0), gewechselt.subList(m, n - 1), verdacht.subList(m, n), fest.subList(m, n - 1)).map { it.abSpiel(spiel + 1) }
         }
     }
 
@@ -211,18 +258,21 @@ object Punktetafel {
     private fun werVorn(stand: List<Gewertet>, gesagt: List<Boolean?>, kleidung: List<Int?>): List<Int> {
         var jetzt = 0
         var bezug: Int? = null // so übersetzt sich die Zählung der Kleidung in unsere
+        var letzter = 0 // gezählter Punkt; Fehlalarme sagen nichts über den Spielstand
+        var schon = false // hat der Nutzer seitdem etwas zum Wechsel gesagt?
         return stand.indices.map { k ->
             val g = gesagt[k]; val h = kleidung[k]; val b = bezug
             if (k > 0) {
-                val v = stand[k].vorher; val davor = stand[k - 1].vorher
-                val neues = stand[k].spiel != stand[k - 1].spiel
+                val v = stand[k].vorher; val davor = stand[letzter].vorher
+                val neues = stand[k].zaehlt && stand[k].spiel != stand[letzter].spiel
                 // Den nächsten Satz beginnt, wer im Tiebreak nicht als Erster aufgeschlagen hat
                 val anderer = if (neues) !davor.tiebreak || (davor.auf + davor.rueck + 1) / 2 % 2 == 0 else andererAufschlaeger(v.auf + v.rueck)
-                val gewechselt = (neues || v.tiebreak) && anderer == (stand[k].seite == stand[k - 1].seite)
-                if (g != null) { if (g) jetzt = 1 - jetzt; bezug = null }
+                val gewechselt = (neues || v.tiebreak) && anderer == (stand[k].seite == stand[letzter].seite)
+                if (g != null) { if (g) jetzt = 1 - jetzt; bezug = null; schon = true }
                 else if (h != null && b != null) jetzt = h xor b
-                else if (gewechselt) jetzt = 1 - jetzt
+                else if (gewechselt && !schon) jetzt = 1 - jetzt
             }
+            if (stand[k].zaehlt) { letzter = k; schon = false }
             if (h != null && bezug == null) bezug = h xor jetzt
             jetzt
         }
@@ -262,7 +312,7 @@ object Punktetafel {
             if (spielEnde) {
                 spiele = nachSpiel(spiele, sieger!!) ?: listOf(0, 0).also { saetze += mehr(spiele, sieger) }
             }
-            val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.punkt.ende.t + 1.5
+            val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.ausgang.t + 1.5
             val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: g.nachher.run { if (spielEnde || tiebreak && andererAufschlaeger(this.auf + rueck)) 1 - auf else auf }
             aus += Tafelstand(
                 max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, saetze.toList(), spiele,
@@ -294,14 +344,16 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
                 "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
                 z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
                 if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "",
-                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0).joinToString(";")).append('\n')
+                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0,
+                z.abschluss?.text?.lowercase() ?: "", z.angabe?.winner?.let { if (it) 1 else 0 } ?: "",
+                "%.2f".format(java.util.Locale.US, z.fehlalarm), z.fehltDavor, z.angabe?.aVorn?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
         }
     }
 

@@ -25,11 +25,12 @@ from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally,
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
-from ballistic.synthetic import make_rally, observe  # noqa: E402
+from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
 CAMS = {"hoch": Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70),
-        "tief": Camera.look_at([0.3, -HALF_LENGTH - 6.3, 1.6], [0, 1.0, 0], hfov_deg=74)}
+        "tief": Camera.look_at([0.3, -HALF_LENGTH - 6.3, 1.6], [0, 1.0, 0], hfov_deg=74),
+        "halle": Camera.look_at([0.1, -HALF_LENGTH - 6.3, 1.3], [0, 1.0, 0], hfov_deg=73)}
 
 
 def f(x) -> str:
@@ -45,6 +46,11 @@ def rally_only(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]
         if s.bounce_pos[1] > 0:
             uv[np.abs(rally.t - s.bounce_time) < hide] = np.nan
     return scene(name, fps, seed, uv)
+
+
+def sliced(name: str, fps: float, seed: int, speed: float, target: tuple, drift: float, toss: float) -> list[str]:
+    """Aufschlag mit Drall zur Seite: Die Bahn passt erst ab einem späteren Bild gut."""
+    return scene(name, fps, seed, slice_serve(CAMS[name], speed, target, drift, toss, seed, fps)[1])
 
 
 def match(name: str, fps: float, seed: int, lift: float = 0.0) -> list[str]:
@@ -153,24 +159,27 @@ def scores(seed: int) -> list[str]:
         e = judge_rally(shots)
         g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
         out.append("kette " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
-                   + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')} {e.strokes}")
+                   + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')} {e.strokes}"
+                   + "".join(f" {q.t:.3f};{q.reason.replace(' ', '_')};{q.strokes};{q.winner:.6f}" for q in (e.if_near, e.if_far)))
     for _ in range(50):
         t = np.round(np.cumsum(rng.uniform(0.5, 3.5, rng.integers(0, 9)) * rng.choice([1, 1, 1, 2], 1)), 2)
         out.append(f"pause {';'.join(map(str, t.tolist()))} {until_pause(t.tolist())}")
     for _ in range(400):
         side, a, b, games, serving, near = pick(Side), 0, 0, int(rng.integers(0, 2)), [], []
-        front, fronts = 0, []
+        front, fronts, doubt = 0, [], []
         strong = rng.uniform(0.3, 0.7)
         for _ in range(rng.integers(1, 30)):
             won, half = rng.random() < strong, CourtHalf.DEUCE if (a + b) % 2 == 0 else CourtHalf.AD
             if rng.random() > 0.04:  # sonst übersehen
                 serving.append((side, half))
                 fronts.append(front)
+                doubt.append([0.01, 0.01, 0.3, 0.0][int(rng.integers(4))])
                 p = 0.5 + (0.5 if (side is Side.NEAR) == won else -0.5) * rng.uniform(-0.3, 1)
                 near.append(float(won == (side is Side.NEAR)) if rng.random() < 0.2 else round(float(p), 3))
-            if rng.random() < 0.03:  # Fehlalarm
+            if rng.random() < 0.05:  # Fehlalarm
                 serving.append((pick(Side), pick(CourtHalf)))
                 fronts.append(front)
+                doubt.append([0.01, 0.3, 0.3, 0.0][int(rng.integers(4))])
                 near.append(0.5)
             a, b = (a + 1, b) if won else (a, b + 1)
             if max(a, b) >= 4 and abs(a - b) >= 2:
@@ -181,10 +190,12 @@ def scores(seed: int) -> list[str]:
         changed = None
         if rng.random() < 0.6:  # an der Kleidung erkannt, manchmal unklar oder falsch
             changed = [None if q < 0.2 else (a != b) ^ (q > 0.98) for a, b, q in zip(fronts, fronts[1:], rng.random(len(fronts)))]
-        got = fit_score(serving, near, start, changed)
-        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r}" for (s, h), p in zip(serving, near)) + f"|{'-' if start is None else '%d,%d' % start}|{'-' if changed is None else marks(changed)}|"
-                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)}" for q in got)
-                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f}" for q in got))
+        doubt = None if rng.random() < 0.2 else doubt
+        told = None if changed is None or rng.random() < 0.7 else [c is not None and bool(rng.random() < 0.3) for c in changed]  # vom Nutzer
+        got = fit_score(serving, near, start, changed, doubt, told)
+        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r},{f}" for (s, h), p, f in zip(serving, near, doubt or [0.0] * len(near))) + f"|{'-' if start is None else '%d,%d' % start}|{'-' if changed is None else marks(changed)}{'' if told is None else '/' + marks(told)}|"
+                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)},{int(q.counts)},{q.missed}" for q in got)
+                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f},{q.phantom:.6f}" for q in got))
     return out
 
 
@@ -201,7 +212,7 @@ def clothes(seed: int) -> list[str]:
         if rng.random() < 0.2:
             shirts[1] = shirts[0] + rng.normal(0, 5, 3)
         front, since, light, lose = 0, 0, 1.0, rng.choice([0.05, 0.3, 0.9])
-        far, near, start = [], [], []
+        far, near, start, fronts = [], [], [], []
         for k in range(n):
             if since >= 4 and rng.random() < 0.12:
                 front, since = 1 - front, 0
@@ -213,10 +224,14 @@ def clothes(seed: int) -> list[str]:
                 c = np.round(shirts[who] * [light, 1, 1] + rng.normal(0, [8, 2, 2]), 1)
                 l.append(None if rng.random() < p else c.tolist())
             start.append(bool(since % 2 == 0))
+            fronts.append(front)
             since += 1
-        s = sides(far, near, start)
+        shown = None
+        if rng.random() < 0.6:  # vom Nutzer gezeigt, selten falsch
+            shown = [None if rng.random() > 0.15 else (f == 0) ^ (rng.random() < 0.05) for f in fronts]
+        s = sides(far, near, start, shown)
         g = lambda l: ";".join("-" if c is None else ",".join(map(str, c)) for c in l)  # noqa: E731
-        out.append(f"kleid {g(far)}|{g(near)}|{marks(start)}|{marks(s.front)}|{marks(s.changed)}")
+        out.append(f"kleid {g(far)}|{g(near)}|{marks(start)}|{'-' if shown is None else marks(shown)}|{marks(s.front)}|{marks(s.changed)}")
     r, c = np.mgrid[0:120, 0:200]
     big = np.repeat(np.repeat(np.stack([r, c]), 2, axis=1), 2, axis=2)
     empty = [((a // 10 * 37 + b // 14 * 53) % 160 + 40).astype(np.uint8) for a, b in (big, (r + 3, c), (r, c + 5))]
@@ -294,7 +309,8 @@ def main() -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
-            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4)]
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

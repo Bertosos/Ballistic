@@ -1,7 +1,10 @@
 package app.ballistic.kern
 
 import java.io.Closeable
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.floor
@@ -25,7 +28,7 @@ enum class Durchlaeufe {
 }
 
 /**
- * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz,
+ * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz, Kameralage,
  * Bewegungserkennung und Schnittsuche laufen auf eigenen Threads neben dem Lesen des Videos, damit der KI-Chip nie auf den
  * Prozessor wartet; danach [close] aufrufen.
  */
@@ -37,6 +40,8 @@ class Auswerter(
     ausblenden: IntArray? = null,
     private val durchlaeufe: Durchlaeufe = Durchlaeufe.EINMAL,
     private val doppel: Boolean = false,
+    /** Hier wird unterwegs gesichert; liegt dort schon ein Stand, geht es ab [weiterAb] weiter. */
+    private val zwischenstand: Zwischenstand? = null,
 ) : Closeable {
     class Ergebnis(
         val spur: Spur, val ereignisse: List<Ereignis>, val protokoll: List<String>, val schnitte: List<Int>,
@@ -70,11 +75,23 @@ class Auswerter(
     private val freieBilder = ArrayList<YuvBild>()
     private val kleinfaden = Executors.newSingleThreadExecutor() // reicht jedes Bild verkleinert an den Netz-Thread weiter
     private val netzfaden = Executors.newSingleThreadExecutor()
+    private val lagefaden = Executors.newSingleThreadExecutor() // kostet je Bild so viel wie die Bewegungserkennung, deshalb getrennt
     private val bewegungsfaden = Executors.newSingleThreadExecutor()
     private val schnittfaden = Executors.newSingleThreadExecutor()
     private val helfer = Zeilenhelfer(3)
     @Volatile private var fehler: Throwable? = null
     private var n = 0
+
+    /** Nummer und Zeit des ersten Bilds, das [bild] braucht. Mehr als 0 nur, wenn eine unterbrochene Auswertung weitergeht. */
+    var weiterAb = 0; private set
+    var weiterZeit = 0L; private set
+    private var bekannt = 0 // die Bilder davor sind schon gemessen; manche braucht das Netz trotzdem noch einmal
+    private val schreibfaden = Executors.newSingleThreadExecutor()
+    private val zeiten = ArrayList<Long>() // ab Bild weiterAb
+    private var geschrieben: Future<*>? = null
+    private var gesichertNs = System.nanoTime()
+    /** Warum nicht mehr gesichert wird, etwa weil der Speicher voll ist. Die Auswertung selbst läuft weiter. */
+    @Volatile var sicherungsfehler: Throwable? = null; private set
 
     private val freieEingaben = ArrayList<ByteArray>() // gemeinsam, nur unter Sperre
 
@@ -93,13 +110,16 @@ class Auswerter(
     private val zeilen = Stuetzstellen(H, h, versatzY)
     @Volatile var fensterzahl = 0; private set
     @Volatile var verkleinernNs = 0L; private set
+    @Volatile var lageNs = 0L; private set
     @Volatile var bewegungNs = 0L; private set
+
+    // nur im Lage-Thread
+    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
+    private val linien = Linienkontrolle(fps)
 
     // nur im Bewegungs-Thread
     private val bewegung = Bewegung(hintergrund, ausblenden, fps, helfer)
     private val bewegt = ArrayList<Bewegt>()
-    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
-    private val linien = Linienkontrolle(fps)
     private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
 
     // nur im Schnitt-Thread
@@ -110,6 +130,48 @@ class Auswerter(
     private var klein2: IntArray? = null
     private val bloecke = DoubleArray((BLOCK_X + 1) * (BLOCK_Y + 1)) // je ein Rand für die Rundung
 
+    // Jedes gehört dem Thread, der auch die Daten hat
+    private val netzgedaechtnis = Gedaechtnis(listOf(Verlauf(kandidaten, { punkte(it) }, { punkte() })), { d ->
+        d.writeInt(einmal); d.writeInt(geprueft); d.writeInt(treffer.size)
+        for ((i, l) in treffer) { d.writeInt(i); d.punkte(l) }
+    }, { d ->
+        einmal = d.readInt(); geprueft = d.readInt()
+        repeat(d.readInt()) { treffer[d.readInt()] = ArrayList(d.punkte()) }
+    })
+    private val bewegungsgedaechtnis = Gedaechtnis(
+        listOf(Verlauf(bewegt, { punkte(it.baelle); kaesten(it.spieler); punkte(it.amSpieler) }, { Bewegt(punkte(), kaesten(), punkte()) })),
+        { it.punkt(gedreht); bewegung.sichere(it) }, { gedreht = it.punkt(); bewegung.stelleHer(it) },
+    )
+    private val schnittgedaechtnis = Gedaechtnis(
+        listOf(unterschied, stark, block).map { l -> Verlauf(l, { writeDouble(it) }, { readDouble() }) },
+        { d -> d.writeInt(klein?.size ?: 0); klein?.forEach(d::writeInt) }, { d -> klein = IntArray(d.readInt()) { d.readInt() }.takeIf { it.isNotEmpty() } },
+    )
+
+    init {
+        zwischenstand?.lies()?.let { s ->
+            try {
+                val alle = listOf(verfolger.gedaechtnis, linien.gedaechtnis, bewegungsgedaechtnis, schnittgedaechtnis, netzgedaechtnis)
+                repeat(s.stuecke) { for (g in alle) g.ergaenze(s.verlauf) }
+                for (g in alle) g.stelleHer(s.zustand)
+                frei = kandidaten.size
+                check(kandidaten.size == s.ab && unterschied.size == s.bis) { "Zwischenstand passt nicht zusammen" }
+                n = s.ab; weiterAb = s.ab; weiterZeit = s.abZeit; bekannt = s.bis
+            } finally { s.schliesse() }
+        }
+    }
+
+    /** Hier aufhören: Alles sichern, was bis jetzt gemessen ist, und warten, bis es geschrieben ist. Danach nur noch [close]. */
+    fun unterbrich() {
+        sichereDanach()
+        runCatching { geschrieben?.get() }
+    }
+
+    /** Sichern, sobald der vorige Stand geschrieben ist. */
+    private fun sichereDanach() {
+        runCatching { geschrieben?.get() }
+        sichere()
+    }
+
     /** Leeres Bild zum Befüllen holen (Speicher wird wiederverwendet); wartet, wenn die Auswertung nicht nachkommt. */
     fun leeresBild(): YuvBild {
         while (!platz.tryAcquire(100, TimeUnit.MILLISECONDS)) pruefe()
@@ -119,14 +181,16 @@ class Auswerter(
 
     private fun pruefe() { fehler?.let { throw IllegalStateException(it.message ?: it.toString(), it) } }
 
-    private fun auf(faden: java.util.concurrent.ExecutorService, tu: () -> Unit) = faden.submit {
-        if (fehler == null) try { tu() } catch (t: Throwable) { fehler = t }
-    }
+    /** Das Ergebnis ist null, wenn schon etwas schiefgegangen ist. */
+    private fun <T : Any> auf(faden: ExecutorService, tu: () -> T): Future<T?> = faden.submit(Callable {
+        if (fehler != null) null else try { tu() } catch (t: Throwable) { fehler = t; null }
+    })
 
-    /** Nächstes Bild (aus [leeresBild]); es gehört danach dem Auswerter. */
-    fun bild(b: YuvBild) {
+    /** Nächstes Bild (aus [leeresBild]) und seine Zeit im Video; es gehört danach dem Auswerter. */
+    fun bild(b: YuvBild, zeit: Long = n.toLong()) {
         pruefe()
         val i = n++
+        zeiten += zeit
         val u = Unterwegs(b)
         auf(kleinfaden) {
             val t = System.nanoTime()
@@ -134,32 +198,61 @@ class Auswerter(
             verkleinernNs += System.nanoTime() - t
             auf(netzfaden) { netzschritt(i, u, e) }
         }
-        auf(schnittfaden) { miss(b); u.fertig() }
+        if (i < bekannt) { u.fertig(); u.fertig(); return } // Schnittsuche und Bewegungserkennung kennen es schon
+        auf(schnittfaden) { vergleiche(b); u.fertig() }
+        // Die Bewegungserkennung hält das Bild fest, bis sie die Lage dazu hat
+        val lage = if (i % verfolger.takt == 0) auf(lagefaden) { miss(i, b) } else null
         auf(bewegungsfaden) {
+            val w1 = lage?.get()
             val t = System.nanoTime()
-            folge(i, b)
+            if (w1 != null) folge(w1)
             val r = bewegung.bild(b)
             if (r != null) bewegt += r else if (i == 0) bewegt += Bewegt.NICHTS
             bewegungNs += System.nanoTime() - t
             u.fertig()
         }
+        if (zwischenstand != null && System.nanoTime() - gesichertNs > zwischenstand.alleMs * 1_000_000) sichere()
     }
 
-    /** Kamerabewegung messen und den Hintergrund nachführen, sonst gälte jede Kante als Spieler. */
-    private fun folge(i: Int, b: YuvBild) {
-        if (i % verfolger.takt != 0) return
+    /** Den Stand nach dem letzten Bild sichern. Jeder Thread legt seinen Teil beiseite, sobald er so weit ist; die Bilder laufen weiter. */
+    private fun sichere() {
+        val z = zwischenstand ?: return
+        if (n < bekannt || n == weiterAb || sicherungsfehler != null || geschrieben?.isDone == false) return
+        gesichertNs = System.nanoTime()
+        val bis = n
+        val netz = auf(kleinfaden) { auf(netzfaden) { kandidaten.size to netzgedaechtnis.sichere() } }
+        val lage = auf(lagefaden) { listOf(verfolger.gedaechtnis.sichere(), linien.gedaechtnis.sichere()) }
+        val bewegung = auf(bewegungsfaden) { bewegungsgedaechtnis.sichere() }
+        val schnitt = auf(schnittfaden) { schnittgedaechtnis.sichere() }
+        val zeit = zeiten.toLongArray()
+        geschrieben = schreibfaden.submit {
+            val (ab, netzteil) = netz.get()?.get() ?: return@submit
+            val teile = (lage.get() ?: return@submit) + (bewegung.get() ?: return@submit) + (schnitt.get() ?: return@submit) + netzteil
+            try { z.schreibe(bis, ab, zeit.getOrElse(ab - weiterAb) { zeit.last() + 1 }, teile) } catch (t: Throwable) { sicherungsfehler = t }
+        }
+    }
+
+    /** Kameralage in Bild i. */
+    private fun miss(i: Int, b: YuvBild): DoubleArray {
+        val t = System.nanoTime()
         verfolger.bild(i, b)
         val w1 = verfolger.jetzt
-        if (Drehung.weite(Drehung.relativ(gedreht, w1), kal.kamera.f, w, h) > 3) {
-            gedreht = w1
-            bewegung.drehe(w1, kal.kamera.f)
-        }
         if (i % (10 * verfolger.takt) == 0) linien.messung(i, kal.deckungIn(b.grau(), kal.kamera.gedreht(w1)))
+        lageNs += System.nanoTime() - t
+        return w1
+    }
+
+    /** Den Hintergrund der Kamera nachführen, sonst gälte jede Kante als Spieler. */
+    private fun folge(w1: DoubleArray) {
+        if (Drehung.weite(Drehung.relativ(gedreht, w1), kal.kamera.f, w, h) <= 3) return
+        gedreht = w1
+        bewegung.drehe(w1, kal.kamera.f)
     }
 
     private fun netzschritt(i: Int, u: Unterwegs, eingabe: ByteArray) {
         halten[i] = u
         eingaben[i] = eingabe
+        if (i < bekannt) return // lag beim Sichern schon bereit
         if (durchlaeufe == Durchlaeufe.DREIMAL) {
             if (i >= 2 * abstand) rechne(List(3) { i - (2 - it) * abstand })
             geprueft = i - 2 * abstand + 1
@@ -187,6 +280,7 @@ class Auswerter(
     }
 
     fun fertig(): Ergebnis {
+        sichereDanach()
         kleinfaden.submit { }.get() // danach liegt alles beim Netz-Thread
         auf(netzfaden) {
             if (durchlaeufe != Durchlaeufe.DREIMAL) {
@@ -217,7 +311,7 @@ class Auswerter(
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
     override fun close() {
         if (fehler == null) fehler = IllegalStateException("beendet")
-        for (f in listOf(kleinfaden, netzfaden, bewegungsfaden, schnittfaden)) { // der Reihe nach: Der erste füttert den zweiten
+        for (f in listOf(kleinfaden, netzfaden, lagefaden, bewegungsfaden, schnittfaden, schreibfaden)) { // der Reihe nach: Der erste füttert den zweiten
             f.shutdown()
             f.awaitTermination(1, TimeUnit.MINUTES)
         }
@@ -317,7 +411,7 @@ class Auswerter(
     }
 
     /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel, Anteil stark geänderter Felder und am stärksten geänderter Block. */
-    private fun miss(b: YuvBild) {
+    private fun vergleiche(b: YuvBild) {
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
         val z = klein2 ?: IntArray(bz * hz)

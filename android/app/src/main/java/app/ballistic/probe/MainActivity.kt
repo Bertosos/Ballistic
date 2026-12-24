@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
     private var busy = false
     @Volatile private var recording = false
     private var recordButton: Button? = null
+    private var fortsetzen: Button? = null
     private val buttons = mutableListOf<Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +58,7 @@ class MainActivity : Activity() {
         fun abschnitt(name: String) = left.addView(TextView(this).apply { text = name; setPadding(16, 32, 16, 8) })
 
         button("▶ Video auswerten") { pick(PICK_VIDEO, "video/*") }
+        fortsetzen = button("") { Unterbrochen.alle(this).firstOrNull()?.let { oeffneVideo(it.uri, fortsetzen = true) } }
         button("Ausgewertete Videos ansehen") { zeigeAuswertungen() }
         button("Ballmodell laden (ZIP)") { pick(PICK_MODELS, "*/*") }
         button("KI-Test starten") {
@@ -121,6 +124,19 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
     }
 
+    override fun onStart() {
+        super.onStart()
+        zeigeFortsetzen()
+    }
+
+    private fun zeigeFortsetzen() {
+        val u = Unterbrochen.alle(this).firstOrNull()
+        fortsetzen?.visibility = if (u == null) View.GONE else View.VISIBLE
+        fortsetzen?.text = "⏯ Auswertung fortsetzen (${u?.prozent} %)"
+        // Eben erst abgebrochen: Der Stand wird noch geschrieben
+        if (Arbeitsdienst.laufend?.abbruch?.get() == true) fortsetzen?.postDelayed(::zeigeFortsetzen, 500)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) loadCameras()
@@ -146,13 +162,15 @@ class MainActivity : Activity() {
     }
 
     private fun zeigeAuswertungen() {
-        val alle = Ergebnis.alle(this)
+        val offen = Unterbrochen.alle(this)
+        val alle = offen.map { "⏯ ${it.name} (bei ${it.prozent} % unterbrochen)" to it.uri } + Ergebnis.alle(this)
         if (alle.isEmpty()) return log("Noch kein Video ausgewertet.")
         AlertDialog.Builder(this).setTitle("Ausgewertete Videos")
-            .setItems(alle.map { it.first }.toTypedArray()) { _, i -> oeffneVideo(alle[i].second) }.show()
+            .setItems(alle.map { it.first }.toTypedArray()) { _, i -> oeffneVideo(alle[i].second, fortsetzen = i < offen.size) }.show()
     }
 
-    private fun oeffneVideo(uri: Uri) = startActivity(Intent(this, VideoActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    private fun oeffneVideo(uri: Uri, fortsetzen: Boolean = false) = startActivity(
+        Intent(this, VideoActivity::class.java).setData(uri).putExtra(VideoActivity.FORTSETZEN, fortsetzen).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

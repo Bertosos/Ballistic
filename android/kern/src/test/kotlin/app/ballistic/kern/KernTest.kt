@@ -56,7 +56,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(13, alle.size)
+        assertEquals(15, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -93,7 +93,7 @@ class KernTest {
                 val e = s.nah.firstOrNull { Math.abs(zahl(it[0]) - t) < 0.02 && seite(it[1]) == seite }
                 e?.let { zahl(it[2]).takeIf { x -> !x.isNaN() } } to e?.let { zahl(it[3]).takeIf { x -> !x.isNaN() } }
             }.finde(spur, s.fps, ereignisse, Aufschlagsuche.punkte(a.aufschlaege))
-            val stand = Spielstand.passe(nah.map { it.seite to it.haelfte }, nah.map { it.ende.vorn })
+            val stand = Spielstand.passe(nah.map { it.seite to it.haelfte }, nah.map { it.ende.vorn }, verdacht = nah.map(Spielstand::verdacht))
             assertEquals(name, s.gewinner.size, nah.size)
             for ((k, e) in s.gewinner.withIndex()) {
                 val wo = "$name Punkt ${nah[k].t} ${nah[k].ende.grund}"
@@ -107,6 +107,54 @@ class KernTest {
         }
     }
 
+    /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */
+    @Test
+    fun `Kein Tempo, wenn das Treffen nicht zu sehen war`() {
+        val (gefunden, unterwegs) = szenen().filter { it.name == "halle" }.map { s ->
+            val spur = Spur(DoubleArray(s.spur.size) { s.spur[it][0] }, DoubleArray(s.spur.size) { s.spur[it][1] })
+            val a = Schlagauswertung(s.kamera)
+            a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps)).single { it.aufschlag } to a.aufschlaege.single()
+        }
+        assertTrue(beschreibe(gefunden.first), abs(gefunden.second.t - 40 / 30.0) < 0.08 && gefunden.first.tempoGilt)
+        assertEquals(105.0, gefunden.first.werte!!.abflugKmh, 12.0)
+        assertTrue("${unterwegs.second.t}", unterwegs.second.t > 1.5 && unterwegs.second.unterwegs)
+        assertTrue(beschreibe(unterwegs.first), !unterwegs.first.tempoGilt)
+    }
+
+    /** Ein Aufsprung in einer Lücke der Ballspur wurde im echten Match 7 m zu weit hinten vermutet: 133 statt 88 km/h. */
+    @Test
+    fun `Gegenprobe findet falsche Tempi`() {
+        val kam = Kamera.blickAuf(doubleArrayOf(0.1, -18.2, 1.3), doubleArrayOf(0.0, 1.0, 0.0), 73.0, 1920, 1080)
+        val zufall = Random(5)
+        for ((v, ab) in listOf(24.0 to 2.2, 27.0 to 1.5, 31.0 to 0.8)) for (tiefe in listOf(11.4, 12.4)) {
+            val p0 = doubleArrayOf(-1.4, -tiefe + 0.6, 1.1)
+            val v0 = doubleArrayOf(2.5, v, ab)
+            val raster = DoubleArray(400) { 0.005 * it }
+            val flug = Flug.bahn(p0, v0, raster, 0.1)
+            val l = raster.indices.first { flug[6 * it + 2] <= Platz.BALLRADIUS }
+            val t = ArrayList<Double>(); val u = ArrayList<Double>(); val w = ArrayList<Double>()
+            fun sieh(zeit: Double, x: Double, y: Double, z: Double) { val q = kam.projiziere(x, y, z); t += zeit; u += q[0] + zufall.nextDouble(-0.7, 0.7); w += q[1] + zufall.nextDouble(-0.7, 0.7) }
+            // Anflug von schräg vorn, Schlag bei 1 s, drei Bilder verdeckt, dann der Flug bis kurz vor dem Aufsprung
+            for (i in 24..29) { val d = i / 30.0 - 1; sieh(i / 30.0, p0[0] + 2 * d, p0[1] - 11 * d, p0[2] - 2.5 * d) }
+            for (i in 33 until 60) { val d = i / 30.0 - 1; if (d < raster[l] - 0.02) flug.let { f -> val k = (d / 0.005).toInt(); sieh(i / 30.0, f[6 * k], f[6 * k + 1], f[6 * k + 2]) } }
+            val spur = Reihe(t.toDoubleArray(), u.toDoubleArray(), w.toDoubleArray())
+            val wahr = 3.6 * Math.sqrt(v0.sumOf { it * it })
+            val richtig = Ziel(1 + raster[l], doubleArrayOf(flug[6 * l], flug[6 * l + 1], Platz.BALLRADIUS))
+            val falsch = Ziel(richtig.t - 0.066, doubleArrayOf(richtig.ort[0] + 0.7, richtig.ort[1] + 7, Platz.BALLRADIUS))
+            val probe = Gegenprobe(kam)
+            for ((ziel, kmh) in listOf(richtig to wahr, falsch to 1.45 * wahr)) {
+                val p = probe.tempo(spur, 1.0, -1, tiefe, p0, ziel, null)
+                val wo = "$v m/s, Tiefe $tiefe, Aufsprung ${ziel.ort[1]}: ${p?.kmh} ± ${p?.unsicher} statt $wahr"
+                assertTrue(wo, p != null && abs(p.kmh / wahr - 1) < 0.15)
+                assertEquals(wo, ziel === richtig, probe.passt(kmh, false, p))
+            }
+        }
+        val probe = Gegenprobe(kam)
+        assertTrue("genau gesehen, nichts zum Vergleichen", probe.passt(90.0, true, null) && !probe.passt(90.0, false, null))
+        assertTrue("genau gesehen, grob gleich", probe.passt(90.0, true, Gegenprobe.Tempo(70.0, 30.0)) && !probe.passt(90.0, true, Gegenprobe.Tempo(50.0, 5.0)))
+        assertTrue("zu unsicher", !probe.passt(90.0, false, Gegenprobe.Tempo(90.0, 25.0)))
+    }
+
     private fun seite(s: String) = if (s == "far") Seite.HINTEN else Seite.VORN
     private fun vorlage(art: String) = javaClass.getResource("/referenz.txt")!!.readText().lineSequence().filter { it.startsWith("$art ") }.map { it.substringAfter(' ') }.toList()
 
@@ -116,6 +164,8 @@ class KernTest {
         assertEquals(300, alle.size)
         for (z in alle) {
             val (kette, vorn, t, grund, schlaege) = z.split(" ")
+            val falls = z.split(" ").drop(5)
+            assertEquals(z, 2, falls.size)
             fun paar(s: String) = if (s == "-") null else s.split(",").map { it.toDouble() }.toDoubleArray()
             val e = Gewinnersuche.beurteile(kette.split(";").map { q ->
                 val x = q.split("|")
@@ -125,6 +175,13 @@ class KernTest {
             assertEquals(z, t.toDouble(), e.t, 1e-9)
             assertEquals(z, grund.replace('_', ' '), e.grund)
             assertEquals(z, schlaege.toInt(), e.schlaege)
+            for ((soll, wer) in falls.zip(listOf(Seite.VORN, Seite.HINTEN))) {
+                val (t1, grund1, schlaege1, winner) = soll.split(";")
+                val a = e.falls(wer)
+                assertEquals(z, t1.toDouble(), a.t, 1e-9)
+                assertEquals(z, listOf(grund1.replace('_', ' '), schlaege1.toInt()), listOf(a.grund, a.schlaege))
+                assertEquals(z, winner.toDouble(), a.winner!!, 2e-6)
+            }
         }
     }
 
@@ -143,14 +200,22 @@ class KernTest {
         val alle = vorlage("stand")
         assertEquals(400, alle.size)
         for (z in alle) {
-            val (punkte, anfang, wechsel, soll, sicher) = z.split("|")
+            val (punkte, anfang, wechselGesagt, soll, sicher) = z.split("|")
+            val wechsel = wechselGesagt.substringBefore('/')
+            val gesagt = if ('/' in wechselGesagt) zeichen(wechselGesagt.substringAfter('/')).map { it == 1 } else null
             val p = punkte.split(";").filter { it.isNotEmpty() }.map { it.split(",") }
             val ist = Spielstand.passe(p.map { seite(it[0]) to if (it[1] == "deuce") Haelfte.EINSTAND else Haelfte.VORTEIL }, p.map { it[2].toDouble() },
-                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) }, if (wechsel == "-") null else zeichen(wechsel).map { it?.let { it == 1 } })
-            assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0}" })
+                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) }, if (wechsel == "-") null else zeichen(wechsel).map { it?.let { it == 1 } }, p.map { it[3].toDouble() }, gesagt)
+            assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0},${if (it.zaehlt) 1 else 0},${it.fehlt}" })
             for ((e, k) in p.zip(ist)) if (e[2] == "1.0" || e[2] == "0.0") assertEquals("Feststehendes überstimmt: $z", e[2] == "1.0", k.gewinner == Seite.VORN)
-            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) assertEquals(z, e.toDouble(), k.wahrscheinlich, 2e-6)
+            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) {
+                assertEquals(z, e.substringBefore(',').toDouble(), k.wahrscheinlich, 2e-6)
+                assertEquals(z, e.substringAfter(',').toDouble(), k.fehlalarm, 2e-6)
+            }
         }
+        // Die Fälle müssen auch vorkommen
+        assertTrue(alle.count { z -> z.split("|")[3].split(";").any { it.split(",").getOrNull(5) == "0" } } > 40)
+        assertTrue(alle.count { z -> z.split("|")[3].split(";").any { (it.split(",").getOrNull(6) ?: "0") != "0" } } > 40)
     }
 
     private fun zeichen(s: String) = s.map { if (it == '?') null else it.digitToInt() }
@@ -160,9 +225,10 @@ class KernTest {
         val alle = vorlage("kleid")
         assertEquals(150, alle.size)
         for (z in alle) {
-            val (hinten, vorn, beginn, wer, wechsel) = z.split("|")
+            val (hinten, vorn, beginn, gezeigt, wer) = z.split("|")
+            val wechsel = z.substringAfterLast('|')
             fun farben(s: String) = s.split(";").filter { it.isNotEmpty() }.map { c -> if (c == "-") null else c.split(",").map { it.toDouble() }.toDoubleArray() }
-            val s = Kleidung.seiten(farben(hinten), farben(vorn), zeichen(beginn).map { it == 1 })
+            val s = Kleidung.seiten(farben(hinten), farben(vorn), zeichen(beginn).map { it == 1 }, if (gezeigt == "-") null else zeichen(gezeigt).map { it?.let { it == 1 } })
             assertEquals(z, zeichen(wer), s.vorn)
             assertEquals(z, zeichen(wechsel), s.gewechselt.map { b -> b?.let { if (it) 1 else 0 } })
         }
@@ -278,7 +344,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -332,6 +398,43 @@ class KernTest {
         val einstand = List(7) { i -> vorschlag(10.0 * (i + 1), if (i % 2 == 0) E else V, if (i in 0..2) 0.02 else 0.98) }
         assertEquals("AD:40", Punktetafel.tafel(Punktetafel.zeilen(einstand, emptyList())).last().punkte!!.joinToString(":"))
         assertEquals(null, Punktetafel.tafel(Punktetafel.zeilen(einstand.take(2), emptyList(), null)).last().punkte)
+    }
+
+    /** Ein einzelner Aufschlag, auf den nichts folgt, von der Seite, die gerade nicht aufschlägt. */
+    private val fehlalarm = Punktvorschlag(listOf(45.0), Seite.VORN, E, Punktende(0.5, 45.0, "kein Schlag danach", 1))
+
+    @Test
+    fun `Fehlalarm von der anderen Seite beendet kein Spiel`() {
+        val p = listOf(vorschlag(10.0, E, 0.9), vorschlag(20.0, V, 0.1), vorschlag(30.0, E, 0.9), fehlalarm, vorschlag(60.0, V, 0.1), vorschlag(70.0, E, 0.9), vorschlag(80.0, V, 0.9), vorschlag(90.0, E, 0.9, Seite.VORN))
+        val z = Punktetafel.zeilen(p, emptyList())
+        assertEquals(listOf("0:15", "15:15", "15:30", "wohl kein Punkt", "30:30", "30:40", "Spiel", "15:0"), z.map { it.stand })
+        assertTrue(z[3].verworfen && z[3].fehlalarm > 0.9 && z[3].sicher && z.none { it.fehltDavor > 0 })
+        assertEquals(listOf(0.0..90.0, 90.0..Double.POSITIVE_INFINITY), Punktetafel.spiele(z))
+        // War es doch einer, sagt es der Nutzer: Dann fehlt davor und danach etwas
+        val doch = Punktetafel.zeilen(p, listOf(Angabe(45.0, Seite.VORN, E, Seite.VORN)))
+        assertTrue(!doch[3].verworfen && doch[3].bestaetigt && doch.any { it.fehltDavor > 0 })
+        // Nur ein Highlight oder ein Bild macht noch keinen Punkt daraus
+        assertTrue(Punktetafel.zeilen(p, listOf(Angabe(45.0, Seite.VORN, E, favorit = true, aVorn = true)))[3].run { verworfen && favorit })
+    }
+
+    @Test
+    fun `Übersehener Punkt fällt auf`() {
+        // Nach 0:30 kommt noch einmal ein Aufschlag auf dieselbe Hälfte
+        val z = Punktetafel.zeilen(listOf(vorschlag(10.0, E, 0.95), vorschlag(20.0, V, 0.95), vorschlag(30.0, E, 0.05), vorschlag(50.0, E, 0.95), vorschlag(60.0, V, 0.05)), emptyList())
+        assertEquals(listOf(0, 0, 0, 1, 0), z.map { it.fehltDavor })
+        assertEquals(1, z.map { it.gewertet!!.spiel }.distinct().size)
+    }
+
+    @Test
+    fun `Gezeigte Bilder entscheiden, wer wo steht`() {
+        // Ohne Kleidung steht der Spieler nach dem ersten Spiel auf der anderen Seite; die Bilder sagen: nein, erst nach dem zweiten
+        val p = mitWechsel(false)
+        fun bild(i: Int, aVorn: Boolean) = Angabe(p[i].t, p[i].seite, p[i].haelfte, aVorn = aVorn)
+        assertEquals(List(5) { 0 } + List(7) { 1 }, Punktetafel.zeilen(p, emptyList()).map { it.werVorn })
+        val z = Punktetafel.zeilen(p, listOf(bild(1, false), bild(7, true), bild(11, true)))
+        assertEquals(List(5) { 0 } + List(7) { 1 }, z.map { it.werVorn }) // passt schon
+        val anders = Punktetafel.zeilen(mitWechsel(true), listOf(bild(1, true), bild(3, true), bild(5, true), bild(11, false)))
+        assertEquals(listOf(0, 0, 0, 1), listOf(1, 3, 5, 11).map { anders[it].werVorn })
     }
 
     /** Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand. */
@@ -402,7 +505,7 @@ class KernTest {
 
     @Test
     fun `Filter findet Breakbälle, Satzbälle, Druckpunkte und die längsten Ballwechsel`() {
-        val z = Punktetafel.zeilen(spielMitBreak, listOf(Angabe(30.0, Seite.HINTEN, E, favorit = true)))
+        val z = Punktetafel.zeilen(spielMitBreak, listOf(alsAss, Angabe(30.0, Seite.HINTEN, E, favorit = true)))
         assertEquals(listOf("15:0", "15:15", "15:30", "15:40", "Spiel", "0:15"), z.map { it.stand })
         fun f(filter: Punktfilter) = filter.finde(z)
         assertEquals((0..5).toList(), f(Punktfilter()))
@@ -450,6 +553,43 @@ class KernTest {
     }
 
     @Test
+    fun `Die schnellsten Schläge ohne Messfehler`() {
+        val A = Schnitt.Schlaege.AUFSCHLAG; val VH = Schnitt.Schlaege.VORHAND
+        /** Aufschlag von hinten, Vorhand vorn, Vorhand hinten, jeder mit Aufsprung. */
+        fun wechsel(t: Double, vararg kmh: Double, aus: Boolean = false, geschaetzt: Boolean = false, flug: Double = 0.6, hoehe: Double = 1.0) = listOf(
+            aufschlag(t, Seite.HINTEN, kmh[0], geschaetzt), Ballkontakt(true, t + flug, Seite.VORN, 1.0, -5.0, aus = aus),
+            Ballkontakt(false, t + 2, Seite.VORN, 1.0, -12.0, kmh = kmh[1], rechts = true, hoehe = hoehe), Ballkontakt(true, t + 2.8, Seite.HINTEN, 1.0, 9.0),
+            Ballkontakt(false, t + 4, Seite.HINTEN, 1.0, 12.0, kmh = kmh[2], rechts = true), Ballkontakt(true, t + 4.8, Seite.VORN, 1.0, -9.0),
+        )
+        fun p(t: Double, h: Haelfte) = Punktvorschlag(listOf(t), Seite.HINTEN, h, Punktende(0.02, t + 4, "Test", 3))
+        val z = Punktetafel.zeilen(List(6) { p(10.0 + 20 * it, if (it % 2 == 0) E else V) }, listOf(Angabe(110.0, Seite.HINTEN, V, zaehlt = false)))
+        val b = wechsel(10.0, 150.0, 90.0, 85.0) + wechsel(30.0, 210.0, 95.0, 80.0, aus = true) + wechsel(50.0, 160.0, 174.0, 88.0, geschaetzt = true, hoehe = 3.4) +
+            wechsel(70.0, 196.0, 110.0, 70.0, flug = 1.7) +
+            wechsel(90.0, 140.0, 80.0, 100.0).let { it.take(1) + Ballkontakt(false, 90.45, Seite.HINTEN, 1.0, 12.0, kmh = 170.0, rechts = true) + it.drop(1) } +
+            wechsel(110.0, 199.0, 199.0, 199.0)
+        fun f(w: Schnitt.Schlaege, n: Int = 99, wer: Int? = null, nur: List<Int>? = null, jePunkt: Boolean = false) =
+            Schnellste.finde(z, b, w, n, wer, nur, jePunkt = jePunkt).map { it.kmh }
+        // Nicht: im Aus, zu lange unterwegs, kein Punkt; bei 140 folgt gleich ein doppelt gezählter Schlag statt des Aufsprungs
+        assertEquals(listOf(160.0, 150.0), f(A))
+        // Nicht: 174 mit Treffpunkt in 3,4 m Höhe und 170 kurz nach dem eigenen Aufschlag
+        assertEquals(listOf(110.0, 100.0, 95.0, 90.0, 88.0, 85.0, 80.0, 80.0, 70.0), f(VH))
+        // Nach vier Punkten ist das erste Spiel vorbei und die Seiten sind gewechselt: Die 100 von hinten sind vom selben Spieler
+        assertEquals(listOf(110.0, 100.0), f(VH, 2, 0))
+        assertEquals(listOf(88.0, 85.0), f(VH, 2, 1))
+        assertEquals(listOf(90.0, 85.0), f(VH, nur = listOf(0)))
+        assertEquals(listOf(110.0, 100.0, 95.0, 90.0, 88.0), f(VH, jePunkt = true))
+        assertEquals(listOf(10.0, 50.0), Schnitt.schlaege(z, b, 200.0, Schnittregel(0.0, 0.0), welche = A, schnellste = 5).map { it.start })
+
+        fun punkte(filter: Punktfilter) = filter.finde(z, ball = b)
+        assertEquals(listOf(0, 2), punkte(Punktfilter(tempo = Tempowahl(A, 5))))
+        assertEquals(listOf(3, 4), punkte(Punktfilter(tempo = Tempowahl(VH, 2))))
+        assertEquals(listOf(2), punkte(Punktfilter(tempo = Tempowahl(VH, 1, 1))))
+        assertTrue(punkte(Punktfilter(aufschlaeger = 0, tempo = Tempowahl(A, 5))).isEmpty())
+        val g = Statistik.aus(z, b).gruppen.first { it.titel == "Tempo" }.zeilen.associate { q -> q.titel to q.werte.map { it.text } }
+        assertEquals(listOf(listOf("–", "~160 km/h"), listOf("110 km/h", "88 km/h"), null), listOf("Schnellster Aufschlag", "Schnellste Vorhand", "Schnellste Rückhand").map { g[it] })
+    }
+
+    @Test
     fun `Schnittfolge zählt die Ausschnitte wie das geschnittene Video`() {
         val f = Schnittfolge.aus(listOf(0.1..0.3, 1.0..1.0, 2.0..9.0), 10.0, 25)!!
         assertEquals(listOf(1..3, 10..10, 20..24), f.teile) // am Ende des Videos ist Schluss
@@ -471,7 +611,7 @@ class KernTest {
         // Kein Wechsel an der erkannten Stelle: Dann geht das Spiel weiter, und danach stehen beide andersherum
         val nein = Punktetafel.zeilen(mitWechsel(true), listOf(Angabe(60.0, Seite.HINTEN, E, wechsel = false)))
         assertEquals(List(12) { 0 }, nein.map { it.werVorn })
-        assertTrue(!nein[5].bestaetigt && nein[4].gewertet!!.spiel == nein[5].gewertet!!.spiel || !nein[5].gewertet!!.bekannt)
+        assertTrue(!nein[5].bestaetigt && nein[4].gewertet!!.spiel == nein[5].gewertet!!.spiel)
         // Mit einem Wechsel, den niemand sehen konnte
         val ja = Punktetafel.zeilen(mitWechsel(false), listOf(Angabe(110.0, Seite.VORN, E, wechsel = true)))
         assertEquals(List(5) { 0 } + List(5) { 1 } + List(2) { 0 }, ja.map { it.werVorn })
@@ -491,6 +631,8 @@ class KernTest {
             Punktvorschlag(t.toList(), s, h, Punktende(vorn, t.last() + schlaege - 1, "Test", schlaege))
         listOf(p(0.02, 1, E, 10.0), p(0.98, 1, V, 20.0, 26.0), p(0.98, 5, E, 30.0), p(0.98, 10, V, 40.0, 46.0), p(0.98, 3, E, 60.0), p(0.02, 1, E, 70.0, s = Seite.VORN))
     }
+    /** Ein Ass zählt erst, wenn der Nutzer es angibt. */
+    private val alsAss = Angabe(10.0, Seite.HINTEN, E, Seite.HINTEN, winner = true)
     private val baelle = listOf(
         aufschlag(10.0, Seite.HINTEN, 150.0), aufsprung(10.6, 1.3, -5.0),
         aufschlag(20.0, Seite.HINTEN, 180.0, true), aufschlag(26.0, Seite.HINTEN, 110.0), aufsprung(26.7, -2.0, -7.0),
@@ -501,7 +643,8 @@ class KernTest {
 
     @Test
     fun `Statistik je Spieler`() {
-        val z = Punktetafel.zeilen(spielMitBreak, emptyList())
+        assertEquals(listOf(0, 0), Statistik.aus(Punktetafel.zeilen(spielMitBreak, emptyList()), baelle).spieler.map { it.asse })
+        val z = Punktetafel.zeilen(spielMitBreak, listOf(alsAss))
         val s = Statistik.aus(z, baelle)
         val (a, b) = s.spieler
         assertEquals(listOf(0, 1), s.spieler.map { it.asse })
@@ -515,15 +658,86 @@ class KernTest {
         assertEquals(listOf(Quote(2, 3), Quote(1, 1), Quote(1, 1)), a.laengen.toList())
         assertEquals(10, s.laengster)
         // Nur Aufschläge, mit denen gespielt wurde: ohne den Fehler mit 180 und den Doppelfehler mit 110
-        assertEquals(listOf(145.0, 150.0, 100.0), listOf(b.tempoErster.mittel, b.tempoErster.hoechstes, b.tempoZweiter.mittel))
-        // Geschätzte zählen nicht als Bestwert
-        assertEquals(150.0, Tempo().also { it += aufschlag(1.0, Seite.VORN, 180.0, true); it += aufschlag(2.0, Seite.VORN, 150.0) }.hoechstes)
+        assertEquals(listOf(145.0, 100.0), listOf(b.tempoErster.mittel, b.tempoZweiter.mittel))
+        assertEquals(150.0, b.schnellste[Schnitt.Schlaege.AUFSCHLAG]?.kmh)
         assertEquals(95.0, b.tempoSchlaege.mittel!!, 1e-9)
         assertEquals(80.0, a.tempoSchlaege.mittel!!, 1e-9)
         val zeile = s.gruppen.first().zeilen.first { it.titel == "1. Aufschlag im Feld" }
         assertEquals(listOf("100 % 1/1", "60 % 3/5"), zeile.werte.map { "${it.text} ${it.zusatz}" })
         assertTrue(zeile.besser(0) && !zeile.besser(1))
-        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
+        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte, davon 1 unsicher · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
+    }
+
+    /** winner: wie sicher es ein Winner war, wenn vorn oder hinten gewonnen hat. */
+    private fun ende(t: Double, h: Haelfte, vorn: Double, winnerVorn: Double, winnerHinten: Double, s: Seite = Seite.HINTEN, schlaege: Int = 5) =
+        Punktvorschlag(listOf(t), s, h, Punktende(vorn, Ausgang(t + 4, "falls vorn", schlaege, winnerVorn), Ausgang(t + 6, "falls hinten", schlaege, winnerHinten)))
+
+    @Test
+    fun `Winner und Fehler je Spieler`() {
+        // Hinten (Spieler 1) schlägt auf: Winner hinten, Fehler vorn, Ball von vorn kommt nicht zurück, Fehler hinten, Aufschlag kommt nicht zurück
+        val p = listOf(ende(10.0, E, 0.02, 0.9, 0.8), ende(20.0, V, 0.02, 0.9, 0.1), ende(30.0, E, 0.98, 0.9, 0.1), ende(40.0, V, 0.98, 0.1, 0.9), ende(50.0, E, 0.02, 0.1, 0.9, schlaege = 1))
+        fun zeilen(vararg a: Angabe) = Punktetafel.zeilen(p, a.toList())
+        val W = Abschluss.WINNER; val F = Abschluss.FEHLER
+        assertEquals(listOf(W, F, null, F, null), zeilen().map { it.abschluss })
+        val s = Statistik.aus(zeilen(), emptyList())
+        assertEquals(listOf(0, 1), s.spieler.map { it.winner })
+        assertEquals(listOf(1, 1), s.spieler.map { it.fehler })
+        assertEquals("5 Punkte, davon 1 unsicher · 2 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
+        val zeile = s.gruppen.first { it.titel == "Punkte" }.zeilen.last()
+        assertEquals("Fehler (ohne Doppelfehler)", zeile.titel)
+        // Der Nutzer sagt es: Der letzte war ein Ass oder ein Fehler beim Return, und der dritte ist auch klar
+        assertEquals(Abschluss.ASS to 1, zeilen(Angabe(50.0, Seite.HINTEN, E, Seite.HINTEN, winner = true)).last().run { abschluss to schlaege })
+        val z = zeilen(Angabe(30.0, Seite.HINTEN, E, Seite.VORN, winner = true), Angabe(50.0, Seite.HINTEN, E, Seite.HINTEN, winner = false))
+        assertEquals(listOf(W, F, W, F, F), z.map { it.abschluss })
+        assertEquals(listOf(5, 5, 5, 5, 2), z.map { it.schlaege })
+        assertEquals(listOf(1 to 2, 1 to 1), Statistik.aus(z, emptyList()).run { spieler.map { it.winner to it.fehler } })
+        // Gewann doch der andere, gilt auch der Grund für ihn
+        val anders = zeilen(Angabe(10.0, Seite.HINTEN, E, Seite.VORN), Angabe(40.0, Seite.HINTEN, V, Seite.HINTEN))
+        assertEquals(listOf("falls vorn" to 14.0, "falls hinten" to 46.0), listOf(anders[0], anders[3]).map { it.ausgang.grund to it.ausgang.t })
+        assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
+        assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
+        assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;"))
+    }
+
+    @Test
+    fun `Doppelfehler ist kein Winner des Rückschlägers`() {
+        val p = listOf(Punktvorschlag(listOf(10.0, 20.0), Seite.HINTEN, E, Punktende(0.98, Ausgang(20.0, "Fehler hinten: aus", 1, 0.02), Ausgang(20.0, "", 1, 0.9))))
+        assertEquals(Abschluss.DOPPELFEHLER, Punktetafel.zeilen(p, emptyList()).single().abschluss)
+        assertEquals(Abschluss.WINNER, Punktetafel.zeilen(p, listOf(Angabe(10.0, Seite.HINTEN, E, Seite.VORN, winner = true))).single().abschluss)
+        // Auswertung einer älteren Fassung: Das Ende ist nicht bekannt
+        val alt = Punktetafel.zeilen(listOf(Punktvorschlag(listOf(10.0), Seite.HINTEN, E, Punktende(0.02, 14.0, "Fehler vorn: aus", 4))), emptyList())
+        assertEquals(null to 4, alt.single().run { abschluss to schlaege })
+        assertTrue("Winner" !in Statistik.aus(alt, emptyList()).text(listOf(0 to "A", 1 to "B")))
+    }
+
+    @Test
+    fun `Mittleres Tempo geht auf, und nur klare Unterschiede sind hervorgehoben`() {
+        // Ein langer Ballwechsel: vorn schlägt zweimal Vorhand, einmal Rückhand und zweimal unerkannt, hinten nur unerkannt
+        fun ballwechsel(vorn: List<Double>, hinten: Double): Statistik {
+            val arten = listOf(true, true, false, null, null)
+            val ball = ArrayList<Ballkontakt>()
+            ball += aufschlag(10.0, Seite.HINTEN, 120.0)
+            for ((i, kmh) in vorn.withIndex()) {
+                ball += Ballkontakt(false, 11.0 + 2 * i, Seite.VORN, 0.0, 0.0, false, kmh, rechts = arten[i])
+                ball += schlag(12.0 + 2 * i, Seite.HINTEN, hinten + i)
+            }
+            val punkt = Punktvorschlag(listOf(10.0), Seite.HINTEN, E, Punktende(0.98, 20.0, "Test", 11))
+            return Statistik.aus(Punktetafel.zeilen(listOf(punkt), emptyList()), ball)
+        }
+        val s = ballwechsel(listOf(100.0, 90.0, 80.0, 60.0, 70.0), 78.0)
+        val (a, b) = s.spieler
+        assertEquals(listOf(80.0, 95.0, 80.0, 65.0), listOf(a.tempoSchlaege, a.tempoVorhand, a.tempoRueckhand, a.tempoOffen).map { it.mittel })
+        assertEquals(listOf(5, 2, 1, 2), listOf(a.tempoSchlaege, a.tempoVorhand, a.tempoRueckhand, a.tempoOffen).map { it.anzahl })
+        assertEquals(b.tempoSchlaege.mittel, b.tempoOffen.mittel)
+        fun zeile(q: Statistik, titel: String) = q.gruppen.flatMap { it.zeilen }.first { it.titel == titel }
+        assertEquals(listOf("40 % 2/5", "–"), zeile(s, "Art nicht erkannt").werte.map { "${it.text} ${it.zusatz}".trim() })
+        // Gleich viel; danach streuen die Schläge zu sehr für den Unterschied; danach ist er klar
+        for ((q, besser) in listOf(s to null, ballwechsel(listOf(100.0, 90.0, 80.0, 60.0, 70.0), 74.0) to null, ballwechsel(listOf(100.0, 101.0, 99.0, 98.0, 102.0), 74.0) to 0)) {
+            val z = zeile(q, "Schläge im Ballwechsel Ø")
+            assertEquals(besser, (0..1).firstOrNull { z.besser(it) })
+        }
+        assertTrue(zeile(s, "1. Aufschlag Ø").run { !besser(0) && !besser(1) }) // nur einer hat aufgeschlagen
     }
 
     @Test
@@ -547,7 +761,8 @@ class KernTest {
         assertEquals(listOf(Quote(4, 5), Quote(1, 4), Quote(0, 1)), listOf(netz.ersterDrin, netz.punkteErster, netz.punkteZweiter))
         // Das Ass war keins
         fun ass(vararg a: Angabe) = Statistik.aus(Punktetafel.zeilen(spielMitBreak.take(1), a.toList()), baelle).spieler[1].run { listOf(asse, laengen[0], punkte) }
-        assertEquals(listOf(1, Quote(1, 1), Quote(1, 1)), ass())
+        assertEquals(listOf(1, Quote(1, 1), Quote(1, 1)), ass(alsAss))
+        assertEquals(listOf(0, Quote(1, 1), Quote(1, 1)), ass()) // vermutlich ein Fehler beim Return
         assertEquals(listOf(0, Quote(0, 0), Quote(0, 1)), ass(Angabe(10.0, Seite.HINTEN, E, Seite.VORN)))
         // Zählt nicht; von Hand hinzugefügt, der Aufschlag davor ist unbekannt
         assertEquals(0, mit(Angabe(20.0, Seite.HINTEN, V, zaehlt = false)).doppelfehler)
@@ -589,7 +804,7 @@ class KernTest {
         assertEquals(listOf(80.0, 55.0, null, 95.0), listOf(a.tempoVorhand, a.tempoRueckhand, b.tempoVorhand, b.tempoRueckhand).map { it.mittel })
         assertEquals(listOf(Schlagart.RUECKHAND, null, Schlagart.RUECKHAND), b.position.map { it.art })
         val anteil = Statistik.aus(gewechselt, ball, listOf(false, true)).gruppen.last().zeilen
-        assertEquals(listOf("Vorhand 33 % 1/3 0 % 0/2", "Rückhand 67 % 2/3 100 % 2/2"), anteil.map { z -> z.titel + z.werte.joinToString("") { " ${it.text} ${it.zusatz}" } })
+        assertEquals(listOf("Vorhand 33 % 1/3 0 % 0/2", "Rückhand 67 % 2/3 100 % 2/2", "Art nicht erkannt 0 % 0/3 33 % 1/3"), anteil.map { z -> z.titel + z.werte.joinToString("") { " ${it.text} ${it.zusatz}" } })
         assertTrue(anteil.none { it.besser(0) || it.besser(1) }) // mehr Vorhände sind weder gut noch schlecht
         assertEquals(listOf(Schlagart.RUECKHAND), b.platzierung.map { it.art })
         assertEquals(listOf(Quote(1, 3), Quote(2, 2)), Statistik.aus(gewechselt, ball).spieler.map { it.vorhand }) // beide Rechtshänder
@@ -634,6 +849,8 @@ class KernTest {
         // Fehlaufschlag; Punkt bis zum letzten Schlag vor der Pause; zwei Punkte kurz nacheinander; Ballwechsel ohne Aufschlag.
         // Zugespielte Bälle ohne messbares Tempo und was nicht zählt, bleiben weg.
         assertEquals(listOf(8.0..12.5, 28.0..42.0, 48.0..64.0, 76.0..87.0), Schnitt.ohnePausen(z, ball, 200.0))
+        // Ein Schlag, dessen Tempo nur nicht glaubwürdig ist, gehört trotzdem zum Ballwechsel
+        assertEquals(96.0..107.0, Schnitt.ohnePausen(z, ball + List(5) { Ballkontakt(false, 100.0 + it, Seite.VORN, 0.0, 0.0, verworfen = true) }, 200.0).last())
         assertEquals(listOf(28.0..42.0, 48.0..55.5, 54.0..64.0), z.indices.take(3).map { Schnitt.punkt(z, it, ball, 200.0) })
         assertEquals(54.0..60.0, Schnitt.punkt(z, 2, ball, 60.0))
         assertEquals(listOf(1.0..5.0, 7.0..8.0), Schnitt.verbinde(listOf(7.0..8.0, 1.0..3.0, 4.0..5.0, 2.0..2.5), 1.5))
@@ -990,6 +1207,87 @@ class KernTest {
         val c = messdaten()
         try { Nativ.an = false; assertEquals(messdaten(), c) } finally { Nativ.an = true }
         assertTrue(c.lines().count { it.substringAfter(';').length > 20 } > 60) // es war auch etwas zu sehen
+    }
+
+    /** Abgebrochen wird mitten im Ballwechsel, beim Verrutschen der Kamera und kurz vor Schluss, auch hart ohne Vorwarnung. */
+    @Test
+    fun `Nach einem Abbruch geht es weiter, als wäre nichts gewesen`() {
+        val fps = 30.0; val zahl = 155
+        val gerade = Szene(W, H, menschen = true); val schief = Szene(W, H, VERRUTSCHT, menschen = true)
+        fun bild(b: YuvBild, i: Int) {
+            (if (i < 40) gerade else schief).zeichne(b, i % 40 / fps)
+            val z = Random(i)
+            for (e in listOf(b.y, b.u, b.v)) repeat(20_000) { val o = z.nextInt(e.size); e[o] = (e[o] + z.nextInt(-9, 10)).toByte() }
+            // Eine Tasche steht neu da: Sie wird erst nach 3 s zum Hintergrund, und bis dahin ist zweimal abgebrochen worden
+            if (i >= 45) for (y in 560 until 640) {
+                b.y.fill(210.toByte(), y * W + 1100, y * W + 1160)
+                for (e in listOf(b.u, b.v)) e.fill(-128, y / 2 * W / 2 + 550, y / 2 * W / 2 + 580)
+            }
+        }
+        val kal = Kalibrierung(kamera, Linse(0.01, -0.002, W, H), 0.5, 100, 1.0)
+        val ordner = File.createTempFile("stand", "").also { it.delete() }
+        try {
+            for (art in Durchlaeufe.entries) {
+                fun neu(z: Zwischenstand?) = Auswerter(fps, gerade.leer, kal, Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), art, zwischenstand = z)
+                val ganz = neu(null).use { a -> for (i in 0 until zahl) a.bild(a.leeresBild().also { bild(it, i) }); a.fertig().messdaten!!.text() }
+                val tasche = Messdaten.lies(ganz.lineSequence()).bewegt.map { b -> b.spieler.any { it.x in 1050.0..1110.0 && it.b < 120 } }
+                assertTrue("$art: " + tasche.indices.filter { tasche[it] }, tasche[100] && !tasche[150])
+                val stand = { ms: Long -> Zwischenstand(ordner, ms) }
+                stand(0).beginne(Zwischenstand.Auftrag(fps, gerade.leer, kal, null, art, false, zahl))
+                assertEquals(0, stand(0).bis())
+                var weiter = 0
+                for ((k, bis) in listOf(31, 44, 71, 118, zahl).withIndex()) {
+                    // Beim ersten und dritten Mal hart: Es gilt, was bis dahin nebenbei gesichert wurde
+                    val hart = k % 2 == 0
+                    neu(stand(if (hart) 0 else 60_000)).use { a ->
+                        assertEquals("$art, Teil $k", weiter, stand(0).bis())
+                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 25..weiter)
+                        assertEquals(1000L * a.weiterAb - (if (a.weiterAb == weiter && weiter > 0) 999 else 0), a.weiterZeit)
+                        for (i in a.weiterAb until bis) a.bild(a.leeresBild().also { bild(it, i) }, 1000L * i)
+                        if (bis == zahl) assertEquals("$art", ganz, a.fertig().messdaten!!.text()) else if (!hart) a.unterbrich()
+                        assertEquals(null, a.sicherungsfehler)
+                    }
+                    weiter = stand(0).bis()
+                    assertTrue("$art, Teil $k: bis $weiter von $bis gesichert", if (hart && bis < zahl) weiter in 1..bis else weiter == bis)
+                    File(ordner, "verlauf").appendBytes(ByteArray(777) { 1 }) // mitten im nächsten Schreiben ausgegangen
+                }
+            }
+        } finally { ordner.deleteRecursively() }
+    }
+
+    @Test
+    fun `Zwischenstand merkt sich, womit ausgewertet wurde`() {
+        val ordner = File.createTempFile("stand", "").also { it.delete() }
+        try {
+            val z = Zwischenstand(ordner)
+            assertEquals(null, z.auftrag())
+            val kal = Kalibrierung(kamera, Linse(0.03, -0.01, W, H), 0.7, 321, 0.8, vonHand = true)
+            z.beginne(Zwischenstand.Auftrag(29.97, szene.leer, kal, intArrayOf(1, 2, 3, 4), Durchlaeufe.LUECKEN, true, 4321, "Anna & Ben"))
+            val a = Zwischenstand(ordner).auftrag()!!
+            assertTrue(a.hintergrund.y.contentEquals(szene.leer.y) && a.hintergrund.u.contentEquals(szene.leer.u) && a.hintergrund.v.contentEquals(szene.leer.v))
+            assertTrue(a.kal.kamera.r.contentEquals(kamera.r) && a.kal.kamera.t.contentEquals(kamera.t) && a.ausblenden.contentEquals(intArrayOf(1, 2, 3, 4)))
+            assertEquals(listOf(29.97, kamera.f, 0.03, -0.01, 0.7, 0.8), a.kal.run { listOf(a.fps, this.kamera.f, linse.k1, linse.k2, fehlerPx, deckung) })
+            assertEquals(listOf(321, true, Durchlaeufe.LUECKEN, true, 4321, "Anna & Ben"), listOf(a.kal.punkte, a.kal.vonHand, a.durchlaeufe, a.doppel, a.bilder, a.zusatz))
+            // Von einer anderen Fassung: gilt nicht
+            val datei = File(ordner, "auftrag"); val b = datei.readBytes(); b[3]++; datei.writeBytes(b)
+            assertEquals(null, z.auftrag())
+            z.loesche()
+            assertTrue(!ordner.exists())
+        } finally { ordner.deleteRecursively() }
+    }
+
+    /** Ein voller Speicher darf die Auswertung nicht kosten. */
+    @Test
+    fun `Ohne Platz zum Sichern geht die Auswertung trotzdem zu Ende`() {
+        val datei = File.createTempFile("voll", "") // ein Ordner lässt sich hier nicht anlegen
+        try {
+            val a = Auswerter(30.0, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, zwischenstand = Zwischenstand(File(datei, "x"), 0))
+            a.use {
+                repeat(20) { i -> a.bild(a.leeresBild().also { szene.zeichne(it, i / 30.0) }) }
+                assertEquals(20, a.fertig().spur.groesse)
+            }
+            assertTrue(a.sicherungsfehler != null)
+        } finally { datei.delete() }
     }
 
     @Test

@@ -19,11 +19,23 @@ class Schlagbild(
 )
 
 /**
- * vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. t: letzter gültiger Schlag. schlaege: Länge des Ballwechsels mit
- * Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt.
+ * So endete der Punkt, falls eine bestimmte Seite gewonnen hat. t: letzter gültiger Schlag. schlaege: Länge des Ballwechsels mit
+ * Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt. winner: Wahrscheinlichkeit, dass der Gewinner den letzten
+ * Ball schlug und der andere ihn nicht erreichte; sonst machte der andere den Fehler. null: unbekannt.
  */
-class Punktende(val vorn: Double, val t: Double, val grund: String, val schlaege: Int = 0) {
+class Ausgang(val t: Double, val grund: String, val schlaege: Int = 0, val winner: Double? = null)
+
+/** vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. falls: der Ausgang, je nachdem, wer gewonnen hat. */
+class Punktende(val vorn: Double, private val fallsVorn: Ausgang, private val fallsHinten: Ausgang) {
+    /** Nur ein Ausgang bekannt, der zum wahrscheinlichen Gewinner passt: Mit dem Aufschlag allein endete der Punkt sonst nicht. */
+    constructor(vorn: Double, t: Double, grund: String, schlaege: Int = 0) :
+        this(vorn, Ausgang(t, grund, if (schlaege == 1 && vorn <= 0.5) 0 else schlaege), Ausgang(t, grund, if (schlaege == 1 && vorn > 0.5) 0 else schlaege))
+
     val gewinner get() = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
+    fun falls(gewinner: Seite) = if (gewinner == Seite.VORN) fallsVorn else fallsHinten
+    val t get() = falls(gewinner).t
+    val grund get() = falls(gewinner).grund
+    val schlaege get() = falls(gewinner).schlaege
 }
 
 /** Ein erkannter Punkt mit dem Urteil allein aus dem Ball; den Spielstand dazu rechnet [Spielstand]. */
@@ -183,7 +195,12 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
     }
 
     companion object {
-        private const val FEHLER = 0.25 // Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist
+        /**
+         * Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort
+         * sind Ball und Spieler klein, und oft fehlt der letzte Schlag. An 106 Punkten eines Matches eingestellt.
+         */
+        private val FEHLER = mapOf(Seite.HINTEN to 0.45, Seite.VORN to 0.12)
+        private const val AUFSCHLAEGER = 0.6 // so oft gewinnt er den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
         private const val GUT_ZURUECK = 0.85 // so oft kommt ein guter Ball zurück
         private const val NACH_FEHLER = 0.35 // so oft wird ein Ball noch geschlagen, der schon im Aus war
         private const val NACH_GEWINN = 0.15 // so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
@@ -203,7 +220,7 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         private const val DRUEBER = 0.7 // m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
         private const val STOPP_PX = 200.0 // px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
-        private const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
+        internal const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
         private const val MAX_PAUSE = 5.0 // s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
 
         /** So viele Schläge gehören zum Ballwechsel. Danach wird der Ball oft noch zurückgespielt oder eingesammelt. */
@@ -229,7 +246,7 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 val p = begrenzt(phi(-(d + ZWEIFEL) / max(sd, 0.03)))
                 return p to if (p > 0.5) "aus" else "gut"
             }
-            val l = s.landung ?: return FEHLER to "unbekannt"
+            val l = s.landung ?: return FEHLER.getValue(s.seite) to "unbekannt"
             val (sdX, sdY, kurz) = LANDUNG.getValue(s.seite)
             val y = l[1] + kurz
             var tief = phi((Platz.HALBE_LAENGE - y) / sdY)
@@ -237,7 +254,8 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
             val gut = phi((Platz.EINZEL - l[0]) / sdX) * tief
             val drueber = s.ueberNetz?.let { phi(it / NETZ_SD) } ?: 1.0
             // Vorhersage gegen Vorwissen abwägen: Eine Landung mitten im Feld macht den Fehler seltener, nicht unmöglich
-            val chance = FEHLER / (1 - FEHLER) * (1 - gut * drueber + 0.1) / (gut * drueber + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
+            val sonst = FEHLER.getValue(s.seite)
+            val chance = sonst / (1 - sonst) * (1 - gut * drueber + 0.1) / (gut * drueber + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
             val p = begrenzt(chance / (1 + chance))
             return p to if (p > 0.5) (if (drueber < gut) "Netz" else "aus") + " (vorhergesagt)" else "wohl gut"
         }
@@ -260,21 +278,27 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 repeat(m - 1) { p *= NACH_MEHR }
                 return p
             }
-            class Ausgang(val gewicht: Double, val gewinner: Seite, val t: Double, val grund: String, val schlaege: Int)
-            val aus = ArrayList<Ausgang>()
+            class Moeglich(val gewicht: Double, val gewinner: Seite, val winner: Boolean, val t: Double, val grund: String, val schlaege: Int)
+            val alle = ArrayList<Moeglich>()
             var laeuft = 1.0
             for ((k, s) in kette.withIndex()) {
                 val (f, warum) = fehler(s)
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
-                aus += Ausgang(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
-                aus += Ausgang(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, s.t, "Ball von $wer kommt nicht zurück", k + 1)
+                alle += Moeglich(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
+                alle += Moeglich(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, true, s.t, "Ball von $wer kommt nicht zurück", k + 1)
                 laeuft *= (1 - f) * GUT_ZURUECK
             }
-            val vorn = aus.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / aus.sumOf { it.gewicht }
-            val sieger = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
-            val b = aus.filter { it.gewinner == sieger }.maxBy { it.gewicht }
-            return Punktende(vorn, b.t, b.grund, b.schlaege)
+            /** Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu. */
+            fun falls(sieger: Seite): Ausgang {
+                val seine = alle.filter { it.gewinner == sieger }
+                val winner = seine.filter { it.winner }.sumOf { it.gewicht } / seine.sumOf { it.gewicht }
+                val b = seine.filter { it.winner == winner > 0.5 }.maxBy { it.gewicht }
+                return Ausgang(b.t, b.grund, b.schlaege, winner)
+            }
+            val vorn = alle.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / alle.sumOf { it.gewicht }
+            val sonst = if (schlaege[0].seite == Seite.VORN) AUFSCHLAEGER else 1 - AUFSCHLAEGER
+            return Punktende(vorn * sonst / (vorn * sonst + (1 - vorn) * (1 - sonst)), falls(Seite.VORN), falls(Seite.HINTEN))
         }
     }
 }

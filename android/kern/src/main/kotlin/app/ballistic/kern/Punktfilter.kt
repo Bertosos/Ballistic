@@ -32,16 +32,17 @@ enum class Eroeffnung(val text: String) {
 }
 
 /**
- * Sucht Punkte aus der Punkteliste aus. Alle Angaben müssen zutreffen; bei [lagen] und [eroeffnungen] genügt je eine der gewählten.
+ * Sucht Punkte aus der Punkteliste aus. Alle Angaben müssen zutreffen; bei [lagen], [eroeffnungen] und [abschluesse] genügt je eine der gewählten.
  * Spieler sind 0 oder 1, siehe [Punktzeile.werVorn]; null heißt überall: egal.
  */
 data class Punktfilter(
     val satz: Int? = null, val aufschlaeger: Int? = null, val gewinner: Int? = null, val lagen: Set<Lage> = emptySet(), val eroeffnungen: Set<Eroeffnung> = emptySet(),
     /** Schläge mit dem Aufschlag; siehe [Punktzeile.schlaege] */ val abSchlaege: Int = 0, /** nur so viele, die längsten von allen, die sonst passen */ val laengste: Int? = null,
-    val favoriten: Boolean = false,
+    val favoriten: Boolean = false, /** Winner und Fehler; Asse und Doppelfehler siehe [eroeffnungen] */ val abschluesse: Set<Abschluss> = emptySet(),
+    /** zuletzt, unter allen, die sonst passen */ val tempo: Tempowahl? = null,
 ) {
-    /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. */
-    fun finde(zeilen: List<Punktzeile>, spiele: List<Int> = listOf(0, 0)): List<Int> {
+    /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. ball, linkshaender: nur für [tempo]. */
+    fun finde(zeilen: List<Punktzeile>, spiele: List<Int> = listOf(0, 0), ball: List<Ballkontakt> = emptyList(), linkshaender: List<Boolean> = listOf(false, false)): List<Int> {
         val saetze = Punktetafel.saetze(zeilen, spiele)
         val davor = Punktetafel.tafel(zeilen, spiele).filter { !it.danach }.associate { it.zeile to it.spiele }
         val passend = zeilen.indices.filter { i ->
@@ -50,11 +51,16 @@ data class Punktfilter(
                 (aufschlaeger == null || z.spieler(g.seite) == aufschlaeger) && (gewinner == null || z.spieler(g.gewinner) == gewinner) &&
                 (lagen.isEmpty() || lagen.any { it.gilt(g) || it == Lage.SATZBALL && satzball(z, g, davor.getValue(i)) }) &&
                 (eroeffnungen.isEmpty() || eroeffnungen.any { it.gilt(z) }) &&
-                (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit)
+                (abschluesse.isEmpty() || z.abschluss in abschluesse) && (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit)
         }
-        if (laengste == null) return passend
-        return passend.filter { (zeilen[it].schlaege ?: 0) > 0 }.sortedByDescending { zeilen[it].schlaege }.let { it.subList(0, min(laengste, it.size)) }.sorted()
+        val lange = if (laengste == null) passend
+        else passend.filter { (zeilen[it].schlaege ?: 0) > 0 }.sortedByDescending { zeilen[it].schlaege }.let { it.subList(0, min(laengste, it.size)) }.sorted()
+        return if (tempo == null) lange else tempo(zeilen, lange, ball, linkshaender).map { it.zeile }.sorted()
     }
+
+    /** Je Punkt der Schlag, der zu [tempo] passt, der schnellste zuerst. nur: Nummern in der Punkteliste. */
+    fun tempo(zeilen: List<Punktzeile>, nur: List<Int>, ball: List<Ballkontakt>, linkshaender: List<Boolean>): List<Schnellschlag> =
+        tempo?.run { Schnellste.finde(zeilen, ball, welche, anzahl, spieler, nur, linkshaender, jePunkt = true) } ?: emptyList()
 
     /** Könnte einer der beiden mit diesem Punkt den Satz gewinnen? */
     private fun satzball(z: Punktzeile, g: Gewertet, spiele: List<Int>) = g.bekannt && listOf(true, false).any { aufschlaeger ->

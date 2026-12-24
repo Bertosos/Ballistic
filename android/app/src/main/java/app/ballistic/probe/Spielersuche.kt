@@ -27,16 +27,22 @@ object Spielersuche {
     private fun ordner(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "spieler"), Ergebnis.kennung(uri))
     private fun name(t: Double, s: Seite) = "${(t * 1000).roundToInt()}_${if (s == Seite.VORN) "vorn" else "hinten"}"
 
-    /** leer: der Platz ohne Spieler. doppel: Dort stehen zwei auf jeder Seite, die Farbe sagt dann nichts. */
+    /**
+     * leer: der Platz ohne Spieler. doppel: Dort stehen zwei auf jeder Seite, die Farbe sagt dann nichts. bekannt: je Punkt, wie er
+     * schon mit Farben und Bildern vorliegt; nur wo das fehlt, wird das Video noch einmal gelesen.
+     */
     fun suche(
         ctx: Context, uri: Uri, d: Dekoder, zeiten: LongArray, m: Messdaten, punkte: List<Punktvorschlag>, leer: YuvBild, doppel: Boolean,
-        abbruch: AtomicBoolean, fortschritt: (String) -> Unit,
+        abbruch: AtomicBoolean, bekannt: List<Punktvorschlag?>? = null, fortschritt: (String) -> Unit,
     ): List<Punktvorschlag> {
-        val ziel = ordner(ctx, uri).apply { deleteRecursively(); mkdirs() }
+        val ziel = ordner(ctx, uri).apply { if (bekannt == null) deleteRecursively(); mkdirs() }
         val bild = YuvBild(d.breite, d.hoehe)
-        return punkte.mapIndexed { nr, p ->
+        val offen = punkte.size - (bekannt?.count { it != null } ?: 0)
+        var nr = 0
+        return punkte.mapIndexed { i, p ->
+            bekannt?.get(i)?.let { return@mapIndexed p.mit(it.hemdHinten, it.hemdVorn) }
             if (abbruch.get()) error("abgebrochen")
-            fortschritt("Spieler werden verglichen …\nPunkt ${nr + 1} von ${punkte.size}")
+            fortschritt("Spieler werden verglichen …\nPunkt ${++nr} von $offen")
             val t = p.aufschlaege.last()
             val ansichten = m.ansichten(t)
             val farben = Seite.entries.associateWith { ArrayList<DoubleArray>() }
@@ -76,16 +82,29 @@ object Spielersuche {
         return if (h <= HOEHE) voll else Bitmap.createScaledBitmap(voll, maxOf(1, w * HOEHE / h), HOEHE, true)
     }
 
+    /** Ein Bild für die Frage „Wer ist das?“: der Spieler auf dieser Seite beim Aufschlag zu diesem Punkt. */
+    class Bildfrage(val zeile: Punktzeile, val seite: Seite, val bild: Bitmap)
+
     /**
-     * Bis zu drei Bilder von jedem der beiden Spieler (0: beim ersten Punkt vorn), möglichst von beiden Seiten des Netzes und aus
-     * verschiedenen Punkten.
+     * So viele Bilder wie nötig: Zwischen zwei Seitenwechseln steht jeder immer auf derselben Seite, dort genügt eins; wo lange
+     * keiner erkannt ist, sind es zwei. alle: auch dort, wo der Nutzer schon eins zugeordnet hat.
      */
-    fun bilder(ctx: Context, uri: Uri, zeilen: List<Punktzeile>): List<List<Bitmap>> = List(2) { wer ->
-        fun von(s: Seite) = zeilen.filter { it.gewertet != null && (if (s == Seite.VORN) it.werVorn else 1 - it.werVorn) == wer }
-            .map { File(ordner(ctx, uri), name(it.punkt.aufschlaege.last(), s) + ".jpg") }.filter { it.exists() }
-        fun verteilt(l: List<File>, n: Int) = if (l.size <= n) l else List(n) { l[it * (l.size - 1) / maxOf(1, n - 1)] }
-        val vorn = von(Seite.VORN); val hinten = von(Seite.HINTEN)
-        val nah = verteilt(vorn, maxOf(2, 3 - hinten.size)) // vorn ist er größer zu sehen
-        (nah + verteilt(hinten, 3 - nah.size)).mapNotNull { BitmapFactory.decodeFile(it.path) }
+    fun fragen(ctx: Context, uri: Uri, zeilen: List<Punktzeile>, alle: Boolean): List<Bildfrage> {
+        val ordner = ordner(ctx, uri)
+        fun datei(z: Punktzeile, s: Seite) = File(ordner, name(z.punkt.aufschlaege.last(), s) + ".jpg").takeIf { it.exists() }
+        val bloecke = ArrayList<ArrayList<Punktzeile>>()
+        for (z in zeilen) if (bloecke.isEmpty() || bloecke.last()[0].werVorn != z.werVorn) bloecke += arrayListOf(z) else bloecke.last() += z
+        return bloecke.filter { b -> alle || b.none { it.angabe?.aVorn != null } }.flatMap { b ->
+            val teile = if (b.size > LANG) listOf(b.subList(0, b.size / 2), b.subList(b.size / 2, b.size)) else listOf(b)
+            teile.flatMap { t ->
+                // Aus der Mitte, weg von den Seitenwechseln; vorn ist der Spieler größer zu sehen
+                val mitte = t.sortedBy { abs(t.indexOf(it) - t.size / 2) }
+                fun auf(s: Seite) = mitte.firstNotNullOfOrNull { z -> datei(z, s)?.let { BitmapFactory.decodeFile(it.path) }?.let { Bildfrage(z, s, it) } }
+                // Ohne Seitenwechsel wäre sonst nur einer der beiden zu sehen
+                if (bloecke.size == 1) listOfNotNull(auf(Seite.VORN), auf(Seite.HINTEN)) else listOfNotNull(auf(Seite.VORN) ?: auf(Seite.HINTEN))
+            }
+        }
     }
+
+    private const val LANG = 14 // Punkte; zwei Spiele dauern selten länger
 }

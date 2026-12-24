@@ -11,7 +11,9 @@ Nur numpy (Vorlage für den Kotlin-Port).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import math
+from dataclasses import dataclass
+from functools import lru_cache
 from math import erf, sqrt
 from typing import Callable, Optional, Sequence
 
@@ -23,7 +25,10 @@ from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side
 from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, flight_from_player
 from .trajectory import net_height_at
 
-FAULT = 0.25  # Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist
+# Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort sind
+# Ball und Spieler klein, und oft fehlt der letzte Schlag. An 106 Punkten eines Matches eingestellt.
+FAULT = {"near": 0.12, "far": 0.45}
+SERVER = 0.6  # so oft gewinnt der Aufschläger den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
 RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
 AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
 AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
@@ -68,7 +73,7 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
         p = _bounded(_phi(-(d + DOUBT) / max(sd, 0.03)))
         return p, "aus" if p > 0.5 else "gut"
     if s.landing is None:
-        return FAULT, "unbekannt"
+        return FAULT[s.side.value], "unbekannt"
     sd_x, sd_y, short = LANDING[s.side.value]
     x, y = s.landing[0], s.landing[1] + short
     deep = _phi((HALF_LENGTH - y) / sd_y)
@@ -76,10 +81,21 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
         deep = 1.0 if s.limit <= HALF_LENGTH else min(1.0, deep / max(_phi((s.limit - y) / sd_y), 1e-3))
     good = _phi((SINGLES_HALF_WIDTH - x) / sd_x) * deep
     over = 1.0 if s.clearance is None else _phi(s.clearance / NET_SD)
+    usual = FAULT[s.side.value]
     # Vorhersage gegen Vorwissen abwägen: Eine Landung mitten im Feld macht den Fehler seltener, nicht unmöglich
-    odds = FAULT / (1 - FAULT) * (1 - good * over + 0.1) / (good * over + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
+    odds = usual / (1 - usual) * (1 - good * over + 0.1) / (good * over + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
     p = _bounded(odds / (1 + odds))
     return p, ("Netz" if over < good else "aus") + " (vorhergesagt)" if p > 0.5 else "wohl gut"
+
+
+@dataclass
+class Ending:
+    """So endete der Punkt, falls eine bestimmte Seite gewonnen hat."""
+
+    t: float  # letzter gültiger Schlag
+    reason: str
+    strokes: int
+    winner: float  # Wahrscheinlichkeit, dass der Gewinner den letzten Ball schlug und der andere ihn nicht erreichte; sonst Fehler des anderen
 
 
 @dataclass
@@ -88,10 +104,22 @@ class PointEnd:
     t: float  # letzter gültiger Schlag
     reason: str
     strokes: int = 0  # Länge des Ballwechsels mit Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt
+    if_near: Optional[Ending] = None  # so endete er, falls der vordere Spieler gewonnen hat
+    if_far: Optional[Ending] = None
 
     @property
     def winner(self) -> Side:
         return Side.NEAR if self.near > 0.5 else Side.FAR
+
+
+def was_winner(end: Ending, side: Side) -> Optional[bool]:
+    """War der letzte Ball ein Winner des Gewinners (side) oder ein Fehler des anderen? None: unklar.
+
+    Kommt ein Ball nicht zurück, war er ein Winner, oder der letzte Schlag des anderen wurde übersehen. Hinten sind Spieler und
+    Ball klein: Dort fehlten an zwei Videos 3 von 13 Fehlern am Ende, vorn 0 von 15."""
+    if end.winner <= 0.5:
+        return False
+    return True if side is Side.FAR else None
 
 
 def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
@@ -110,18 +138,27 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
 
-    ends, alive = [], 1.0  # (Gewicht, Gewinner, Zeit, Grund, Zahl der Schläge)
+    ends, alive = [], 1.0  # (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge)
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
-        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
-        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
+        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
+        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
         alive *= (1 - f) * RETURNED_GOOD
     total = sum(e[0] for e in ends)
     near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
-    winner = Side.NEAR if near > 0.5 else Side.FAR
-    best = max((e for e in ends if e[1] is winner), key=lambda e: e[0])
-    return PointEnd(near, *best[2:])
+    usual = SERVER if shots[0].side is Side.NEAR else 1 - SERVER
+    near = near * usual / (near * usual + (1 - near) * (1 - usual))
+
+    def if_won(side: Side) -> Ending:
+        """Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu."""
+        own = [e for e in ends if e[1] is side]
+        winner = sum(e[0] for e in own if e[2]) / sum(e[0] for e in own)
+        return Ending(*max((e for e in own if e[2] is (winner > 0.5)), key=lambda e: e[0])[3:], winner)
+
+    n, f = if_won(Side.NEAR), if_won(Side.FAR)
+    e = n if near > 0.5 else f
+    return PointEnd(near, e.t, e.reason, e.strokes, n, f)
 
 
 @dataclass
@@ -135,6 +172,9 @@ class ScoredPoint:
     before: tuple[int, int]  # Punkte Aufschläger : Rückschläger vor diesem Punkt
     known: bool = True  # sonst ist before nur einer von mehreren möglichen Spielständen
     fitted: float = 0.5  # Wahrscheinlichkeit, dass der Aufschläger gewonnen hat, über alle möglichen Spielstände
+    counts: bool = True  # sonst war es wohl kein Punkt, sondern ein Fehlalarm der Aufschlagerkennung
+    phantom: float = 0.0  # Wahrscheinlichkeit für einen Fehlalarm
+    missed: int = 0  # so viele Punkte fehlen wohl direkt davor
 
     @property
     def winner(self) -> Side:
@@ -152,107 +192,149 @@ def _step(a: int, b: int, server: bool) -> tuple[int, int]:
     return a, b
 
 
+P_MISSED = 0.03  # so oft wird ein Punkt übersehen
+P_RULE = 0.02  # so oft wechseln die Seiten anders als nach jedem ungeraden Spiel, etwa am Satzende
+P_CLOTHES = 1e-3  # so oft irrt sich die Kleidung, wenn sie sich festlegt
+P_TOLD = 1e-9  # der Nutzer dagegen praktisch nie
+P_LONE = 0.3  # so oft ist ein einzelner Aufschlag, auf den kein Schlag folgt, ein Fehlalarm
+P_PHANTOM = 0.01  # sonst
+MISSED_IN_A_ROW = 6  # mehr fehlen nie am Stück; das reicht von jedem Spielstand bis in jede Hälfte des nächsten Spiels
+
+STANDS = [(a, b) for a in range(5) for b in range(5) if not _over(a, b) and (max(a, b) < 4 or min(a, b) == 3) and (a, b) != (4, 4)]
+# Zustand vor einem Punkt: Spielstand, seit dem letzten Wechsel der Aufschlagseite schon ein Spiel?, Aufschlagseite (0 vorn),
+# müssten die Spieler seit dem letzten gezählten Punkt die Seiten gewechselt haben?
+_State = tuple[int, bool, int, bool]
+
+
+@lru_cache(maxsize=None)
+def _after(state: _State, server: bool) -> list[tuple[_State, float, int]]:
+    """Mögliche Zustände nach einem Punkt: Zustand, Wahrscheinlichkeit, beendete Spiele. Nach einem ungeraden Spiel wechseln
+    Aufschläger und Seiten zugleich: Von der Kamera aus schlägt weiter dieselbe Seite auf. Nach einem geraden Spiel wechselt
+    die Aufschlagseite."""
+    k, hidden, side, turned = state
+    a, b = _step(*STANDS[k], server)
+    if not _over(a, b):
+        return [((STANDS.index((a, b)), hidden, side, turned), 1.0, 0)]
+    return [((0, same, side if same else 1 - side, turned ^ same), P_RULE if hidden is same else 1 - P_RULE, 1) for same in (False, True)]
+
+
+def _cost(p: float) -> int:
+    """Als ganze Zahl, damit gleich gute Folgen wirklich gleich gut sind und Python und Kotlin dieselbe wählen."""
+    return round(-math.log(p) * 1e6)
+
+
 def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0),
-              changed: Optional[Sequence[Optional[bool]]] = None) -> list[ScoredPoint]:
-    """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt.
+              changed: Optional[Sequence[Optional[bool]]] = None, phantom: Optional[Sequence[float]] = None,
+              told: Optional[Sequence[bool]] = None) -> list[ScoredPoint]:
+    """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt. Einzelne Punkte dürfen dabei Fehlalarme
+    sein oder fehlen: Ein vermeintlicher Aufschlag von der anderen Seite beendet kein Spiel, wenn er nicht dazu passt.
 
     serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1
-    steht fest und wird nie überstimmt. Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von hinten gesehen
-    schlägt weiter dieselbe Seite auf, das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite.
-    start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt ist oder nicht zur Hälfte passt.
-    changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe players.py); None, wenn unklar."""
+    steht fest und wird nie überstimmt. start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt
+    ist oder nicht zur Hälfte passt. changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe
+    players.py); None, wenn unklar. phantom: je Punkt, wie wahrscheinlich er ein Fehlalarm ist, bevor der Spielstand mitredet.
+    told: je Lücke, ob changed dort vom Nutzer kommt."""
     n = len(serving)
-    changed = [None] * n if changed is None else [*(None if c is None else bool(c) for c in changed), None]
     if not n:
         return []
-    # Zustand: (Punkte Aufschläger, Punkte Rückschläger, seit dem letzten Seitenwechsel des Aufschlags schon ein Spiel?)
-    first = {}
-    for a in range(5):
-        for b in range(5):
-            if _over(a, b) or max(a, b) == 4 and min(a, b) < 3 or (a, b) == (4, 4):
-                continue
-            if ((a + b) % 2 == 0) == (serving[0][1] is CourtHalf.DEUCE) and (start is None or (a, b) == tuple(start)):
-                for hidden in (False, True):
-                    first[a, b, hidden] = (0.0, None)
-    edges = []  # je Punkt alle erlaubten Übergänge: Zustand davor, danach, gewonnen, Wahrscheinlichkeit
-    if not first:
-        return fit_score(serving, near, None, changed[:-1])
-    table = [first]
-    for k in range(n):
-        side = serving[k][0]
-        p = near[k] if side is Side.NEAR else 1 - near[k]
+    changed = [*([None] * (n - 1) if changed is None else (None if c is None else bool(c) for c in changed)), None]
+    phantom = [0.0] * n if phantom is None else phantom
+    if start is not None and (tuple(start) not in STANDS or (sum(start) % 2 == 0) != (serving[0][1] is CourtHalf.DEUCE)):
+        start = None
+    # Knoten: Zustand und ob die Spieler laut Kleidung seit dem letzten gezählten Punkt gewechselt haben (False, True, None: unklar)
+    key = lambda v: (v[0], 2 if v[1] is None else int(v[1]))  # noqa: E731
+    first = {((k, h, s, False), False): (0, None) for k, ab in enumerate(STANDS) if start is None or ab == tuple(start) for h in (False, True) for s in (0, 1)}
+
+    def missed(v):
+        return [((z, v[1]), P_MISSED / 2 * p, (won, games)) for won in (False, True) for z, p, games in _after(v[0], won)]
+
+    def point(k):
+        side, deuce = 0 if serving[k][0] is Side.NEAR else 1, serving[k][1] is CourtHalf.DEUCE
+        wrong = P_TOLD if told is not None and k and told[k - 1] else P_CLOTHES
+        p = float(near[k]) if side == 0 else 1 - float(near[k])
         if 0 < p < 1:
-            p = min(1 - 1e-3, max(1e-3, float(p)))
-        step: dict = {}
-        edges.append([])
-        for (a, b, hidden), (cost, _) in table[-1].items():
-            for won in (True, False):
-                if (p if won else 1 - p) == 0:
-                    continue
-                c = cost - np.log(p if won else 1 - p)
-                a2, b2 = _step(a, b, won)
-                nxt = serving[k + 1] if k + 1 < n else None
-                same = nxt is None or nxt[0] is side
-                if _over(a2, b2):
-                    state = (0, 0, same)
-                    # gleiche Seite: erst ein Spiel seit dem Wechsel; andere Seite: das zweite ist zu Ende. Sind die Spieler zu
-                    # erkennen, zählt nur, wer jetzt aufschlägt: der andere, also gleiche Seite und Seitenwechsel oder keins von beiden
-                    allowed = nxt is None or nxt[1] is CourtHalf.DEUCE and (hidden is not same if changed[k] is None else changed[k] is same)
-                else:
-                    state = (a2, b2, hidden)
-                    allowed = nxt is None or same and not changed[k] and ((a2 + b2) % 2 == 0) == (nxt[1] is CourtHalf.DEUCE)
-                if allowed:
-                    edges[-1].append(((a, b, hidden), state, won, p if won else 1 - p))
-                    if state not in step or c < step[state][0]:
-                        step[state] = (c, ((a, b, hidden), won))
-        if not step:  # passt nicht zum nächsten Punkt (einer übersehen oder zu viel): dort neu beginnen
-            fresh = serving[k + 1][0] is not side or bool(changed[k])  # andere Seite oder anderer Spieler: Da beginnt auf jeden Fall ein Spiel
-            head = fit_score(serving[: k + 1], near[: k + 1], start, changed[:k])
-            tail = fit_score(serving[k + 1 :], near[k + 1 :], (0, 0) if fresh else None, changed[k + 1 : -1])
-            return head + [replace(q, game=q.game + head[-1].game + 1) for q in tail]
-        table.append(step)
-    state = min(table[-1], key=lambda s: table[-1][s][0])
-    path = []
-    for k in range(n, 0, -1):
-        prev, won = table[k][state][1]
-        path.append((prev, won))
-        state = prev
-    fitted = _posterior(first, edges)
-    out, game, known = [], 0, start is not None
-    for k, (prev, won) in enumerate(reversed(path)):
-        if k and prev[:2] == (0, 0):
-            game += 1
-        side = serving[k][0]
-        known = known or k > 0 and side is not serving[k - 1][0]  # neues Spiel, also 0:0
-        out.append(ScoredPoint(side, won, near[k] if side is Side.NEAR else 1 - near[k], game, prev[:2], known, fitted[k]))
+            p = min(1 - 1e-3, max(1e-3, p))
+
+        def edges(v):
+            (stand, hidden, serves, turned), seen = v
+            out = [((v[0], None if seen is None or changed[k] is None else seen ^ changed[k]), phantom[k], None)]
+            if serves == side and (sum(STANDS[stand]) % 2 == 0) == deuce:
+                q = (1 - phantom[k]) * (1.0 if seen is None or seen == turned else wrong)
+                for won in (False, True):
+                    out += [((z, changed[k]), q * (p if won else 1 - p) * r, (won, games)) for z, r, games in _after((stand, hidden, serves, False), won)]
+            return [e for e in out if e[1] > 0]
+
+        return edges
+
+    def move(best, total, edges):
+        new, summed = {}, {}
+        for v in sorted(best, key=key):
+            for to, p, info in edges(v):
+                c = best[v][0] + _cost(p)
+                if to not in new or c < new[to][0]:
+                    new[to] = (c, (v, info))
+                summed[to] = summed.get(to, 0.0) + total[v] * p
+        return new, summed
+
+    best, total, trellis = first, dict.fromkeys(first, 1.0), []
+    for k in range(n):
+        rounds = [(best, total)]  # Runde m: davor fehlen m Punkte
+        for _ in range(MISSED_IN_A_ROW):
+            rounds.append(move(*rounds[-1], missed))
+        best, total = {}, {}
+        for m, r in enumerate(rounds):
+            new, summed = move(*r, point(k))
+            for v, (c, back) in new.items():
+                if v not in best or c < best[v][0]:
+                    best[v] = (c, (m, *back))
+            for v, p in summed.items():
+                total[v] = total.get(v, 0.0) + p
+        scale = sum(total.values())
+        total = {v: p / scale for v, p in total.items()}
+        trellis.append((rounds, best))
+
+    # Zurück: der beste Weg, und über alle Wege, wie wahrscheinlich jeder Punkt ein Fehlalarm oder gewonnen war
+    v = min(sorted(best, key=key), key=lambda q: best[q][0])
+    ahead, path = dict.fromkeys(best, 1.0), []
+    for k in range(n - 1, -1, -1):
+        rounds, best = trellis[k]
+        _, (m, v, info) = best[v]
+        node, games = v, 0
+        for r in range(m, 0, -1):
+            _, (v, (_, g)) = rounds[r][0][v]
+            games += g
+        won = lost = none = 0.0
+        reach: list[dict] = [{} for _ in rounds]
+        edges = point(k)
+        for m_, (_, total) in enumerate(rounds):
+            for q in total:
+                for to, p, i in edges(q):
+                    x = p * ahead.get(to, 0.0)
+                    reach[m_][q] = reach[m_].get(q, 0.0) + x
+                    if i is None:
+                        none += total[q] * x
+                    elif i[0]:
+                        won += total[q] * x
+                    else:
+                        lost += total[q] * x
+        for m_ in range(len(rounds) - 1, 0, -1):
+            for q in rounds[m_ - 1][1]:
+                reach[m_ - 1][q] = reach[m_ - 1].get(q, 0.0) + sum(p * reach[m_].get(to, 0.0) for to, p, _ in missed(q))
+        top = max(reach[0].values())
+        ahead = {q: x / top for q, x in reach[0].items()}
+        path.append((node[0], info, m, games, won / (won + lost) if won + lost else 0.5, none / (won + lost + none)))
+
+    out, game, known, last = [], 0, start is not None, None
+    for k, (state, info, m, games, fitted, none) in enumerate(reversed(path)):
+        side, counts = serving[k][0], info is not None
+        p = float(near[k]) if side is Side.NEAR else 1 - float(near[k])
+        game += games
+        if counts:
+            known = known or last is not None and serving[last][0] is not side  # neues Spiel, also 0:0
+            last = k
+        out.append(ScoredPoint(side, info[0] if counts else p > 0.5, p, game, STANDS[state[0]], known, fitted, counts, none, m))
+        game += info[1] if counts else 0
     return out
-
-
-def _posterior(first, edges) -> list[float]:
-    """Vorwärts und rückwärts über alle erlaubten Folgen: Wie wahrscheinlich hat der Aufschläger jeden Punkt gewonnen?"""
-    ahead = [dict.fromkeys(first, 1.0)]
-    for e in edges:
-        new: dict = {}
-        for a, b, _, p in e:
-            new[b] = new.get(b, 0.0) + ahead[-1].get(a, 0.0) * p
-        total = sum(new.values())
-        ahead.append({s: v / total for s, v in new.items()})
-    back = dict.fromkeys(ahead[-1], 1.0)
-    out = []
-    for e, before in zip(reversed(edges), reversed(ahead[:-1])):
-        won = lost = 0.0
-        new = {}
-        for a, b, w, p in e:
-            v = p * back.get(b, 0.0)
-            new[a] = new.get(a, 0.0) + v
-            if w:
-                won += before.get(a, 0.0) * v
-            else:
-                lost += before.get(a, 0.0) * v
-        total = max(new.values())
-        back = {s: v / total for s, v in new.items()}
-        out.append(won / (won + lost))
-    return out[::-1]
 
 
 # ------------------------------------------------------------------ Merkmale aus der Ballspur
@@ -400,9 +482,10 @@ class PointResult:
 
     @property
     def sure(self) -> bool:
-        """Über alle möglichen Spielstände ist dieser Gewinner deutlich der wahrscheinlichste. Muss der Spielstand irgendeinen
-        Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können."""
-        return (self.scored.fitted if self.scored.server else 1 - self.scored.fitted) >= CERTAIN
+        """Über alle möglichen Spielstände ist dieser Gewinner deutlich der wahrscheinlichste, oder ein Fehlalarm. Muss der
+        Spielstand irgendeinen Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können."""
+        q = self.scored
+        return (q.phantom if not q.counts else (1 - q.phantom) * (q.fitted if q.server else 1 - q.fitted)) > CERTAIN - 1e-9
 
 
 def until_pause(times: Sequence[float]) -> int:
@@ -422,5 +505,6 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
                     for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
     ends = [judge_rally(e) for e in out]
-    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed)
+    doubt = [P_LONE if len(p.serves) == 1 and e.strokes == 1 else P_PHANTOM for p, e in zip(points, ends)]
+    score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed, doubt)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

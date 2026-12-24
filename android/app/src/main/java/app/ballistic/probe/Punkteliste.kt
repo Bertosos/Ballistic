@@ -17,6 +17,7 @@ import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import app.ballistic.kern.Abschluss
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Punktetafel.hatAufschlag
 import app.ballistic.kern.Punktzeile
@@ -83,7 +84,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         val alle = wertung.zeilen
         gewaehlt = gewaehlt.coerceAtMost(alle.size - 1)
         val offen = wertung.offen
-        val zahl = "${alle.size} ${if (alle.size == 1) "Punkt" else "Punkte"}"
+        val zahl = alle.count { it.gewertet != null }.let { "$it ${if (it == 1) "Punkt" else "Punkte"}" }
         stand.text = if (alle.isEmpty()) "Punkte" else if (offen == 0) "$zahl ✓" else "$zahl\n$offen unsicher"
         pruefen.visibility = if (offen > 0) VISIBLE else GONE
         zeilen.removeAllViews()
@@ -104,6 +105,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
                     setPadding(px(10), px(8), px(6), px(3))
                 })
             }
+            if (z.fehltDavor > 0) zeilen.addView(text(12f, GELB).apply {
+                text = wertung.fehlt(z) + ". Such ihn im Video und füge ihn mit ⋮ hinzu."
+                setPadding(px(10), px(4), px(6), px(4))
+            })
             zeile(i, z).let { felder += it; zeilen.addView(it, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(px(4), px(1), px(4), px(1)) }) }
         }
         faerbe()
@@ -120,7 +125,11 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             gravity = Gravity.CENTER_VERTICAL
             addView(text(12f, GRAU).apply { text = "${i + 1}${if (z.favorit) " ★" else ""}\n${Ergebnis.uhr(z.punkt.t).substringBefore(',')}"; if (z.favorit) setTextColor(GELB) }, LayoutParams(px(38), WRAP_CONTENT))
             val tafel = wertung.tafelNach(i)
-            if (g == null || tafel == null) { addView(text(15f, GRAU).apply { text = "zählt nicht"; minHeight = px(36); gravity = Gravity.CENTER_VERTICAL }); return@apply }
+            if (g == null || tafel == null) {
+                addView(text(15f, GRAU).apply { text = z.stand; minHeight = px(36); gravity = Gravity.CENTER_VERTICAL }, LayoutParams(0, WRAP_CONTENT, 1f))
+                if (!z.sicher) addView(text(14f, GELB, fett = true).apply { text = "?"; gravity = Gravity.CENTER }, LayoutParams(px(22), WRAP_CONTENT))
+                return@apply
+            }
             addView(Tafelansicht(context, tafel, ZEILE_DP * dp), LayoutParams(0, WRAP_CONTENT, 1f))
             // Das Zeichen steht neben dem Gewinner des Punkts
             addView(text(14f, if (z.bestaetigt) GRUEN else if (z.sicher) HELL else GELB, fett = true).apply {
@@ -131,10 +140,11 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (i != gewaehlt) return@apply
         addView(text(12f, HELL).apply {
             text = when {
+                z.verworfen -> "Dieser Aufschlag passt nicht zum Spielstand, wohl ein Fehlalarm. War es doch ein Punkt, tippe an, wer ihn gewonnen hat."
                 g == null -> "Zählt nicht mit."
                 z.bestaetigt -> "Punkt ${wertung.wer(z, g.gewinner)}, von dir angegeben."
                 z.punkt.ende.gewinner != g.gewinner -> "Der Ball sprach eher für ${wertung.wer(z, g.gewinner.andere)}, der Spielstand für ${wertung.wer(z, g.gewinner)}."
-                else -> "Punkt ${wertung.wer(z, g.gewinner)}: ${wertung.grund(z)}"
+                else -> "Punkt ${wertung.wer(z, g.gewinner)}: ${wertung.grund(z)}" + if (z.abschluss == null && !z.punkt.offen) ". Winner oder Fehler?" else ""
             }
             setPadding(0, px(3), 0, px(2))
         })
@@ -144,6 +154,17 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
                 aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
             }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
         })
+        // Womit er endete. Erkannt: heller Rand; angegeben: blau. Doppelfehler und Ass stehen im Text darüber.
+        if (g != null) addView(LinearLayout(context).apply {
+            isBaselineAligned = false
+            setPadding(0, px(5), 0, 0)
+            for ((winner, was) in listOf(true to "Winner ${wertung.wer(z, g.gewinner)}", false to "Fehler ${wertung.wer(z, g.gewinner.andere)}")) {
+                val erkannt = z.angabe?.winner == null && z.abschluss == if (winner) Abschluss.WINNER else Abschluss.FEHLER
+                addView(wahl(was, z.angabe?.winner == winner) { aendere { wertung.setzeEnde(z, if (z.angabe?.winner == winner) null else winner) } }.apply {
+                    if (erkannt) background = flaeche(Color.TRANSPARENT, HELL)
+                }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
+            }
+        })
         addView(LinearLayout(context).apply {
             isBaselineAligned = false
             setPadding(0, px(5), 0, px(2))
@@ -152,8 +173,9 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             addView(wahl("Clip", false) { clip(i) }, LayoutParams(0, px(36), 0.8f).apply { marginEnd = px(5) })
             addView(wahl(if (z.favorit) "★" else "☆", false) { markiere(i) }.apply { contentDescription = if (z.favorit) "Kein Highlight mehr" else "Als Highlight markieren"; if (z.favorit) setTextColor(GELB) },
                 LayoutParams(px(36), px(36)).apply { marginEnd = px(5) })
-            addView(wahl(if (z.eigen) "löschen" else "zählt nicht", g == null, haken = false) {
-                aendere { if (z.eigen) wertung.loesche(z) else if (g == null) wertung.setze(z, null) else wertung.setze(z, null, zaehlt = false) }
+            val raus = z.angabe?.zaehlt == false
+            addView(wahl(if (z.eigen) "löschen" else "zählt nicht", raus, haken = false) {
+                aendere { if (z.eigen) wertung.loesche(z) else wertung.setze(z, null, zaehlt = raus) }
             }, LayoutParams(0, px(36), 1.2f).apply { marginEnd = px(5) })
         })
     }
@@ -226,6 +248,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             eintraege += (if (z.wechsel) "Kein Seitenwechsel vor Punkt ${i + 1}" else "Seitenwechsel vor Punkt ${i + 1}") to { aendere { wertung.setzeWechsel(z, !z.wechsel) } }
         }
         eintraege += "Spielernamen und Linkshänder" to ::nenne
+        if (wertung.namen != null) eintraege += "Wer ist auf welchem Bild?" to ::frageWerIstWer
         eintraege += "Spielstand am Anfang" to ::waehleAnfang
         eintraege += "Gewonnene Spiele am Anfang" to ::waehleSpiele
         eintraege += "Alle meine Angaben verwerfen" to {

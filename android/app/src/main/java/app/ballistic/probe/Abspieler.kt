@@ -42,8 +42,10 @@ class Abspieler(
     fun springe(i: Int) = synchronized(sperre) { ziel = i.coerceIn(0, zeiten.size - 1); sperre.notifyAll() }
 
     /** Ein Bild vor (+1) oder zurück (-1), hält dabei an. */
-    fun schritt(d: Int) = synchronized(sperre) {
-        laeuft = false
+    fun schritt(d: Int) = synchronized(sperre) { laeuft = false; ruecke(d) }
+
+    /** So viele Bilder vor oder zurück; ein laufendes Video läuft dort weiter. */
+    fun ruecke(d: Int) = synchronized(sperre) {
         // Beim schnellen Tippen vom Bild aus zählen, das gerade erst gesucht wird, sonst geht ein Tipp verloren
         ziel = ((if (ziel >= 0) ziel else if (unterwegs >= 0) unterwegs else bild) + d).coerceIn(0, zeiten.size - 1)
         sperre.notifyAll()

@@ -39,6 +39,7 @@ import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
+import app.ballistic.kern.Zwischenstand
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -63,6 +64,7 @@ class VideoActivity : Activity() {
         uri = intent.data ?: return finish()
         val laeuft = Arbeitsdienst.laufend?.takeIf { it.uri == uri }
         if (laeuft?.art == Auftrag.Art.AUSWERTEN) return zeigeAuswerten(laeuft)
+        if (intent.getBooleanExtra(FORTSETZEN, false)) Unterbrochen.zu(this, uri)?.let { return bieteFortsetzen(it) }
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) {
             if (fertig.veraltet && Ergebnis.hatMessdaten(this, uri)) return frischeAuf(fertig)
@@ -126,12 +128,16 @@ class VideoActivity : Activity() {
         isAllCaps = false
         // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
         textSize = 14f
+        letterSpacing = 0f
         minWidth = 0
         minimumWidth = 0
-        val p = (9 * resources.displayMetrics.density).toInt()
+        val p = (8 * resources.displayMetrics.density).toInt()
         setPadding(p, paddingTop, p, paddingBottom)
         setOnClickListener { tu() }
     }
+
+    /** Für Knöpfe, auf denen nur ein Zeichen steht: Vorlesen und langes Drücken nennen den Namen. */
+    private fun Button.erklaert(name: String) = apply { contentDescription = name; tooltipText = name }
 
     /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
     private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
@@ -161,7 +167,8 @@ class VideoActivity : Activity() {
 
     private fun fehler(t: Throwable) {
         if (isDestroyed) return
-        AlertDialog.Builder(this).setTitle("Das hat nicht geklappt").setMessage(t.message ?: t.toString())
+        val rest = Unterbrochen.zu(this, uri)?.let { "\n\nBis ${it.prozent} % ist alles gespeichert. Öffne das Video noch einmal, dann kannst du dort fortsetzen." }.orEmpty()
+        AlertDialog.Builder(this).setTitle("Das hat nicht geklappt").setMessage((t.message ?: t.toString()) + rest)
             .setPositiveButton("Zurück") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
     }
 
@@ -170,7 +177,18 @@ class VideoActivity : Activity() {
     }.getOrNull() ?: uri.lastPathSegment ?: "Video"
 
     // ------------------------------------------------------------ Schritt 1: Platz einpassen
-    private fun bereiteVor() {
+    private fun bereiteVor() = Unterbrochen.zu(this, uri)?.let(::bieteFortsetzen) ?: passeEin()
+
+    /** Die letzte Auswertung dieses Videos ist nicht fertig geworden. */
+    private fun bieteFortsetzen(u: Unterbrochen.Eintrag) = setContentView(LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(hinweis("Die Auswertung wurde bei ${u.prozent} % unterbrochen.\n${u.name}"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(zeile(knopf("Fortsetzen ▶") { if (modellDa()) macheWeiter(u) }, knopf("Von vorn beginnen") { passeEin() }), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(hinweis("Beim Fortsetzen gelten die Linien und Einstellungen von vorher.").apply { textSize = 13f; alpha = 0.7f }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    })
+
+    private fun passeEin() {
         val text = hinweis("Video wird gelesen …")
         setContentView(FrameLayout(this).apply { addView(text, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) })
         imHintergrund {
@@ -254,14 +272,7 @@ class VideoActivity : Activity() {
         selbst = knopf("Meine Punkte verwenden") { nimmPunkte() }.apply { visibility = View.GONE }
         los = knopf("Auswerten ▶") {
             val k = ansicht.kalibrierung ?: return@knopf
-            if (!Modell.vorhanden(this)) {
-                AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
-                    .setMessage("Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.")
-                    .setPositiveButton("ZIP auswählen") { _, _ ->
-                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
-                    }.setNegativeButton("Abbrechen", null).show()
-                return@knopf
-            }
+            if (!modellDa()) return@knopf
             merkePunkte(ansicht.punkte, bg.w, bg.h)
             prefs.edit().putBoolean("swing", swing.isChecked).putBoolean("gruendlich", gruendlich.isChecked).putBoolean("doppel", doppel.isChecked).apply()
             fun los(namen: Spielerpaar?) = werteAus(bg, k, swing.isChecked, gruendlich.isChecked, doppel.isChecked, namen)
@@ -277,6 +288,17 @@ class VideoActivity : Activity() {
         passeAn()
     }
 
+    /** Ohne Ballmodell geht es nicht: dann anbieten, es zu laden. */
+    private fun modellDa(): Boolean {
+        if (Modell.vorhanden(this)) return true
+        AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
+            .setMessage("Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.")
+            .setPositiveButton("ZIP auswählen") { _, _ ->
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
+            }.setNegativeButton("Abbrechen", null).show()
+        return false
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -284,7 +306,7 @@ class VideoActivity : Activity() {
         if (requestCode != MODELL || resultCode != RESULT_OK || zip == null) return
         Thread {
             val meldung = runCatching { Modell.importiere(this, zip) }
-                .fold({ "Ballmodell geladen. Jetzt „Auswerten“ antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
+                .fold({ "Ballmodell geladen. Jetzt den Knopf noch einmal antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
             runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setMessage(meldung).setPositiveButton("OK", null).show() }
         }.start()
     }
@@ -292,14 +314,26 @@ class VideoActivity : Activity() {
     // ------------------------------------------------------------ Schritt 2: auswerten
     private fun werteAus(bg: YuvBild, k: Kalibrierung, swing: Boolean, gruendlich: Boolean, doppel: Boolean, namen: Spielerpaar?) {
         val app = applicationContext; val uri = uri; val name = dateiname()
+        starteAuswerten(namen) { a, m, chip ->
+            Unterbrochen.raeumeAuf(app, uri)
+            werteVideoAus(app, uri, name, bg, k, m, chip, m.schnell, swing, gruendlich, doppel, a.abbruch, { a.hintergrundS },
+                Unterbrochen.stand(app, uri), Unterbrochen.zusatz(uri, name, namen), a::melde)
+        }
+    }
+
+    private fun macheWeiter(u: Unterbrochen.Eintrag) {
+        val app = applicationContext; val uri = uri
+        starteAuswerten(u.namen) { a, m, chip -> setzeFort(app, uri, u.name, m, chip, a.abbruch, { a.hintergrundS }, Unterbrochen.stand(app, uri), a::melde) }
+    }
+
+    private fun starteAuswerten(namen: Spielerpaar?, tu: (Auftrag, Modell, String) -> Ergebnis) {
+        val app = applicationContext; val uri = uri
         val a = beginne(Auftrag.Art.AUSWERTEN) { a ->
-            val e = Modell.lade(app).use { m ->
-                val chip = m.chip + if (m.hinweis.isEmpty()) "" else "\n(${m.hinweis})"
-                werteVideoAus(app, uri, name, bg, k, m, chip, m.schnell, swing, gruendlich, doppel, a.abbruch, { a.hintergrundS }, a::melde)
-            }
+            val e = Modell.lade(app).use { m -> tu(a, m, m.chip + if (m.hinweis.isEmpty()) "" else "\n(${m.hinweis})") }
             check(!a.abbruch.get()) { "abgebrochen" }
             e.speichere(app)
             Wertung(app, e).nenne(namen)
+            Unterbrochen.stand(app, uri).loesche() // erst jetzt ist die Auswertung sicher
             e
         }
         if (a != null) zeigeAuswerten(a)
@@ -316,7 +350,7 @@ class VideoActivity : Activity() {
             gravity = Gravity.CENTER
             addView(text, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(knopf("Abbrechen") { a.abbruch.set(true); finish() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(hinweis("Es geht auch bei ausgeschaltetem Bildschirm weiter oder wenn du etwas anderes öffnest.").apply { textSize = 13f; alpha = 0.7f },
+            addView(hinweis("Es geht auch bei ausgeschaltetem Bildschirm weiter oder wenn du etwas anderes öffnest.\nNach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.").apply { textSize = 13f; alpha = 0.7f },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         })
         a.beiAenderung = {
@@ -324,7 +358,8 @@ class VideoActivity : Activity() {
             a.ergebnis?.let { r ->
                 auftrag = null
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                if (!a.abbruch.get()) r.fold({ zeigePlayer(it as Ergebnis) }, ::fehler)
+                // Abgebrochen, und trotzdem sieht noch jemand zu: gleich wieder geöffnet, oder Android hat nach sechs Stunden beendet
+                if (a.abbruch.get()) { if (!isFinishing) recreate() } else r.fold({ zeigePlayer(it as Ergebnis) }, ::fehler)
             }
         }
         a.beiAenderung!!()
@@ -379,7 +414,7 @@ class VideoActivity : Activity() {
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
-            uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
+            uhr.text = String.format(Locale.GERMANY, "%s  Bild %d/%d", Ergebnis.uhr(i / e.fps), i + 1, e.zeitenUs.size)
             liste.stelleZeit(i / e.fps)
             zeigeStern()
         }
@@ -391,6 +426,7 @@ class VideoActivity : Activity() {
             spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
         }
         fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
+        fun sekunde(d: Int) { spieler?.ruecke((d * e.fps).roundToInt()) }
         /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
         fun nah(m: Marke) {
             spieler?.spiele(false)
@@ -436,7 +472,7 @@ class VideoActivity : Activity() {
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
             override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
-            override fun onStopTrackingTouch(b: SeekBar) = Unit
+            override fun onStopTrackingTouch(b: SeekBar) = liste.stelleZeit(b.progress / e.fps, rollen = true)
         })
         fun spieleAb(t: Double) {
             if (einblendung.lupe.an) einblendung.lupe { aus() }
@@ -482,8 +518,8 @@ class VideoActivity : Activity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
             addView(zeile(
-                knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
-                knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
+                knopf("⏮") { aufsprung(-1) }.erklaert("Voriger Aufsprung"), knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
+                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") {
                     halte()
@@ -573,6 +609,8 @@ class VideoActivity : Activity() {
     }
 
     companion object {
+        /** Zusatz beim Öffnen: gleich anbieten, die unterbrochene Auswertung fortzusetzen, auch wenn es noch eine ältere fertige gibt. */
+        const val FORTSETZEN = "fortsetzen"
         const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
 
         private const val BG_BILDER = 31
@@ -609,58 +647,95 @@ class VideoActivity : Activity() {
             return Standbild.aus(bilder).bild
         }
 
-        /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. */
+        /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. Mit stand lässt sie sich nach einem Abbruch fortsetzen. */
         fun werteVideoAus(
             ctx: Context, uri: Uri, name: String, bg: YuvBild, k: Kalibrierung, netz: Ballnetz, chip: String, schnell: Boolean,
-            swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, hintergrundS: () -> Long = { 0 }, fortschritt: (String, Int) -> Unit,
+            swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, hintergrundS: () -> Long = { 0 },
+            stand: Zwischenstand? = null, zusatz: String = "", fortschritt: (String, Int) -> Unit,
         ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
             val zeiten = d.zeiten()
             val fps = (zeiten.size - 1) * 1e6 / (zeiten.last() - zeiten.first())
-            var netzNs = 0L
-            var lesenNs = 0L
-            val gemessen = Ballnetz { x -> val a = System.nanoTime(); netz.rechne(x).also { netzNs += System.nanoTime() - a } }
             // Auf dem KI-Chip ist Zeit genug, in Lücken der Ballspur öfter hinzusehen; bei vielen Bildern je Sekunde bringt das wenig
             val durchlaeufe = if (gruendlich) Durchlaeufe.DREIMAL else if (schnell && fps < 70) Durchlaeufe.LUECKEN else Durchlaeufe.EINMAL
             // SwingVision blendet oben rechts Karte und Tempo ein; dort nichts suchen
             val ausblenden = if (swing) intArrayOf((0.846 * bg.w).toInt(), 0, bg.w, (0.44 * bg.h).toInt()) else null
-            val a = Auswerter(fps, bg, k, gemessen, ausblenden, durchlaeufe, doppel)
+            val auftrag = Zwischenstand.Auftrag(fps, bg, k, ausblenden, durchlaeufe, doppel, zeiten.size, zusatz)
+            // Lässt sich nichts sichern, etwa weil der Speicher voll ist, geht es ohne
+            val z = stand?.takeIf { runCatching { it.beginne(auftrag) }.onFailure { Log.w("VideoActivity", "Kein Zwischenstand", it) }.isSuccess }
+            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundS, z, fortschritt)
+        }
+
+        /** Dort weitermachen, wo eine Auswertung abgebrochen ist, mit den Linien und Einstellungen von damals. */
+        fun setzeFort(
+            ctx: Context, uri: Uri, name: String, netz: Ballnetz, chip: String, abbruch: AtomicBoolean, hintergrundS: () -> Long = { 0 },
+            stand: Zwischenstand, fortschritt: (String, Int) -> Unit,
+        ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
+            val zeiten = d.zeiten()
+            val auftrag = checkNotNull(stand.auftrag()) { "Der Zwischenstand ist nicht mehr lesbar. Bitte von vorn beginnen." }
+            check(auftrag.bilder == zeiten.size && auftrag.hintergrund.w == d.breite && auftrag.hintergrund.h == d.hoehe) { "Das Video hat sich seit der Unterbrechung geändert. Bitte von vorn beginnen." }
+            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundS, stand, fortschritt)
+        }
+
+        private fun fuehreAus(
+            ctx: Context, uri: Uri, name: String, d: Dekoder, zeiten: LongArray, auftrag: Zwischenstand.Auftrag, netz: Ballnetz, chip: String,
+            abbruch: AtomicBoolean, hintergrundS: () -> Long, stand: Zwischenstand?, fortschritt: (String, Int) -> Unit,
+        ): Ergebnis {
+            val fps = auftrag.fps; val bg = auftrag.hintergrund; val k = auftrag.kal; val doppel = auftrag.doppel
+            var netzNs = 0L
+            var lesenNs = 0L
+            val gemessen = Ballnetz { x -> val a = System.nanoTime(); netz.rechne(x).also { netzNs += System.nanoTime() - a } }
+            fun auswerter() = Auswerter(fps, bg, k, gemessen, auftrag.ausblenden, auftrag.durchlaeufe, doppel, stand)
+            val a = runCatching { auswerter() }.getOrElse { t ->
+                Log.w("VideoActivity", "Zwischenstand unbrauchbar, von vorn", t)
+                stand?.beginne(auftrag)
+                auswerter()
+            }
+            val ab = a.weiterAb
             val start = SystemClock.elapsedRealtime()
-            var n = 0
+            var n = 0 // in diesem Anlauf
             val r = a.use {
+                if (ab > 0) d.springe(a.weiterZeit)
                 while (true) {
-                    if (abbruch.get()) error("abgebrochen")
+                    if (abbruch.get()) { a.unterbrich(); error("abgebrochen") }
                     val t0 = System.nanoTime()
                     val o = d.naechstes()
                     if (o < 0) break
+                    if (ab > 0 && d.zeitUs < a.weiterZeit) { d.zeige(o, false); continue } // vom Schlüsselbild bis zur Stelle
                     val t1 = System.nanoTime()
                     val b = a.leeresBild() // wartet, wenn die Auswertung nicht nachkommt
                     lesenNs -= System.nanoTime() - t1
                     d.kopiere(o, b)
                     lesenNs += System.nanoTime() - t0
-                    a.bild(b)
+                    a.bild(b, d.zeitUs)
                     n++
                     if (n % 10 == 0) {
                         val s = (SystemClock.elapsedRealtime() - start) / 1000.0
-                        fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %.0f s", n, zeiten.size, chip, n / s, (zeiten.size - n) * s / n), 98 * n / zeiten.size)
+                        val rest = (zeiten.size - ab - n) * s / n
+                        fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %s", ab + n, zeiten.size, chip, n / s,
+                            if (rest > 100) "${(rest / 60).roundToInt()} min" else "${rest.roundToInt()} s"), (98L * (ab + n) / zeiten.size).toInt())
                     }
                 }
                 fortschritt("Flugbahnen werden berechnet …", 98)
                 a.fertig()
             }
-            if (n < zeiten.size) Log.w("VideoActivity", "$n von ${zeiten.size} Bildern gelesen")
+            val alle = ab + n
+            if (alle < zeiten.size) Log.w("VideoActivity", "$alle von ${zeiten.size} Bildern gelesen")
+            n = maxOf(1, n)
             // Fehlt hier etwas, ist die Auswertung trotzdem gut; nur die Seitenwechsel sind dann nicht zu sehen
             val punkte = runCatching { Spielersuche.suche(ctx, uri, d, zeiten, r.messdaten!!, r.vorschlaege, bg, doppel, abbruch) { fortschritt(it, 99) } }
                 .onFailure { if (abbruch.get()) throw it; Log.w("VideoActivity", "Spieler nicht verglichen", it) }.getOrDefault(r.vorschlaege)
             val s = (SystemClock.elapsedRealtime() - start) / 1000.0
             val kopf = String.format(
                 Locale.GERMANY,
-                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s, App %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f ms%s\n",
-                name, bg.w, bg.h, fps, n / fps, s, chip, Ergebnis.fassung(ctx), n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
-                a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n,
-                (if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "") +
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s, App %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f, Kamera %.1f ms%s\n",
+                name, bg.w, bg.h, fps, alle / fps, s, chip, Ergebnis.fassung(ctx), n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
+                a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n, a.lageNs / 1e6 / n,
+                (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
+                    (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +
+                    (if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "") +
                     hintergrundS().let { if (it > 0) "\ndavon $it s im Hintergrund" else "" },
             )
-            Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (n < zeiten.size) zeiten.copyOf(n) else zeiten, k.kamera, k.linse, r, kopf).also { it.punkte = punkte }
+            return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf).also { it.punkte = punkte }
         }
     }
 }

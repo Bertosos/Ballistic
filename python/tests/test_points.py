@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, _Net
+from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, was_winner, _Net
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 N, F = Side.NEAR, Side.FAR
@@ -28,6 +28,18 @@ def test_ball_that_does_not_come_back_wins():
     assert e.winner is F and e.near < 0.3
 
 
+def test_ending_is_known_for_either_winner():
+    """Korrigiert der Spielstand den Gewinner, passt der Grund trotzdem zu ihm."""
+    good = [shot(0, F, line=GOOD), shot(1, N, line=GOOD), shot(2, F, line=GOOD)]
+    e = judge_rally(good)
+    assert e.winner is F and e.if_far.winner > 0.8 and e.if_far.t == e.t == 2 and was_winner(e.if_far, F)
+    assert was_winner(e.if_near, N) is False and e.if_near.t == 2 and "Fehler hinten" in e.if_near.reason
+    e = judge_rally(good + [shot(3, N, net=True)])
+    assert e.winner is F and was_winner(e.if_far, F) is False and e.if_far.strokes == 4
+    e = judge_rally(good[:2])
+    assert e.winner is N and was_winner(e.if_near, N) is None  # vielleicht fehlt nur der letzte Schlag hinten
+
+
 def test_net_and_double_fault():
     assert judge_rally([shot(0, F, line=GOOD), shot(1, N, net=True)]).near < 0.1
     assert judge_rally([shot(0, F, line=OUT)]).near > 0.9
@@ -44,10 +56,19 @@ def test_long_rally_outweighs_an_early_suspicion():
 def test_server_hitting_again_proves_a_missed_return():
     """Wo der Aufschlag landete, war nicht zu sehen. Schlägt der Aufschläger noch einmal, kam er zurück, war also eher gut."""
     serve = shot(0, N)
-    assert judge_rally([serve]).winner is F
+    alone = judge_rally([serve])
+    assert 0.3 < alone.near < 0.75  # Fehler beim Return oder Aufschlagfehler: offen
     e = judge_rally([serve, shot(1.2, F, real=False), shot(3.5, N, line=GOOD)])
-    assert e.winner is N
+    assert e.winner is N and e.near > alone.near + 0.1
     assert judge_rally([serve, shot(0.4, N, line=GOOD)]).near == judge_rally([serve]).near  # zu schnell: derselbe Schlag doppelt erkannt
+
+
+def test_server_wins_more_points_and_the_far_player_misses_more_often():
+    """Vorwissen aus einem ganzen Match, wenn sonst nichts bekannt ist: Hinten wird der letzte Schlag öfter übersehen als vorn."""
+    assert fault_probability(shot(0, F))[0] > 2 * fault_probability(shot(0, N))[0]
+    near_serves, far_serves = (judge_rally([shot(0, s, line=GOOD), shot(1, s.other), shot(2, s), shot(3, s.other)]) for s in (N, F))
+    assert near_serves.winner is N and far_serves.near > 0.4
+    assert judge_rally([shot(0, N, line=GOOD), shot(1, F, line=OUT)]).near > judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=OUT)]).near
 
 
 def test_rally_ends_with_a_long_pause():
@@ -90,28 +111,46 @@ def test_score_finds_a_hidden_game():
     assert r[9].before == (3, 4) and r[14].before == (3, 1)
 
 
-def test_missed_point_starts_a_new_count():
-    """Zweimal dieselbe Hälfte ohne Spielende (Punkt übersehen): kein Absturz, jeder Punkt bekommt einen Gewinner."""
+def test_missed_point_does_not_stop_the_count():
+    """Zweimal dieselbe Hälfte ohne Spielende: Dazwischen fehlt ein Punkt, das Spiel geht weiter."""
     r = fit_score([(F, D), (F, A), (F, A), (F, D)], [0.9, 0.2, 0.8, 0.3])
-    assert [q.winner for q in r] == [N, F, N, F]
+    assert [q.winner for q in r] == [N, F, N, F] and [q.missed for q in r] == [0, 0, 1, 0]
+    assert [q.game for q in r] == [0] * 4 and sum(r[2].before) == 3 and all(q.known and q.counts for q in r)
     assert fit_score([], []) == []
+
+
+def test_lone_serve_from_the_other_side_is_no_point():
+    """So stand es im ganzen Match nach 0:30 plötzlich 1:0: Im Spiel von hinten sah etwas wie ein Aufschlag von vorn aus."""
+    serving = [(F, D), (F, A), (F, D), (N, A), (F, A), (F, D), (N, D)]
+    near, phantom = [1, 1, 0, 0.01, 0.9, 0.9, 0.5], [0, 0, 0, 0.3, 0.01, 0.01, 0.01]
+    r = fit_score(serving, near, (0, 0), None, phantom)
+    assert [q.counts for q in r] == [True] * 3 + [False] + [True] * 3 and r[3].phantom > 0.95
+    assert [q.before for q in r if q.counts] == [(0, 0), (0, 1), (0, 2), (1, 2), (1, 3), (0, 0)] and [q.game for q in r] == [0] * 6 + [1]
+    assert not any(q.missed for q in r)
+    # Hat der Nutzer bei ihm einen Gewinner angegeben, ist es ein Punkt, auch wenn dann andere fehlen müssen
+    r = fit_score(serving, [1, 1, 0, 0.0, 0.9, 0.9, 0.5], (0, 0), None, [0, 0, 0, 0, 0.01, 0.01, 0.01])
+    assert r[3].counts and r[3].phantom == 0 and sum(q.missed for q in r) > 0
+
+
+def test_phantom_does_not_hide_a_side_change():
+    """Wechseln die Spieler vor einem Fehlalarm die Seiten, gilt das für den nächsten echten Punkt."""
+    serving = [(F, h) for h in halves(4)] + [(N, A)] + [(F, h) for h in halves(4)]
+    changed = [False, False, False, True, False, False, False, False]
+    r = fit_score(serving, [0.1] * 4 + [0.5] + [0.9] * 4, (0, 0), changed, [0.01] * 4 + [0.3] + [0.01] * 4)
+    assert not r[4].counts and [q.game for q in r if q.counts] == [0] * 4 + [1] * 4 and not any(q.missed for q in r)
 
 
 def test_confirmed_winner_is_never_overruled():
     """Vier Punkte, dann schlägt die andere Seite auf: Alle vier gingen an denselben. Widersprechen dem die Angaben des Nutzers,
     gelten sie trotzdem; dann fehlt eben ein Punkt, und mit dem neuen Aufschläger geht es bei 0:0 weiter."""
     serving = [(F, h) for h in halves(4)] + [(N, D), (N, A)]
-    r = fit_score(serving, [0.9, 0.9, 0.0, 0.9, 0.8, 0.8])
+    r = fit_score(serving, [0.6, 0.6, 0.0, 0.6, 0.8, 0.8])
     assert [q.winner for q in r[:4]] == [F] * 4  # passt, wenn auch die unsicheren an hinten gingen
-    r = fit_score(serving, [1, 0.9, 0, 0.9, 0.8, 0.8])
-    assert [q.winner for q in r] == [N, N, F, N, N, N]
-    assert [q.before for q in r[3:]] == [(1, 2), (0, 0), (1, 0)] and [q.game for q in r] == [0] * 4 + [1] * 2
-    assert all(q.known for q in r)
-
-
-def test_score_is_unknown_after_a_missed_point():
-    r = fit_score([(F, D), (F, A), (F, A), (F, D), (N, D)], [0.9, 0.9, 0.9, 0.9, 0.5])
-    assert [q.known for q in r] == [True, True, False, False, True] and r[4].before == (0, 0)
+    for sure in (0.9, 1):
+        r = fit_score(serving, [sure, 0.9, 0, 0.9, 0.8, 0.8])
+        assert [q.winner for q in r] == [N, N, F, N, N, N] and [q.missed for q in r] == [0, 0, 0, 0, 1, 0]
+        assert [q.before for q in r[3:]] == [(1, 2), (0, 0), (1, 0)] and [q.game for q in r] == [0] * 4 + [1] * 2
+        assert all(q.known for q in r)
 
 
 def test_start_in_the_middle_of_a_game():

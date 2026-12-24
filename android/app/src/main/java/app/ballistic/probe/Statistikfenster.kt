@@ -1,6 +1,7 @@
 package app.ballistic.probe
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -61,47 +62,14 @@ object Statistikfenster {
         val reihe = wertung.reihe.map { it to wertung.spieler(it) }
 
         // ------------------------------------------------ links: Vergleich
-        fun wert(w: Statistikwert, besser: Boolean, links: Boolean) = ctx.text(15f, if (besser) Color.WHITE else HELL, SpannableStringBuilder().apply {
-            fun teil(s: String, vararg art: Any) { val a = length; append(s); art.forEach { setSpan(it, a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
-            val gross = { teil(w.text, StyleSpan(if (besser) Typeface.BOLD else Typeface.NORMAL)) }
-            val klein = { teil(w.zusatz, RelativeSizeSpan(0.72f), ForegroundColorSpan(GRAU)) }
-            if (links) { gross(); if (w.zusatz.isNotEmpty()) { append("  "); klein() } } else { if (w.zusatz.isNotEmpty()) { klein(); append("  ") }; gross() }
-        }).apply { gravity = if (links) Gravity.START else Gravity.END; maxLines = 1 }
-
-        fun vergleich(z: Statistikzeile) = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, px(5), 0, px(5))
-            val (a, b) = reihe.map { it.first }
-            contentDescription = "${z.titel}: ${reihe.joinToString(", ") { (s, n) -> "$n ${z.werte[s].text}" }}"
-            addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(wert(z.werte[a], z.besser(a), true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(text(12f, GRAU, z.titel).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
-                addView(wert(z.werte[b], z.besser(b), false), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            })
-            addView(Balken(ctx, z, a, b), LinearLayout.LayoutParams(MATCH_PARENT, px(4)).apply { topMargin = px(3) })
-        }
-
         val tabelle = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(14), px(6), px(14), px(16))
         }
-        fun fuelle() = tabelle.run {
-            removeAllViews()
-            addView(text(12f, GRAU, statistik.kopf).apply { gravity = Gravity.CENTER })
-            for (g in statistik.gruppen) {
-                addView(text(13f, HELL, g.titel, fett = true).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, px(2)) })
-                g.zeilen.forEach { addView(vergleich(it)) }
-            }
-            addView(text(11f, GRAU, HINWEIS).apply { setPadding(0, px(14), 0, 0) })
-        }
-        val namen = LinearLayout(ctx).apply {
-            setBackgroundColor(Anzeigetafel.SCHWARZ)
-            setPadding(px(14), px(6), px(14), px(6))
-            reihe.forEachIndexed { i, (_, n) ->
-                addView(text(15f, Color.WHITE, n.uppercase(Locale.GERMANY), fett = true).apply { gravity = if (i == 0) Gravity.START else Gravity.END; maxLines = 1 },
-                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            }
+        fun fuelle() {
+            tabelle.removeAllViews()
+            tabelle.vergleiche(statistik, reihe)
+            tabelle.addView(text(11f, GRAU, "$HINWEIS Das änderst du in der Punkteliste mit ⋮.").apply { setPadding(0, px(14), 0, 0) })
         }
 
         // ------------------------------------------------ rechts: Karten
@@ -117,15 +85,6 @@ object Statistikfenster {
         lateinit var versuche: View
         lateinit var haende: View
         val legende = text(12f, HELL, "").apply { gravity = Gravity.CENTER }
-        fun erklaere(vararg zeichen: Triple<String, Int, String>) = SpannableStringBuilder().apply {
-            for ((z, farbe, name) in zeichen) {
-                val i = length
-                append(z)
-                setSpan(ForegroundColorSpan(farbe), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(StyleSpan(Typeface.BOLD), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                append(" $name    ")
-            }
-        }
         fun zeichne() {
             val s = statistik.spieler[reihe[wer].first]
             aufschlagkarte.orte = s.orte.filter { art == 0 || it.zweiter == (art == 2) }
@@ -135,9 +94,7 @@ object Statistikfenster {
             schlagkarte.visibility = if (karte == 0) View.GONE else View.VISIBLE
             versuche.visibility = aufschlagkarte.visibility
             haende.visibility = schlagkarte.visibility
-            legende.text = if (karte == 0) erklaere(Triple("●", GEWONNEN, "Punkt gewonnen"), Triple("○", VERLOREN, "verloren"), Triple("×", GRAU, "Fehler"))
-            else erklaere(Triple("●", farbeFuer(Schlagart.VORHAND), "Vorhand"), Triple("●", farbeFuer(Schlagart.RUECKHAND), "Rückhand"), Triple("●", GRAU, "nicht erkannt"))
-                .append("\n").append(erklaere(Triple("●", HELL, "Punkt gewonnen"), Triple("○", HELL, "verloren"), Triple("×", HELL, "Fehler")))
+            legende.text = legende(aufschlag = karte == 0)
             zahl.text = when {
                 karte == 0 -> if (s.aufschlaege == 0) "Kein Aufschlag in diesem Video" else "Aufsprung gesehen: ${s.orte.size} von ${s.aufschlaege} · Antippen zeigt ihn"
                 s.schlaege == 0 -> "Kein Schlag in diesem Video"
@@ -156,7 +113,11 @@ object Statistikfenster {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(auswahl(listOf("Aufschlag", "Platzierung", "Position")) { karte = it; zeichne() }, nebeneinander(1f))
                 addView(knopf("Teilen") {
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, (satz?.let { "${it + 1}. Satz · " } ?: "") + statistik.text(reihe)), "Statistik teilen"))
+                    val was = satz?.let { "Satz ${it + 1}" } ?: "Ganzes Match"
+                    AlertDialog.Builder(ctx).setTitle(if (saetze > 1) "$was teilen" else "Statistik teilen").setItems(arrayOf("Als Bild", "Als Text")) { _, i ->
+                        if (i == 0) Statistikbild.speichere(ctx, wertung, satz, dialog)
+                        else startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, (satz?.let { "${it + 1}. Satz · " } ?: "") + statistik.text(reihe)), "Statistik teilen"))
+                    }.show()
                 })
                 addView(knopf("Schließen") { dialog.dismiss() })
             })
@@ -179,7 +140,7 @@ object Statistikfenster {
             haltAbstand()
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(namen)
+                addView(namenszeile(reihe))
                 if (saetze > 1) addView(auswahl(listOf("Ganzes Match") + List(saetze) { "Satz ${it + 1}" }) {
                     satz = if (it == 0) null else it - 1
                     statistik = wertung.statistik(satz)
@@ -194,12 +155,69 @@ object Statistikfenster {
         dialog
     }
 
-    private const val HINWEIS = "Die Länge eines Ballwechsels zählt alle Schläge mit dem Aufschlag und ist ungefähr. " +
-        "Ass heißt: kein Rückschlag erkannt. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
-        "~ heißt, dass es meist nur geschätzt ist. " +
-        "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist. Sind Ball oder Spieler gerade nicht zu sehen, bleibt es offen. " +
+    /** Beide Namen außen, wie die Werte darunter. */
+    internal fun Context.namenszeile(reihe: List<Pair<Int, String>>) = LinearLayout(this).apply {
+        setBackgroundColor(Anzeigetafel.SCHWARZ)
+        setPadding(px(14), px(6), px(14), px(6))
+        reihe.forEachIndexed { i, (_, n) ->
+            addView(text(15f, Color.WHITE, n.uppercase(Locale.GERMANY), fett = true).apply { gravity = if (i == 0) Gravity.START else Gravity.END; maxLines = 1 },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+    }
+
+    /** Alle Werte beider Spieler untereinander. reihe: Spieler von links nach rechts mit ihren Namen. */
+    internal fun LinearLayout.vergleiche(statistik: Statistik, reihe: List<Pair<Int, String>>) {
+        addView(context.text(12f, GRAU, statistik.kopf).apply { gravity = Gravity.CENTER })
+        for (g in statistik.gruppen) {
+            addView(context.text(13f, HELL, g.titel, fett = true).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, px(2)) })
+            g.zeilen.forEach { addView(vergleich(context, it, reihe)) }
+        }
+    }
+    private fun View.px(x: Int) = context.px(x)
+
+    private fun wert(ctx: Context, w: Statistikwert, besser: Boolean, links: Boolean) = ctx.text(15f, if (besser) Color.WHITE else HELL, SpannableStringBuilder().apply {
+        fun teil(s: String, vararg art: Any) { val a = length; append(s); art.forEach { setSpan(it, a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
+        val gross = { teil(w.text, StyleSpan(if (besser) Typeface.BOLD else Typeface.NORMAL)) }
+        val klein = { teil(w.zusatz, RelativeSizeSpan(0.72f), ForegroundColorSpan(GRAU)) }
+        if (links) { gross(); if (w.zusatz.isNotEmpty()) { append("  "); klein() } } else { if (w.zusatz.isNotEmpty()) { klein(); append("  ") }; gross() }
+    }).apply { gravity = if (links) Gravity.START else Gravity.END; maxLines = 1 }
+
+    private fun vergleich(ctx: Context, z: Statistikzeile, reihe: List<Pair<Int, String>>) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, px(5), 0, px(5))
+        val (a, b) = reihe.map { it.first }
+        contentDescription = "${z.titel}: ${reihe.joinToString(", ") { (s, n) -> "$n ${z.werte[s].text}" }}"
+        addView(LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(wert(ctx, z.werte[a], z.besser(a), true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(ctx.text(12f, GRAU, z.titel).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
+            addView(wert(ctx, z.werte[b], z.besser(b), false), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        })
+        addView(Balken(ctx, z, a, b), LinearLayout.LayoutParams(MATCH_PARENT, px(4)).apply { topMargin = px(3) })
+    }
+
+    /** Was die Zeichen auf den Karten heißen. aufschlag: auf der [Aufschlagkarte], sonst auf der [Schlagkarte]. */
+    internal fun legende(aufschlag: Boolean): CharSequence = if (aufschlag) erklaere(Triple("●", GEWONNEN, "Punkt gewonnen"), Triple("○", VERLOREN, "verloren"), Triple("×", GRAU, "Fehler"))
+    else erklaere(Triple("●", farbeFuer(Schlagart.VORHAND), "Vorhand"), Triple("●", farbeFuer(Schlagart.RUECKHAND), "Rückhand"), Triple("●", GRAU, "nicht erkannt"))
+        .append("\n").append(erklaere(Triple("●", HELL, "Punkt gewonnen"), Triple("○", HELL, "verloren"), Triple("×", HELL, "Fehler")))
+
+    private fun erklaere(vararg zeichen: Triple<String, Int, String>) = SpannableStringBuilder().apply {
+        for ((i, z) in zeichen.withIndex()) {
+            val von = length
+            append(z.first)
+            setSpan(ForegroundColorSpan(z.second), von, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), von, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" ${z.third}")
+            if (i < zeichen.lastIndex) append("    ")
+        }
+    }
+
+    internal const val HINWEIS = "Die Länge eines Ballwechsels zählt alle Schläge mit dem Aufschlag und ist ungefähr. " +
+        "Ein Ass zählt erst, wenn du den Punkt in der Punkteliste als Winner angibst, denn meist ging nur der Return daneben. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
+        "~ heißt, dass es meist nur geschätzt ist. Schläge, deren Tempo nicht glaubwürdig zu messen war, fehlen dabei. Beim Ø ist der höhere Wert nur hervorgehoben, wenn der Unterschied kein Zufall sein dürfte. " +
+        "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist. Sind Ball oder Spieler gerade nicht zu sehen, bleibt es offen; diese Schläge zählen nur unter „Schläge im Ballwechsel“ und „Übrige“. " +
         "Volley heißt: vorn am Netz aus der Luft getroffen, auch als Schmetterball. " +
-        "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler. Das änderst du in der Punkteliste mit ⋮."
+        "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler."
 
     /** Zwei Balken von der Mitte nach außen; der bessere Wert leuchtet. */
     private class Balken(ctx: Context, private val z: Statistikzeile, private val links: Int, private val rechts: Int) : View(ctx) {

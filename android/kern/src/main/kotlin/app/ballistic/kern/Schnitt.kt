@@ -1,5 +1,6 @@
 package app.ballistic.kern
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -34,7 +35,7 @@ object Schnitt {
         val p = zeilen[nr].punkt
         val t = p.aufschlaege.last()
         val bis = zeilen.getOrNull(nr + 1)?.punkt?.t ?: dauer
-        val ende = max(p.ende.t, letzter(schlaege(ball), t, bis)) + AUFSPRUNG + regel.nachlauf
+        val ende = max(zeilen[nr].ausgang.t, letzter(schlaege(ball), t, bis)) + AUFSPRUNG + regel.nachlauf
         return max(0.0, t - regel.vorlauf)..min(ende, min(dauer, max(t + 1, bis - 0.5)))
     }
 
@@ -46,11 +47,11 @@ object Schnitt {
             teile += punkt(zeilen, i, ball, dauer, regel)
         }
         if (nur == null) {
-            // Beim Zuspielen der Bälle ist das Tempo nicht messbar, deshalb zählt nur, was eines hat. Was der Nutzer nicht zählt,
+            // Beim Zuspielen der Bälle ist das Tempo nicht messbar, deshalb zählt nur, was eines hat (auch ein unglaubwürdiges). Was der Nutzer nicht zählt,
             // bleibt weg, ebenso die Fehlversuche, wenn sie nicht gewünscht sind.
             val weg = zeilen.indices.filter { zeilen[it].gewertet == null }.map { punkt(zeilen, it, ball, dauer) } +
                 zeilen.flatMap { z -> z.punkt.aufschlaege.map { it - 0.1..it + NACH_FEHLER + 2 } }
-            var rest = schlaege(ball.filter { it.kmh != null }).filter { t -> (teile + weg).none { t in it } }
+            var rest = schlaege(ball.filter { it.kmh != null || it.verworfen }).filter { t -> (teile + weg).none { t in it } }
             while (rest.isNotEmpty()) {
                 val n = Gewinnersuche.bisPause(rest)
                 if (n >= BALLWECHSEL) teile += max(0.0, rest[0] - 2 - regel.vorlauf)..min(dauer, rest[n - 1] + AUFSPRUNG + regel.nachlauf)
@@ -63,26 +64,25 @@ object Schnitt {
     /** Welche Schläge? */
     enum class Schlaege(val text: String) { ALLE("Alle"), AUFSCHLAG("Aufschlag"), RETURN("Return"), VORHAND("Vorhand"), RUECKHAND("Rückhand"), VOLLEY("Volley") }
 
-    /**
-     * Schlag für Schlag, vom Treffen bis zum Aufsprung. spieler: 0 oder 1, siehe [Punktzeile.werVorn]; null: beide. nur: Nummern in
-     * der Punkteliste; null: alle gezählten. linkshaender: je Spieler, für Vorhand und Rückhand.
-     */
-    fun schlaege(
-        zeilen: List<Punktzeile>, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel, spieler: Int? = null, nur: Collection<Int>? = null,
-        welche: Schlaege = Schlaege.ALLE, linkshaender: List<Boolean> = listOf(false, false),
-    ): List<ClosedFloatingPointRange<Double>> {
-        val teile = ArrayList<ClosedFloatingPointRange<Double>>()
+    /** Ein Schlag in einem Punkt: Nummer in der Punkteliste, Stelle unter den Ballkontakten, Spieler (siehe [Punktzeile.werVorn]). */
+    internal class Fund(val zeile: Int, val stelle: Int, val spieler: Int)
+
+    /** fehler: auch Aufschläge, nach denen es noch einmal losging. Die übrigen Angaben wie bei [schlaege]. */
+    internal fun suche(
+        zeilen: List<Punktzeile>, ball: List<Ballkontakt>, fehler: Boolean, spieler: Int?, nur: Collection<Int>?, welche: Schlaege, linkshaender: List<Boolean>,
+    ): List<Fund> {
+        val aus = ArrayList<Fund>()
         for ((i, z) in zeilen.withIndex()) if (if (nur != null) i in nur else z.gewertet != null) {
             val auf = z.punkt.aufschlaege
-            val bis = max(z.punkt.ende.t, auf.last()) + GLEICH
+            val bis = max(z.ausgang.t, auf.last()) + GLEICH
             for ((k, b) in ball.withIndex()) {
                 if (b.aufsprung || b.t < auf.first() - GLEICH || b.t > bis) continue
                 // Zwischen Fehlversuch und nächstem Aufschlag wird nur zugespielt
-                if (b.t < auf.last() - GLEICH && !(regel.fehlaufschlaege && auf.any { kotlin.math.abs(it - b.t) < GLEICH })) continue
+                if (b.t < auf.last() - GLEICH && !(fehler && auf.any { abs(it - b.t) < GLEICH })) continue
                 val wer = z.spieler(b.seite)
                 if (spieler != null && wer != spieler) continue
                 val art = Schlagart.aus(b.rechts, linkshaender[wer])
-                if (!when (welche) {
+                if (when (welche) {
                         Schlaege.ALLE -> true
                         Schlaege.AUFSCHLAG -> b.aufschlag
                         // Der erste Schlag nach dem gültigen Aufschlag, wenn er vom Gegner kommt
@@ -90,12 +90,27 @@ object Schnitt {
                         Schlaege.VORHAND -> art == Schlagart.VORHAND
                         Schlaege.RUECKHAND -> art == Schlagart.RUECKHAND
                         Schlaege.VOLLEY -> b.volley
-                    }) continue
-                val ende = ball.getOrNull(k + 1)?.t?.coerceIn(b.t + MIND_FLUG, b.t + MAX_FLUG) ?: (b.t + MAX_FLUG)
-                teile += max(0.0, b.t - regel.vorlauf)..min(dauer, ende + regel.nachlauf)
+                    }) aus += Fund(i, k, wer)
             }
         }
-        return verbinde(teile, 0.1)
+        return aus
+    }
+
+    /**
+     * Schlag für Schlag, vom Treffen bis zum Aufsprung. spieler: 0 oder 1, siehe [Punktzeile.werVorn]; null: beide. nur: Nummern in
+     * der Punkteliste; null: alle gezählten. linkshaender: je Spieler, für Vorhand und Rückhand. schnellste: nur so viele, siehe [Schnellste].
+     */
+    fun schlaege(
+        zeilen: List<Punktzeile>, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel, spieler: Int? = null, nur: Collection<Int>? = null,
+        welche: Schlaege = Schlaege.ALLE, linkshaender: List<Boolean> = listOf(false, false), schnellste: Int? = null,
+    ): List<ClosedFloatingPointRange<Double>> {
+        val stellen = if (schnellste != null) Schnellste.finde(zeilen, ball, welche, schnellste, spieler, nur, linkshaender).map { it.stelle }
+        else suche(zeilen, ball, regel.fehlaufschlaege, spieler, nur, welche, linkshaender).map { it.stelle }
+        return verbinde(stellen.map { k ->
+            val b = ball[k]
+            val ende = ball.getOrNull(k + 1)?.t?.coerceIn(b.t + MIND_FLUG, b.t + MAX_FLUG) ?: (b.t + MAX_FLUG)
+            max(0.0, b.t - regel.vorlauf)..min(dauer, ende + regel.nachlauf)
+        }, 0.1)
     }
 
     private const val GLEICH = 0.05 // s; Punkteliste und Schläge nennen dieselbe Zeit

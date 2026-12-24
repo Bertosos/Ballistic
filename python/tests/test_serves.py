@@ -5,7 +5,7 @@ from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
 from ballistic.serves import Serve, find_serves, group_points, half_of, suspected_cuts
 from ballistic.shots import analyze_segments
-from ballistic.synthetic import make_rally, observe
+from ballistic.synthetic import make_rally, observe, slice_serve
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 HIGH = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
@@ -46,6 +46,15 @@ def test_groundstroke_alone_is_no_serve():
                     t, uv, _, _ = _track(cam, [x, 11.7 * d, z], [((target, -8.0 * d), 90, 0.15)])
                     wrong += len(find_serves(cam, t, uv))
     assert wrong <= 1  # von 36; einzelne hoch getroffene, langsame Bälle bleiben verwechselbar
+
+
+def test_side_spin_does_not_delay_the_hit():
+    """Mit Drall zur Seite passt die Bahn ab einem späteren Bild besser als ab dem Treffen. So wurden im ganzen Match aus gut 110 km/h bis zu 179."""
+    cam = Camera.look_at([0.1, -HALF_LENGTH - 6.3, 1.3], [0, 1.0, 0], hfov_deg=73)
+    for speed, target, drift, seed in ((95, (2.2, -5.6), -4, 0), (105, (2.2, -5.6), -6, 1), (105, (1.2, -5.6), -4, 1), (105, (1.2, -5.6), 4, 2)):
+        t, uv = slice_serve(cam, speed, target, drift, 0.15, seed)
+        s = find_serves(cam, t, uv)
+        assert len(s) == 1 and abs(s[0].t - 40 / 30) < 0.08, (speed, target, drift, seed)
 
 
 def test_ball_into_the_net_is_still_a_serve():
@@ -100,6 +109,22 @@ def test_running_rally_rejects_only_doubtful_serves():
     assert len(find_serves(LOW, t, uv, before, suspected=[1.0])) == 1  # dazwischen fehlt eine Pause
 
 
+def test_nobody_serves_again_from_the_other_half_within_seconds():
+    """Ein hoher Ball im Ballwechsel sah im ganzen Match aus wie ein zweiter Aufschlag, 3,5 s nach dem ersten und von der anderen Hälfte."""
+    first = _track(LOW, FAR[0], FAR[1][:1], pause=1.0)[1]
+    other = _track(LOW, [0.8, 11.6, 2.75], [((-2.0, -5.0), 125, 0.0)], pause=0.0)[1]
+
+    def serves(gap, second, **k):
+        start = int((1.0 + gap) * FPS)
+        uv = np.vstack([first[:start], np.full((max(0, start - len(first)), 2), np.nan), second])
+        return [round(s.t) for s in find_serves(LOW, np.arange(len(uv)) / FPS, uv, **k)]
+
+    assert serves(3.5, other) == [1]
+    assert serves(5.0, other) == [1, 6]
+    assert len(serves(3.5, other, cuts=[3.0])) == 2  # dazwischen ist etwas herausgeschnitten
+    assert len(serves(3.5, first[int(FPS):])) == 2  # von derselben Hälfte: der zweite Versuch
+
+
 def test_halves_and_points():
     assert half_of(1.0, Side.NEAR) is CourtHalf.DEUCE and half_of(1.0, Side.FAR) is CourtHalf.AD
 
@@ -110,6 +135,8 @@ def test_halves_and_points():
     p = group_points([s(1, D), s(7, D), s(17, A), s(30, D), s(40, D, Side.NEAR)])
     assert [len(x.serves) for x in p] == [2, 1, 1, 1]
     assert [x.t for x in p] == [1, 17, 30, 40]
+    p = group_points([s(1, D), s(27, D), s(105, D)])  # nach über einer Minute ist es kein 2. Aufschlag mehr, sondern das nächste Spiel
+    assert [len(x.serves) for x in p] == [2, 1]
 
 
 def test_analysis_marks_serve_and_keeps_speed():

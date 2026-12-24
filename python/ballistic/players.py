@@ -15,10 +15,10 @@ from ballistic.camera_motion import _rot
 # Farben als Y, U, V. So stark schwankt derselbe Spieler auf derselben Seite mindestens (Haltung, Schatten, Rauschen)
 FLOOR = np.array([12.0, 4.0, 4.0])
 CAP = 4.0  # höchstens so viel zählt eine Messung: Ein verrutschter Ausschnitt soll nichts entscheiden
-WINDOW = 6  # so viele Punkte davor und danach werden verglichen; über ein ganzes Match ändert sich das Licht
+WINDOW = 6  # so viele gemessene Punkte davor und danach werden verglichen; über ein ganzes Match ändert sich das Licht
 CLEAR = 9.0  # so viel muss ein Wechsel erklären: mehr als zwei Messungen
-DOUBT = 4.0  # ab hier ist auch "kein Wechsel" nicht mehr sicher
-CLOSE = 2.0  # liegt eine Lücke daneben höchstens so weit zurück, kann der Wechsel auch dort gewesen sein
+DOUBT = 4.000001  # ab hier ist auch "kein Wechsel" nicht mehr sicher
+CLOSE = 2.000001  # liegt eine Lücke daneben höchstens so weit zurück, kann der Wechsel auch dort gewesen sein
 APART = 4.0  # Streuungen; so weit müssen die Farben vor und nach dem Wechsel auseinanderliegen
 MIRROR = 0.2  # was hinten heller wird, muss vorn dunkler werden, mindestens um diesen Anteil; sonst war es das Licht oder ein neues Hemd
 SHORTEST = 4  # Punkte; so lange bleibt jeder mindestens auf seiner Seite
@@ -101,45 +101,66 @@ class Sides:
 
 
 def sides(
-    far: Sequence[Optional[Sequence[float]]], near: Sequence[Optional[Sequence[float]]], game_can_start: Optional[Sequence[bool]] = None
+    far: Sequence[Optional[Sequence[float]]], near: Sequence[Optional[Sequence[float]]], game_can_start: Optional[Sequence[bool]] = None,
+    shown: Optional[Sequence[Optional[bool]]] = None,
 ) -> Sides:
     """far, near: Farbe des Oberteils (Y, U, V) des Spielers hinten und vorn, None wenn nicht zu sehen. game_can_start: Kann mit
-    diesem Punkt ein Spiel beginnen (Aufschlag von der Einstandseite)? Entscheidet, wenn Punkte am Wechsel nicht messbar sind."""
+    diesem Punkt ein Spiel beginnen (Aufschlag von der Einstandseite)? Entscheidet, wenn Punkte am Wechsel nicht messbar sind.
+    shown: Der Nutzer hat auf Bildern gezeigt, ob Spieler A bei diesem Punkt vorn steht. Das gilt immer, auch gegen die Farbe."""
     n = len(far)
     F, N = (np.array([[np.nan] * 3 if c is None else c for c in x], float).reshape(n, 3) for x in (far, near))
     fits = [True] * n if game_can_start is None else game_can_start
+    told = [] if shown is None else [k for k, a in enumerate(shown) if a is not None]
     spreads = _spread(F), _spread(N)
     found: list[int] = []
+    seen = np.nonzero(~np.isnan(F[:, 0]) | ~np.isnan(N[:, 0]))[0]  # nur Punkte, bei denen jemand gemessen ist, sagen etwas
 
     def around(k: int) -> tuple[int, int]:
         """Vergleichspunkte um Lücke k; hinter dem nächsten Wechsel sind die Farben wieder andere."""
-        return max([k - WINDOW, 0, *(g for g in found if g < k)]), min([k + WINDOW, n, *(g for g in found if g > k)])
+        a, b = seen[seen < k][-WINDOW:], seen[seen >= k][:WINDOW]
+        return max([0, *a[:1], *(g for g in found if g < k)]), min([n, *(b[-1:] + 1), *(g for g in found if g > k)])
+
+    def gain(k: int) -> float:
+        return _gain(F, N, spreads, k, *around(k))[0]
 
     while True:
         best, at = CLEAR, 0
         for k in range(1, n):
             if any(abs(k - g) < SHORTEST for g in found):
                 continue
-            gain, swapped = _gain(F, N, spreads, k, *around(k))
-            if swapped and gain > best:
-                best, at = gain, k
+            g, swapped = _gain(F, N, spreads, k, *around(k))
+            if swapped and g > best:
+                best, at = g, k
         if not at:
             break
         found = sorted(found + [at])
     if not found:
         f, m = (np.nanmedian(x, axis=0) if (~np.isnan(x[:, 0])).any() else None for x in (F, N))
-        if f is None or m is None or not (np.abs(f - m) > UNLIKE).any():
-            return Sides([None] * n, [None] * max(0, n - 1))
-    changed: list[Optional[bool]] = [None if _gain(F, N, spreads, k, *around(k))[0] > DOUBT else False for k in range(1, n)]
-    front: list[Optional[int]] = [sum(g <= i for g in found) % 2 for i in range(n)]
+        if f is None or m is None or not (np.abs(f - m) > UNLIKE).any():  # an der Farbe nicht zu unterscheiden: Es gilt nur, was gezeigt ist
+            return Sides([int(shown[k] != shown[told[0]]) if k in told else None for k in range(n)], [None] * max(0, n - 1))
+    for a, b in zip(told, told[1:]):  # Stimmt die Zahl der Wechsel zwischen zwei gezeigten Punkten nicht, fehlt einer oder ist einer zu viel
+        between = [g for g in found if a < g <= b]
+        if len(between) % 2 == (shown[a] != shown[b]):
+            continue
+        free = [k for k in range(a + 1, b + 1) if all(abs(k - g) >= SHORTEST for g in found)] or [k for k in range(a + 1, b + 1) if k not in found]
+        add = max(free, key=lambda k: (gain(k), fits[k]), default=None)
+        drop = min(between, key=gain, default=None)
+        if drop is not None and (add is None or gain(drop) < CLEAR - gain(add)):
+            found.remove(drop)
+        else:
+            found = sorted(found + [add])
+    ends = sorted([*seen[:1], *seen[-1:], *told])
+    inside = lambda k: ends[0] < k <= ends[-1]  # noqa: E731  # vor dem ersten und nach dem letzten gemessenen Punkt ist alles möglich
+    changed: list[Optional[bool]] = [None if not inside(k) or gain(k) > DOUBT else False for k in range(1, n)]
+    front: list[Optional[int]] = [sum(g <= i for g in found) % 2 if ends[0] <= i <= ends[-1] else None for i in range(n)]
     for k in found:  # Lag der Wechsel genau hier, oder passt er daneben fast genauso gut?
         lo, hi = around(k)
         # Beginnt mit diesem Punkt kein Spiel, ist er vielleicht nur schlecht gemessen, oder der Punkt davor wurde übersehen
-        least = _gain(F, N, spreads, k, lo, hi)[0] - (CLOSE if fits[k] else CAP)
+        least = _gain(F, N, spreads, k, lo, hi)[0] - (CLOSE if fits[k] else CAP + 1e-6)
         first = last = k
-        while first - 1 > lo and _gain(F, N, spreads, first - 1, lo, hi)[0] >= least:
+        while first - 1 > lo and first - 1 not in told and _gain(F, N, spreads, first - 1, lo, hi)[0] >= least:
             first -= 1
-        while last + 1 < hi and _gain(F, N, spreads, last + 1, lo, hi)[0] >= least:
+        while last + 1 < hi and last not in told and _gain(F, N, spreads, last + 1, lo, hi)[0] >= least:
             last += 1
         can = [g for g in range(first, last + 1) if fits[g]] if last > first else [k]
         for g in range(first, last + 1):

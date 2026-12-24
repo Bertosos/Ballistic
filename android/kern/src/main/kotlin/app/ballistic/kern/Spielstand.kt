@@ -32,115 +32,179 @@ class Gewertet(
     val vorher: Stand,
     val bekannt: Boolean, // sonst ist vorher nur einer von mehreren möglichen Ständen
     val wahrscheinlich: Double, // so sicher ist der Gewinner über alle möglichen Spielstände
+    val zaehlt: Boolean = true, // sonst war es wohl kein Punkt, sondern ein Fehlalarm der Aufschlagerkennung
+    val fehlalarm: Double = 0.0, // Wahrscheinlichkeit dafür
+    val fehlt: Int = 0, // so viele Punkte fehlen wohl direkt davor
 ) {
     val gewinner get() = if (aufschlaeger) seite else seite.andere
     val nachher get() = vorher.nach(aufschlaeger)
+
+    fun abSpiel(n: Int) = Gewertet(seite, aufschlaeger, spiel + n, vorher, bekannt, wahrscheinlich, zaehlt, fehlalarm, fehlt)
 }
 
-/** Alle Punkte zusammen müssen einen gültigen Spielstand ergeben; das korrigiert unsichere (Port von fit_score in points.py). */
+/**
+ * Alle Punkte zusammen müssen einen gültigen Spielstand ergeben; das korrigiert unsichere (Port von fit_score in points.py).
+ * Einzelne Punkte dürfen dabei Fehlalarme sein oder fehlen: Ein vermeintlicher Aufschlag von der anderen Seite beendet kein
+ * Spiel, wenn er nicht dazu passt.
+ */
 object Spielstand {
-    private data class Zustand(val stand: Stand, /** seit dem letzten Seitenwechsel des Aufschlags schon ein Spiel? */ val verdeckt: Boolean)
-    private class Schritt(val von: Zustand, val nach: Zustand, val gewonnen: Boolean, val p: Double)
-    private class Weg(val kosten: Double, val vorher: Zustand?, val gewonnen: Boolean)
+    private const val P_FEHLT = 0.03 // so oft wird ein Punkt übersehen
+    private const val P_REGEL = 0.02 // so oft wechseln die Seiten anders als nach jedem ungeraden Spiel, etwa am Satzende
+    private const val P_KLEIDUNG = 1e-3 // so oft irrt sich die Kleidung, wenn sie sich festlegt
+    private const val P_GESAGT = 1e-9 // der Nutzer dagegen praktisch nie
+    private const val P_EINZELN = 0.3 // so oft ist ein einzelner Aufschlag, auf den kein Schlag folgt, ein Fehlalarm
+    private const val P_FEHLALARM = 0.01 // sonst
+    private const val AM_STUECK = 6 // mehr fehlen nie nacheinander; das reicht von jedem Spielstand bis in jede Hälfte des nächsten Spiels
 
-    private fun passt(s: Stand, h: Haelfte) = ((s.auf + s.rueck) % 2 == 0) == (h == Haelfte.EINSTAND)
+    /** Wie wahrscheinlich ist dieser Punkt ein Fehlalarm, bevor der Spielstand mitredet? */
+    fun verdacht(p: Punktvorschlag) = if (p.aufschlaege.size == 1 && p.ende.schlaege == 1) P_EINZELN else P_FEHLALARM
+
+    /*
+     * Knoten der Suche: Spielstand vor dem nächsten Punkt (18), seit dem letzten Wechsel der Aufschlagseite schon ein Spiel? (2),
+     * Aufschlagseite (0 vorn), müssten die Spieler seit dem letzten gezählten Punkt gewechselt haben? (2), haben sie es laut
+     * Kleidung? (0 nein, 1 ja, 2 unklar)
+     */
+    private val STAENDE = Stand.ALLE
+    private val KNOTEN = STAENDE.size * 24
+    private fun knoten(stand: Int, verdeckt: Int, seite: Int, soll: Int, ist: Int) = (((stand * 2 + verdeckt) * 2 + seite) * 2 + soll) * 3 + ist
+
+    private const val WEG = -1 // Fehlalarm; sonst zwei Bits: Spiel vorbei, Aufschläger gewonnen
+    /** Übergänge von einem Knoten: wohin, mit welcher Wahrscheinlichkeit und was dabei geschah. */
+    private class Kanten {
+        val nach = IntArray(5); val p = DoubleArray(5); val kosten = LongArray(5); val was = IntArray(5); var n = 0
+        /** Die Kosten sind ganze Zahlen, damit gleich gute Folgen wirklich gleich gut sind und Python und Kotlin dieselbe wählen. */
+        fun dazu(z: Int, w: Double, e: Int) { if (w > 0) { nach[n] = z; p[n] = w; kosten[n] = Math.rint(-ln(w) * 1e6).toLong(); was[n++] = e } }
+    }
+
+    private fun interface Netz { fun kanten(v: Int): Kanten }
 
     /**
-     * auf: je Punkt Seite und Hälfte des Aufschlags. vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1 steht
-     * fest und wird nie überstimmt. anfang: Stand beim ersten Punkt; null, wenn unbekannt.
-     *
-     * Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von der Kamera aus schlägt weiter dieselbe Seite auf,
-     * das Spielende ist unsichtbar. Nach einem geraden Spiel wechselt die Aufschlagseite.
-     *
-     * gewechselt: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe [Kleidung]); null, wenn unklar.
+     * Ein Punkt wird gespielt. Nach einem ungeraden Spiel wechseln Aufschläger und Seiten zugleich: Von der Kamera aus schlägt
+     * weiter dieselbe Seite auf. Nach einem geraden Spiel wechselt die Aufschlagseite.
      */
-    fun passe(auf: List<Pair<Seite, Haelfte>>, vorn: List<Double>, anfang: Stand? = Stand(0, 0), gewechselt: List<Boolean?>? = null): List<Gewertet> {
-        val n = auf.size
-        if (n == 0) return emptyList()
-        val erste = LinkedHashMap<Zustand, Weg>()
-        for (s in Stand.ALLE) if (passt(s, auf[0].second) && (anfang == null || s == anfang)) for (v in listOf(false, true)) erste[Zustand(s, v)] = Weg(0.0, null, false)
-        if (erste.isEmpty()) return passe(auf, vorn, null, gewechselt)
-        val tafel = arrayListOf(erste)
-        val schritte = ArrayList<List<Schritt>>()
-        for (k in 0 until n) {
-            val seite = auf[k].first
-            var p = if (seite == Seite.VORN) vorn[k] else 1 - vorn[k]
-            if (p > 0 && p < 1) p = p.coerceIn(1e-3, 1 - 1e-3)
-            val folgt = auf.getOrNull(k + 1)
-            val gleich = folgt == null || folgt.first == seite
-            val wechsel = gewechselt?.getOrNull(k)
-            val erlaubte = ArrayList<Schritt>()
-            val schritt = LinkedHashMap<Zustand, Weg>()
-            for ((z, w) in tafel.last()) for (gewonnen in listOf(true, false)) {
-                val q = if (gewonnen) p else 1 - p
-                if (q == 0.0) continue
-                val kosten = w.kosten - ln(q)
-                val s = z.stand.nach(gewonnen)
-                val neu: Zustand
-                val erlaubt: Boolean
-                if (s.vorbei) {
-                    neu = Zustand(Stand(0, 0), gleich)
-                    // gleiche Seite: erst ein Spiel seit dem Wechsel; andere Seite: das zweite ist zu Ende. Sind die Spieler zu
-                    // erkennen, zählt nur, wer jetzt aufschlägt: der andere, also gleiche Seite und Seitenwechsel oder keins von beiden
-                    erlaubt = folgt == null || folgt.second == Haelfte.EINSTAND && (if (wechsel == null) z.verdeckt != gleich else wechsel == gleich)
-                } else {
-                    neu = Zustand(s, z.verdeckt)
-                    erlaubt = folgt == null || gleich && wechsel != true && passt(s, folgt.second)
+    private fun Kanten.spiele(stand: Int, verdeckt: Int, seite: Int, soll: Int, ist: Int, gewonnen: Int, w: Double) {
+        val s = STAENDE[stand].nach(gewonnen == 1)
+        if (!s.vorbei) dazu(knoten(STAENDE.indexOf(s), verdeckt, seite, soll, ist), w, gewonnen)
+        else for (gleich in 0..1) dazu(knoten(0, gleich, if (gleich == 1) seite else 1 - seite, soll xor gleich, ist), w * if (verdeckt == gleich) P_REGEL else 1 - P_REGEL, gewonnen or 2)
+    }
+
+    private val uebersehen = Array(KNOTEN) { v ->
+        Kanten().apply { for (g in 0..1) spiele(v / 24, v / 12 % 2, v / 6 % 2, v / 3 % 2, v % 3, g, P_FEHLT / 2) }
+    }
+
+    /** Alle Wege bis hierher: Kosten und Summe je Knoten und woher der beste kommt. */
+    private class Schicht {
+        val kosten = LongArray(KNOTEN) { Long.MAX_VALUE }; val summe = DoubleArray(KNOTEN)
+        val von = IntArray(KNOTEN); val was = IntArray(KNOTEN); val runde = IntArray(KNOTEN)
+
+        fun weiter(ziel: Schicht, r: Int, netz: Netz) {
+            for (v in 0 until KNOTEN) if (kosten[v] != Long.MAX_VALUE) {
+                val e = netz.kanten(v)
+                for (i in 0 until e.n) {
+                    val z = e.nach[i]; val c = kosten[v] + e.kosten[i]
+                    if (c < ziel.kosten[z]) { ziel.kosten[z] = c; ziel.von[z] = v; ziel.was[z] = e.was[i]; ziel.runde[z] = r }
+                    ziel.summe[z] += summe[v] * e.p[i]
                 }
-                if (erlaubt) erlaubte += Schritt(z, neu, gewonnen, q)
-                val bisher = schritt[neu]
-                if (erlaubt && (bisher == null || kosten < bisher.kosten)) schritt[neu] = Weg(kosten, z, gewonnen)
             }
-            if (schritt.isEmpty()) { // passt nicht zum nächsten Punkt (einer übersehen oder zu viel): dort neu beginnen
-                val neuesSpiel = !gleich || wechsel == true // andere Seite oder anderer Spieler: Da beginnt auf jeden Fall ein Spiel
-                val kopf = passe(auf.subList(0, k + 1), vorn.subList(0, k + 1), anfang, gewechselt?.subList(0, k))
-                val rest = passe(auf.subList(k + 1, n), vorn.subList(k + 1, n), if (neuesSpiel) Stand(0, 0) else null, gewechselt?.subList(k + 1, n - 1))
-                return kopf + rest.map { Gewertet(it.seite, it.aufschlaeger, it.spiel + kopf.last().spiel + 1, it.vorher, it.bekannt, it.wahrscheinlich) }
-            }
-            tafel += schritt
-            schritte += erlaubte
-        }
-        var z = tafel.last().minBy { it.value.kosten }.key
-        val weg = ArrayList<Pair<Stand, Boolean>>()
-        for (k in n downTo 1) {
-            val w = tafel[k].getValue(z)
-            z = w.vorher!!
-            weg += z.stand to w.gewonnen
-        }
-        weg.reverse()
-        val p = gewonnen(erste.keys, schritte)
-        var spiel = 0
-        var bekannt = anfang != null
-        return weg.mapIndexed { k, (vorher, gewonnen) ->
-            if (k > 0 && vorher == Stand(0, 0)) spiel++
-            bekannt = bekannt || k > 0 && auf[k].first != auf[k - 1].first // neues Spiel, also 0:0
-            Gewertet(auf[k].first, gewonnen, spiel, vorher, bekannt, if (gewonnen) p[k] else 1 - p[k])
         }
     }
 
-    /** Vorwärts und rückwärts über alle erlaubten Folgen: Wie wahrscheinlich hat der Aufschläger jeden Punkt gewonnen? */
-    private fun gewonnen(erste: Set<Zustand>, schritte: List<List<Schritt>>): DoubleArray {
-        fun normiert(m: Map<Zustand, Double>, durch: Double) = m.mapValues { it.value / durch }
-        val hin = arrayListOf(erste.associateWith { 1.0 })
-        for (e in schritte) {
-            val neu = HashMap<Zustand, Double>()
-            for (s in e) neu.merge(s.nach, (hin.last()[s.von] ?: 0.0) * s.p, Double::plus)
-            hin += normiert(neu, neu.values.sum())
-        }
-        var her: Map<Zustand, Double> = hin.last().mapValues { 1.0 }
-        val aus = DoubleArray(schritte.size)
-        for (k in schritte.indices.reversed()) {
-            var ja = 0.0; var nein = 0.0
-            val neu = HashMap<Zustand, Double>()
-            for (s in schritte[k]) {
-                val v = s.p * (her[s.nach] ?: 0.0)
-                neu.merge(s.von, v, Double::plus)
-                val w = (hin[k][s.von] ?: 0.0) * v
-                if (s.gewonnen) ja += w else nein += w
+    /**
+     * auf: je Punkt Seite und Hälfte des Aufschlags. vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1 steht
+     * fest und wird nie überstimmt. anfang: Stand beim ersten Punkt; null, wenn er unbekannt ist oder nicht zur Hälfte passt.
+     * gewechselt: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe [Kleidung]); null, wenn unklar.
+     * verdacht: je Punkt, wie wahrscheinlich er ein Fehlalarm ist (siehe [verdacht]). gesagt: je Lücke, ob gewechselt dort vom Nutzer kommt.
+     */
+    fun passe(
+        auf: List<Pair<Seite, Haelfte>>, vorn: List<Double>, anfang: Stand? = Stand(0, 0), gewechselt: List<Boolean?>? = null, verdacht: List<Double>? = null,
+        gesagt: List<Boolean>? = null,
+    ): List<Gewertet> {
+        val n = auf.size
+        if (n == 0) return emptyList()
+        fun ist(k: Int) = when (gewechselt?.getOrNull(k)) { false -> 0; true -> 1; null -> 2 }
+        val start = anfang?.takeIf { it in STAENDE && ((it.auf + it.rueck) % 2 == 0) == (auf[0].second == Haelfte.EINSTAND) }
+
+        val puffer = Kanten()
+        /** Dieser Punkt zählt, oder er ist ein Fehlalarm. */
+        fun punkt(k: Int): Netz {
+            val seite = if (auf[k].first == Seite.VORN) 0 else 1
+            val gerade = auf[k].second == Haelfte.EINSTAND
+            val f = verdacht?.get(k) ?: 0.0
+            var p = if (seite == 0) vorn[k] else 1 - vorn[k]
+            if (p > 0 && p < 1) p = p.coerceIn(1e-3, 1 - 1e-3)
+            val danach = ist(k)
+            val irrtum = if (k > 0 && gesagt?.get(k - 1) == true) P_GESAGT else P_KLEIDUNG
+            return Netz { v ->
+                puffer.n = 0
+                val gesehen = v % 3; val soll = v / 3 % 2; val stand = v / 24
+                puffer.dazu(v - gesehen + if (gesehen == 2 || danach == 2) 2 else gesehen xor danach, f, WEG)
+                if (v / 6 % 2 == seite && ((STAENDE[stand].auf + STAENDE[stand].rueck) % 2 == 0) == gerade) {
+                    val q = (1 - f) * if (gesehen == 2 || gesehen == soll) 1.0 else irrtum
+                    for (g in 0..1) puffer.spiele(stand, v / 12 % 2, seite, 0, danach, g, q * if (g == 1) p else 1 - p)
+                }
+                puffer
             }
-            her = normiert(neu, neu.values.max())
-            aus[k] = ja / (ja + nein)
         }
-        return aus
+
+        val runden = ArrayList<List<Schicht>>() // je Punkt: davor fehlen 0, 1, 2 ... Punkte
+        var letzte = Schicht()
+        for ((i, s) in STAENDE.withIndex()) if (start == null || s == start) for (h in 0..1) for (seite in 0..1) knoten(i, h, seite, 0, 0).let { letzte.kosten[it] = 0; letzte.summe[it] = 1.0 }
+        for (k in 0 until n) {
+            val r = arrayListOf(letzte)
+            repeat(AM_STUECK) { r += Schicht().also { z -> r.last().weiter(z, 0, { uebersehen[it] }) } }
+            letzte = Schicht()
+            val netz = punkt(k)
+            for ((m, s) in r.withIndex()) s.weiter(letzte, m, netz)
+            val summe = letzte.summe.sum()
+            for (v in letzte.summe.indices) letzte.summe[v] /= summe
+            runden += r
+        }
+
+        // Zurück: der beste Weg, und über alle Wege, wie wahrscheinlich jeder Punkt ein Fehlalarm oder gewonnen war
+        val stand = IntArray(n); val was = IntArray(n); val fehlt = IntArray(n); val spiele = IntArray(n)
+        val gewonnen = DoubleArray(n); val fehlalarm = DoubleArray(n)
+        var v = letzte.kosten.indices.minBy { letzte.kosten[it] }
+        var her = DoubleArray(KNOTEN) { 1.0 }
+        for (k in n - 1 downTo 0) {
+            val r = runden[k]
+            was[k] = letzte.was[v]; fehlt[k] = letzte.runde[v]; v = letzte.von[v]; stand[k] = v / 24
+            for (m in fehlt[k] downTo 1) { spiele[k] += r[m].was[v] shr 1; v = r[m].von[v] }
+            var ja = 0.0; var nein = 0.0; var weg = 0.0
+            val netz = punkt(k)
+            var dahinter: DoubleArray? = null
+            for (m in r.indices.reversed()) {
+                val hier = DoubleArray(KNOTEN)
+                for (q in 0 until KNOTEN) if (r[m].kosten[q] != Long.MAX_VALUE) {
+                    val e = netz.kanten(q)
+                    for (i in 0 until e.n) {
+                        val x = e.p[i] * her[e.nach[i]]
+                        hier[q] += x
+                        if (e.was[i] == WEG) weg += r[m].summe[q] * x else if (e.was[i] and 1 == 1) ja += r[m].summe[q] * x else nein += r[m].summe[q] * x
+                    }
+                    dahinter?.let { d -> val u = uebersehen[q]; for (i in 0 until u.n) hier[q] += u.p[i] * d[u.nach[i]] }
+                }
+                dahinter = hier
+            }
+            val gross = dahinter!!.max()
+            her = DoubleArray(KNOTEN) { dahinter[it] / gross }
+            gewonnen[k] = if (ja + nein > 0) ja / (ja + nein) else 0.5
+            fehlalarm[k] = weg / (ja + nein + weg)
+            letzte = r[0]
+        }
+
+        var spiel = 0
+        var bekannt = start != null
+        var davor = -1
+        return List(n) { k ->
+            val zaehlt = was[k] != WEG
+            spiel += spiele[k]
+            if (zaehlt) {
+                bekannt = bekannt || davor >= 0 && auf[davor].first != auf[k].first // neues Spiel, also 0:0
+                davor = k
+            }
+            val sieg = if (zaehlt) was[k] and 1 == 1 else (if (auf[k].first == Seite.VORN) vorn[k] else 1 - vorn[k]) > 0.5
+            Gewertet(auf[k].first, sieg, spiel, STAENDE[stand[k]], bekannt, if (sieg) gewonnen[k] else 1 - gewonnen[k], zaehlt, fehlalarm[k], fehlt[k])
+                .also { if (zaehlt) spiel += was[k] shr 1 }
+        }
     }
 }

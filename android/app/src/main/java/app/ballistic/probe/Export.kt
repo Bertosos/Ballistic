@@ -30,8 +30,26 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import app.ballistic.kern.Schnittfolge
 
-/** Videos im Ordner Movies/Ballistic der Galerie. Bis [fertig] sieht sie nur diese App. */
+/** Videos im Ordner Movies/Ballistic der Galerie, Bilder in Pictures/Ballistic. Ein Video sieht bis [fertig] nur diese App. */
 object Galerie {
+    fun bild(ctx: Context, name: String, bild: Bitmap): Uri {
+        val cr = ctx.contentResolver
+        val ziel = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ballistic")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }) ?: error("Bild konnte nicht angelegt werden")
+        try {
+            cr.openOutputStream(ziel)!!.buffered().use { check(bild.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Bild konnte nicht geschrieben werden" } }
+            cr.update(ziel, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        } catch (t: Throwable) {
+            cr.delete(ziel, null, null)
+            throw t
+        }
+        return ziel
+    }
+
     fun neu(ctx: Context, name: String): Uri = ctx.contentResolver.insert(
         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
         ContentValues().apply {
@@ -180,8 +198,11 @@ class Export(
             if (i != null) {
                 quelle.selectTrack(i)
                 format = quelle.getTrackFormat(i).also { puffer = ByteBuffer.allocateDirect(maxOf(256 * 1024, it.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0))) }
+                springe() // sonst liefe der Ton ab dem Anfang durch, bei einem Clip aus der Mitte eines Matches mehrere Sekunden lang
             }
         }
+
+        private fun springe() = quelle.seekTo(maxOf(0L, teile[nr].vonUs), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
         fun anmelden(m: MediaMuxer) { format?.let { spur = m.addTrack(it) } }
 
@@ -191,7 +212,7 @@ class Export(
                 val teil = teile[nr]
                 val zeit = quelle.sampleTime
                 if (zeit < 0 || zeit >= teil.bisUs) {
-                    if (++nr < teile.size) quelle.seekTo(teile[nr].vonUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    if (++nr < teile.size) springe()
                     continue
                 }
                 if (zeit < teil.vonUs) { quelle.advance(); continue }

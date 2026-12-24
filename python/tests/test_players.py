@@ -108,6 +108,48 @@ def test_whole_person():
     assert plausible_box(50, 130, 125) and not plausible_box(50, 60, 125) and not plausible_box(120, 130, 125) and not plausible_box(60, 300, 125)
 
 
+def test_change_during_a_gap_is_found():
+    """Acht Punkte lang ist niemand zu messen (das Licht hat gewechselt), danach stehen beide anders herum."""
+    dark, light = [15.0, 130, 128], [125.0, 126, 138]
+    far = [light] * 6 + [None] * 8 + [dark] * 4
+    near = [dark] * 5 + [None] * 9 + [light] * 2 + [None] * 2
+    r = sides(far, near, [k % 2 == 0 for k in range(18)])
+    assert r.front[:6] == [0] * 6 and r.front[14:] == [1] * 4
+    assert r.changed[:4] == [False] * 4 and None in r.changed[5:14] and False not in r.changed[5:14]
+
+
+def test_nothing_is_known_beyond_the_last_measured_point():
+    dark, light = [15.0, 130, 128], [125.0, 126, 138]
+    r = sides([None] * 2 + [light] * 6 + [None] * 5, [None] * 2 + [dark] * 6 + [None] * 5, [k % 2 == 0 for k in range(13)])
+    assert r.front == [None] * 2 + [0] * 6 + [None] * 5
+    assert r.changed == [None] * 2 + [False] * 5 + [None] * 5
+
+
+def test_shown_pictures_overrule_the_shirts():
+    dark, light = [15.0, 130, 128], [125.0, 126, 138]
+    start = [k % 2 == 0 for k in range(18)]
+    far, near = [light] * 6 + [None] * 9 + [dark] * 3, [dark] * 6 + [None] * 12
+    assert sides(far, near, start).front[-1] == 1
+    # Zwei Wechsel in der Lücke, danach neue Hemden: Der Nutzer zeigt, dass hinten wieder derselbe steht wie am Anfang
+    shown = [None] * 18
+    shown[2] = shown[17] = True
+    r = sides(far, near, start, shown)
+    assert r.front[2] == r.front[17] == 0
+    # Ein Wechsel ohne jede Spur in den Farben: irgendwo zwischen den beiden gezeigten Punkten, aber nicht außerhalb
+    far, near, shown = [light] * 14, [dark] * 14, [None] * 14
+    shown[3], shown[9] = True, False
+    r = sides(far, near, start[:14], shown)
+    assert r.front[:4] == [0] * 4 and r.front[9:] == [1] * 5
+    assert r.changed[:3] == [False] * 3 and r.changed[9:] == [False] * 4 and None in r.changed[3:9]
+
+
+def test_shown_pictures_help_when_both_look_the_same():
+    same, shown = [[60.0, 128, 128]] * 10, [None] * 10
+    shown[1], shown[4], shown[8] = False, False, True
+    r = sides(same, same, None, shown)
+    assert [r.front[k] for k in (1, 4, 8)] == [0, 0, 1] and r.changed == [None] * 9
+
+
 def test_side_change_ends_the_game():
     """Von der Kamera aus schlägt immer dieselbe Seite auf. Ohne die Kleidung sieht 40:0 mit einem verlorenen Punkt wie ein Spielende aus."""
     serving = [(F, D), (F, A)] * 4 + [(F, D)]
@@ -119,6 +161,15 @@ def test_side_change_ends_the_game():
     assert sum(q.winner is N for q in r[:6]) == 2
     r = fit_score(serving[:5], near[:5], (0, 0), [False] * 4)
     assert [q.game for q in r] == [0] * 5  # kein Wechsel, also hat hinten einen Punkt abgegeben
+
+
+def test_side_change_denied_by_the_user_does_not_end_the_game():
+    """Die Kleidung kann sich irren, der Nutzer nicht: Dann muss das Spiel auch gegen viele sichere Punkte weitergehen."""
+    serving = [(F, h) for _ in range(2) for h in (D, A, D, A, D)]
+    near = [0.03, 0.03, 0.97, 0.03, 0.03] * 2
+    same = [False] * 9
+    assert fit_score(serving, near, (0, 0), same)[5].game == 1
+    assert fit_score(serving, near, (0, 0), same, None, [k == 4 for k in range(9)])[5].game == 0
 
 
 def test_side_change_after_a_missed_point():

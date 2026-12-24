@@ -18,6 +18,9 @@ class Ereignis(
 ) {
     val aufschlag get() = haelfte != null
 
+    /** Schlag: Glaubwürdig? Sonst widersprechen sich zwei Rechnungen ([Gegenprobe]), oder beim Aufschlag war Treffen oder Aufsprung nicht zu sehen. */
+    var tempoGilt = werte != null; internal set
+
     /** Schlag im Ballwechsel: War der Ball rechts vom Körper, vom Spieler aus? null: nicht zu sehen; siehe [Schlagart]. */
     var rechts: Boolean? = null; internal set
 
@@ -36,6 +39,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     var aufschlaege: List<Aufschlag> = emptyList(); private set
     private val zentrum = kam.zentrum
     private val bild = Bildknicke(kam)
+    private val gegenprobe = Gegenprobe(kam)
     private val px = kam.hoehe / 720.0
 
     /** Unsicherheit des Abstands zur nächsten Linie [m]: Fehler im Bild plus halbe Kontaktfläche. */
@@ -126,6 +130,9 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val leer = Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0))
         return schlagwerte(Flugbahn(t, p, v0, spin, t, ziel.t, leer), t, ziel.t)
     }
+
+    /** Beim Aufschlag zählt das Tempo, wenn Treffen und Aufsprung zu sehen waren und der Ball nicht unglaubhaft weit hinter der Aufschlaglinie landet. */
+    private fun gilt(a: Aufschlag, gesehen: DoubleArray?) = !a.unterwegs && gesehen != null && abs(gesehen[1]) < Platz.AUFSCHLAGLINIE + ZU_LANG
 
     /**
      * Aufschläge mit den Schlägen aus der Flugrichtung zusammenführen: Der nächstliegende Schlag desselben Spielers bekommt die
@@ -230,23 +237,29 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             }
             var werte: Schlagwerte? = null
             var ort = DoubleArray(3)
+            var gilt = false
             if (ziel != null && h.danach.isNotEmpty() && ziel.t - h.t > 0.15 && Bildknicke.aufPlatz(ziel.ort, -h.seite)) {
                 val p = treffpunkt(start, h.seite, aufschlag != null, tiefe)
                 werte = ballistisch(h.t, p, ziel, spin)?.takeIf { it.mittelKmh >= MIN_SCHLAG }
                 if (werte != null) {
                     ort = p
+                    gilt = if (aufschlag != null) gilt(aufschlag, b?.ort ?: gesehen?.ort) else {
+                        // Ein Aufsprung in einer Lücke der Spur ist zu ungenau, um die Bahn daran festzumachen
+                        val fest = b?.let { Ziel(it.t, it.ort, 2 * px) } ?: gesehen?.takeIf { it.fehlerPx < 2.6 * px }
+                        gegenprobe.passt(werte.abflugKmh, b != null, gegenprobe.tempo(sauber, h.t, h.seite, tiefe, p, ziel, fest))
+                    }
                     // Ungenauer als eine 3D-Bahn, das sagt die Unsicherheit. Direkt am Netz bleibt die Seite offen.
                     gesehen?.takeIf { -h.seite * it.ort[1] > 0 }?.let { boden += Boden(it.t, it.ort, werte.landungKmh, it.fehlerPx) }
                 }
             }
             aus += Ereignis(false, h.t, ort, werte?.abflugKmh ?: 0.0, if (h.seite > 0) Seite.HINTEN else Seite.VORN,
-                aufschlag?.haelfte, h.erschlossen || b == null, werte)
+                aufschlag?.haelfte, h.erschlossen || b == null, werte).also { it.tempoGilt = gilt }
         }
         for (a in aufschlaege) if (a !in zugeordnet.values) { // zu denen die Flugrichtung keinen Schlag ergab
             val q = if (a.seite == Seite.HINTEN) 1 else -1
             val ziel = boden.filter { it.t > a.t + 0.15 && it.t < a.t + 1.3 && it.ort[1] * q < 0 }.minByOrNull { it.t }
             val werte = ziel?.let { ballistisch(a.t, treffpunkt(a.ort, q, true, null), Ziel(it.t, it.ort), 0.0) }?.takeIf { it.mittelKmh >= MIN_SCHLAG }
-            aus += Ereignis(false, a.t, a.ort, werte?.abflugKmh ?: 0.0, a.seite, a.haelfte, true, werte)
+            aus += Ereignis(false, a.t, a.ort, werte?.abflugKmh ?: 0.0, a.seite, a.haelfte, true, werte).also { it.tempoGilt = werte != null && gilt(a, ziel.ort) }
         }
 
         val schlaege = aus.sortedBy { it.t }
@@ -281,6 +294,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         private const val AUFSCHLAG_DAVOR = 1.0 // s; Schläge desselben Spielers so kurz vor …
         private const val AUFSCHLAG_DANACH = 0.45 // … und nach dem Aufschlag sind Wurf oder Aufschlag selbst
         const val SCHLAGTIEFE = 11.5 // m; Standort des Spielers, wenn er nicht zu sehen ist
+        private const val ZU_LANG = 1.5 // m; so weit hinter der Aufschlaglinie landet noch ein Aufschlag, danach stimmt meist der Aufsprung nicht
         private const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
     }
 }
@@ -313,6 +327,7 @@ fun beschreibe(e: Ereignis): String {
     }
     val art = (if (e.aufschlag) "Aufschlag" else "Schlag") + " " + wo
     val m = e.werte ?: return "%.2f s  %s: Tempo nicht messbar".de(e.t, art)
+    if (!e.tempoGilt) return "%.2f s  %s: Tempo unsicher (Abflug %.0f km/h?), Treffpunkt %.1f m hoch".de(e.t, art, m.abflugKmh, m.treffhoehe) + if (e.volley) ", Volley" else ""
     return "%.2f s  %s%s: Ø %.0f km/h, Abflug %.0f km/h, Treffpunkt %.1f m hoch".de(
         e.t, art, if (e.geschaetzt) " (geschätzt)" else "", m.mittelKmh, m.abflugKmh, m.treffhoehe) +
         (if (e.volley) ", Volley" else "") + if (m.spinText.isEmpty()) "" else ", ${m.spinText}"

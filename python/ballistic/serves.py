@@ -43,6 +43,7 @@ TOSS = 1.0  # s; so lange vor dem Treffen verlässt der Ball die Hand
 TOSS_SIDE = 1.6  # m; so weit neben dem Treffpunkt wird er hochgeworfen
 TOSS_HIGH = 2.5  # m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein Lob (echte Aufschläge: höchstens 1,2 m)
 RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
+SIDESTEP = 4.0  # s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
 APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
 SURE_TOSS = 8  # Bilder
 SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
@@ -221,7 +222,9 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
     for f in sorted(found, key=lambda f: f.cost):
         if all(abs(f.t - o.t) > 1.0 for o in out):
             # Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur.
-            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < SAME_LANDING and g.cost < f.cost + 5]
+            # Läuft sie glatt durch das spätere Bild, ist das sicher, auch wenn sie ab dem früheren schlechter passt.
+            limit = MAX_COST if _smooth(cam, t, uv, f.t) else f.cost + 5
+            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < SAME_LANDING and g.cost < limit]
             f = min(same, key=lambda g: g.t, default=f)
             f.toss, f.incoming = _before(cam, t, uv, f, cuts)
             f.smooth = _smooth(cam, t, uv, f.t)
@@ -252,6 +255,9 @@ def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), su
         cut = max((b for b in breaks if b <= c.t), default=-np.inf)
         running = any(_running(t, seen, c, h, side, cut) for h, side in hits)
         running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
+        last = out[-1] if out else None
+        if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, max((b for b in cuts if b <= c.t), default=-np.inf)):
+            continue
         # Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
         sure = c.toss >= SURE_TOSS and not c.incoming and not c.smooth
         flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
@@ -280,10 +286,13 @@ class Point:
         return self.serves[0].half
 
 
+NEXT_SERVE = 35.0  # s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
+
+
 def group_points(serves: list[Serve]) -> list[Point]:
     out: list[Point] = []
     for s in serves:
-        if out and out[-1].side is s.side and out[-1].half is s.half:
+        if out and out[-1].side is s.side and out[-1].half is s.half and s.t - out[-1].serves[-1].t < NEXT_SERVE:
             out[-1].serves.append(s)
         else:
             out.append(Point([s]))
