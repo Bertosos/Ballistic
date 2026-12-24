@@ -30,7 +30,7 @@ class Spielernamen(val paar: Spielerpaar, val anker: Double? = null, val aVorn: 
  * Punkteliste eines Videos: die Vorschläge der Auswertung und was der Nutzer dazu sagt. Seine Angaben liegen in einer eigenen
  * kleinen Datei, damit sie eine neue Auswertung überstehen. Jede Änderung wird sofort gespeichert.
  */
-class Wertung(ctx: Context, private val erg: Ergebnis) {
+class Wertung(ctx: Context, val erg: Ergebnis) {
     private val datei = datei(ctx, erg.uri)
     private var angaben = emptyList<Angabe>()
     val uri get() = erg.uri
@@ -145,6 +145,9 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
 
     /** Je Punkt, zu welchem Satz im Video er gehört (ab 0). */
     val saetze: List<Int> get() = Punktetafel.saetze(zeilen, spieleAnfang)
+
+    /** Spiele je Satz, jeweils für beide Spieler (siehe [Punktzeile.werVorn]). Der letzte Satz ist vielleicht noch nicht zu Ende. */
+    val satzstaende: List<List<Int>> get() = staende().lastOrNull()?.let { (it.saetze + listOf(it.spiele)).take((saetze.maxOrNull() ?: 0) + 1) }.orEmpty()
 
     /** satz: ab 0; null: das ganze Video. */
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })

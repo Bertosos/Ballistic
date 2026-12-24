@@ -195,7 +195,12 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
     }
 
     companion object {
-        private const val FEHLER = 0.25 // Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist
+        /**
+         * Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort
+         * sind Ball und Spieler klein, und oft fehlt der letzte Schlag. An 106 Punkten eines Matches eingestellt.
+         */
+        private val FEHLER = mapOf(Seite.HINTEN to 0.45, Seite.VORN to 0.12)
+        private const val AUFSCHLAEGER = 0.6 // so oft gewinnt er den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
         private const val GUT_ZURUECK = 0.85 // so oft kommt ein guter Ball zurück
         private const val NACH_FEHLER = 0.35 // so oft wird ein Ball noch geschlagen, der schon im Aus war
         private const val NACH_GEWINN = 0.15 // so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
@@ -241,7 +246,7 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 val p = begrenzt(phi(-(d + ZWEIFEL) / max(sd, 0.03)))
                 return p to if (p > 0.5) "aus" else "gut"
             }
-            val l = s.landung ?: return FEHLER to "unbekannt"
+            val l = s.landung ?: return FEHLER.getValue(s.seite) to "unbekannt"
             val (sdX, sdY, kurz) = LANDUNG.getValue(s.seite)
             val y = l[1] + kurz
             var tief = phi((Platz.HALBE_LAENGE - y) / sdY)
@@ -249,7 +254,8 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
             val gut = phi((Platz.EINZEL - l[0]) / sdX) * tief
             val drueber = s.ueberNetz?.let { phi(it / NETZ_SD) } ?: 1.0
             // Vorhersage gegen Vorwissen abwägen: Eine Landung mitten im Feld macht den Fehler seltener, nicht unmöglich
-            val chance = FEHLER / (1 - FEHLER) * (1 - gut * drueber + 0.1) / (gut * drueber + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
+            val sonst = FEHLER.getValue(s.seite)
+            val chance = sonst / (1 - sonst) * (1 - gut * drueber + 0.1) / (gut * drueber + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
             val p = begrenzt(chance / (1 + chance))
             return p to if (p > 0.5) (if (drueber < gut) "Netz" else "aus") + " (vorhergesagt)" else "wohl gut"
         }
@@ -291,7 +297,8 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 return Ausgang(b.t, b.grund, b.schlaege, winner)
             }
             val vorn = alle.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / alle.sumOf { it.gewicht }
-            return Punktende(vorn, falls(Seite.VORN), falls(Seite.HINTEN))
+            val sonst = if (schlaege[0].seite == Seite.VORN) AUFSCHLAEGER else 1 - AUFSCHLAEGER
+            return Punktende(vorn * sonst / (vorn * sonst + (1 - vorn) * (1 - sonst)), falls(Seite.VORN), falls(Seite.HINTEN))
         }
     }
 }

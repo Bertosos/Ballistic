@@ -11,6 +11,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
@@ -701,7 +702,7 @@ class Geraetetest : Instrumentation() {
             melde("  Aufschlag bei %.2f s auf %.2f, %.2f m, %s, %.0f km/h".format(o.t, o.x, o.y, o.zone.text, o.kmh ?: Double.NaN))
             check(o.drin && o.gewonnen && o.zweiter == false && o.kmh != null) { "Aufschlag falsch gezählt" }
             szene.pruefeAufsprung(e.marken.first { it.aufsprung }.t, o.x, o.y)?.let { error("Karte: $it") }
-            for (z in listOf("Asse: Anna 0, Ben 1", "1. Aufschlag im Feld: Anna –, Ben 100 %", "Punkte gewonnen: Anna 0 %, Ben 100 %")) {
+            for (z in listOf("Asse: Anna 0, Ben 0", "1. Aufschlag im Feld: Anna –, Ben 100 %", "Punkte gewonnen: Anna 0 %, Ben 100 %")) {
                 check(ansichten.any { it.contentDescription == z }) { "Zeile fehlt: $z; da sind ${ansichten.mapNotNull { it.contentDescription }}" }
             }
             Thread.sleep(300)
@@ -890,6 +891,29 @@ class Geraetetest : Instrumentation() {
             check(winner.sum() > 5 && offen > 5) { "Der Test prüft zu wenig" }
             Thread.sleep(300)
             foto("statistik_satz")
+
+            // Als langes Bild im Hochformat in die Galerie: erst ein Satz über die Knöpfe, dann das ganze Match zum Ansehen
+            waehle("Satz 1", 0); waehle("Teilen", 0)
+            klicke("Als Bild")
+            warte("Bild gespeichert", 60_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Bild liegt in der Galerie")?.firstOrNull() }
+            Thread.sleep(300)
+            foto("statistik_gespeichert")
+            val bilder = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val png = ctx.contentResolver.query(bilder, arrayOf(MediaStore.Images.Media._ID), "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?", arrayOf("Statistik Ganzes Match Satz 1%"), null)!!.use {
+                check(it.count == 1 && it.moveToFirst()) { "${it.count} Bilder in der Galerie" }
+                ContentUris.withAppendedId(bilder, it.getLong(0))
+            }
+            try {
+                val b = ctx.contentResolver.openInputStream(png)!!.use(BitmapFactory::decodeStream)
+                check(b.width == Statistikbild.BREITE && b.height > 3 * b.width) { "Bild mit ${b.width} × ${b.height} Pixeln" }
+            } finally { ctx.contentResolver.delete(png, null, null) }
+            klicke("OK")
+            warte("Meldung zu") { if (d.window!!.decorView.hasWindowFocus()) true else null }
+            lateinit var ganz: Bitmap
+            ms()
+            runOnMainSync { ganz = Statistikbild.zeichne(a, w, null) }
+            melde("  Bild vom ganzen Match: ${ganz.width} × ${ganz.height} Pixel in ${ms()} ms")
+            for ((i, y) in (0 until ganz.height step 1800).withIndex()) foto("statistik_bild$i", Bitmap.createBitmap(ganz, 0, y, ganz.width, minOf(1800, ganz.height - y)))
             runOnMainSync { d.dismiss() }
 
             var wahl: Exportfenster.Wahl? = null

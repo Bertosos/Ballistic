@@ -25,7 +25,10 @@ from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side
 from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, flight_from_player
 from .trajectory import net_height_at
 
-FAULT = 0.25  # Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist
+# Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort sind
+# Ball und Spieler klein, und oft fehlt der letzte Schlag. An 106 Punkten eines Matches eingestellt.
+FAULT = {"near": 0.12, "far": 0.45}
+SERVER = 0.6  # so oft gewinnt der Aufschläger den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
 RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
 AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
 AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
@@ -70,7 +73,7 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
         p = _bounded(_phi(-(d + DOUBT) / max(sd, 0.03)))
         return p, "aus" if p > 0.5 else "gut"
     if s.landing is None:
-        return FAULT, "unbekannt"
+        return FAULT[s.side.value], "unbekannt"
     sd_x, sd_y, short = LANDING[s.side.value]
     x, y = s.landing[0], s.landing[1] + short
     deep = _phi((HALF_LENGTH - y) / sd_y)
@@ -78,8 +81,9 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
         deep = 1.0 if s.limit <= HALF_LENGTH else min(1.0, deep / max(_phi((s.limit - y) / sd_y), 1e-3))
     good = _phi((SINGLES_HALF_WIDTH - x) / sd_x) * deep
     over = 1.0 if s.clearance is None else _phi(s.clearance / NET_SD)
+    usual = FAULT[s.side.value]
     # Vorhersage gegen Vorwissen abwägen: Eine Landung mitten im Feld macht den Fehler seltener, nicht unmöglich
-    odds = FAULT / (1 - FAULT) * (1 - good * over + 0.1) / (good * over + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
+    odds = usual / (1 - usual) * (1 - good * over + 0.1) / (good * over + 0.1) / ((0.3 + 0.1) / (0.7 + 0.1))
     p = _bounded(odds / (1 + odds))
     return p, ("Netz" if over < good else "aus") + " (vorhergesagt)" if p > 0.5 else "wohl gut"
 
@@ -143,6 +147,8 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         alive *= (1 - f) * RETURNED_GOOD
     total = sum(e[0] for e in ends)
     near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
+    usual = SERVER if shots[0].side is Side.NEAR else 1 - SERVER
+    near = near * usual / (near * usual + (1 - near) * (1 - usual))
 
     def if_won(side: Side) -> Ending:
         """Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu."""

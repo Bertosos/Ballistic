@@ -457,7 +457,7 @@ class KernTest {
 
     @Test
     fun `Filter findet Breakbälle, Satzbälle, Druckpunkte und die längsten Ballwechsel`() {
-        val z = Punktetafel.zeilen(spielMitBreak, listOf(Angabe(30.0, Seite.HINTEN, E, favorit = true)))
+        val z = Punktetafel.zeilen(spielMitBreak, listOf(alsAss, Angabe(30.0, Seite.HINTEN, E, favorit = true)))
         assertEquals(listOf("15:0", "15:15", "15:30", "15:40", "Spiel", "0:15"), z.map { it.stand })
         fun f(filter: Punktfilter) = filter.finde(z)
         assertEquals((0..5).toList(), f(Punktfilter()))
@@ -583,6 +583,8 @@ class KernTest {
             Punktvorschlag(t.toList(), s, h, Punktende(vorn, t.last() + schlaege - 1, "Test", schlaege))
         listOf(p(0.02, 1, E, 10.0), p(0.98, 1, V, 20.0, 26.0), p(0.98, 5, E, 30.0), p(0.98, 10, V, 40.0, 46.0), p(0.98, 3, E, 60.0), p(0.02, 1, E, 70.0, s = Seite.VORN))
     }
+    /** Ein Ass zählt erst, wenn der Nutzer es angibt. */
+    private val alsAss = Angabe(10.0, Seite.HINTEN, E, Seite.HINTEN, winner = true)
     private val baelle = listOf(
         aufschlag(10.0, Seite.HINTEN, 150.0), aufsprung(10.6, 1.3, -5.0),
         aufschlag(20.0, Seite.HINTEN, 180.0, true), aufschlag(26.0, Seite.HINTEN, 110.0), aufsprung(26.7, -2.0, -7.0),
@@ -593,7 +595,8 @@ class KernTest {
 
     @Test
     fun `Statistik je Spieler`() {
-        val z = Punktetafel.zeilen(spielMitBreak, emptyList())
+        assertEquals(listOf(0, 0), Statistik.aus(Punktetafel.zeilen(spielMitBreak, emptyList()), baelle).spieler.map { it.asse })
+        val z = Punktetafel.zeilen(spielMitBreak, listOf(alsAss))
         val s = Statistik.aus(z, baelle)
         val (a, b) = s.spieler
         assertEquals(listOf(0, 1), s.spieler.map { it.asse })
@@ -623,18 +626,19 @@ class KernTest {
 
     @Test
     fun `Winner und Fehler je Spieler`() {
-        // Hinten (Spieler 1) schlägt auf: Winner hinten, Fehler vorn, Ball von vorn kommt nicht zurück, Fehler hinten, Ass
+        // Hinten (Spieler 1) schlägt auf: Winner hinten, Fehler vorn, Ball von vorn kommt nicht zurück, Fehler hinten, Aufschlag kommt nicht zurück
         val p = listOf(ende(10.0, E, 0.02, 0.9, 0.8), ende(20.0, V, 0.02, 0.9, 0.1), ende(30.0, E, 0.98, 0.9, 0.1), ende(40.0, V, 0.98, 0.1, 0.9), ende(50.0, E, 0.02, 0.1, 0.9, schlaege = 1))
         fun zeilen(vararg a: Angabe) = Punktetafel.zeilen(p, a.toList())
         val W = Abschluss.WINNER; val F = Abschluss.FEHLER
-        assertEquals(listOf(W, F, null, F, Abschluss.ASS), zeilen().map { it.abschluss })
+        assertEquals(listOf(W, F, null, F, null), zeilen().map { it.abschluss })
         val s = Statistik.aus(zeilen(), emptyList())
         assertEquals(listOf(0, 1), s.spieler.map { it.winner })
         assertEquals(listOf(1, 1), s.spieler.map { it.fehler })
-        assertEquals("5 Punkte, davon 1 unsicher · 1 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
+        assertEquals("5 Punkte, davon 1 unsicher · 2 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
         val zeile = s.gruppen.first { it.titel == "Punkte" }.zeilen.last()
         assertEquals("Fehler (ohne Doppelfehler)", zeile.titel)
-        // Der Nutzer sagt es: Damit ist auch der dritte klar, und das vermeintliche Ass war ein Fehler beim Return
+        // Der Nutzer sagt es: Der letzte war ein Ass oder ein Fehler beim Return, und der dritte ist auch klar
+        assertEquals(Abschluss.ASS to 1, zeilen(Angabe(50.0, Seite.HINTEN, E, Seite.HINTEN, winner = true)).last().run { abschluss to schlaege })
         val z = zeilen(Angabe(30.0, Seite.HINTEN, E, Seite.VORN, winner = true), Angabe(50.0, Seite.HINTEN, E, Seite.HINTEN, winner = false))
         assertEquals(listOf(W, F, W, F, F), z.map { it.abschluss })
         assertEquals(listOf(5, 5, 5, 5, 2), z.map { it.schlaege })
@@ -680,7 +684,8 @@ class KernTest {
         assertEquals(listOf(Quote(4, 5), Quote(1, 4), Quote(0, 1)), listOf(netz.ersterDrin, netz.punkteErster, netz.punkteZweiter))
         // Das Ass war keins
         fun ass(vararg a: Angabe) = Statistik.aus(Punktetafel.zeilen(spielMitBreak.take(1), a.toList()), baelle).spieler[1].run { listOf(asse, laengen[0], punkte) }
-        assertEquals(listOf(1, Quote(1, 1), Quote(1, 1)), ass())
+        assertEquals(listOf(1, Quote(1, 1), Quote(1, 1)), ass(alsAss))
+        assertEquals(listOf(0, Quote(1, 1), Quote(1, 1)), ass()) // vermutlich ein Fehler beim Return
         assertEquals(listOf(0, Quote(0, 0), Quote(0, 1)), ass(Angabe(10.0, Seite.HINTEN, E, Seite.VORN)))
         // Zählt nicht; von Hand hinzugefügt, der Aufschlag davor ist unbekannt
         assertEquals(0, mit(Angabe(20.0, Seite.HINTEN, V, zaehlt = false)).doppelfehler)

@@ -238,6 +238,8 @@ class Aufschlagsuche(private val kam: Kamera) {
         for (a in kandidaten(s, schnitte)) {
             val schnitt = (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY
             val laeuft = schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
+            val davor = aus.lastOrNull()
+            if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)) continue
             // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
             val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 && !a.glatt
             val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
@@ -274,6 +276,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val WURF_HOCH = 2.5 // m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein Lob (echte Aufschläge: höchstens 1,2 m)
         private const val LAEUFT = 3.0 // s seit dem letzten Schlag
         private const val LAEUFT_KOSTEN = 10.0 // Aufschlag auf die Kosten, wenn der Ballwechsel läuft
+        private const val HAELFTENWECHSEL = 4.0 // s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
         private const val SICHERER_WURF = 8 // Bilder
         private const val GLATT_PX = 2.6 // bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
         private const val GLATT_KOSTEN = 4.0 // je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)

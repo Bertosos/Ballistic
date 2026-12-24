@@ -100,6 +100,22 @@ def test_running_rally_rejects_only_doubtful_serves():
     assert len(find_serves(LOW, t, uv, before, suspected=[1.0])) == 1  # dazwischen fehlt eine Pause
 
 
+def test_nobody_serves_again_from_the_other_half_within_seconds():
+    """Ein hoher Ball im Ballwechsel sah im ganzen Match aus wie ein zweiter Aufschlag, 3,5 s nach dem ersten und von der anderen Hälfte."""
+    first = _track(LOW, FAR[0], FAR[1][:1], pause=1.0)[1]
+    other = _track(LOW, [0.8, 11.6, 2.75], [((-2.0, -5.0), 125, 0.0)], pause=0.0)[1]
+
+    def serves(gap, second, **k):
+        start = int((1.0 + gap) * FPS)
+        uv = np.vstack([first[:start], np.full((max(0, start - len(first)), 2), np.nan), second])
+        return [round(s.t) for s in find_serves(LOW, np.arange(len(uv)) / FPS, uv, **k)]
+
+    assert serves(3.5, other) == [1]
+    assert serves(5.0, other) == [1, 6]
+    assert len(serves(3.5, other, cuts=[3.0])) == 2  # dazwischen ist etwas herausgeschnitten
+    assert len(serves(3.5, first[int(FPS):])) == 2  # von derselben Hälfte: der zweite Versuch
+
+
 def test_halves_and_points():
     assert half_of(1.0, Side.NEAR) is CourtHalf.DEUCE and half_of(1.0, Side.FAR) is CourtHalf.AD
 

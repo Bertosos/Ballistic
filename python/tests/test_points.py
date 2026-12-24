@@ -56,10 +56,19 @@ def test_long_rally_outweighs_an_early_suspicion():
 def test_server_hitting_again_proves_a_missed_return():
     """Wo der Aufschlag landete, war nicht zu sehen. Schlägt der Aufschläger noch einmal, kam er zurück, war also eher gut."""
     serve = shot(0, N)
-    assert judge_rally([serve]).winner is F
+    alone = judge_rally([serve])
+    assert 0.3 < alone.near < 0.75  # Fehler beim Return oder Aufschlagfehler: offen
     e = judge_rally([serve, shot(1.2, F, real=False), shot(3.5, N, line=GOOD)])
-    assert e.winner is N
+    assert e.winner is N and e.near > alone.near + 0.1
     assert judge_rally([serve, shot(0.4, N, line=GOOD)]).near == judge_rally([serve]).near  # zu schnell: derselbe Schlag doppelt erkannt
+
+
+def test_server_wins_more_points_and_the_far_player_misses_more_often():
+    """Vorwissen aus einem ganzen Match, wenn sonst nichts bekannt ist: Hinten wird der letzte Schlag öfter übersehen als vorn."""
+    assert fault_probability(shot(0, F))[0] > 2 * fault_probability(shot(0, N))[0]
+    near_serves, far_serves = (judge_rally([shot(0, s, line=GOOD), shot(1, s.other), shot(2, s), shot(3, s.other)]) for s in (N, F))
+    assert near_serves.winner is N and far_serves.near > 0.4
+    assert judge_rally([shot(0, N, line=GOOD), shot(1, F, line=OUT)]).near > judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=OUT)]).near
 
 
 def test_rally_ends_with_a_long_pause():

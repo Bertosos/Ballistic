@@ -30,8 +30,26 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import app.ballistic.kern.Schnittfolge
 
-/** Videos im Ordner Movies/Ballistic der Galerie. Bis [fertig] sieht sie nur diese App. */
+/** Videos im Ordner Movies/Ballistic der Galerie, Bilder in Pictures/Ballistic. Ein Video sieht bis [fertig] nur diese App. */
 object Galerie {
+    fun bild(ctx: Context, name: String, bild: Bitmap): Uri {
+        val cr = ctx.contentResolver
+        val ziel = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ballistic")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }) ?: error("Bild konnte nicht angelegt werden")
+        try {
+            cr.openOutputStream(ziel)!!.buffered().use { check(bild.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Bild konnte nicht geschrieben werden" } }
+            cr.update(ziel, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        } catch (t: Throwable) {
+            cr.delete(ziel, null, null)
+            throw t
+        }
+        return ziel
+    }
+
     fun neu(ctx: Context, name: String): Uri = ctx.contentResolver.insert(
         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
         ContentValues().apply {

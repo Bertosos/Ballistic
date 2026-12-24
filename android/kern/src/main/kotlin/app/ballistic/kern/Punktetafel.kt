@@ -59,7 +59,8 @@ class Punktzeile(
     /**
      * null: unklar. Kommt ein Ball nicht zurück, war er ein Winner, oder der letzte Schlag des anderen wurde übersehen. Vorn passiert
      * das kaum, dort sind Spieler und Ball groß. Hinten fehlte an zwei echten Videos jeder vierte Fehler am Ende, und keiner der
-     * vermuteten Winner von vorn war einer. Die bleiben deshalb offen, bis der Nutzer sie angibt.
+     * vermuteten Winner von vorn war einer. Die bleiben deshalb offen, bis der Nutzer sie angibt. Ebenso Asse: In einem ganzen Match
+     * wurden vier vermutet, und jedes Mal war es ein Fehler beim Return.
      */
     val abschluss: Abschluss? get() {
         val g = gewertet ?: return null
@@ -67,20 +68,21 @@ class Punktzeile(
         return when {
             doppelfehler -> Abschluss.DOPPELFEHLER
             schlaege == 1 -> Abschluss.ASS
+            ausgang.schlaege == 1 && w == null -> null
             w != null -> if (w) Abschluss.WINNER else Abschluss.FEHLER
             else -> ausgang.winner?.let { if (it <= 0.5) Abschluss.FEHLER else if (g.gewinner == Seite.HINTEN) Abschluss.WINNER else null }
         }
     }
 
     /**
-     * Schläge des Ballwechsels mit Aufschlag und letztem Schlag, ungefähr; 0 beim Doppelfehler, 1 beim Ass, null: unbekannt. Ein
+     * Schläge des Ballwechsels mit Aufschlag und letztem Schlag, ungefähr; 0 beim Doppelfehler, 1 beim bestätigten Ass, null: unbekannt. Ein
      * einzelner Aufschlag im Aus wäre kein Punkt, sondern es käme ein zweiter: Dann wurde der Rest übersehen.
      */
     val schlaege: Int? get() = when {
         gewertet == null -> null
         doppelfehler -> 0
         ausgang.schlaege == 1 && !(passt && gewertet.aufschlaeger) -> null
-        ausgang.schlaege == 1 && angabe?.winner == false -> 2 // der Return war der Fehler
+        ausgang.schlaege == 1 && angabe?.winner != true -> 2 // der Return war der Fehler
         else -> ausgang.schlaege.takeIf { it > 0 }
     }
     private val passt get() = punkt.ende.gewinner == gewertet!!.gewinner
