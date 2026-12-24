@@ -93,17 +93,23 @@ object Drehung {
 }
 
 /** Verkleinertes Helligkeitsbild ohne großflächige Helligkeit (Belichtungsautomatik, Wolken) samt Steigungen. */
-private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
+internal class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
     /** Steigungen; nur an wenigen Stellen gebraucht, deshalb nicht für das ganze Bild vorab. */
     fun gx(x: Int, o: Int) = if (x == 0) d[o + 1] - d[o] else if (x == w - 1) d[o] - d[o - 1] else (d[o + 1] - d[o - 1]) / 2f
     fun gy(y: Int, o: Int) = if (y == 0) d[o + w] - d[o] else if (y == h - 1) d[o] - d[o - w] else (d[o + w] - d[o - w]) / 2f
 
+    /** Felder zum Wiederverwenden. Sie jedes Mal neu anzulegen kostet fast so viel wie das Rechnen. Nur für einen Thread. */
+    class Speicher {
+        private val felder = HashMap<Int, FloatArray>()
+        fun feld(nummer: Int, n: Int) = felder[nummer]?.takeIf { it.size == n } ?: FloatArray(n).also { felder[nummer] = it }
+    }
+
     companion object {
-        /** Die drei Verkleinerungen, grob nach fein. */
-        fun alle(b: YuvBild): List<Stufe> {
+        /** Die drei Verkleinerungen, grob nach fein. Mit speicher gelten sie nur bis zum nächsten Aufruf. */
+        fun alle(b: YuvBild, speicher: Speicher = Speicher()): List<Stufe> {
             val fein = LISTE.last()
             var w = b.w / fein; var h = b.h / fein
-            var m = FloatArray(w * h)
+            var m = speicher.feld(3 * fein, w * h)
             val s = 255f / 219 / (fein * fein)
             val summe = IntArray(w)
             if (Nativ.an && fein == 4 && b.w <= Nativ.BREIT) Nativ.verkleinere(b.y, b.w, s, m, w, h)
@@ -118,21 +124,20 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
             val aus = ArrayList<Stufe>()
             var q = fein
             while (true) {
-                aus.add(0, Stufe(q, w, h, ohneMittel(m, w, h)))
+                aus.add(0, Stufe(q, w, h, ohneMittel(m, w, h, speicher.feld(3 * q + 1, w * h), speicher.feld(3 * q + 2, w * h))))
                 if (q == LISTE.first()) return aus
                 val w2 = w / 2; val h2 = h / 2
                 val alt = m; val wa = w
-                m = FloatArray(w2 * h2)
+                m = speicher.feld(6 * q, w2 * h2)
                 for (y in 0 until h2) for (x in 0 until w2) { val o = 2 * (y * wa + x); m[y * w2 + x] = (alt[o] + alt[o + 1] + alt[o + wa] + alt[o + wa + 1]) / 4 }
                 w = w2; h = h2; q *= 2
             }
         }
 
-        /** Mittel über 13 x 13 Felder abziehen, am Rand wiederholt. */
-        private fun ohneMittel(a: FloatArray, w: Int, h: Int): FloatArray {
+        /** Mittel über 13 x 13 Felder abziehen, am Rand wiederholt. z: Zwischenspeicher */
+        private fun ohneMittel(a: FloatArray, w: Int, h: Int, z: FloatArray, aus: FloatArray): FloatArray {
             val r = 6
-            val z = FloatArray(w * h)
-            if (Nativ.an && w <= Nativ.BREIT) return FloatArray(w * h).also { Nativ.ohneMittel(a, z, it, w, h) }
+            if (Nativ.an && w <= Nativ.BREIT) return aus.also { Nativ.ohneMittel(a, z, it, w, h) }
             for (y in 0 until h) {
                 var s = 0f
                 for (k in -r..r) s += a[y * w + k.coerceIn(0, w - 1)]
@@ -141,7 +146,6 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
                     s += a[y * w + min(x + r + 1, w - 1)] - a[y * w + max(x - r, 0)]
                 }
             }
-            val aus = FloatArray(w * h)
             val s = FloatArray(w) // je Spalte; zeilenweise, weil das den Speicher schont
             for (k in -r..r) { val o = k.coerceIn(0, h - 1) * w; for (x in 0 until w) s[x] += z[o + x] }
             for (y in 0 until h) {
@@ -308,8 +312,10 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
     }
 
     /** Erst nahe [start] suchen (genau, aber nur für kleine Bewegungen), sonst überall. */
-    fun finde(b: YuvBild, start: DoubleArray = DoubleArray(3), ab: Int = 0, ueberall: Boolean = true): Fund {
-        val s = Stufe.alle(b)
+    fun finde(b: YuvBild, start: DoubleArray = DoubleArray(3), ab: Int = 0, ueberall: Boolean = true) = finde(b, start, ab, ueberall, Stufe.Speicher())
+
+    internal fun finde(b: YuvBild, start: DoubleArray, ab: Int, ueberall: Boolean, speicher: Stufe.Speicher): Fund {
+        val s = Stufe.alle(b, speicher)
         val nah = fein(s, start, ab)
         if (nah.gefunden || !ueberall) return nah
         val weit = fein(s, grob(s[0]), 0)
@@ -405,6 +411,7 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
     private val wann = ArrayList<Int>()
     private val lage = ArrayList<DoubleArray>()
     private var verloren = 0
+    private val speicher = Stufe.Speicher()
 
     internal val gedaechtnis = Gedaechtnis(
         listOf(Verlauf(wann, { writeInt(it) }, { readInt() }), Verlauf(lage, { punkt(it) }, { punkt() })),
@@ -415,7 +422,7 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
     fun bild(i: Int, b: YuvBild) {
         if (i % takt != 0) return
         // Ruck: überall suchen, aber höchstens zweimal je Sekunde
-        val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0)
+        val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0, speicher)
         if (r.gefunden) { jetzt = r.w; verloren = 0; wann += i; lage += r.w } else verloren++
     }
 

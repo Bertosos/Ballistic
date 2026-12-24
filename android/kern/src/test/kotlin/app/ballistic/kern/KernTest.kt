@@ -325,6 +325,30 @@ class KernTest {
         assertEquals("15:0", z[4].stand) // neuer Aufschläger, also wieder bei null
     }
 
+    /** Im ganzen Match erkannte eine neue Auswertung zwei Aufschläge nicht mehr: Beide Punkte fehlten, und mit ihnen ein ganzes Spiel. */
+    @Test
+    fun `Angaben überstehen eine neue Auswertung, die den Aufschlag nicht mehr erkennt`() {
+        val angaben = zweiSpiele.map { Angabe(it.t, it.seite, it.haelfte, Seite.VORN) } + Angabe(35.0, Seite.VORN, E, zaehlt = false)
+        val vorher = Punktetafel.zeilen(zweiSpiele, angaben)
+        val neu = zweiSpiele.filterIndexed { i, _ -> i != 1 } // der 2. Punkt fehlt
+        assertEquals(5, Punktetafel.zeilen(neu, angaben).size)
+        val gerettet = Punktetafel.rette(angaben, neu)
+        val nachher = Punktetafel.zeilen(neu, gerettet)
+        assertEquals(vorher.map { it.stand }, nachher.map { it.stand })
+        assertEquals(vorher.map { it.punkt.t }, nachher.map { it.punkt.t })
+        assertEquals(listOf(1), nachher.indices.filter { nachher[it].eigen })
+        // Was schon passt, bleibt dasselbe Objekt, und ein Fehlalarm, den es nicht mehr gibt, kommt nicht wieder
+        assertTrue(gerettet.zip(angaben).filterIndexed { i, _ -> i != 1 }.all { (a, b) -> a === b })
+        // Nur der 1. Aufschlag ist weg, der 2. kurz danach noch da: derselbe Punkt, nicht zwei
+        val spaeter = zweiSpiele.mapIndexed { i, p -> if (i == 1) vorschlag(p.t + 5, p.haelfte, 0.5, p.seite) else p }
+        val eins = Punktetafel.zeilen(spaeter, Punktetafel.rette(angaben, spaeter))
+        assertEquals(6, eins.size)
+        assertTrue(eins[1].bestaetigt && !eins[1].eigen)
+        // Findet die nächste Auswertung ihn wieder, ist alles wie vorher
+        assertEquals(vorher.map { it.stand }, Punktetafel.zeilen(zweiSpiele, Punktetafel.rette(gerettet, zweiSpiele)).map { it.stand })
+        assertEquals(angaben, Punktetafel.rette(angaben, emptyList()))
+    }
+
     @Test
     fun `Fehlalarm und vergessener Punkt lassen sich berichtigen`() {
         val falsch = (zweiSpiele + vorschlag(35.0, E, 0.5, Seite.VORN)).sortedBy { it.t }

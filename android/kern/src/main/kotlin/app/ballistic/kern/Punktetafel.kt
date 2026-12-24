@@ -145,6 +145,21 @@ object Punktetafel {
     /** Gehört ein Aufschlag zur Zeit t schon zu diesem Punkt? */
     fun Punktvorschlag.hatAufschlag(t: Double, von: Seite) = von == seite && aufschlaege.any { abs(it - t) < DERSELBE }
 
+    /**
+     * Angaben zu Punkten, deren Aufschlag eine neue Auswertung nicht mehr erkennt. Ist vom selben Punkt noch der andere Versuch da,
+     * gehören sie dorthin, sonst bleibt der Punkt als hinzugefügter stehen. Ohne das fehlte er, und der Spielstand stimmte nicht mehr.
+     */
+    fun rette(angaben: List<Angabe>, vorschlaege: List<Punktvorschlag>): List<Angabe> {
+        if (vorschlaege.isEmpty()) return angaben
+        val frei = vorschlaege.filterTo(ArrayList()) { p -> angaben.none { gehoert(it, p) } }
+        return angaben.map { a ->
+            if (a.eigen || !a.zaehlt || !(a.istPunkt || a.favorit) || vorschlaege.any { gehoert(a, it) }) return@map a
+            fun abstand(p: Punktvorschlag) = p.aufschlaege.minOf { abs(it - a.t) }
+            val p = frei.filter { it.seite == a.seite && it.haelfte == a.haelfte && abstand(it) < Aufschlagsuche.NAECHSTER }.minByOrNull(::abstand)
+            if (p == null) a.copy(eigen = true) else { frei -= p; a.copy(t = p.t) }
+        }
+    }
+
     /** anfang: Spielstand beim ersten Punkt des Videos; null, wenn unbekannt. spiele: gewonnene Spiele davor; bei 6:6 kommt ein Tiebreak. */
     fun zeilen(vorschlaege: List<Punktvorschlag>, angaben: List<Angabe>, anfang: Stand? = Stand(0, 0), spiele: List<Int> = listOf(0, 0)): List<Punktzeile> {
         val punkte = vorschlaege.toMutableList()

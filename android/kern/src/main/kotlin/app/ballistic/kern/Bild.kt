@@ -22,10 +22,7 @@ class YuvBild(val w: Int, val h: Int) {
     val v = ByteArray((w / 2) * (h / 2))
 
     /** Helligkeit auf 0..255 gestreckt, für die Kalibrierung. */
-    fun grau(): Graubild {
-        val lut = ByteArray(256) { ((it - 16) * 255 / 219).coerceIn(0, 255).toByte() }
-        return Graubild(w, h, ByteArray(w * h) { lut[y[it].toInt() and 255] })
-    }
+    fun grau() = Graubild(w, h, y)
 
     /** Rot, Grün, Blau eines Pixels als 0xRRGGBB. */
     fun rgb(x: Int, z: Int): Int {

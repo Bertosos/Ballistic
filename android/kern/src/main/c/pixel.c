@@ -341,6 +341,28 @@ static double mitte(double *a, int n) {
     return 0.5 * (c + b);
 }
 
+/* Richtungen (x, y) drehen: a, c danach, u, v im Vollbild ohne Objektivfehler. */
+static void blicke(const double *restrict x, const double *restrict y, int n, const double *restrict m, double f, double bw, double bh,
+                   double *restrict a, double *restrict c, double *restrict u, double *restrict v) {
+    const double m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+    for (int i = 0; i < n; i++) {
+        const double z = m6 * x[i] + m7 * y[i] + m8;
+        a[i] = (m0 * x[i] + m1 * y[i] + m2) / z; c[i] = (m3 * x[i] + m4 * y[i] + m5) / z;
+        u[i] = f * a[i] + bw / 2.0; v[i] = f * c[i] + bh / 2.0;
+    }
+}
+
+/* Linse.verzerre mit 6 Runden für n <= BLOCK Punkte. */
+static void verzerre(int n, double cx, double cy, double r2, double k1, double k2, double *restrict u, double *restrict v) {
+    double e[BLOCK], g[BLOCK], s[BLOCK], t[BLOCK];
+    for (int i = 0; i < n; i++) { s[i] = e[i] = u[i] - cx; t[i] = g[i] = v[i] - cy; }
+    for (int k = 0; k < 6; k++) for (int i = 0; i < n; i++) {
+        const double p = (s[i] * s[i] + t[i] * t[i]) / r2, l = 1 + k1 * p + k2 * p * p;
+        s[i] = e[i] / l; t[i] = g[i] / l;
+    }
+    for (int i = 0; i < n; i++) { u[i] = cx + s[i]; v[i] = cy + t[i]; }
+}
+
 /*
  * Vergleichspunkte (wert, x, y) mit der Drehung m im Bild d (w x h, verkleinert um maße[0]) nachschlagen, siehe Bezugsbild.fein.
  * maße: Verkleinerung, Brennweite, Breite, Höhe des Vollbilds, k1, k2, 1 = mit Linse. Ergebnis: Zahl der sichtbaren Punkte. schritt: in aus
@@ -354,21 +376,15 @@ JNIEXPORT jint JNICALL NAME(passe)(JNIEnv *env, jobject o, jfloatArray jwert, jd
     float hell[4096][3], soll[4096]; /* siehe Nativ.PUNKTE */
     double px[4096], py[4096], b[4096];
     int zahl = 0;
-    for (int i = 0; i < n; i++) {
-        const double z = m[6] * x[i] + m[7] * y[i] + m[8];
-        const double a = (m[0] * x[i] + m[1] * y[i] + m[2]) / z, c = (m[3] * x[i] + m[4] * y[i] + m[5]) / z;
-        double u = f * a + bw / 2.0, v = f * c + bh / 2.0;
-        if (masse[6] != 0) {
-            const double e = u - cx, g = v - cy;
-            double s = e, t = g;
-            for (int k = 0; k < 6; k++) {
-                const double p = (s * s + t * t) / r2, l = 1 + k1 * p + k2 * p * p;
-                s = e / l; t = g / l;
-            }
-            u = cx + s; v = cy + t;
+    for (int ab = 0; ab < n; ab += BLOCK) { /* in Blöcken, damit der Übersetzer die Linse in Vektorbefehlen rechnet */
+        const int nb = min(BLOCK, n - ab);
+        double a[BLOCK], c[BLOCK], u[BLOCK], v[BLOCK];
+        blicke(x + ab, y + ab, nb, m, f, bw, bh, a, c, u, v);
+        if (masse[6] != 0) verzerre(nb, cx, cy, r2, k1, k2, u, v);
+        for (int i = 0; i < nb; i++) {
+            if (!werte(d, w, h, u[i] / q - 0.5, v[i] / q - 0.5, hell[zahl])) continue;
+            px[zahl] = a[i]; py[zahl] = c[i]; soll[zahl] = wert[ab + i]; zahl++;
         }
-        if (!werte(d, w, h, u / q - 0.5, v / q - 0.5, hell[zahl])) continue;
-        px[zahl] = a; py[zahl] = c; soll[zahl] = wert[i]; zahl++;
     }
     if (zahl >= 30 && schritt) {
         for (int i = 0; i < zahl; i++) b[i] = fabs((double)(hell[i][0] - soll[i]));

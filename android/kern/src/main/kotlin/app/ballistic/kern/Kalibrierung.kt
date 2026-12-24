@@ -9,14 +9,18 @@ import kotlin.math.sign
 import kotlin.math.sqrt
 
 /** Helligkeitsbild, ein Byte je Pixel. */
-class Graubild(val w: Int, val h: Int, val d: ByteArray) {
+class Graubild(val w: Int, val h: Int, private val d: ByteArray) {
     fun an(u: Double, v: Double): Double {
         val a = u.coerceIn(0.0, w - 1.001); val b = v.coerceIn(0.0, h - 1.001)
         val x = a.toInt(); val y = b.toInt()
         val fx = a - x; val fy = b - y
         val i = y * w + x
-        fun p(k: Int) = (d[k].toInt() and 255).toDouble()
+        fun p(k: Int) = STRECKUNG[d[k].toInt() and 255]
         return (p(i) * (1 - fx) + p(i + 1) * fx) * (1 - fy) + (p(i + w) * (1 - fx) + p(i + w + 1) * fx) * fy
+    }
+
+    private companion object {
+        val STRECKUNG = DoubleArray(256) { ((it - 16) * 255 / 219).coerceIn(0, 255).toDouble() }
     }
 }
 
