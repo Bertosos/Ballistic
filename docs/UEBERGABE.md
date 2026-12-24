@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.18.0** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Statistik als Bild, Gewinner öfter richtig** (Wunsch des Nutzers; Auswertung seiner fertigen Punkteliste zum ganzen Match).
+- **v0.18.0** (Gerätetest grün; am S23 noch nicht gelaufen): **Statistik als Bild, Gewinner öfter richtig** (Wunsch des Nutzers; Auswertung seiner fertigen Punkteliste zum ganzen Match).
   - **Statistik als Bild** (`Statistikbild`, im Statistikfenster „Teilen → Als Bild“): ein langes PNG im Hochformat, 1080 Pixel breit, für den gewählten Satz oder das ganze Match: Ergebnis je Satz, alle Werte, je Spieler die Karten für Aufschlag, Platzierung und Position.
     Es liegt in `Pictures/Ballistic`. Tabelle, Legende und Karten sind dieselben Bauteile wie im Fenster, gezeichnet mit fester Dichte und Schriftgröße, damit es auf jedem Handy gleich aussieht.
   - **Ergebnis des Matches nach den Angaben des Nutzers: 6:2, 3:6** (107 Punkte, 8 Fehlalarme, ein übersehener Punkt; `pruefdaten/halle_74min_punkte.json`). Ohne jede Angabe zählte v0.17.0 6:2, 5:3 und 85 von 106 Gewinnern richtig (als „sicher“ gemeldete: 46 von 50),
