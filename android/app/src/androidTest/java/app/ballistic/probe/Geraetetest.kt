@@ -920,6 +920,7 @@ class Geraetetest : Instrumentation() {
             fun tempo(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.endsWith(" Tempo: $text km/h.") } }
             druecke("Tempo Aufschlag", 0)
             steht("5 von 95 Punkten"); tempo("194, 193, 192, 191, 190")
+            Thread.sleep(300) // sonst zeigt das Bild noch den Stand vor dem Tippen
             foto("export_tempo")
             druecke("Nur 1", 0)
             steht("1 von 95 Punkten"); tempo("194")
@@ -927,6 +928,7 @@ class Geraetetest : Instrumentation() {
             steht("45 von 95 Punkten")
             druecke("Aufschlag", 0); druecke("10 schnellste", 0)
             tempo("194, 193, 192, 191, 190 …")
+            Thread.sleep(300) // sonst zeigt das Bild noch den Stand vor dem Tippen
             foto("export_tempo_schlaege")
             druecke("Punkt für Punkt", 0)
             steht("1 von 95 Punkten")
