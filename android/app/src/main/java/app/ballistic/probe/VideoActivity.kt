@@ -410,7 +410,7 @@ class VideoActivity : Activity() {
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
-            uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
+            uhr.text = String.format(Locale.GERMANY, "%s  Bild %d/%d", Ergebnis.uhr(i / e.fps), i + 1, e.zeitenUs.size)
             liste.stelleZeit(i / e.fps)
             zeigeStern()
         }
@@ -467,7 +467,7 @@ class VideoActivity : Activity() {
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
             override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
-            override fun onStopTrackingTouch(b: SeekBar) = Unit
+            override fun onStopTrackingTouch(b: SeekBar) = liste.stelleZeit(b.progress / e.fps, rollen = true)
         })
         fun spieleAb(t: Double) {
             if (einblendung.lupe.an) einblendung.lupe { aus() }

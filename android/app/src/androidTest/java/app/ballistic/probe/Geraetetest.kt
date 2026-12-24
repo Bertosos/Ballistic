@@ -690,6 +690,7 @@ class Geraetetest : Instrumentation() {
             val s = warte("Abspieler") { if (a.hasWindowFocus()) a.spieler else null }
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
+            warte("Uhr in Minuten") { suche<TextView>(a) { it.text.startsWith("0:01,0  Bild 61/") } }
             tippe(a, "Statistik")
             val d = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             val ansichten = alle(d.window!!.decorView).toList()

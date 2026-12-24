@@ -664,6 +664,35 @@ class KernTest {
     }
 
     @Test
+    fun `Mittleres Tempo geht auf, und nur klare Unterschiede sind hervorgehoben`() {
+        // Ein langer Ballwechsel: vorn schlägt zweimal Vorhand, einmal Rückhand und zweimal unerkannt, hinten nur unerkannt
+        fun ballwechsel(vorn: List<Double>, hinten: Double): Statistik {
+            val arten = listOf(true, true, false, null, null)
+            val ball = ArrayList<Ballkontakt>()
+            ball += aufschlag(10.0, Seite.HINTEN, 120.0)
+            for ((i, kmh) in vorn.withIndex()) {
+                ball += Ballkontakt(false, 11.0 + 2 * i, Seite.VORN, 0.0, 0.0, false, kmh, rechts = arten[i])
+                ball += schlag(12.0 + 2 * i, Seite.HINTEN, hinten + i)
+            }
+            val punkt = Punktvorschlag(listOf(10.0), Seite.HINTEN, E, Punktende(0.98, 20.0, "Test", 11))
+            return Statistik.aus(Punktetafel.zeilen(listOf(punkt), emptyList()), ball)
+        }
+        val s = ballwechsel(listOf(100.0, 90.0, 80.0, 60.0, 70.0), 78.0)
+        val (a, b) = s.spieler
+        assertEquals(listOf(80.0, 95.0, 80.0, 65.0), listOf(a.tempoSchlaege, a.tempoVorhand, a.tempoRueckhand, a.tempoOffen).map { it.mittel })
+        assertEquals(listOf(5, 2, 1, 2), listOf(a.tempoSchlaege, a.tempoVorhand, a.tempoRueckhand, a.tempoOffen).map { it.anzahl })
+        assertEquals(b.tempoSchlaege.mittel, b.tempoOffen.mittel)
+        fun zeile(q: Statistik, titel: String) = q.gruppen.flatMap { it.zeilen }.first { it.titel == titel }
+        assertEquals(listOf("40 % 2/5", "–"), zeile(s, "Art nicht erkannt").werte.map { "${it.text} ${it.zusatz}".trim() })
+        // Gleich viel; danach streuen die Schläge zu sehr für den Unterschied; danach ist er klar
+        for ((q, besser) in listOf(s to null, ballwechsel(listOf(100.0, 90.0, 80.0, 60.0, 70.0), 74.0) to null, ballwechsel(listOf(100.0, 101.0, 99.0, 98.0, 102.0), 74.0) to 0)) {
+            val z = zeile(q, "Schläge im Ballwechsel Ø")
+            assertEquals(besser, (0..1).firstOrNull { z.besser(it) })
+        }
+        assertTrue(zeile(s, "1. Aufschlag Ø").run { !besser(0) && !besser(1) }) // nur einer hat aufgeschlagen
+    }
+
+    @Test
     fun `Aufschlagorte vom Aufschläger aus gesehen`() {
         val o = Statistik.aus(Punktetafel.zeilen(spielMitBreak, emptyList()), baelle).spieler[1].orte
         assertEquals(listOf(10.0, 26.0, 30.0), o.map { it.t }) // bei 20 und 46 s ist kein Aufsprung im Aufschlagfeld zu sehen
@@ -727,7 +756,7 @@ class KernTest {
         assertEquals(listOf(80.0, 55.0, null, 95.0), listOf(a.tempoVorhand, a.tempoRueckhand, b.tempoVorhand, b.tempoRueckhand).map { it.mittel })
         assertEquals(listOf(Schlagart.RUECKHAND, null, Schlagart.RUECKHAND), b.position.map { it.art })
         val anteil = Statistik.aus(gewechselt, ball, listOf(false, true)).gruppen.last().zeilen
-        assertEquals(listOf("Vorhand 33 % 1/3 0 % 0/2", "Rückhand 67 % 2/3 100 % 2/2"), anteil.map { z -> z.titel + z.werte.joinToString("") { " ${it.text} ${it.zusatz}" } })
+        assertEquals(listOf("Vorhand 33 % 1/3 0 % 0/2", "Rückhand 67 % 2/3 100 % 2/2", "Art nicht erkannt 0 % 0/3 33 % 1/3"), anteil.map { z -> z.titel + z.werte.joinToString("") { " ${it.text} ${it.zusatz}" } })
         assertTrue(anteil.none { it.besser(0) || it.besser(1) }) // mehr Vorhände sind weder gut noch schlecht
         assertEquals(listOf(Schlagart.RUECKHAND), b.platzierung.map { it.art })
         assertEquals(listOf(Quote(1, 3), Quote(2, 2)), Statistik.aus(gewechselt, ball).spieler.map { it.vorhand }) // beide Rechtshänder

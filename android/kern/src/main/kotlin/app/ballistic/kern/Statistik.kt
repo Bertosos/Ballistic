@@ -2,6 +2,8 @@ package app.ballistic.kern
 
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.sqrt
 
 /** Schlag oder Aufsprung, soweit ihn die Statistik braucht. seite: die des Schlägers oder die, auf der der Ball aufsprang. */
 class Ballkontakt(
@@ -26,6 +28,11 @@ class Tempo {
     val anzahl get() = alle.size
     val mittel get() = if (alle.isEmpty()) null else alle.map { it.first }.average()
     val geschaetzt get() = alle.count { it.second } * 2 >= alle.size
+    /** So weit läge das Mittel bei gleich vielen anderen Schlägen etwa daneben [km/h] (Standardfehler). */
+    val zufall: Double get() {
+        val m = mittel ?: return Double.POSITIVE_INFINITY
+        return if (alle.size < 2) Double.POSITIVE_INFINITY else sqrt(alle.sumOf { (it.first - m) * (it.first - m) } / (alle.size - 1) / alle.size)
+    }
 }
 
 enum class Zone(val text: String) { AUSSEN("außen"), KOERPER("Körper"), MITTE("Mitte") }
@@ -75,6 +82,8 @@ class Spielerwerte {
     val tempoSchlaege = Tempo()
     val tempoVorhand = Tempo()
     val tempoRueckhand = Tempo()
+    /** Weder als Vorhand noch als Rückhand erkannt; im ganzen Match war das jeder zweite Schlag. */
+    val tempoOffen = Tempo()
     /** Einzelne Werte liegen weit daneben, das Mittel nicht: siehe [Schnellste]. */
     var schnellste: Map<Schnitt.Schlaege, Schnellschlag> = emptyMap(); internal set
 
@@ -93,16 +102,17 @@ class Spielerwerte {
     val position = ArrayList<Schlagort>()
 }
 
-/** Ein Wert zum Anzeigen. menge: zum Vergleichen; null: keine Angabe. anteil: menge ist ein Anteil von 0 bis 1. */
-class Statistikwert(val text: String, val zusatz: String, val menge: Double?, val anteil: Boolean)
+/** Ein Wert zum Anzeigen. menge: zum Vergleichen; null: keine Angabe. anteil: menge ist ein Anteil von 0 bis 1. zufall: bei Mittelwerten [Tempo.zufall]. */
+class Statistikwert(val text: String, val zusatz: String, val menge: Double?, val anteil: Boolean, val zufall: Double = 0.0)
 
 /** mehrIstBesser null: Der Unterschied sagt nichts darüber, wer besser spielt. */
 class Statistikzeile(val titel: String, val werte: List<Statistikwert>, private val mehrIstBesser: Boolean? = true) {
-    /** Hat dieser Spieler den besseren Wert? Bei Gleichstand keiner. */
+    /** Hat dieser Spieler den besseren Wert? Keiner, wenn beide gleich dastehen oder der Unterschied von Mittelwerten Zufall sein kann. */
     fun besser(spieler: Int): Boolean {
         if (mehrIstBesser == null) return false
         val a = werte[spieler].menge ?: return false
         val b = werte[1 - spieler].menge ?: return false
+        if (werte[0].text.removePrefix("~") == werte[1].text.removePrefix("~") || abs(a - b) < 2 * hypot(werte[0].zufall, werte[1].zufall)) return false
         return if (mehrIstBesser) a > b else a < b
     }
 }
@@ -120,12 +130,12 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
             if (q.von == 0) Statistikwert("–", "", null, true)
             else Statistikwert(String.format(Locale.GERMANY, "%.0f %%", 100.0 * q.ja / q.von), "${q.ja}/${q.von}", q.ja.toDouble() / q.von, true)
         }, mehr)
-        fun tempo(titel: String, w: (Spielerwerte) -> Double?, ungefaehr: (Spielerwerte) -> Boolean) = Statistikzeile(titel, spieler.map { s ->
+        fun tempo(titel: String, w: (Spielerwerte) -> Double?, ungefaehr: (Spielerwerte) -> Boolean, zufall: (Spielerwerte) -> Double = { 0.0 }) = Statistikzeile(titel, spieler.map { s ->
             val v = w(s)
             if (v == null) Statistikwert("–", "", null, false)
-            else Statistikwert(String.format(Locale.GERMANY, "%s%.0f km/h", if (ungefaehr(s)) "~" else "", v), "", v, false)
+            else Statistikwert(String.format(Locale.GERMANY, "%s%.0f km/h", if (ungefaehr(s)) "~" else "", v), "", v, false, zufall(s))
         })
-        fun mittel(titel: String, w: (Spielerwerte) -> Tempo) = tempo(titel, { w(it).mittel }, { w(it).geschaetzt })
+        fun mittel(titel: String, w: (Spielerwerte) -> Tempo) = tempo(titel, { w(it).mittel }, { w(it).geschaetzt }, { w(it).zufall })
         fun spitze(titel: String, art: Schnitt.Schlaege) = tempo(titel, { it.schnellste[art]?.kmh }, { it.schnellste[art]?.geschaetzt == true })
         listOf(
             Statistikgruppe("Aufschlag", listOf(
@@ -161,10 +171,11 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 mittel("Schläge im Ballwechsel Ø") { it.tempoSchlaege },
                 mittel("Vorhand Ø") { it.tempoVorhand },
                 mittel("Rückhand Ø") { it.tempoRueckhand },
-            )),
+            ) + if (spieler.all { it.vorhand.von == 0 }) emptyList() else listOf(mittel("Übrige Ø (Art nicht erkannt)") { it.tempoOffen })),
             Statistikgruppe("Schläge im Ballwechsel, soweit erkannt", listOf(
                 quote("Vorhand", null) { it.vorhand },
                 quote("Rückhand", null) { Quote(it.vorhand.von - it.vorhand.ja, it.vorhand.von) },
+                quote("Art nicht erkannt", null) { Quote(it.schlaege - it.vorhand.von, if (it.vorhand.von == 0) 0 else it.schlaege) },
             ) + if (spieler.all { it.volleys == 0 }) emptyList() else listOf(
                 zahl("Volleys", null) { it.volleys },
                 quote("Punkte mit Volley gewonnen") { it.volleyPunkte },
@@ -259,7 +270,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                     val wer = z.spieler(b.seite)
                     val art = Schlagart.aus(b.rechts, linkshaender[wer])
                     w[wer].tempoSchlaege += b
-                    if (art != null) {
+                    if (art == null) w[wer].tempoOffen += b else {
                         w[wer].vorhand += art == Schlagart.VORHAND
                         (if (art == Schlagart.VORHAND) w[wer].tempoVorhand else w[wer].tempoRueckhand) += b
                     }

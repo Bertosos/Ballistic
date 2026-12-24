@@ -152,7 +152,10 @@ class Ergebnis(
         private const val NACHGERECHNET = "Nachgerechnet mit App "
         fun fassung(ctx: Context) = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
 
-        fun uhr(t: Double) = String.format(Locale.GERMANY, "%d:%04.1f", (maxOf(0.0, t) / 60).toInt(), maxOf(0.0, t) % 60)
+        fun uhr(t: Double): String {
+            val zehntel = Math.round(10 * maxOf(0.0, t)) // erst runden, sonst stünde vor 1:00,0 kurz 0:60,0
+            return String.format(Locale.GERMANY, "%d:%04.1f", zehntel / 600, zehntel % 600 / 10.0)
+        }
 
         /** Messdaten mit der Punkteliste in den Ordner Download/Ballistic legen, damit man sie auch im Browser hochladen kann. */
         fun messdatenAblegen(ctx: Context, uri: Uri, name: String, wertung: Wertung): Uri {

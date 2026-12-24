@@ -47,14 +47,20 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.18.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.18.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.18.0** (Gerätetest grün; am S23 noch nicht gelaufen): **Statistik als Bild, Gewinner öfter richtig** (Wunsch des Nutzers; Auswertung seiner fertigen Punkteliste zum ganzen Match).
+- **v0.18.1** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Tempo-Durchschnitte verständlich, Zeit in Minuten** (Rückmeldung des Nutzers).
+  - **Anlass:** Im Ballwechsel lag der eine Spieler vorn (81 gegen 80 km/h), bei Vorhand (82 gegen 79) und Rückhand (79 gegen 79) aber der andere. Richtig gerechnet: Bei 215 von 410 gemessenen Schlägen ist die Art nicht erkannt, und dort lag der erste vorn (82 gegen 80).
+    Neue Zeilen „Übrige Ø (Art nicht erkannt)“ und „Art nicht erkannt“ machen das sichtbar.
+  - **Hervorgehoben wird nur noch ein klarer Unterschied:** bei Mittelwerten mehr als das Doppelte des Standardfehlers (`Tempo.zufall`), sonst nie bei gleich angezeigten Werten. In diesem Match war keiner der drei Unterschiede größer als sein Standardfehler (2 bis 4 km/h).
+  - **Player:** Die Zeit steht jetzt als „53:43,7“ statt „3223,65 s“, wie in der Punkteliste. Lässt man die Leiste los, rollt die Punkteliste zum passenden Punkt.
+  - **Offen: Schläge von vorn misst die App im Schnitt 7,3 ± 2,0 km/h schneller als von hinten** (84 gegen 77 km/h), bei beiden Spielern. Da beide etwa gleich viel auf jeder Seite stehen, liegt das wohl an der Messung (Kamera 1,30 m hoch, zwei Drittel der Tempi nur geschätzt). Ohne Radar ist nicht klar, welche Seite stimmt.
+- **v0.18.0** (Gerätetest grün; vom Nutzer am S23 benutzt, Nachrechnen und Statistik-Bild gehen): **Statistik als Bild, Gewinner öfter richtig** (Wunsch des Nutzers; Auswertung seiner fertigen Punkteliste zum ganzen Match).
   - **Statistik als Bild** (`Statistikbild`, im Statistikfenster „Teilen → Als Bild“): ein langes PNG im Hochformat, 1080 Pixel breit, für den gewählten Satz oder das ganze Match: Ergebnis je Satz, alle Werte, je Spieler die Karten für Aufschlag, Platzierung und Position.
     Es liegt in `Pictures/Ballistic`. Tabelle, Legende und Karten sind dieselben Bauteile wie im Fenster, gezeichnet mit fester Dichte und Schriftgröße, damit es auf jedem Handy gleich aussieht.
   - **Ergebnis des Matches nach den Angaben des Nutzers: 6:2, 3:6** (107 Punkte, 8 Fehlalarme, ein übersehener Punkt; `pruefdaten/halle_74min_punkte.json`). Ohne jede Angabe zählte v0.17.0 6:2, 5:3 und 85 von 106 Gewinnern richtig (als „sicher“ gemeldete: 46 von 50),
@@ -575,7 +581,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0, die schnellsten Schläge seit v0.17.0, Statistik als Bild seit v0.18.0.
    **Als Nächstes: Spieler nach einem Lichtwechsel.** Im ganzen Match fehlen ab Minute 65 fast alle Spieler. Die Fläche der Fenster (rechts oben) gilt dauerhaft als „bewegt“, ab Minute 65 fast die ganze obere Bildhälfte: Das Licht hat sich geändert, und der gelernte
    Hintergrund (`Bewegung` in `Bild.kt`) übernimmt nur, was 3 s lang unverändert ist. Prüfen lässt sich das am 9-min-Video, dort flackert die Fensterfläche auch. Danach muss das Match neu ausgewertet werden.
-   **Ganzes Match** (74 min): Der Nutzer hat die Punkteliste fertig, Ergebnis 6:2, 3:6 (siehe v0.18.0). Zwei Stellen soll er noch ansehen: 53:42 (vielleicht vertippt, der Ball spricht deutlich für hinten) und 72:33 (kein Punkt, verschwindet mit v0.18.0 von selbst).
+   **Ganzes Match** (74 min): Der Nutzer hat die Punkteliste fertig, Ergebnis 6:2, 3:6 (siehe v0.18.0). 53:42 hat er am Video bestätigt: Punkt vorn, der Return ging knapp übers Netz und kam nicht zurück. Zwischen 55:28 und 57:00 fehlt wohl noch ein Punkt für hinten, dort ist kein Ball zu sehen.
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
