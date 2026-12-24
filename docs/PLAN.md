@@ -63,19 +63,19 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
 | Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe auf das gezeigte Bild (v0.8.0) | Wischen | 2 |
-| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0) | am S23 prüfen | 2 |
-| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0) | Favoriten | 2 |
+| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0), Punkt für Punkt, Schlag für Schlag oder nur Highlights (v0.10.0) | am S23 prüfen | 2 |
+| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0), Highlights (v0.10.0) | – | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | „Nur die Punkte, ohne Pausen“ beim Export (v0.9.0) | an einem ganzen Match prüfen; Pausen in der Originaldatei löschen | 3 |
-| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
+| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0), schneller und im Hintergrund (v0.11.0) | Dauer am S23 messen | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Namen, „Wer ist wer?“ mit Bildern, Seitenwechsel an der Kleidung (v0.8.0) | Test mit ähnlicher Kleidung, Doppel | 5 |
 | Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0) | ehrlicher Test an neuem Video, Tiebreak | 5 |
 | Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0) | je Satz, Winner und Fehler, Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
-| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |
+| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0) | Filter, Vorhand/Rückhand | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
 | Filter („Punkte, die ich gewonnen habe“) | Daten vorhanden | Oberfläche | 6 |
-| Vorhand/Rückhand/Volley | – | Körperhaltung (Pose) | 7 |
+| Vorhand/Rückhand/Volley | Studie: Ballseite zum Körper, ehrlich 27 von 30 richtig, bei 17 von 47 keine Aussage (24.12.2026) | in die App, Händigkeit abfragen, Volley | 7 |
 | Topspin/flach/Slice | aus der Flugkurve | Prüfung an echten Schlägen | 7 |
 | Automatische Highlights | – | Auswahlregel (Länge, Tempo, Gewinnschlag) | 7 |
 
@@ -142,7 +142,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
   farblich getrennt, wie bei SwingVision.
 
 ### Phase 7 – Feinheiten
-Vorhand/Rückhand/Volley über die Körperhaltung (vorn zuerst, hinten ist der Spieler sehr klein), Drall prüfen, automatische
+Vorhand/Rückhand daran, auf welcher Körperseite der Ball beim Treffen ist (kein Pose-Modell nötig, siehe Übergabe), Drall prüfen, automatische
 Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller und Volleys, später Live-In/Out.
 
 ### Idee für später – Garmin-Uhr (Ziel: fēnix 7S Pro, Connect IQ API 5.2)

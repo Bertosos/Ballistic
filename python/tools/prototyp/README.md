@@ -148,6 +148,8 @@ Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.c
 Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>] [--winners gewinner.csv]`.
 Ab App v0.7.0 liegt die Punkteliste dabei; das Werkzeug vergleicht dann die Vorschläge mit den Angaben des Nutzers.
 Ab App v0.8.0 stehen in `spieler.csv` die Farben der Oberteile je Punkt; das Werkzeug rechnet daraus die Seitenwechsel nach.
+Ab App v0.10.0 steht in `punkte.csv` zusätzlich `favorit` (1 = als Highlight markiert).
+Vorhand oder Rückhand (Studie): `schlagart.py <Messdaten.zip> [--truth pruefdaten/halle_5min_schlagart.json]`, Ergebnisse in `docs/UEBERGABE.md`.
 Ab App v0.9.0 hat `punkte.csv` zwei Spalten mehr: `schlaege` (Länge des Ballwechsels, 0 = unbekannt) und `zweiter_angabe` (vom Nutzer berichtigt: 1 = 2. Aufschlag).
 
 | Daten | Aufschläge | Erstmessung mit eingefrorener Fassung | nach dem Nachbessern |
