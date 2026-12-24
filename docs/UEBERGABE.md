@@ -225,7 +225,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Im Gerätetest griff das bei 12 schnellen Tippfolgen und den Schritten davor 19-mal; auf dem trägen Emulator sind darunter auch nur verspätete Meldungen.
 - **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
   Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
-  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
+  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät. (**Nachgemessen am 24.12.2026** an allen 27 Aufschlägen, Ton mit ffmpeg ausgelesen: nur 0,12 bis 0,25 s, am Ende rund 0,08 s mehr.)
 - **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
@@ -302,7 +302,8 @@ ergänzt um eine klassische Erkennung für große, nahe Bälle. TrackNet wird ni
 - `prototyp/rally_search.py` (globale Suche, nur Python): gegen bildgenau markierte Ereignisse geprüft (`pruefdaten/`, `messen.py`).
 
 **Recherche Open Source** ([RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md)): keine fertige App zum
-Übernehmen; WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
+WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
+**Nachtrag vom 24.12.2026** dort am Ende: TennisTracker bringt kaum etwas, zacks-court (MIT, iPhone) ist das nächste Vorbild. Gemessen: Schlagton als Trefferzeit und Pose (`studie_ton.py`, `studie_pose.py`), dazu eine Empfehlung mit Reihenfolge.
 Unser jetziges TrackNet (yastrebksv) hat **keine Lizenz** → vor einer Veröffentlichung ersetzen.
 
 ## Testdaten (nicht im Repo)
@@ -615,7 +616,8 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.
+9. **Schlagton zur genauen Trefferzeit** (Studie vom 24.12.2026: bei 20 von 21 Aufschlägen höchstens 50 ms Abweichung, Streuung 12 bis 14 ms; als Filter gegen Scheinschläge zu schwach). Zuerst beim Aufschlag, dort auch als Tempo-Vergleich ohne Radar;
+   danach bei **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben. Weitere Schritte in Reihenfolge: Nachtrag in [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md).
 
 ## Umgebungshinweise für den nächsten Chat
 
