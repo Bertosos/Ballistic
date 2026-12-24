@@ -505,6 +505,43 @@ class KernTest {
     }
 
     @Test
+    fun `Die schnellsten Schläge ohne Messfehler`() {
+        val A = Schnitt.Schlaege.AUFSCHLAG; val VH = Schnitt.Schlaege.VORHAND
+        /** Aufschlag von hinten, Vorhand vorn, Vorhand hinten, jeder mit Aufsprung. */
+        fun wechsel(t: Double, vararg kmh: Double, aus: Boolean = false, geschaetzt: Boolean = false, flug: Double = 0.6, hoehe: Double = 1.0) = listOf(
+            aufschlag(t, Seite.HINTEN, kmh[0], geschaetzt), Ballkontakt(true, t + flug, Seite.VORN, 1.0, -5.0, aus = aus),
+            Ballkontakt(false, t + 2, Seite.VORN, 1.0, -12.0, kmh = kmh[1], rechts = true, hoehe = hoehe), Ballkontakt(true, t + 2.8, Seite.HINTEN, 1.0, 9.0),
+            Ballkontakt(false, t + 4, Seite.HINTEN, 1.0, 12.0, kmh = kmh[2], rechts = true), Ballkontakt(true, t + 4.8, Seite.VORN, 1.0, -9.0),
+        )
+        fun p(t: Double, h: Haelfte) = Punktvorschlag(listOf(t), Seite.HINTEN, h, Punktende(0.02, t + 4, "Test", 3))
+        val z = Punktetafel.zeilen(List(6) { p(10.0 + 20 * it, if (it % 2 == 0) E else V) }, listOf(Angabe(110.0, Seite.HINTEN, V, zaehlt = false)))
+        val b = wechsel(10.0, 150.0, 90.0, 85.0) + wechsel(30.0, 210.0, 95.0, 80.0, aus = true) + wechsel(50.0, 160.0, 174.0, 88.0, geschaetzt = true, hoehe = 3.4) +
+            wechsel(70.0, 196.0, 110.0, 70.0, flug = 1.7) +
+            wechsel(90.0, 140.0, 80.0, 100.0).let { it.take(1) + Ballkontakt(false, 90.45, Seite.HINTEN, 1.0, 12.0, kmh = 170.0, rechts = true) + it.drop(1) } +
+            wechsel(110.0, 199.0, 199.0, 199.0)
+        fun f(w: Schnitt.Schlaege, n: Int = 99, wer: Int? = null, nur: List<Int>? = null, jePunkt: Boolean = false) =
+            Schnellste.finde(z, b, w, n, wer, nur, jePunkt = jePunkt).map { it.kmh }
+        // Nicht: im Aus, zu lange unterwegs, kein Punkt; bei 140 folgt gleich ein doppelt gezählter Schlag statt des Aufsprungs
+        assertEquals(listOf(160.0, 150.0), f(A))
+        // Nicht: 174 mit Treffpunkt in 3,4 m Höhe und 170 kurz nach dem eigenen Aufschlag
+        assertEquals(listOf(110.0, 100.0, 95.0, 90.0, 88.0, 85.0, 80.0, 80.0, 70.0), f(VH))
+        // Nach vier Punkten ist das erste Spiel vorbei und die Seiten sind gewechselt: Die 100 von hinten sind vom selben Spieler
+        assertEquals(listOf(110.0, 100.0), f(VH, 2, 0))
+        assertEquals(listOf(88.0, 85.0), f(VH, 2, 1))
+        assertEquals(listOf(90.0, 85.0), f(VH, nur = listOf(0)))
+        assertEquals(listOf(110.0, 100.0, 95.0, 90.0, 88.0), f(VH, jePunkt = true))
+        assertEquals(listOf(10.0, 50.0), Schnitt.schlaege(z, b, 200.0, Schnittregel(0.0, 0.0), welche = A, schnellste = 5).map { it.start })
+
+        fun punkte(filter: Punktfilter) = filter.finde(z, ball = b)
+        assertEquals(listOf(0, 2), punkte(Punktfilter(tempo = Tempowahl(A, 5))))
+        assertEquals(listOf(3, 4), punkte(Punktfilter(tempo = Tempowahl(VH, 2))))
+        assertEquals(listOf(2), punkte(Punktfilter(tempo = Tempowahl(VH, 1, 1))))
+        assertTrue(punkte(Punktfilter(aufschlaeger = 0, tempo = Tempowahl(A, 5))).isEmpty())
+        val g = Statistik.aus(z, b).gruppen.first { it.titel == "Tempo" }.zeilen.associate { q -> q.titel to q.werte.map { it.text } }
+        assertEquals(listOf(listOf("–", "~160 km/h"), listOf("110 km/h", "88 km/h"), null), listOf("Schnellster Aufschlag", "Schnellste Vorhand", "Schnellste Rückhand").map { g[it] })
+    }
+
+    @Test
     fun `Schnittfolge zählt die Ausschnitte wie das geschnittene Video`() {
         val f = Schnittfolge.aus(listOf(0.1..0.3, 1.0..1.0, 2.0..9.0), 10.0, 25)!!
         assertEquals(listOf(1..3, 10..10, 20..24), f.teile) // am Ende des Videos ist Schluss
@@ -570,9 +607,8 @@ class KernTest {
         assertEquals(listOf(Quote(2, 3), Quote(1, 1), Quote(1, 1)), a.laengen.toList())
         assertEquals(10, s.laengster)
         // Nur Aufschläge, mit denen gespielt wurde: ohne den Fehler mit 180 und den Doppelfehler mit 110
-        assertEquals(listOf(145.0, 150.0, 100.0), listOf(b.tempoErster.mittel, b.tempoErster.hoechstes, b.tempoZweiter.mittel))
-        // Geschätzte zählen nicht als Bestwert
-        assertEquals(150.0, Tempo().also { it += aufschlag(1.0, Seite.VORN, 180.0, true); it += aufschlag(2.0, Seite.VORN, 150.0) }.hoechstes)
+        assertEquals(listOf(145.0, 100.0), listOf(b.tempoErster.mittel, b.tempoZweiter.mittel))
+        assertEquals(150.0, b.schnellste[Schnitt.Schlaege.AUFSCHLAG]?.kmh)
         assertEquals(95.0, b.tempoSchlaege.mittel!!, 1e-9)
         assertEquals(80.0, a.tempoSchlaege.mittel!!, 1e-9)
         val zeile = s.gruppen.first().zeilen.first { it.titel == "1. Aufschlag im Feld" }

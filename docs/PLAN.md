@@ -74,7 +74,7 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
 | Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0), Farbe und Filter für Vorhand/Rückhand (v0.12.0) | weitere Filter | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
-| Filter („Punkte, die ich gewonnen habe“) | beim Speichern: Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt, Aufschlag, Länge, Schlagart (v0.13.0), Winner/Fehler (v0.15.0) | auch in der Punkteliste | 6 |
+| Filter („Punkte, die ich gewonnen habe“) | beim Speichern: Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt, Aufschlag, Länge, Schlagart (v0.13.0), Winner/Fehler (v0.15.0), schnellste Schläge (v0.17.0) | auch in der Punkteliste | 6 |
 | Vorhand/Rückhand/Volley | Studie: Ballseite zum Körper, ehrlich 27 von 30 richtig, bei 17 von 47 keine Aussage; in der App mit Linkshänder-Angabe (v0.12.0), Volley 10 von 11 mit einer Falschmeldung (v0.13.0, Entwicklungsdaten) | weniger offene Schläge, Schlag über Kopf | 7 |
 | Topspin/flach/Slice | nur Topspin ist verlässlich (20 von 20), Slice nicht (4 von 10) und wird nicht mehr angezeigt (v0.13.0) | Slice an der Schlägerbewegung | 7 |
 | Automatische Highlights | – | Auswahlregel (Länge, Tempo, Gewinnschlag) | 7 |

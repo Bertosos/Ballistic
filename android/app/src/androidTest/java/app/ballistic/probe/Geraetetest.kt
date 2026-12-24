@@ -835,10 +835,13 @@ class Geraetetest : Instrumentation() {
                 val laenge = if (n % 3 == 0) 6 + n % 7 else 3
                 var s = seite
                 for (i in 0 until laenge) {
-                    marken += Marke(false, zeiten.last() + 1.3 * i, 1.0, if (s == Seite.VORN) -12.0 else 12.0, 1.0, "90 km/h", "", "", 0.0, s, i == 0, 90.0, false, i % 2 == 0)
+                    // Die Aufschläge werden von Punkt zu Punkt schneller
+                    val y = if (s == Seite.VORN) -1 else 1; val kmh = if (i == 0) 100.0 + n else 90.0
+                    marken += Marke(false, zeiten.last() + 1.3 * i, 1.0, 12.0 * y, 1.0, "$kmh km/h", "", "", 0.0, s, i == 0, kmh, false, i % 2 == 0)
+                    marken += Marke(true, zeiten.last() + 1.3 * i + 0.6, 1.0, -5.0 * y, 0.0, "IN", "", "IN", 1.0)
                     s = s.andere
                 }
-                if (zeiten.size > 1) marken.add(marken.size - laenge, Marke(false, t, 1.0, if (seite == Seite.VORN) -12.0 else 12.0, 2.7, "120 km/h", "Aufschlag", "", 0.0, seite, true, 120.0))
+                if (zeiten.size > 1) marken.add(marken.size - 2 * laenge, Marke(false, t, 1.0, if (seite == Seite.VORN) -12.0 else 12.0, 2.7, "120 km/h", "Aufschlag", "", 0.0, seite, true, 120.0))
                 punkte += Punktvorschlag(zeiten, seite, if (k % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, 
                     // Jeder fünfte Punkt sieht nach einem Winner aus; von vorn traut die App dem nicht und fragt nach
                     Ausgang(zeiten.last() + 1.3 * (laenge - 1), "Test", laenge, if (n % 5 == 3) 0.8 else 0.1).let { Punktende(if (gewinner == vorn) 0.97 else 0.03, it, it) })
@@ -914,6 +917,21 @@ class Geraetetest : Instrumentation() {
             check(mitWinner.isNotEmpty()) { "Kein Winner in Satz 2" }
             steht("${mitWinner.size} von 95 Punkten")
             druecke("Mit Winner", 0)
+            fun tempo(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.endsWith(" Tempo: $text km/h.") } }
+            druecke("Tempo Aufschlag", 0)
+            steht("5 von 95 Punkten"); tempo("194, 193, 192, 191, 190")
+            foto("export_tempo")
+            druecke("Der schnellste", 0)
+            steht("1 von 95 Punkten"); tempo("194")
+            druecke("Schlag für Schlag", 0) // dort gelten nur die eigenen Knöpfe dafür
+            steht("45 von 95 Punkten")
+            druecke("Aufschlag", 0); druecke("10 schnellste", 0)
+            tempo("194, 193, 192, 191, 190 …")
+            foto("export_tempo_schlaege")
+            druecke("Punkt für Punkt", 0)
+            steht("1 von 95 Punkten")
+            druecke("Egal", 1)
+            steht("45 von 95 Punkten")
             druecke("5 längste", 0)
             steht("5 von 95 Punkten")
             druecke("Speichern (", 0)

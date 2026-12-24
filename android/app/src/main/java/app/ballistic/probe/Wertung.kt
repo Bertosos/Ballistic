@@ -150,7 +150,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
 
     /** Nummern der Punkte, auf die der Filter passt. */
-    fun finde(f: Punktfilter): List<Int> = f.finde(zeilen, spieleAnfang)
+    fun finde(f: Punktfilter): List<Int> = f.finde(zeilen, spieleAnfang, erg.ball, linkshaender)
 
     /** Name eines der beiden Spieler (siehe [Punktzeile.werVorn]) ohne Bezug auf einen Punkt, denn die Seiten wechseln. */
     fun spieler(p: Int, mitNamen: Boolean = true): String {

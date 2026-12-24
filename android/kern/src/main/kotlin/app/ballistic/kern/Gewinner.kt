@@ -215,7 +215,7 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         private const val DRUEBER = 0.7 // m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
         private const val STOPP_PX = 200.0 // px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
-        private const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
+        internal const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
         private const val MAX_PAUSE = 5.0 // s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
 
         /** So viele Schläge gehören zum Ballwechsel. Danach wird der Ball oft noch zurückgespielt oder eingesammelt. */

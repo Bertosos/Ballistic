@@ -15,9 +15,12 @@ import app.ballistic.kern.Abschluss
 import app.ballistic.kern.Eroeffnung
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Punktfilter
+import app.ballistic.kern.Schnellschlag
+import app.ballistic.kern.Schnellste
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Schnittregel
+import app.ballistic.kern.Tempowahl
 import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.GRUND
@@ -50,13 +53,27 @@ object Exportfenster {
         Triple("Alle", 0, null), Triple("ab 5 Schlägen", 5, null), Triple("ab 9 Schlägen", 9, null), Triple("10 längste", 0, 10), Triple("5 längste", 0, 5), Triple("Der längste", 0, 1),
     )
 
+    /** Beschriftung, nur so viele der schnellsten Schläge. */
+    private val SCHNELLSTE = listOf<Pair<String, Int?>>("Alle" to null, "10 schnellste" to 10, "5 schnellste" to 5, "Der schnellste" to 1)
+    private val TEMPO = listOf(null, Schnitt.Schlaege.AUFSCHLAG, Schnitt.Schlaege.VORHAND, Schnitt.Schlaege.RUECKHAND)
+    /** Mehr Tempi passen nicht in die Zeile. */
+    private const val MAX_TEMPI = 5
+
     private fun schlagname(s: Schnitt.Schlaege) = if (s == Schnitt.Schlaege.ALLE) "Schläge" else s.text
+
+    /** Für den Dateinamen, etwa „5 schnellste Aufschlag Anna“. */
+    private fun tempo(w: Wertung, t: Tempowahl) = SCHNELLSTE.first { it.second == t.anzahl }.first + " ${schlagname(t.welche)}" + (t.spieler?.let { " ${w.spieler(it)}" } ?: "")
+
+    /** Die Tempi für die Zeile unter den Knöpfen; ~ heißt wie in der Statistik: geschätzt. */
+    private fun tempi(s: List<Schnellschlag>) = if (s.isEmpty()) "" else
+        " Tempo: " + s.take(MAX_TEMPI).joinToString(", ") { "${if (it.geschaetzt) "~" else ""}${it.kmh.roundToInt()}" } + (if (s.size > MAX_TEMPI) " …" else "") + " km/h."
 
     /** Für den Dateinamen. */
     private fun name(w: Wertung, f: Punktfilter) = listOfNotNull(
         f.satz?.let { "Satz ${it + 1}" }, f.aufschlaeger?.let { "Aufschlag ${w.spieler(it)}" }, f.gewinner?.let { "Punkt ${w.spieler(it)}" },
         *f.lagen.map { it.text }.toTypedArray(), *f.eroeffnungen.map { it.text }.toTypedArray(), *f.abschluesse.map { it.text }.toTypedArray(),
         LAENGEN.first { it.second == f.abSchlaege && it.third == f.laengste }.first.takeIf { it != "Alle" },
+        f.tempo?.let { tempo(w, it) },
     ).joinToString(" ").ifEmpty { "Auswahl" }.take(80)
 
     private fun merker(ctx: Context) = ctx.getSharedPreferences("export", Context.MODE_PRIVATE)
@@ -85,32 +102,41 @@ object Exportfenster {
         val favoriten = w.favoriten
         val hatPunkte = gezaehlt.isNotEmpty()
         var filter = Punktfilter()
+        var tempo: Schnitt.Schlaege? = null // nur Ballwechsel mit den schnellsten …
+        var tempoAnzahl = 5
+        var tempoSpieler: Int? = null
+        var art = if (hatPunkte) merker.getInt("art", PUNKTE) else GANZ
+        // Bei „Schlag für Schlag“ sucht schnellste die Schläge selbst aus
+        fun filter() = filter.copy(tempo = tempo?.takeIf { art == PUNKTE }?.let { Tempowahl(it, tempoAnzahl, tempoSpieler) })
         val welche = listOfNotNull<Pair<String, () -> List<Int>?>>(
-            "Alle ${gezaehlt.size}" to { null }, "★ Highlights ${favoriten.size}" to { favoriten }, "Filter" to { w.finde(filter) }, if (punkt >= 0) "Nur Punkt ${punkt + 1}" to { listOf(punkt) } else null,
+            "Alle ${gezaehlt.size}" to { null }, "★ Highlights ${favoriten.size}" to { favoriten }, "Filter" to { w.finde(filter()) }, if (punkt >= 0) "Nur Punkt ${punkt + 1}" to { listOf(punkt) } else null,
         )
 
-        var art = if (hatPunkte) merker.getInt("art", PUNKTE) else GANZ
         var auswahl = 0
         var spieler: Int? = null
         var schlaege = Schnitt.Schlaege.ALLE
+        var schnellste: Int? = null
         var regel = regel(ctx)
 
         fun teile() = when (art) {
             PUNKTE -> Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, regel, welche[auswahl].second())
-            SCHLAEGE -> Schnitt.schlaege(w.zeilen, e.ball, e.dauer, regel, spieler, welche[auswahl].second(), schlaege, w.linkshaender)
+            SCHLAEGE -> Schnitt.schlaege(w.zeilen, e.ball, e.dauer, regel, spieler, welche[auswahl].second(), schlaege, w.linkshaender, schnellste)
             else -> null
         }
+        fun schlagname() = schnellste?.let { tempo(w, Tempowahl(schlaege, it)) } ?: schlagname(schlaege)
         fun zusatz() = when {
             art == GANZ -> "ballistic"
-            auswahl == ALLE -> if (art == PUNKTE) "ohne Pausen" else schlagname(schlaege)
-            else -> when (auswahl) { HIGHLIGHTS -> "Highlights"; FILTER -> name(w, filter); else -> "Punkt ${punkt + 1}" } + if (art == SCHLAEGE) " ${schlagname(schlaege)}" else ""
+            auswahl == ALLE -> if (art == PUNKTE) "ohne Pausen" else schlagname()
+            else -> when (auswahl) { HIGHLIGHTS -> "Highlights"; FILTER -> name(w, filter()); else -> "Punkt ${punkt + 1}" } + if (art == SCHLAEGE) " ${schlagname()}" else ""
         } + if (art == SCHLAEGE && spieler != null) " ${w.spieler(spieler!!)}" else ""
 
         val stand = text(13f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(px(18), px(2), px(18), px(4)) }
         val nurTeile = ArrayList<View>() // gilt nicht für das ganze Video
         val nurSchlaege = ArrayList<View>()
         val nurFilter = ArrayList<View>()
+        val nurTempo = ArrayList<View>()
         lateinit var speichern: Button
+        lateinit var tempofilter: View
         val neben = ArrayList<View>() // macht der großen Vorschau Platz
         val vorschau = Vorschau(ctx, e, w, anzeige) { gross -> neben.forEach { it.visibility = if (gross) View.GONE else View.VISIBLE } }
         dialog.vorschau = vorschau
@@ -119,7 +145,15 @@ object Exportfenster {
             nurTeile.forEach { it.visibility = if (art == GANZ) View.GONE else View.VISIBLE }
             nurSchlaege.forEach { it.visibility = if (art == SCHLAEGE) View.VISIBLE else View.GONE }
             nurFilter.forEach { it.visibility = if (art != GANZ && auswahl == FILTER) View.VISIBLE else View.GONE }
+            nurTempo.forEach { it.visibility = if (art == PUNKTE && tempo != null) View.VISIBLE else View.GONE }
+            tempofilter.visibility = if (art == PUNKTE) View.VISIBLE else View.GONE
             val t = teile()
+            val punkte = welche[auswahl].second()
+            val schnell = when {
+                art == SCHLAEGE && schnellste != null -> Schnellste.finde(w.zeilen, e.ball, schlaege, schnellste!!, spieler, punkte, w.linkshaender)
+                art == PUNKTE && auswahl == FILTER -> filter().tempo(w.zeilen, punkte!!, e.ball, w.linkshaender)
+                else -> emptyList()
+            }
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
             vorschau.zeige(Schnittfolge.aus(t, e.fps, e.zeitenUs.size))
@@ -131,7 +165,7 @@ object Exportfenster {
                 leer && auswahl == HIGHLIGHTS && favoriten.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „☆ Highlight“."
                 leer -> "Dazu gibt es in diesem Video nichts."
                 t == null -> "Das ganze Video, ${uhr(e.dauer)}."
-                else -> (if (auswahl == FILTER) "${w.finde(filter).size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}."
+                else -> (if (auswahl == FILTER) "${punkte!!.size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}." + tempi(schnell)
             }
         }
 
@@ -162,6 +196,7 @@ object Exportfenster {
             addView(karte("Welche Ballwechsel?", auswahl(welche.map { it.first }) { auswahl = it; zeichne() }).also { nurTeile += it })
             addView(karte("Wessen Schläge?", auswahl(listOf("Beide") + beide) { spieler = wer(it); zeichne() }).also { nurSchlaege += it })
             addView(karte("Welche Schläge?", auswahl(Schnitt.Schlaege.entries.map { it.text }) { schlaege = Schnitt.Schlaege.entries[it]; zeichne() }).also { nurSchlaege += it })
+            addView(karte("Nur die schnellsten? (nur mit verlässlichem Tempo)", auswahl(SCHNELLSTE.map { it.first }) { schnellste = SCHNELLSTE[it].second; zeichne() }).also { nurSchlaege += it })
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 if (saetze > 1) addView(karte("Satz", auswahl(listOf("Alle") + List(saetze) { "Satz ${it + 1}" }) { filter = filter.copy(satz = if (it == 0) null else it - 1); zeichne() }))
@@ -173,7 +208,16 @@ object Exportfenster {
                 addView(karte("Aufschlag (auch mehrere)", mehrere(Eroeffnung.entries, { it.text }) { filter = filter.copy(eroeffnungen = it) }))
                 addView(karte("Ende des Punkts (auch mehrere)", mehrere(listOf(Abschluss.WINNER, Abschluss.FEHLER), { "Mit ${it.text}" }) { filter = filter.copy(abschluesse = it) }))
                 addView(karte("Länge des Ballwechsels", auswahl(LAENGEN.map { it.first }) { filter = filter.copy(abSchlaege = LAENGEN[it].second, laengste = LAENGEN[it].third); zeichne() }))
-                addView(text(11f, GRAU, "Druckpunkt heißt: 0:30, 15:30, 30:30, Einstand, jeder Breakball und jeder Punkt im Tiebreak. Die Schläge eines Ballwechsels sind ungefähr gezählt, mit dem Aufschlag.")
+                tempofilter = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(karte("Nur Ballwechsel mit den schnellsten …", auswahl(TEMPO.map { if (it == null) "Egal" else "Tempo ${it.text}" }) { tempo = TEMPO[it]; zeichne() }))
+                    addView(reihe(
+                        karte("Wer schlägt sie?", auswahl(listOf("Beide") + beide) { tempoSpieler = wer(it); zeichne() }),
+                        karte("Wie viele?", auswahl(SCHNELLSTE.drop(1).map { it.first }, SCHNELLSTE.drop(1).indexOfFirst { it.second == tempoAnzahl }) { tempoAnzahl = SCHNELLSTE[it + 1].second!!; zeichne() }),
+                    ).also { nurTempo += it })
+                }
+                addView(tempofilter)
+                addView(text(11f, GRAU, "Druckpunkt heißt: 0:30, 15:30, 30:30, Einstand, jeder Breakball und jeder Punkt im Tiebreak. Die Schläge eines Ballwechsels sind ungefähr gezählt, mit dem Aufschlag. Das Tempo ist bei 30 Bildern je Sekunde auf etwa 10 % genau, ~ heißt geschätzt.")
                     .apply { setPadding(px(6), px(2), px(6), px(4)) })
             }.also { nurFilter += it })
             addView(reihe(

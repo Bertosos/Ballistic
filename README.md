@@ -32,6 +32,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
 | Winner und Fehler je Spieler | `points.py`, `Gewinner.kt`, `Statistik.kt` | 🔧 in der App ab v0.15.0; Fehler meist richtig (25 von 28), Winner oft übersehen, zum Antippen |
 | Spielstand trotz Fehlalarmen und übersehener Punkte, Spieler per Bild zuordnen | `points.py`, `players.py`, `Spielstand.kt`, `Spielerfrage.kt` | 🔧 in der App ab v0.16.0; an einem ganzen Match nachgerechnet, nur zum Teil geprüft |
+| Die schnellsten Aufschläge, Vorhände und Rückhände | `Schnellste.kt` | 🔧 in der App ab v0.17.0; Tempo nicht mit Radar verglichen, bei 30 fps auf etwa 10 % genau |
 | Abgebrochene Auswertung fortsetzen | `Zwischenstand.kt`, `Unterbrochen.kt` | 🔧 in der App ab v0.15.0; bitgleich zum Lauf ohne Abbruch |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
@@ -111,7 +112,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
 4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
-5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern.
+5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern. Ab v0.17.0 auch die 5 schnellsten Aufschläge, Vorhände oder Rückhände.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
