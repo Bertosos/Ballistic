@@ -47,14 +47,24 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers (`Punktetafel.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.11.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.12.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.11.0** (Gerätetest im Emulator grün, dem Nutzer geschickt; am S23 noch nicht gelaufen, Zeitgewinn dort also **unbewiesen**): **schnellere Auswertung, läuft im Hintergrund weiter.** Anlass: 396 s für das 9-min-Video, Engpass war die Bewegungserkennung (17–30 ms je Bild).
+- **v0.12.0** (am S23 noch nicht gelaufen): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
+  - **Kern:** `Schlagart.kt` (Vorlage `ballistic/strokes.py`, 200 Vergleichswerte in `referenz.txt`). Gespeichert wird `Ereignis.rechts` / `Marke.rechts`: Ball rechts vom Körper, vom Spieler aus. Erst die Schlaghand macht daraus
+    Vorhand oder Rückhand; wer sie ändert, muss darum nicht neu auswerten.
+  - **Linkshänder:** Haken bei den Namen (`Spielerfrage.namen`, später unter „⋮ → Spielernamen und Linkshänder“), gespeichert in `Wertung` (`Spielerpaar`). Folgt dem Spieler über die Seitenwechsel. Ohne Namen oder solange „Wer ist wer?“
+    offen ist, gelten beide als Rechtshänder. Der Bericht nennt die Linkshänder, in den Messdaten ohne Namen.
+  - **Anzeige:** Gold = Vorhand, Violett = Rückhand (`farbeFuer(Schlagart)`, auch bei Farbschwäche zu unterscheiden), grau = nicht erkannt, auf der Platzkarte weiß = Aufschlag. Die Form sagt weiter IN, OUT oder zu knapp. Die Tempo-Tafel nennt
+    die Schlagart mit demselben Farbpunkt. Statistik: Anteil und Tempo je Schlagart, Filter bei „Platzierung“ und „Position“.
+  - **Alte Auswertungen** rechnet die App beim Öffnen aus ihren Messdaten nach (Format 8).
+  - **An echten Videos** (5 und 9 min) bekommen rund 60 % der Punkte auf den Karten eine Farbe.
+- **v0.11.0** (vom Nutzer am S23 benutzt; bei gesperrtem Bildschirm lief sie weiter, die Meldung am Ende kam). **Gemessen am S23:** 5-min-Video in **174,6 s**, davon 160 s im Hintergrund, 5338 Durchläufe, 27 von 27 Aufschlägen, 18 von 18 Punktanfängen,
+  kein Fehlalarm. Davor waren es 164 s (v0.6.1), 279 s (v0.6.2) und 323 s (v0.6.0), wohl je nach Wärme. Ein Vergleich unter gleichen Bedingungen fehlt also. Am längsten dauert je Bild jetzt die Bewegungserkennung (16,7 ms), die auf einem Kern läuft: **schnellere Auswertung, läuft im Hintergrund weiter.** Anlass: 396 s für das 9-min-Video, Engpass war die Bewegungserkennung (17–30 ms je Bild).
   - **Pixelschleifen in C** (`kern/src/main/c/pixel.c`, aufgerufen über `Nativ.kt`; NDK 27.2.12479018 mit `ndkBuild`, kein CMake): Verkleinern, Netzeingabe, Vordergrund, Ballflecken, Kameradrehung. **Bitgleich** mit der
     Kotlin-Fassung, die als Rückfall bleibt (`Nativ.an`). `KernTest` übersetzt das C mit `cc` und vergleicht beide, der Gerätetest vergleicht die fertigen Messdaten. Wer eine Schleife ändert, muss **beide** ändern; `-ffp-contract=off` nicht
     entfernen, sonst rundet arm64 anders. Am PC an 900 echten Bildern bitgleich, ein Kern braucht rund 3,4 ms je Bild statt drei Kerne 5 ms.
@@ -368,7 +378,7 @@ Ein Seitenwechsel gilt, wenn hinten und vorn gegenläufig die Farbe tauschen und
 - **Wirkung auf die Gewinner:** 5-min-Video weiter 17 von 17. Im 9-min-Video stimmen jetzt Zahl der Spiele und Endstand, die Gewinner aber nur bei 15 statt 16 von 17 (Punkt 13 und 15, beide als unsicher markiert).
 - **„Sicher“ neu:** Wahrscheinlichkeit des Gewinners über alle möglichen Spielstände ≥ 0,9 (`CERTAIN`). 15 von 15 und 9 von 9 richtig statt 10 von 10 und 9 von 10; optimistisch, weil an denselben Videos gewählt.
 
-**Vorhand und Rückhand** (Studie vom 24.12.2026, `prototyp/schlagart.py`, noch nicht in der App): Es braucht **kein weiteres KI-Modell**. Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
+**Vorhand und Rückhand** (Studie vom 24.12.2026, `ballistic/strokes.py`, in der App seit v0.12.0; nachmessen mit `prototyp/schlagart.py`): Es braucht **kein weiteres KI-Modell**. Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
 Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitte des Spielerkastens; unter 0,12 Körperhöhen, ohne Ball oder ohne Spieler bleibt die Schlagart offen.
 - **Prüfdaten:** 148 von der App gemeldete Schläge von Hand angesehen (`pruefdaten/halle_9min_schlagart.json` Entwicklung, `halle_5min_schlagart.json` Test, erst nach dem Festlegen der Regel markiert).
 - **Ergebnis mit den Messdaten vom S23 und dem Rechenkern der App** (am PC gerechnet; richtig / falsch / offen):
@@ -381,8 +391,9 @@ Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitt
   Wenn die Regel etwas sagt, stimmt es also bei 27 von 30; bei gut einem Drittel sagt sie nichts.
   Bei gemeldeten Schlägen, die keine sind, schweigt sie fast immer (45 von 48). `schlagart.py` rechnet mit dem Python-Kern und kommt auf 35/0/7 und 26/2/19, dort 44 von 48.
 - **Fehler:** alle vorn und bei geschätzter Trefferzeit. Der Schlag ist dort schon vorbei, der gesehene Ball fliegt bereits weg. **Offen bleibt** es hinten meist, weil der vordere Spieler den hinteren verdeckt oder der Ball fehlt.
-- **Nächste Schritte:** Trefferzeit vorn verbessern bzw. nur den anfliegenden Ball zählen; fehlende Ballorte aus der berechneten Flugbahn nehmen; dann Händigkeit bei den Namen abfragen (`Spielerfrage`, beide Spieler der Videos sind Rechtshänder)
-  und die Schlagart in Karten und Minikarte färben. Volley und Schlag über Kopf brauchen eigene Regeln.
+- **Mit den Messdaten aus v0.11.0** (dasselbe 5-min-Video, neu ausgewertet; fertiger Kern): 26 / 1 / 19, ein Schlag wurde nicht gefunden. Der fertige Kern und `schlagart.py` stimmen überein (26 / 2 / 19 mit den Messdaten aus v0.6.2, 35 / 0 / 7 im 9-min-Video).
+- **Nächste Schritte:** Trefferzeit vorn verbessern, etwa mit dem Schlagton; fehlende Ballorte aus der berechneten Flugbahn nehmen. In den offenen Fällen des 9-min-Videos war der Ball vor dem Treffer meist gar nicht zu sehen. Volley und Schlag
+  über Kopf brauchen eigene Regeln (ein Schlag über Kopf zählt bisher als Vorhand oder Rückhand). Ein Linkshänder kam noch in keinem Video vor. Für einen neuen ehrlichen Test braucht es ein neues Video.
 - **Nebenbefund:** Rund ein Drittel der gemeldeten Schläge in Ballwechseln sind keine (48 von 148 „keiner“). Teils ist der Spieler beim Schlag nicht im Bild, teils schlägt wirklich niemand. Schlagzahlen in der Statistik sind darum mit Vorsicht zu lesen.
 
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
@@ -484,17 +495,17 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
 3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (neue Videos auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
-4. **Tempo der Auswertung:** v0.11.0 am S23 messen (bisher 396 s fürs 9-min-Video, 164–323 s fürs 5-min-Video, je nach Wärme). Danach bei 120 fps; dort dürfte das Lesen bremsen.
+4. **Tempo der Auswertung:** Mit v0.11.0 braucht das S23 175 s fürs 5-min-Video. Jetzt bremst die Bewegungserkennung (16,7 ms je Bild auf einem Kern): auf zwei Kerne verteilen. Danach bei 120 fps messen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0.
-   **Als Nächstes:** v0.11.0 am S23 (Dauer, Bildschirm aus, Export). Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0.
+   **Als Nächstes:** v0.12.0 am S23 (Farben, Export). Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
    (Messdaten teilen, `messdaten.py`). Danach Tiebreak.
-   **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); später Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision.
+   **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. **Vorhand/Rückhand** in die App (Studie oben, ohne Pose-Modell); Schlagton zur genauen Trefferzeit, das würde auch dort helfen.
+9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.
 
 ## Umgebungshinweise für den nächsten Chat
 

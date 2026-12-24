@@ -27,8 +27,8 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Gewinner je Punkt mit Spielstand, als Vorschlag zum Bestätigen | `python/ballistic/points.py`, `Gewinner.kt` | 🔧 in der App ab v0.7.0; ehrlicher Test an einem neuen Video 10 von 15, seither verbessert |
 | Spieler an der Kleidung unterscheiden, Seitenwechsel, Namen, Anzeigetafel im Video | `python/ballistic/players.py`, `Kleidung.kt`, `Anzeigetafel.kt` | 🔧 in der App ab v0.8.0; an zwei Hallenvideos richtig, ähnliche Kleidung ungeprüft |
 | Statistik je Spieler mit Aufschlagkarte, Schnitt ohne Pausen, Clip je Punkt | `Statistik.kt`, `Schnitt.kt`, `Statistikfenster.kt`, `Export.kt` | 🔧 in der App ab v0.9.0; Zahlen an der Punktliste eines Spielers geprüft |
-| Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; Zeitgewinn am S23 noch nicht gemessen |
-| Vorhand/Rückhand an der Körperseite des Balls | `python/tools/prototyp/schlagart.py` | 🔧 Studie, noch nicht in der App |
+| Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; 5-min-Video am S23 in 175 s |
+| Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |

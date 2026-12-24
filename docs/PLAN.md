@@ -66,16 +66,16 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0), Punkt für Punkt, Schlag für Schlag oder nur Highlights (v0.10.0) | am S23 prüfen | 2 |
 | Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0), Highlights (v0.10.0) | – | 2 |
 | Automatischer Schnitt bis kurz vor den Aufschlag | „Nur die Punkte, ohne Pausen“ beim Export (v0.9.0) | an einem ganzen Match prüfen; Pausen in der Originaldatei löschen | 3 |
-| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0), schneller und im Hintergrund (v0.11.0) | Dauer am S23 messen | 4 |
+| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0), schneller und im Hintergrund (v0.11.0, 5 min Video in 175 s) | Dauer bei 120 fps | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
 | Spieler zuordnen | Namen, „Wer ist wer?“ mit Bildern, Seitenwechsel an der Kleidung (v0.8.0) | Test mit ähnlicher Kleidung, Doppel | 5 |
 | Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0) | ehrlicher Test an neuem Video, Tiebreak | 5 |
 | Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0) | je Satz, Winner und Fehler, Schläge In %, Schläge pro Stunde | 6 |
 | Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
-| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0) | Filter, Vorhand/Rückhand | 6 |
+| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0), Farbe und Filter für Vorhand/Rückhand (v0.12.0) | weitere Filter | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
 | Filter („Punkte, die ich gewonnen habe“) | Daten vorhanden | Oberfläche | 6 |
-| Vorhand/Rückhand/Volley | Studie: Ballseite zum Körper, ehrlich 27 von 30 richtig, bei 17 von 47 keine Aussage (24.12.2026) | in die App, Händigkeit abfragen, Volley | 7 |
+| Vorhand/Rückhand/Volley | Studie: Ballseite zum Körper, ehrlich 27 von 30 richtig, bei 17 von 47 keine Aussage; in der App mit Linkshänder-Angabe (v0.12.0) | weniger offene Schläge, Volley, Schlag über Kopf | 7 |
 | Topspin/flach/Slice | aus der Flugkurve | Prüfung an echten Schlägen | 7 |
 | Automatische Highlights | – | Auswahlregel (Länge, Tempo, Gewinnschlag) | 7 |
 
@@ -138,8 +138,8 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 - **Karte der Aufschlag-Platzierung:** Punkte im Aufschlagfeld, getrennt nach 1./2. Aufschlag und Einstand/Vorteil, je Zone
   Anteil, Tempo und gewonnene Punkte. Antippen spielt den Aufschlag ab.
 - Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand.
-- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (fertig, v0.7.0). Mit Phase 7 Vorhand und Rückhand
-  farblich getrennt, wie bei SwingVision.
+- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (fertig, v0.7.0), Vorhand und Rückhand
+  farblich getrennt wie bei SwingVision (fertig, v0.12.0).
 
 ### Phase 7 – Feinheiten
 Vorhand/Rückhand daran, auf welcher Körperseite der Ball beim Treffen ist (kein Pose-Modell nötig, siehe Übergabe), Drall prüfen, automatische
