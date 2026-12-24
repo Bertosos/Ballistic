@@ -1,7 +1,10 @@
 package app.ballistic.kern
 
 import java.io.Closeable
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.floor
@@ -25,7 +28,7 @@ enum class Durchlaeufe {
 }
 
 /**
- * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz,
+ * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz, Kameralage,
  * Bewegungserkennung und Schnittsuche laufen auf eigenen Threads neben dem Lesen des Videos, damit der KI-Chip nie auf den
  * Prozessor wartet; danach [close] aufrufen.
  */
@@ -70,6 +73,7 @@ class Auswerter(
     private val freieBilder = ArrayList<YuvBild>()
     private val kleinfaden = Executors.newSingleThreadExecutor() // reicht jedes Bild verkleinert an den Netz-Thread weiter
     private val netzfaden = Executors.newSingleThreadExecutor()
+    private val lagefaden = Executors.newSingleThreadExecutor() // kostet je Bild so viel wie die Bewegungserkennung, deshalb getrennt
     private val bewegungsfaden = Executors.newSingleThreadExecutor()
     private val schnittfaden = Executors.newSingleThreadExecutor()
     private val helfer = Zeilenhelfer(3)
@@ -93,13 +97,16 @@ class Auswerter(
     private val zeilen = Stuetzstellen(H, h, versatzY)
     @Volatile var fensterzahl = 0; private set
     @Volatile var verkleinernNs = 0L; private set
+    @Volatile var lageNs = 0L; private set
     @Volatile var bewegungNs = 0L; private set
+
+    // nur im Lage-Thread
+    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
+    private val linien = Linienkontrolle(fps)
 
     // nur im Bewegungs-Thread
     private val bewegung = Bewegung(hintergrund, ausblenden, fps, helfer)
     private val bewegt = ArrayList<Bewegt>()
-    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
-    private val linien = Linienkontrolle(fps)
     private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
 
     // nur im Schnitt-Thread
@@ -119,9 +126,10 @@ class Auswerter(
 
     private fun pruefe() { fehler?.let { throw IllegalStateException(it.message ?: it.toString(), it) } }
 
-    private fun auf(faden: java.util.concurrent.ExecutorService, tu: () -> Unit) = faden.submit {
-        if (fehler == null) try { tu() } catch (t: Throwable) { fehler = t }
-    }
+    /** Das Ergebnis ist null, wenn schon etwas schiefgegangen ist. */
+    private fun <T : Any> auf(faden: ExecutorService, tu: () -> T): Future<T?> = faden.submit(Callable {
+        if (fehler != null) null else try { tu() } catch (t: Throwable) { fehler = t; null }
+    })
 
     /** Nächstes Bild (aus [leeresBild]); es gehört danach dem Auswerter. */
     fun bild(b: YuvBild) {
@@ -134,10 +142,13 @@ class Auswerter(
             verkleinernNs += System.nanoTime() - t
             auf(netzfaden) { netzschritt(i, u, e) }
         }
-        auf(schnittfaden) { miss(b); u.fertig() }
+        auf(schnittfaden) { vergleiche(b); u.fertig() }
+        // Die Bewegungserkennung hält das Bild fest, bis sie die Lage dazu hat
+        val lage = if (i % verfolger.takt == 0) auf(lagefaden) { miss(i, b) } else null
         auf(bewegungsfaden) {
+            val w1 = lage?.get()
             val t = System.nanoTime()
-            folge(i, b)
+            if (w1 != null) folge(w1)
             val r = bewegung.bild(b)
             if (r != null) bewegt += r else if (i == 0) bewegt += Bewegt.NICHTS
             bewegungNs += System.nanoTime() - t
@@ -145,16 +156,21 @@ class Auswerter(
         }
     }
 
-    /** Kamerabewegung messen und den Hintergrund nachführen, sonst gälte jede Kante als Spieler. */
-    private fun folge(i: Int, b: YuvBild) {
-        if (i % verfolger.takt != 0) return
+    /** Kameralage in Bild i. */
+    private fun miss(i: Int, b: YuvBild): DoubleArray {
+        val t = System.nanoTime()
         verfolger.bild(i, b)
         val w1 = verfolger.jetzt
-        if (Drehung.weite(Drehung.relativ(gedreht, w1), kal.kamera.f, w, h) > 3) {
-            gedreht = w1
-            bewegung.drehe(w1, kal.kamera.f)
-        }
         if (i % (10 * verfolger.takt) == 0) linien.messung(i, kal.deckungIn(b.grau(), kal.kamera.gedreht(w1)))
+        lageNs += System.nanoTime() - t
+        return w1
+    }
+
+    /** Den Hintergrund der Kamera nachführen, sonst gälte jede Kante als Spieler. */
+    private fun folge(w1: DoubleArray) {
+        if (Drehung.weite(Drehung.relativ(gedreht, w1), kal.kamera.f, w, h) <= 3) return
+        gedreht = w1
+        bewegung.drehe(w1, kal.kamera.f)
     }
 
     private fun netzschritt(i: Int, u: Unterwegs, eingabe: ByteArray) {
@@ -217,7 +233,7 @@ class Auswerter(
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
     override fun close() {
         if (fehler == null) fehler = IllegalStateException("beendet")
-        for (f in listOf(kleinfaden, netzfaden, bewegungsfaden, schnittfaden)) { // der Reihe nach: Der erste füttert den zweiten
+        for (f in listOf(kleinfaden, netzfaden, lagefaden, bewegungsfaden, schnittfaden)) { // der Reihe nach: Der erste füttert den zweiten
             f.shutdown()
             f.awaitTermination(1, TimeUnit.MINUTES)
         }
@@ -317,7 +333,7 @@ class Auswerter(
     }
 
     /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel, Anteil stark geänderter Felder und am stärksten geänderter Block. */
-    private fun miss(b: YuvBild) {
+    private fun vergleiche(b: YuvBild) {
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
         val z = klein2 ?: IntArray(bz * hz)
