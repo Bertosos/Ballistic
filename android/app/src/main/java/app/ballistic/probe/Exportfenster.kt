@@ -3,6 +3,7 @@ package app.ballistic.probe
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
+import android.media.AudioManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -14,6 +15,7 @@ import app.ballistic.kern.Eroeffnung
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Schnitt
+import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Schnittregel
 import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
@@ -28,7 +30,7 @@ import app.ballistic.probe.Bausteine.schalter
 import app.ballistic.probe.Bausteine.text
 import kotlin.math.roundToInt
 
-/** Fragt, was vom Video gespeichert wird: alles, Punkt für Punkt oder Schlag für Schlag, mit wie viel davor und danach. */
+/** Fragt, was vom Video gespeichert wird: alles, Punkt für Punkt oder Schlag für Schlag, mit wie viel davor und danach. Daneben läuft die [Vorschau]. */
 @SuppressLint("SetTextI18n")
 object Exportfenster {
     /** teile: null heißt das ganze Video. zusatz: Ende des Dateinamens. */
@@ -63,10 +65,20 @@ object Exportfenster {
 
     fun uhr(s: Double) = s.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
 
+    /** Die große Vorschau schließt sich mit „Zurück“ zuerst selbst. */
+    private class Fenster(ctx: Context) : Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+        lateinit var vorschau: Vorschau
+
+        @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+        @SuppressLint("GestureBackNavigation")
+        override fun onBackPressed() { if (vorschau.gross) vorschau.gross = false else super.onBackPressed() }
+    }
+
     /** punkt: Nummer des Punkts, der gerade zu sehen ist, oder -1. */
     fun zeige(ctx: Context, e: Ergebnis, w: Wertung, bisher: Anzeige, punkt: Int, speichere: (Wahl) -> Unit): Dialog = with(ctx) {
         val merker = merker(ctx)
-        val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dialog = Fenster(ctx)
+        dialog.volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten der Vorschau
         val anzeige = bisher.kopie()
         val gezaehlt = w.zeilen.indices.filter { w.zeilen[it].gewertet != null }
         val favoriten = w.favoriten
@@ -98,6 +110,9 @@ object Exportfenster {
         val nurSchlaege = ArrayList<View>()
         val nurFilter = ArrayList<View>()
         lateinit var speichern: Button
+        val neben = ArrayList<View>() // macht der großen Vorschau Platz
+        val vorschau = Vorschau(ctx, e, w, anzeige) { gross -> neben.forEach { it.visibility = if (gross) View.GONE else View.VISIBLE } }
+        dialog.vorschau = vorschau
 
         fun zeichne() {
             nurTeile.forEach { it.visibility = if (art == GANZ) View.GONE else View.VISIBLE }
@@ -106,6 +121,7 @@ object Exportfenster {
             val t = teile()
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
+            vorschau.zeige(Schnittfolge.aus(t, e.fps, e.zeitenUs.size))
             speichern.isEnabled = !leer
             speichern.alpha = if (leer) 0.4f else 1f
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(dauer)})"
@@ -142,10 +158,8 @@ object Exportfenster {
         val inhalt = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(12), 0, px(12), px(8))
-            addView(reihe(
-                karte("Welche Ballwechsel?", auswahl(welche.map { it.first }) { auswahl = it; zeichne() }),
-                karte("Wessen Schläge?", auswahl(listOf("Beide") + beide) { spieler = wer(it); zeichne() }).also { nurSchlaege += it },
-            ).also { nurTeile += it })
+            addView(karte("Welche Ballwechsel?", auswahl(welche.map { it.first }) { auswahl = it; zeichne() }).also { nurTeile += it })
+            addView(karte("Wessen Schläge?", auswahl(listOf("Beide") + beide) { spieler = wer(it); zeichne() }).also { nurSchlaege += it })
             addView(karte("Welche Schläge?", auswahl(Schnitt.Schlaege.entries.map { it.text }) { schlaege = Schnitt.Schlaege.entries[it]; zeichne() }).also { nurSchlaege += it })
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -154,10 +168,8 @@ object Exportfenster {
                     karte("Wer schlägt auf?", auswahl(listOf("Beide") + beide) { filter = filter.copy(aufschlaeger = wer(it)); zeichne() }),
                     karte("Wer gewinnt den Punkt?", auswahl(listOf("Egal") + beide) { filter = filter.copy(gewinner = wer(it)); zeichne() }),
                 ))
-                addView(reihe(
-                    karte("Spielstand (auch mehrere)", mehrere(Lage.entries, { it.text }) { filter = filter.copy(lagen = it) }),
-                    karte("Aufschlag (auch mehrere)", mehrere(Eroeffnung.entries, { it.text }) { filter = filter.copy(eroeffnungen = it) }),
-                ))
+                addView(karte("Spielstand (auch mehrere)", mehrere(Lage.entries, { it.text }) { filter = filter.copy(lagen = it) }))
+                addView(karte("Aufschlag (auch mehrere)", mehrere(Eroeffnung.entries, { it.text }) { filter = filter.copy(eroeffnungen = it) }))
                 addView(karte("Länge des Ballwechsels", auswahl(LAENGEN.map { it.first }) { filter = filter.copy(abSchlaege = LAENGEN[it].second, laengste = LAENGEN[it].third); zeichne() }))
                 addView(text(11f, GRAU, "Druckpunkt heißt: 0:30, 15:30, 30:30, Einstand, jeder Breakball und jeder Punkt im Tiebreak. Die Schläge eines Ballwechsels sind ungefähr gezählt, mit dem Aufschlag.")
                     .apply { setPadding(px(6), px(2), px(6), px(4)) })
@@ -166,10 +178,7 @@ object Exportfenster {
                 karte("Beginn: Sekunden vorher", auswahl(sekunden, regel.vorlauf.toInt()) { regel = regel.copy(vorlauf = it.toDouble()); zeichne() }),
                 karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }),
             ).also { nurTeile += it })
-            addView(reihe(
-                karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }),
-                View(ctx),
-            ).also { nurTeile += it })
+            addView(karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }).also { nurTeile += it })
             addView(karte("Einblenden", LinearLayout(ctx).apply {
                 isBaselineAligned = false
                 for ((name, gilt, setze) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
@@ -181,6 +190,7 @@ object Exportfenster {
         speichern = knopf("Speichern") {
             merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
+            vorschau.beende()
             dialog.dismiss()
             speichere(Wahl(teile(), zusatz(), anzeige))
         }.apply { faerbe(true); stateListAnimator = null; minimumHeight = px(36); minHeight = px(36) }
@@ -195,9 +205,12 @@ object Exportfenster {
                 else addView(text(16f, HELL, "Video speichern", fett = true), nebeneinander(1f))
                 addView(knopf("Abbrechen") { dialog.dismiss() })
                 addView(speichern, LinearLayout.LayoutParams(WRAP_CONTENT, px(36)))
-            })
-            addView(stand)
-            addView(ScrollView(ctx).apply { addView(inhalt) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            }.also { neben += it })
+            addView(stand.also { neben += it })
+            addView(LinearLayout(ctx).apply {
+                addView(ScrollView(ctx).apply { addView(inhalt) }.also { neben += it }, LinearLayout.LayoutParams(0, MATCH_PARENT, 4f))
+                addView(vorschau, LinearLayout.LayoutParams(0, MATCH_PARENT, 3f))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
         zeichne()
         dialog.show()

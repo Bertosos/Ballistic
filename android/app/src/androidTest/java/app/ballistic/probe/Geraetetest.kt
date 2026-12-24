@@ -45,6 +45,7 @@ import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schnitt
+import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
@@ -90,6 +91,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
         pruefe("Zwei Sätze in 74 Minuten: Statistik je Satz und Filter", ::ganzesMatch)
+        pruefe("Vorschau vor dem Speichern", ::vorschau)
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
@@ -877,6 +879,82 @@ class Geraetetest : Instrumentation() {
         } finally {
             runOnMainSync { a.finish() }
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
+        }
+    }
+
+    /** Zwei Schläge desselben Spielers auswählen und ansehen: Es dürfen nur diese Bilder kommen, alle und in der richtigen Reihenfolge. */
+    private fun vorschau() {
+        val v = ergebnis ?: error("keine Auswertung")
+        fun schlag(t: Double, s: Seite, aufschlag: Boolean = false) = Marke(false, t, 0.0, if (s == Seite.VORN) -12.0 else 12.0, 1.0, "87 km/h", "", "", 0.0, s, aufschlag, 87.0)
+        // Der Ball ist im Testvideo ab 0,1 s zu sehen; vorn wird bei 0,15 und 0,8 s geschlagen
+        val marken = listOf(schlag(0.15, Seite.VORN, true), schlag(0.5, Seite.HINTEN), schlag(0.8, Seite.VORN), schlag(1.12, Seite.HINTEN))
+        // Dasselbe Video unter anderem Namen, damit nicht gilt, was die anderen Prüfungen am ersten Punkt geändert haben
+        val e = Ergebnis(video.buildUpon().fragment("vorschau").build(), "Vorschau", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n",
+            punkte = listOf(Punktvorschlag(listOf(0.15), Seite.VORN, Haelfte.EINSTAND, Punktende(0.97, 1.12, "Test", 4))))
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            warte("Fenster") { if (a.hasWindowFocus() && a.spieler != null) true else null }
+            var wahl: Exportfenster.Wahl? = null
+            lateinit var d: android.app.Dialog
+            val w = Wertung(ctx, e)
+            runOnMainSync { d = Exportfenster.zeige(a, e, w, Anzeige(e, w.punktbild()), 0) { wahl = it } }
+            warte("Exportfenster") { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
+            val alles = alle(d.window!!.decorView).toList()
+            fun druecke(text: String, welcher: Int = 0) =
+                tippe(mitte(a, warte("Knopf $text") { alles.filter { it is Button && it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
+            val sicht = alles.filterIsInstance<Vorschau>().single()
+            val tv = alles.filterIsInstance<TextureView>().single()
+            fun ruhe(i: Int) {
+                warte("Bild $i in der Vorschau (jetzt ${sicht.bild})") { if (sicht.bild == i && sicht.spieler?.run { !spielt && gezeigt == i } == true) true else null }
+                Thread.sleep(200)
+                lateinit var b: Bitmap
+                runOnMainSync { b = tv.getBitmap(W, H)!! }
+                val p = szene.ballBei(i / FPS.toDouble())
+                val g = gelb(b) ?: error("Bild $i: kein Ball in der Vorschau")
+                check(hypot2(g[0] - p[0], g[1] - p[1]) < 8) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" } // kleines Bild, hochgerechnet
+            }
+            druecke("Schlag für Schlag"); druecke("Nur Punkt 1"); druecke("0", 0); druecke("0", 1)
+            druecke(w.spieler(w.zeilen[0].werVorn))
+            val soll = listOf(9..30, 48..67).map { Schnittfolge.bilder(it.first / 60.0..it.last / 60.0, e.fps, e.zeitenUs.size) }
+            warte("zwei Ausschnitte") { if (sicht.folge?.teile == soll) true else null }
+            ruhe(soll[0].first)
+            foto("vorschau")
+
+            /** Spielt ab und gibt zurück, welche Bilder dabei zu sehen waren. */
+            fun spieleAb(): List<Int> {
+                val gesehen = ArrayList<Int>()
+                val s = sicht.spieler!!
+                tippe(mitte(a, alles.filterIsInstance<Button>().single { it.text == "▶" }, "▶"))
+                warte("Wiedergabe") { if (s.spielt) true else null }
+                val bis = System.currentTimeMillis() + 20_000
+                while (s.spielt && System.currentTimeMillis() < bis) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it }; Thread.sleep(2) }
+                gesehen += s.gezeigt
+                return gesehen.dropWhile { it == soll[1].last }.distinct() // dort stand es vom vorigen Mal
+            }
+            for (runde in 1..2) { // beim zweiten Mal vom Ende aus wieder von vorn
+                val g = spieleAb()
+                melde("  Vorschau $runde: Bilder $g")
+                check(g.all { i -> soll.any { i in it } }) { "Bilder außerhalb der Auswahl: ${g.filter { i -> soll.none { i in it } }}" }
+                check(g == g.sorted() && g.last() == soll[1].last && soll.all { t -> g.count { it in t } >= 2 }) { "Reihenfolge oder Ende falsch: $g" }
+                ruhe(soll[1].last)
+            }
+            druecke("⏮"); ruhe(soll[0].first)
+            druecke("⏭"); ruhe(soll[1].first)
+
+            val klein = tv.width
+            druecke("Groß")
+            warte("große Vorschau") { if (tv.width > 1.5 * klein) true else null }
+            ruhe(soll[1].first)
+            foto("vorschau_gross")
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            warte("wieder klein") { if (tv.width == klein && d.isShowing) true else null }
+            druecke("⏮"); ruhe(soll[0].first)
+            druecke("Speichern (")
+            val teile = warte("Wahl") { wahl }.teile!!
+            check(teile.map { Schnittfolge.bilder(it, e.fps, e.zeitenUs.size) } == soll) { "Gespeichert würde $teile" }
+            check(sicht.spieler == null) { "Die Vorschau hält den Decoder noch" }
+        } finally {
+            runOnMainSync { a.finish() }
         }
     }
 
