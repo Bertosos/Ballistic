@@ -1,6 +1,7 @@
 package app.ballistic.probe
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.app.Notification
@@ -815,6 +816,16 @@ class Geraetetest : Instrumentation() {
 
     /** Schwerpunkt der gelben Pixel. */
     /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
+    /** Die Benachrichtigungsleiste gilt nicht als aktives Fenster, rootInActiveWindow sieht sie deshalb nicht. */
+    private fun inAllenFenstern(text: String): AccessibilityNodeInfo? {
+        val dienst = uiAutomation.serviceInfo
+        if (dienst.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
+            dienst.flags = dienst.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            uiAutomation.serviceInfo = dienst
+        }
+        return uiAutomation.windows.firstNotNullOfOrNull { f -> f.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull() }
+    }
+
     private fun hintergrund() {
         val nein = AtomicBoolean(false)
         val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
@@ -840,9 +851,17 @@ class Geraetetest : Instrumentation() {
         warte("Meldung am Ende") { melder.activeNotifications.singleOrNull()?.takeIf { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Auswertung fertig" } }
         check(Arbeitsdienst.laufend == null) { "Dienst läuft noch" }
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        Thread.sleep(1500)
+        var n = try {
+            warte("Benachrichtigung") { inAllenFenstern("Auswertung fertig") }
+        } catch (t: Throwable) {
+            // Die Leiste darf nicht offen bleiben, sonst scheitern auch alle Prüfungen danach
+            for (f in uiAutomation.windows) melde("  Fenster ${f.title} (Art ${f.type}, aktiv ${f.isActive}): ${f.root?.packageName}, ${f.root?.childCount} Teile")
+            foto("ohne_meldung")
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            throw t
+        }
+        Thread.sleep(1000) // bis sie fertig eingeblendet ist
         foto("meldung")
-        var n = warte("Benachrichtigung") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Auswertung fertig")?.firstOrNull() }
         while (!n.isClickable) n = n.parent ?: error("Benachrichtigung lässt sich nicht antippen")
         check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Antippen wirkt nicht" }
         warte("Player nach dem Antippen") { if (a.hasWindowFocus() && a.spieler != null && melder.activeNotifications.isEmpty()) true else null }
