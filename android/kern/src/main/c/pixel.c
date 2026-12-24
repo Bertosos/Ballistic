@@ -4,6 +4,7 @@
  * beide): deshalb kein -ffast-math und kein Zusammenziehen von Mal und Plus (-ffp-contract=off).
  */
 #include <jni.h>
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -118,27 +119,90 @@ JNIEXPORT void JNICALL NAME(ballstellen)(JNIEnv *env, jobject o, jbyteArray jy0,
     GIB(maske); LASS(v2); LASS(u2); LASS(y2); LASS(v1); LASS(u1); LASS(y1); LASS(v0); LASS(u0); LASS(y0);
 }
 
-/* Lücken schließen: mit einer 7er-Ellipse verbreitern, dann ebenso verschmälern. */
+static int leer(const uint8_t *restrict a, int n) {
+    uint8_t x = 0;
+    for (int i = 0; i < n; i++) x |= a[i];
+    return !x;
+}
+
+/* Eine Zeile waagrecht um 2 und um 3 Pixel verbreitern (oder == 1) bzw. verschmälern; neben dem Bild zählt nichts. */
+static void quer(const uint8_t *a, int w, int oder, uint8_t *restrict r2, uint8_t *restrict r3) {
+    uint8_t p[8192 + 8];
+    memset(p, !oder, 3); memcpy(p + 3, a, w); memset(p + 3 + w, !oder, 3);
+    if (oder) for (int x = 0; x < w; x++) {
+        r2[x] = p[x + 1] | p[x + 2] | p[x + 3] | p[x + 4] | p[x + 5];
+        r3[x] = p[x] | r2[x] | p[x + 6];
+    } else for (int x = 0; x < w; x++) {
+        r2[x] = p[x + 1] & p[x + 2] & p[x + 3] & p[x + 4] & p[x + 5];
+        r3[x] = p[x] & r2[x] & p[x + 6];
+    }
+}
+
+/* Lücken schließen: mit einer 7er-Ellipse (halbe Breiten 0, 2, 3, 3, 3, 2, 0) verbreitern, dann ebenso verschmälern. */
 JNIEXPORT void JNICALL NAME(schliesse)(JNIEnv *env, jobject o, jbyteArray jmaske, jbyteArray jdick, jint w, jint h) {
-    static const int BREITE[] = {0, 2, 3, 3, 3, 2, 0};
     HOLE(uint8_t, maske); HOLE(uint8_t, dick);
+    uint8_t r2[8][8192], r3[8][8192];
     memset(dick, 0, (size_t)w * h);
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-        if (!maske[y * w + x]) continue;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *a = maske + y * w;
+        if (leer(a, w)) continue;
+        quer(a, w, 1, r2[0], r3[0]);
         for (int dy = max(-3, -y); dy <= min(3, h - 1 - y); dy++) {
-            int r = BREITE[dy + 3], a = max(0, x - r);
-            memset(dick + (y + dy) * w + a, 1, min(w - 1, x + r) + 1 - a);
+            const uint8_t *restrict q = betrag(dy) == 3 ? a : betrag(dy) == 2 ? r2[0] : r3[0];
+            uint8_t *restrict z = dick + (y + dy) * w;
+            for (int x = 0; x < w; x++) z[x] |= q[x];
         }
     }
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-        int voll = dick[y * w + x];
-        for (int dy = max(-3, -y); voll && dy <= min(3, h - 1 - y); dy++) {
-            int r = BREITE[dy + 3];
-            for (int p = max(0, x - r); p <= min(w - 1, x + r); p++) if (!dick[(y + dy) * w + p]) { voll = 0; break; }
+    int bis = 0; /* so viele Zeilen sind schon waagrecht verschmälert; behalten werden die letzten acht */
+    for (int y = 0; y < h; y++) {
+        uint8_t *restrict z = maske + y * w;
+        for (; bis <= min(h - 1, y + 2); bis++) quer(dick + bis * w, w, 0, r2[bis & 7], r3[bis & 7]);
+        memcpy(z, dick + y * w, w);
+        if (leer(z, w)) continue;
+        for (int dy = max(-3, -y); dy <= min(3, h - 1 - y); dy++) {
+            const int n = y + dy;
+            const uint8_t *restrict q = betrag(dy) == 3 ? dick + n * w : betrag(dy) == 2 ? r2[n & 7] : r3[n & 7];
+            for (int x = 0; x < w; x++) z[x] &= q[x];
         }
-        maske[y * w + x] = (uint8_t)voll;
     }
     GIB(dick); GIB(maske);
+}
+
+/*
+ * Zusammenhängende Flecken (8er-Nachbarschaft) ab der Stelle von, höchstens platz Stück; die Maske ist dort danach leer. Je Fleck fünf
+ * Zahlen (x, y, Breite, Höhe, Fläche) und zwei Summen (x, y). In zahlen[5 * platz] steht, wo es weitergeht.
+ */
+JNIEXPORT jint JNICALL NAME(flecken)(JNIEnv *env, jobject o, jbyteArray jm, jint w, jint h, jintArray jstapel, jint von, jint platz, jintArray jzahlen, jlongArray jsummen) {
+    HOLE(uint8_t, m); HOLE(int, stapel); HOLE(int, zahlen); HOLE(int64_t, summen);
+    const int alle = w * h;
+    int k = 0, i = von;
+    while (i < alle && k < platz) {
+        uint64_t z;
+        if (i + 8 <= alle && (memcpy(&z, m + i, 8), !z)) { i += 8; continue; }
+        if (!m[i]) { i++; continue; }
+        int n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, fl = 0;
+        int64_t sx = 0, sy = 0;
+        stapel[n++] = i; m[i] = 0;
+        while (n > 0) {
+            const int j = stapel[--n], y = j / w, x = j - y * w;
+            x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y);
+            sx += x; sy += y; fl++;
+            const int l = x > 0, r = x < w - 1;
+            for (int q = max(0, y - 1); q <= min(h - 1, y + 1); q++) {
+                uint8_t *p = m + q * w + x;
+                if (l && p[-1]) { p[-1] = 0; stapel[n++] = q * w + x - 1; }
+                if (p[0]) { p[0] = 0; stapel[n++] = q * w + x; }
+                if (r && p[1]) { p[1] = 0; stapel[n++] = q * w + x + 1; }
+            }
+        }
+        int *a = zahlen + 5 * k;
+        a[0] = x0; a[1] = y0; a[2] = x1 - x0 + 1; a[3] = y1 - y0 + 1; a[4] = fl;
+        summen[2 * k] = sx; summen[2 * k + 1] = sy;
+        k++; i++;
+    }
+    zahlen[5 * platz] = min(i, alle);
+    GIB(summen); GIB(zahlen); GIB(stapel); GIB(m);
+    return k;
 }
 
 /* Erstes Byte ab von mit gesetztem Bit aus bits, sonst bis. Fast alles ist null, deshalb acht auf einmal. */
@@ -216,6 +280,114 @@ JNIEXPORT void JNICALL NAME(verkleinere)(JNIEnv *env, jobject o, jbyteArray jq, 
         for (int x = 0; x < w; x++) aus[x] = (float)(t[4 * x] + t[4 * x + 1] + t[4 * x + 2] + t[4 * x + 3]) * s;
     }
     GIB(z); LASS(q);
+}
+
+/* Mittel über 13 x 13 Felder abziehen, am Rand wiederholt (Stufe.ohneMittel). z: Zwischenspeicher so groß wie das Bild. */
+JNIEXPORT void JNICALL NAME(ohneMittel)(JNIEnv *env, jobject o, jfloatArray ja, jfloatArray jz, jfloatArray jaus, jint w, jint h) {
+    HOLE(float, a); HOLE(float, z); HOLE(float, aus);
+    enum { R = 6 };
+    for (int y = 0; y < h; y++) {
+        const float *restrict q = a + y * w;
+        float *restrict t = z + y * w, s = 0;
+        for (int k = -R; k <= R; k++) s += q[max(0, min(k, w - 1))];
+        for (int x = 0; x < w; x++) { t[x] = s; s += q[min(x + R + 1, w - 1)] - q[max(x - R, 0)]; }
+    }
+    float s[8192];
+    memset(s, 0, sizeof s);
+    for (int k = -R; k <= R; k++) { const float *restrict t = z + max(0, min(k, h - 1)) * w; for (int x = 0; x < w; x++) s[x] += t[x]; }
+    for (int y = 0; y < h; y++) {
+        const float *restrict q = a + y * w, *restrict unten = z + min(y + R + 1, h - 1) * w, *restrict oben = z + max(y - R, 0) * w;
+        float *restrict t = aus + y * w;
+        for (int x = 0; x < w; x++) { t[x] = q[x] - s[x] / 169.0f; s[x] += unten[x] - oben[x]; }
+    }
+    GIB(aus); GIB(z); LASS(a);
+}
+
+/* Helligkeit und Steigungen an der Stelle (u, v) wie Bezugsbild.werte; 0 außerhalb. */
+static inline float steil_x(const float *d, int w, int x, int o) { return x == 0 ? d[o + 1] - d[o] : x == w - 1 ? d[o] - d[o - 1] : (d[o + 1] - d[o - 1]) / 2.0f; }
+static inline float steil_y(const float *d, int w, int h, int y, int o) { return y == 0 ? d[o + w] - d[o] : y == h - 1 ? d[o] - d[o - w] : (d[o + w] - d[o - w]) / 2.0f; }
+
+static inline int werte(const float *d, int w, int h, double u, double v, float *restrict aus) {
+    if (!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) return 0;
+    const int x = (int)u, y = (int)v, o = y * w + x, o2 = o + w;
+    const float p = (float)(u - x), q = (float)(v - y);
+    aus[0] = (d[o] * (1 - p) + d[o + 1] * p) * (1 - q) + (d[o2] * (1 - p) + d[o2 + 1] * p) * q;
+    aus[1] = (steil_x(d, w, x, o) * (1 - p) + steil_x(d, w, x + 1, o + 1) * p) * (1 - q) + (steil_x(d, w, x, o2) * (1 - p) + steil_x(d, w, x + 1, o2 + 1) * p) * q;
+    aus[2] = (steil_y(d, w, h, y, o) * (1 - p) + steil_y(d, w, h, y, o + 1) * p) * (1 - q) + (steil_y(d, w, h, y + 1, o2) * (1 - p) + steil_y(d, w, h, y + 1, o2 + 1) * p) * q;
+    return 1;
+}
+
+/* Die k-kleinste Zahl; ordnet a um. */
+static double kte(double *a, int n, int k) {
+    int l = 0, r = n - 1;
+    while (l < r) {
+        const double p = a[(l + r) / 2];
+        int i = l, j = r;
+        while (i <= j) {
+            while (a[i] < p) i++;
+            while (p < a[j]) j--;
+            if (i <= j) { const double t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; }
+        }
+        if (k <= j) r = j; else if (k >= i) l = i; else break;
+    }
+    return a[k];
+}
+
+static double mitte(double *a, int n) {
+    const double b = kte(a, n, n / 2);
+    if (n % 2) return b;
+    double c = a[0]; /* links davon liegt nichts Größeres */
+    for (int i = 1; i < n / 2; i++) if (a[i] > c) c = a[i];
+    return 0.5 * (c + b);
+}
+
+/*
+ * Vergleichspunkte (wert, x, y) mit der Drehung m im Bild d (w x h, verkleinert um maße[0]) nachschlagen, siehe Bezugsbild.fein.
+ * maße: Verkleinerung, Brennweite, Breite, Höhe des Vollbilds, k1, k2, 1 = mit Linse. Ergebnis: Zahl der sichtbaren Punkte. schritt: in aus
+ * die Gleichung für die beste kleine Drehung (9 + 3 Zahlen), sonst in aus[0] die Ähnlichkeit. Unter 30 Punkten bleibt aus leer.
+ */
+JNIEXPORT jint JNICALL NAME(passe)(JNIEnv *env, jobject o, jfloatArray jwert, jdoubleArray jx, jdoubleArray jy, jint n, jfloatArray jd, jint w, jint h,
+                                   jdoubleArray jmasse, jdoubleArray jm, jboolean schritt, jdoubleArray jaus) {
+    HOLE(float, wert); HOLE(double, x); HOLE(double, y); HOLE(float, d); HOLE(double, masse); HOLE(double, m); HOLE(double, aus);
+    const double q = masse[0], f = masse[1], bw = masse[2], bh = masse[3], k1 = masse[4], k2 = masse[5];
+    const double cx = bw / 2.0, cy = bh / 2.0, r2 = cx * cx + cy * cy, fq = f / q;
+    float hell[4096][3], soll[4096]; /* siehe Nativ.PUNKTE */
+    double px[4096], py[4096], b[4096];
+    int zahl = 0;
+    for (int i = 0; i < n; i++) {
+        const double z = m[6] * x[i] + m[7] * y[i] + m[8];
+        const double a = (m[0] * x[i] + m[1] * y[i] + m[2]) / z, c = (m[3] * x[i] + m[4] * y[i] + m[5]) / z;
+        double u = f * a + bw / 2.0, v = f * c + bh / 2.0;
+        if (masse[6] != 0) {
+            const double e = u - cx, g = v - cy;
+            double s = e, t = g;
+            for (int k = 0; k < 6; k++) {
+                const double p = (s * s + t * t) / r2, l = 1 + k1 * p + k2 * p * p;
+                s = e / l; t = g / l;
+            }
+            u = cx + s; v = cy + t;
+        }
+        if (!werte(d, w, h, u / q - 0.5, v / q - 0.5, hell[zahl])) continue;
+        px[zahl] = a; py[zahl] = c; soll[zahl] = wert[i]; zahl++;
+    }
+    if (zahl >= 30 && schritt) {
+        for (int i = 0; i < zahl; i++) b[i] = fabs((double)(hell[i][0] - soll[i]));
+        const double stufe = 1.5 * (1.4826 * mitte(b, zahl) + 1.0);
+        memset(aus, 0, 12 * sizeof(double));
+        for (int i = 0; i < zahl; i++) {
+            const double e = hell[i][0] - soll[i], g = 1 + (e / stufe) * (e / stufe), gew = 1 / (g * g), u = px[i], v = py[i], ix = hell[i][1], iy = hell[i][2];
+            const double j[3] = {-ix * fq * u * v - iy * fq * (1 + v * v), ix * fq * (1 + u * u) + iy * fq * u * v, -ix * fq * v + iy * fq * u};
+            for (int c = 0; c < 3; c++) { for (int k = 0; k < 3; k++) aus[3 * c + k] += gew * j[c] * j[k]; aus[9 + c] -= gew * j[c] * e; }
+        }
+    } else if (zahl >= 30) {
+        double ma = 0, mb = 0, ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < zahl; i++) { ma += soll[i]; mb += hell[i][0]; }
+        ma /= zahl; mb /= zahl;
+        for (int i = 0; i < zahl; i++) { const double s = soll[i] - ma, t = hell[i][0] - mb; ab += s * t; aa += s * s; bb += t * t; }
+        aus[0] = ab / sqrt(aa * bb + 1e-9);
+    }
+    GIB(aus); LASS(m); LASS(masse); LASS(d); LASS(y); LASS(x); LASS(wert);
+    return zahl;
 }
 
 /* Eine Bildebene aus dem Decoder dicht gepackt übernehmen; quer: Abstand der Pixel in der Quelle. */

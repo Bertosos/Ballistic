@@ -26,7 +26,7 @@ val cFuerTests by tasks.registering(Exec::class) {
     outputs.file(ziel)
     onlyIf { File("/usr/bin/cc").exists() } // sonst laufen die Tests nur in Kotlin
     doFirst { ziel.parentFile.mkdirs() }
-    commandLine("cc", "-O2", "-ffp-contract=off", "-Wall", "-shared", "-fPIC", "-I$java", "-I$java/linux", "-o", ziel.path, quelle.path)
+    commandLine("cc", "-O2", "-ffp-contract=off", "-Wall", "-shared", "-fPIC", "-I$java", "-I$java/linux", "-o", ziel.path, quelle.path, "-lm")
 }
 tasks.test {
     dependsOn(cFuerTests)

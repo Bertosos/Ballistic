@@ -96,9 +96,15 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
  * Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). Was sich 3 s lang
  * nicht ändert, wird zum Hintergrund: Sackt das Handy nur 1-2 Pixel nach, galten sonst alle harten Kanten (Fenster, Netz,
  * Pfosten) dauerhaft als Spieler und verdeckten echte Bälle. Ausgenommen sind große Kästen, in denen sich noch etwas bewegt:
- * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke.
+ * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke. Das gilt nur, wenn der Kasten ein Mensch sein kann
+ * (dafür die Kamera, siehe [Kamera.menschMoeglich]). Ändert sich das Licht oder steht die Kamera anders, wird sonst eine riesige
+ * Fläche zum Kasten, der nie verschwindet, solange sich ein Spieler darin bewegt oder das Fenster flimmert.
  */
-class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null) {
+class Bewegung(
+    hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null,
+    private val kamera: Kamera? = null,
+) {
+    private var jetzt = kamera // in ihrer gegenwärtigen Stellung
     private val w = hintergrund.w / 2
     private val h = hintergrund.h / 2
     /** Bild in halber Auflösung: Helligkeit gemittelt, Farbe wie im Vollbild. */
@@ -129,7 +135,9 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         d.kaesten(kaesten); d.writeInt(kaestenVon); d.writeInt(bild)
     }
 
-    internal fun stelleHer(d: DataInputStream) {
+    /** lage: Stellung der Kamera beim letzten [drehe]. */
+    internal fun stelleHer(d: DataInputStream, lage: DoubleArray) {
+        jetzt = kamera?.gedreht(lage)
         fun halb(z: Halb = Halb()) = if (d.readBoolean()) z.also { for (e in listOf(it.y, it.u, it.v)) d.readFully(e) } else null
         halb(bg); zuletzt = halb(); vor2 = halb(); vor1 = halb(); frei = null
         val b = ByteArray(w * h).also(d::readFully)
@@ -165,6 +173,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
 
     /** Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild, f: Brennweite im Vollbild). */
     fun drehe(d: DoubleArray, f: Double) {
+        jetzt = kamera?.gedreht(d)
         val r = Drehung.matrix(Drehung.minus(d))
         val g = f / 2
         for (y in 0 until h) for (x in 0 until w) {
@@ -187,7 +196,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
             fun zeilen(k: Kasten) = (k.y / 2).toInt() until ((k.y + k.h) / 2).toInt()
             fun spalten(k: Kasten) = (k.x / 2).toInt() until ((k.x + k.b) / 2).toInt()
             kaesten.filter { k -> // erst alle zählen, dann ändern: Kästen überlappen sich
-                k.h >= Kasten.NAH && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
+                k.h >= Kasten.NAH && jetzt?.menschMoeglich(k) != false && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
             }.forEach { k -> for (y in zeilen(k)) for (x in spalten(k)) still[y * w + x] = 0 }
             val b = bg
             if (Nativ.an) Nativ.uebernimm(m.y, m.u, m.v, b.y, b.u, b.v, unbekannt, still, w * h, lerneNach)
@@ -317,10 +326,19 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         private const val SCHRITT = 10 // px; so weit kommt ein Fuß des nahen Spielers je Bild, die Kästen sind bis zu 3 Bilder alt
         private const val LEBT = 150 // so viele bewegte Punkte (halbe Auflösung) hat ein Spieler, der fast still steht
         private val BREITE = intArrayOf(0, 2, 3, 3, 3, 2, 0)
+        private const val PLATZ = 256 // so viele Flecken holt ein Aufruf aus C
 
         /** Alle Flecken einer Maske; die Maske ist danach leer. */
         fun flecken(m: ByteArray, w: Int, h: Int, stapel: IntArray = IntArray(w * h)): List<Fleck> {
             val aus = ArrayList<Fleck>()
+            if (Nativ.an) {
+                val z = IntArray(5 * PLATZ + 1); val s = LongArray(2 * PLATZ)
+                do {
+                    val n = Nativ.flecken(m, w, h, stapel, z[5 * PLATZ], PLATZ, z, s)
+                    for (k in 0 until n) { val fl = z[5 * k + 4]; aus += Fleck(z[5 * k], z[5 * k + 1], z[5 * k + 2], z[5 * k + 3], fl, s[2 * k].toDouble() / fl, s[2 * k + 1].toDouble() / fl) }
+                } while (z[5 * PLATZ] < w * h)
+                return aus
+            }
             var start = -1
             while (true) {
                 start = Nativ.suche(m, start + 1, m.size, 255)

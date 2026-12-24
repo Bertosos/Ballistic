@@ -10,8 +10,21 @@ import kotlin.math.sqrt
 
 /** Zeitreihe der (entzerrten) Ballposition im Bild; NaN = nicht gesehen. */
 class Reihe(val t: DoubleArray, val u: DoubleArray, val v: DoubleArray) {
-    fun nur(wahl: (Int) -> Boolean): Reihe {
-        val k = t.indices.filter { !u[it].isNaN() && wahl(it) }
+    /** Stellen mit von <= Zeit <= bis. Ein ganzes Match hat über 100 000 Bilder: nie alle durchsehen, wenn eine Umgebung genügt. */
+    fun zwischen(von: Double, bis: Double) = erste { it >= von } until erste { it > bis }
+
+    /** Erste Stelle, deren Zeit die Bedingung erfüllt; dahinter muss sie überall gelten. */
+    inline fun erste(ab: (Double) -> Boolean): Int {
+        var a = 0; var b = t.size
+        while (a < b) { val m = (a + b) ushr 1; if (ab(t[m])) b = m else a = m + 1 }
+        return a
+    }
+
+    /** Nur die gesehenen Punkte. */
+    val gesehen by lazy { nur { true } }
+
+    fun nur(wo: IntRange = t.indices, wahl: (Int) -> Boolean): Reihe {
+        val k = wo.filter { !u[it].isNaN() && wahl(it) }
         return Reihe(DoubleArray(k.size) { t[k[it]] }, DoubleArray(k.size) { u[k[it]] }, DoubleArray(k.size) { v[k[it]] })
     }
 }

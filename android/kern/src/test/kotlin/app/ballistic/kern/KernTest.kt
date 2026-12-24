@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 class KernTest {
@@ -1070,6 +1071,54 @@ class KernTest {
         assertTrue(letztes.spieler.any { it.h > 280 && it.y + it.h > 490 })
     }
 
+    /** Kasten eines Menschen, der bei (x, y) auf dem Boden steht. */
+    private fun mensch(x: Double, y: Double, groesse: Double): Kasten {
+        val f = kamera.projiziere(x, y, 0.0); val k = kamera.projiziere(x, y, groesse)
+        val h = f[1] - k[1]
+        return Kasten(f[0] - 0.2 * h, k[1], 0.4 * h, h)
+    }
+
+    @Test
+    fun `Ob ein Kasten ein Mensch sein kann, sagen seine Füße`() {
+        for (x in listOf(-4.0, 0.0, 4.0)) for (y in listOf(-9.0, -5.0, 6.0, 12.0)) {
+            assertTrue("Spieler bei $x, $y", kamera.menschMoeglich(mensch(x, y, 1.9)))
+            assertTrue("Aufschläger bei $x, $y", kamera.menschMoeglich(mensch(x, y, 2.8)))
+            assertTrue("zu groß bei $x, $y", !kamera.menschMoeglich(mensch(x, y, 4.0)))
+        }
+        val breit = mensch(0.0, -9.0, 1.9)
+        assertTrue("zu breit", !kamera.menschMoeglich(Kasten(breit.x - breit.h, breit.y, 2.5 * breit.h, breit.h)))
+        assertTrue("Fenster über dem Horizont", !kamera.menschMoeglich(Kasten(100.0, 0.0, 200.0, 40.0)))
+        assertTrue("Füße nicht im Bild", kamera.menschMoeglich(Kasten(300.0, 200.0, 200.0, H - 200.0)))
+        assertTrue("breit wie das halbe Bild", !kamera.menschMoeglich(Kasten(100.0, 200.0, 0.5 * W, H - 200.0)))
+    }
+
+    /** Die Sonne kommt heraus: Der Platz bleibt heller, und mitten darin läuft jemand. Sonst bliebe alles zusammen ein einziger Kasten. */
+    @Test
+    fun `Nach einem Lichtwechsel ist nur noch der Spieler ein Spieler`() {
+        val z = Random(7)
+        val dunkel = List(5) { leer(z) }
+        val hell = List(5) { leer(z).also { b -> for (y in 100 until 640) for (x in 150 until 1130) b.y[y * W + x] = (150 + z.nextInt(-3, 4)).toByte() } }
+        fun laeuft(i: Int) = mensch(-1.0 + 1.5 * sin(i / 60.0), -11.7, 1.9)
+        fun nachher(kam: Kamera?): List<Kasten> {
+            val bew = Bewegung(dunkel[0], fps = 30.0, kamera = kam)
+            var letztes = Bewegt.NICHTS
+            for (i in 0..360) {
+                val q = (if (i < 20) dunkel else hell)[i % 5]
+                val b = YuvBild(W, H).also { q.y.copyInto(it.y); q.u.copyInto(it.u); q.v.copyInto(it.v) }
+                val k = laeuft(i)
+                for (y in k.y.toInt() until (k.y + k.h).toInt()) for (x in k.x.toInt() until (k.x + k.b).toInt()) b.y[y * W + x] = 30
+                bew.bild(b)?.let { letztes = it }
+            }
+            return letztes.spieler.filter { it.h >= 100 }
+        }
+        val soll = laeuft(358) // die Kästen sind bis zu drei Bilder alt
+        assertTrue("ohne Kamera bliebe die Fläche", nachher(null).any { it.b > 900 })
+        val alle = nachher(kamera)
+        assertEquals(alle.joinToString { "%.0f,%.0f %.0fx%.0f".format(it.x, it.y, it.b, it.h) }, 1, alle.size)
+        val k = alle.single()
+        for ((s, e) in listOf(soll.x to k.x, soll.y to k.y, soll.b to k.b, soll.h to k.h)) assertEquals(s, e, 20.0)
+    }
+
     /** Die Spielerkästen gelten vier Bilder lang; ein Fuß kommt in der Zeit seitlich heraus. */
     @Test
     fun `Ausfallschritt des nahen Spielers ist kein Ball`() {
@@ -1195,7 +1244,7 @@ class KernTest {
         val gerade = Szene(W, H, menschen = true); val schief = Szene(W, H, VERRUTSCHT, menschen = true)
         fun messdaten(): String {
             val z = Random(8)
-            val a = Auswerter(fps, gerade.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), Durchlaeufe.LUECKEN)
+            val a = Auswerter(fps, gerade.leer, Kalibrierung(kamera, Linse(-0.01, 0.002, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), Durchlaeufe.LUECKEN)
             return a.use {
                 for (i in 0 until 130) a.bild(a.leeresBild().also { b ->
                     (if (i < 40) gerade else schief).zeichne(b, i % 40 / fps)

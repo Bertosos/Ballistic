@@ -87,7 +87,7 @@ def background(keep: list) -> np.ndarray:
 
 def detect(video: str, bg, args, overlay, w: int, h: int, cam, lens: Lens, fps: float):
     net = WasbDetector(args.wasb, w, h, step=args.step, stride=args.stride, threads=args.threads)
-    mot = MotionDetector(bg, overlay, fps=fps)
+    mot = MotionDetector(bg, overlay, fps=fps, camera=cam)
     turn = MotionTracker(MotionReference(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), cam.focal_px, lens), fps)
     bg_w, lines = np.zeros(3), []
     cap = cv2.VideoCapture(video)

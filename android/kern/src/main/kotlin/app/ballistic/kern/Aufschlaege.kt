@@ -128,7 +128,7 @@ class Aufschlagsuche(private val kam: Kamera) {
      */
     private fun davor(s: Reihe, a: Aufschlag, schnitte: List<Double>) {
         val ab = max(a.t - WURF, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)
-        val k = s.t.indices.filter { s.t[it] > ab && s.t[it] < a.t - 0.05 && !s.u[it].isNaN() }
+        val k = s.zwischen(ab, a.t).filter { s.t[it] > ab && s.t[it] < a.t - 0.05 && !s.u[it].isNaN() }
         if (k.isEmpty()) return
         val meter = kam.f / abs(a.ort[1] - c[1])
         val p = kam.projiziere(a.ort[0], a.ort[1], a.ort[2])
@@ -150,7 +150,7 @@ class Aufschlagsuche(private val kam: Kamera) {
      * irgendwann die Aufschlaghöhe und sieht ab dort wie ein Aufschlag aus; getroffen wurde er aber vorher. Unendlich: nicht zu sagen.
      */
     private fun knick(s: Reihe, t0: Double): Double {
-        val k = s.t.indices.filter { abs(s.t[it] - t0) < 0.22 && !s.u[it].isNaN() }
+        val k = s.zwischen(t0 - 0.23, t0 + 0.23).filter { abs(s.t[it] - t0) < 0.22 && !s.u[it].isNaN() }
         val n = k.count { s.t[it] < t0 - 0.01 }
         if (n < 3 || k.size - n < 3) return Double.POSITIVE_INFINITY
         val t = DoubleArray(k.size) { s.t[k[it]] }
@@ -169,42 +169,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         if (idx.size < MIN_PUNKTE) return emptyList()
         val quer = DoubleArray(s.t.size); val hoch = DoubleArray(s.t.size)
         for (i in idx) { val d = kam.strahl(s.u[i], s.v[i]); quer[i] = d[0] / d[1]; hoch[i] = d[2] / d[1] }
-        val gefunden = ArrayList<Aufschlag>()
-        for (m in 0..idx.size - MIN_PUNKTE) {
-            val i = idx[m]
-            val enden = intArrayOf(1, -1).filter { q ->
-                val d = q * (Platz.HALBE_LAENGE - VOR_LINIE) - c[1]
-                val z = hoch[i] * d + c[2]
-                d > 1 && z > TREFFHOEHE.start - 1.6 && z < TREFFHOEHE.endInclusive + (if (q < 0) 2 else 0) && abs(quer[i] * d + c[0]) < MAX_X + 1
-            }
-            if (enden.isEmpty() || !beginnt(s, idx, m)) continue
-            var n = m + 1
-            while (n < idx.size && s.t[idx[n]] - s.t[idx[n - 1]] < MAX_LUECKE && s.t[idx[n]] - s.t[i] <= DAUER_AUFSPRUNG + 0.15 &&
-                schnitte.none { it > s.t[i] && it <= s.t[idx[n]] }) n++
-            val alle = (m until n).map { idx[it] }
-            val tief = alle.indices.maxBy { s.v[alle[it]] } // tiefster Punkt im Bild: danach ist er aufgesprungen
-            val danach = alle.subList(tief + 1, min(alle.size, tief + 4))
-            val k = alle.subList(0, tief + 1)
-            val dauer = s.t[k.last()] - s.t[i]
-            val gesprungen = danach.size >= 2 && s.v[danach.last()] < s.v[k.last()] - 4 * px && dauer > 0.3 && dauer <= DAUER_AUFSPRUNG
-            val versuche = ArrayList<Triple<List<Int>, Boolean, Double>>()
-            if (gesprungen) { // aufgesprungen ist er dort oder kurz vorher
-                versuche += Triple(k, true, 0.0)
-                versuche += Triple(k.dropLast(1), true, 0.0)
-            }
-            for (d in doubleArrayOf(DAUER, 0.4, 0.3)) // ein Ball ins Netz passt nur auf dem ersten Stück
-                versuche += Triple(k.filter { s.t[it] - s.t[i] <= d + 1e-9 }, false, 6 * (1 - d / DAUER) + if (gesprungen) 3 else 0)
-            var schlechter = false // ein längeres Stück passte, aber zu schlecht
-            for ((q, unten, zuschlag) in versuche) {
-                if (q.size < MIN_PUNKTE || s.t[q.last()] - s.t[i] < MIN_DAUER) break
-                // Der hochgeworfene Ball steht fast still
-                if (max(q.maxOf { s.u[it] } - q.minOf { s.u[it] }, q.maxOf { s.v[it] } - q.minOf { s.v[it] }) < MIN_WEG * px) continue
-                val a = enden.mapNotNull { passe(s, quer, hoch, q, it, unten) }.minByOrNull { it.kosten } ?: continue
-                a.kosten += zuschlag
-                if (a.kosten <= MAX_KOSTEN && (!schlechter || a.amNetz < NETZBALL)) { gefunden += a; break }
-                schlechter = true // vielleicht, weil der Ball im Netz landete: Dann passt ein kürzeres Stück
-            }
-        }
+        val gefunden = nebeneinander((0..idx.size - MIN_PUNKTE).toList()) { ab(s, idx, it, quer, hoch, schnitte) }.filterNotNull()
         val aus = ArrayList<Aufschlag>()
         for (f in gefunden.sortedBy { it.kosten }) {
             if (aus.any { abs(f.t - it.t) <= 1.0 }) continue
@@ -222,6 +187,44 @@ class Aufschlagsuche(private val kam: Kamera) {
         return aus.sortedBy { it.t }
     }
 
+    /** Aufschlag, der am m-ten gesehenen Punkt (idx) beginnt; quer, hoch: Sehstrahlen je Meter Tiefe. */
+    private fun ab(s: Reihe, idx: IntArray, m: Int, quer: DoubleArray, hoch: DoubleArray, schnitte: List<Double>): Aufschlag? {
+        val i = idx[m]
+        val enden = intArrayOf(1, -1).filter { q ->
+            val d = q * (Platz.HALBE_LAENGE - VOR_LINIE) - c[1]
+            val z = hoch[i] * d + c[2]
+            d > 1 && z > TREFFHOEHE.start - 1.6 && z < TREFFHOEHE.endInclusive + (if (q < 0) 2 else 0) && abs(quer[i] * d + c[0]) < MAX_X + 1
+        }
+        if (enden.isEmpty() || !beginnt(s, idx, m)) return null
+        var n = m + 1
+        while (n < idx.size && s.t[idx[n]] - s.t[idx[n - 1]] < MAX_LUECKE && s.t[idx[n]] - s.t[i] <= DAUER_AUFSPRUNG + 0.15 &&
+            schnitte.none { it > s.t[i] && it <= s.t[idx[n]] }) n++
+        val alle = (m until n).map { idx[it] }
+        val tief = alle.indices.maxBy { s.v[alle[it]] } // tiefster Punkt im Bild: danach ist er aufgesprungen
+        val danach = alle.subList(tief + 1, min(alle.size, tief + 4))
+        val k = alle.subList(0, tief + 1)
+        val dauer = s.t[k.last()] - s.t[i]
+        val gesprungen = danach.size >= 2 && s.v[danach.last()] < s.v[k.last()] - 4 * px && dauer > 0.3 && dauer <= DAUER_AUFSPRUNG
+        val versuche = ArrayList<Triple<List<Int>, Boolean, Double>>()
+        if (gesprungen) { // aufgesprungen ist er dort oder kurz vorher
+            versuche += Triple(k, true, 0.0)
+            versuche += Triple(k.dropLast(1), true, 0.0)
+        }
+        for (d in doubleArrayOf(DAUER, 0.4, 0.3)) // ein Ball ins Netz passt nur auf dem ersten Stück
+            versuche += Triple(k.filter { s.t[it] - s.t[i] <= d + 1e-9 }, false, 6 * (1 - d / DAUER) + if (gesprungen) 3 else 0)
+        var schlechter = false // ein längeres Stück passte, aber zu schlecht
+        for ((q, unten, zuschlag) in versuche) {
+            if (q.size < MIN_PUNKTE || s.t[q.last()] - s.t[i] < MIN_DAUER) break
+            // Der hochgeworfene Ball steht fast still
+            if (max(q.maxOf { s.u[it] } - q.minOf { s.u[it] }, q.maxOf { s.v[it] } - q.minOf { s.v[it] }) < MIN_WEG * px) continue
+            val a = enden.mapNotNull { passe(s, quer, hoch, q, it, unten) }.minByOrNull { it.kosten } ?: continue
+            a.kosten += zuschlag
+            if (a.kosten <= MAX_KOSTEN && (!schlechter || a.amNetz < NETZBALL)) return a
+            schlechter = true // vielleicht, weil der Ball im Netz landete: Dann passt ein kürzeres Stück
+        }
+        return null
+    }
+
     /**
      * Beweist ein Schlag zur Zeit t, dass der Ballwechsel beim Aufschlag a noch läuft? Zwischen den Punkten entstehen
      * Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. schnitt: letzter Schnitt vor a.
@@ -231,7 +234,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         // derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
         if (t >= a.t - if (seite == a.seite) 1.0 else 0.5) return false
         // Im Ballwechsel kam der Ball vor dem Schlag angeflogen; gleich nach einem Schnitt springt er nur
-        return s.t.indices.any { s.t[it] > max(t - ANFLUGZEIT, schnitt) && s.t[it] < t - 0.1 && !s.u[it].isNaN() }
+        return s.zwischen(t - ANFLUGZEIT, t).any { s.t[it] > max(t - ANFLUGZEIT, schnitt) && s.t[it] < t - 0.1 && !s.u[it].isNaN() }
     }
 
     /**

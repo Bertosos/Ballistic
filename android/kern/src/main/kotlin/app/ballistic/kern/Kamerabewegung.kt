@@ -132,6 +132,7 @@ private class Stufe(val q: Int, val w: Int, val h: Int, val d: FloatArray) {
         private fun ohneMittel(a: FloatArray, w: Int, h: Int): FloatArray {
             val r = 6
             val z = FloatArray(w * h)
+            if (Nativ.an && w <= Nativ.BREIT) return FloatArray(w * h).also { Nativ.ohneMittel(a, z, it, w, h) }
             for (y in 0 until h) {
                 var s = 0f
                 for (k in -r..r) s += a[y * w + k.coerceIn(0, w - 1)]
@@ -227,6 +228,19 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
             val s = stufen[k]; val p = punkte[k]
             val n = p.wert.size
             if (n < 30) return Fund(Drehung.vektor(r), 0.0)
+            if (Nativ.an && n <= Nativ.PUNKTE) {
+                val masse = doubleArrayOf(s.q.toDouble(), f, w.toDouble(), h.toDouble(), linse?.k1 ?: 0.0, linse?.k2 ?: 0.0, if (linse == null) 0.0 else 1.0)
+                val g = DoubleArray(12)
+                for (runde in 0 until 12) {
+                    if (Nativ.passe(p.wert, p.x, p.y, n, s.d, s.w, s.h, masse, r, true, g) < 30) return Fund(Drehung.vektor(r), 0.0)
+                    val d = loese(Array(3) { c -> DoubleArray(3) { g[3 * c + it] + if (it == c) 1e-3 else 0.0 } }, g.copyOfRange(9, 12)) ?: break
+                    r = M3.mal(Drehung.matrix(d), r)
+                    if (sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * f < 0.02) break
+                }
+                if (Nativ.passe(p.wert, p.x, p.y, n, s.d, s.w, s.h, masse, r, false, g) < 30) return Fund(Drehung.vektor(r), 0.0)
+                aehnlich = g[0]
+                continue
+            }
             val fq = f / s.q
             val i0 = FloatArray(n); val ix = FloatArray(n); val iy = FloatArray(n)
             val px = DoubleArray(n); val py = DoubleArray(n); val da = BooleanArray(n)
@@ -408,9 +422,11 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
     /** Geglättete Drehung je Bild; null, wenn die Kamera stillstand. Der Median erhält Rucke als Stufe. */
     fun jeBild(n: Int): List<DoubleArray>? {
         if (wann.isEmpty()) return null
+        var von = 0; var bis = 0 // Messungen bis 0,25 s davor und danach
         val glatt = wann.map { a ->
-            val k = wann.indices.filter { abs(wann[it] - a) <= 0.25 * fps }
-            DoubleArray(3) { c -> median(DoubleArray(k.size) { lage[k[it]][c] }) }
+            while (a - wann[von] > 0.25 * fps) von++
+            while (bis < wann.size && wann[bis] - a <= 0.25 * fps) bis++
+            DoubleArray(3) { c -> median(DoubleArray(bis - von) { lage[von + it][c] }) }
         }
         if (glatt.maxOf { Drehung.weite(it, bezug.f, bezug.w, bezug.h) } < STILL) return null
         var k = 0
