@@ -93,7 +93,7 @@ class KernTest {
                 val e = s.nah.firstOrNull { Math.abs(zahl(it[0]) - t) < 0.02 && seite(it[1]) == seite }
                 e?.let { zahl(it[2]).takeIf { x -> !x.isNaN() } } to e?.let { zahl(it[3]).takeIf { x -> !x.isNaN() } }
             }.finde(spur, s.fps, ereignisse, Aufschlagsuche.punkte(a.aufschlaege))
-            val stand = Spielstand.passe(nah.map { it.seite to it.haelfte }, nah.map { it.ende.vorn })
+            val stand = Spielstand.passe(nah.map { it.seite to it.haelfte }, nah.map { it.ende.vorn }, verdacht = nah.map(Spielstand::verdacht))
             assertEquals(name, s.gewinner.size, nah.size)
             for ((k, e) in s.gewinner.withIndex()) {
                 val wo = "$name Punkt ${nah[k].t} ${nah[k].ende.grund}"
@@ -152,14 +152,22 @@ class KernTest {
         val alle = vorlage("stand")
         assertEquals(400, alle.size)
         for (z in alle) {
-            val (punkte, anfang, wechsel, soll, sicher) = z.split("|")
+            val (punkte, anfang, wechselGesagt, soll, sicher) = z.split("|")
+            val wechsel = wechselGesagt.substringBefore('/')
+            val gesagt = if ('/' in wechselGesagt) zeichen(wechselGesagt.substringAfter('/')).map { it == 1 } else null
             val p = punkte.split(";").filter { it.isNotEmpty() }.map { it.split(",") }
             val ist = Spielstand.passe(p.map { seite(it[0]) to if (it[1] == "deuce") Haelfte.EINSTAND else Haelfte.VORTEIL }, p.map { it[2].toDouble() },
-                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) }, if (wechsel == "-") null else zeichen(wechsel).map { it?.let { it == 1 } })
-            assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0}" })
+                if (anfang == "-") null else anfang.split(",").map { it.toInt() }.let { (a, b) -> Stand(a, b) }, if (wechsel == "-") null else zeichen(wechsel).map { it?.let { it == 1 } }, p.map { it[3].toDouble() }, gesagt)
+            assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0},${if (it.zaehlt) 1 else 0},${it.fehlt}" })
             for ((e, k) in p.zip(ist)) if (e[2] == "1.0" || e[2] == "0.0") assertEquals("Feststehendes überstimmt: $z", e[2] == "1.0", k.gewinner == Seite.VORN)
-            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) assertEquals(z, e.toDouble(), k.wahrscheinlich, 2e-6)
+            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) {
+                assertEquals(z, e.substringBefore(',').toDouble(), k.wahrscheinlich, 2e-6)
+                assertEquals(z, e.substringAfter(',').toDouble(), k.fehlalarm, 2e-6)
+            }
         }
+        // Die Fälle müssen auch vorkommen
+        assertTrue(alle.count { z -> z.split("|")[3].split(";").any { it.split(",").getOrNull(5) == "0" } } > 40)
+        assertTrue(alle.count { z -> z.split("|")[3].split(";").any { (it.split(",").getOrNull(6) ?: "0") != "0" } } > 40)
     }
 
     private fun zeichen(s: String) = s.map { if (it == '?') null else it.digitToInt() }
@@ -169,9 +177,10 @@ class KernTest {
         val alle = vorlage("kleid")
         assertEquals(150, alle.size)
         for (z in alle) {
-            val (hinten, vorn, beginn, wer, wechsel) = z.split("|")
+            val (hinten, vorn, beginn, gezeigt, wer) = z.split("|")
+            val wechsel = z.substringAfterLast('|')
             fun farben(s: String) = s.split(";").filter { it.isNotEmpty() }.map { c -> if (c == "-") null else c.split(",").map { it.toDouble() }.toDoubleArray() }
-            val s = Kleidung.seiten(farben(hinten), farben(vorn), zeichen(beginn).map { it == 1 })
+            val s = Kleidung.seiten(farben(hinten), farben(vorn), zeichen(beginn).map { it == 1 }, if (gezeigt == "-") null else zeichen(gezeigt).map { it?.let { it == 1 } })
             assertEquals(z, zeichen(wer), s.vorn)
             assertEquals(z, zeichen(wechsel), s.gewechselt.map { b -> b?.let { if (it) 1 else 0 } })
         }
@@ -287,7 +296,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -341,6 +350,43 @@ class KernTest {
         val einstand = List(7) { i -> vorschlag(10.0 * (i + 1), if (i % 2 == 0) E else V, if (i in 0..2) 0.02 else 0.98) }
         assertEquals("AD:40", Punktetafel.tafel(Punktetafel.zeilen(einstand, emptyList())).last().punkte!!.joinToString(":"))
         assertEquals(null, Punktetafel.tafel(Punktetafel.zeilen(einstand.take(2), emptyList(), null)).last().punkte)
+    }
+
+    /** Ein einzelner Aufschlag, auf den nichts folgt, von der Seite, die gerade nicht aufschlägt. */
+    private val fehlalarm = Punktvorschlag(listOf(45.0), Seite.VORN, E, Punktende(0.5, 45.0, "kein Schlag danach", 1))
+
+    @Test
+    fun `Fehlalarm von der anderen Seite beendet kein Spiel`() {
+        val p = listOf(vorschlag(10.0, E, 0.9), vorschlag(20.0, V, 0.1), vorschlag(30.0, E, 0.9), fehlalarm, vorschlag(60.0, V, 0.1), vorschlag(70.0, E, 0.9), vorschlag(80.0, V, 0.9), vorschlag(90.0, E, 0.9, Seite.VORN))
+        val z = Punktetafel.zeilen(p, emptyList())
+        assertEquals(listOf("0:15", "15:15", "15:30", "wohl kein Punkt", "30:30", "30:40", "Spiel", "15:0"), z.map { it.stand })
+        assertTrue(z[3].verworfen && z[3].fehlalarm > 0.9 && z[3].sicher && z.none { it.fehltDavor > 0 })
+        assertEquals(listOf(0.0..90.0, 90.0..Double.POSITIVE_INFINITY), Punktetafel.spiele(z))
+        // War es doch einer, sagt es der Nutzer: Dann fehlt davor und danach etwas
+        val doch = Punktetafel.zeilen(p, listOf(Angabe(45.0, Seite.VORN, E, Seite.VORN)))
+        assertTrue(!doch[3].verworfen && doch[3].bestaetigt && doch.any { it.fehltDavor > 0 })
+        // Nur ein Highlight oder ein Bild macht noch keinen Punkt daraus
+        assertTrue(Punktetafel.zeilen(p, listOf(Angabe(45.0, Seite.VORN, E, favorit = true, aVorn = true)))[3].run { verworfen && favorit })
+    }
+
+    @Test
+    fun `Übersehener Punkt fällt auf`() {
+        // Nach 0:30 kommt noch einmal ein Aufschlag auf dieselbe Hälfte
+        val z = Punktetafel.zeilen(listOf(vorschlag(10.0, E, 0.95), vorschlag(20.0, V, 0.95), vorschlag(30.0, E, 0.05), vorschlag(50.0, E, 0.95), vorschlag(60.0, V, 0.05)), emptyList())
+        assertEquals(listOf(0, 0, 0, 1, 0), z.map { it.fehltDavor })
+        assertEquals(1, z.map { it.gewertet!!.spiel }.distinct().size)
+    }
+
+    @Test
+    fun `Gezeigte Bilder entscheiden, wer wo steht`() {
+        // Ohne Kleidung steht der Spieler nach dem ersten Spiel auf der anderen Seite; die Bilder sagen: nein, erst nach dem zweiten
+        val p = mitWechsel(false)
+        fun bild(i: Int, aVorn: Boolean) = Angabe(p[i].t, p[i].seite, p[i].haelfte, aVorn = aVorn)
+        assertEquals(List(5) { 0 } + List(7) { 1 }, Punktetafel.zeilen(p, emptyList()).map { it.werVorn })
+        val z = Punktetafel.zeilen(p, listOf(bild(1, false), bild(7, true), bild(11, true)))
+        assertEquals(List(5) { 0 } + List(7) { 1 }, z.map { it.werVorn }) // passt schon
+        val anders = Punktetafel.zeilen(mitWechsel(true), listOf(bild(1, true), bild(3, true), bild(5, true), bild(11, false)))
+        assertEquals(listOf(0, 0, 0, 1), listOf(1, 3, 5, 11).map { anders[it].werVorn })
     }
 
     /** Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand. */
@@ -480,7 +526,7 @@ class KernTest {
         // Kein Wechsel an der erkannten Stelle: Dann geht das Spiel weiter, und danach stehen beide andersherum
         val nein = Punktetafel.zeilen(mitWechsel(true), listOf(Angabe(60.0, Seite.HINTEN, E, wechsel = false)))
         assertEquals(List(12) { 0 }, nein.map { it.werVorn })
-        assertTrue(!nein[5].bestaetigt && nein[4].gewertet!!.spiel == nein[5].gewertet!!.spiel || !nein[5].gewertet!!.bekannt)
+        assertTrue(!nein[5].bestaetigt && nein[4].gewertet!!.spiel == nein[5].gewertet!!.spiel)
         // Mit einem Wechsel, den niemand sehen konnte
         val ja = Punktetafel.zeilen(mitWechsel(false), listOf(Angabe(110.0, Seite.VORN, E, wechsel = true)))
         assertEquals(List(5) { 0 } + List(5) { 1 } + List(2) { 0 }, ja.map { it.werVorn })
@@ -532,7 +578,7 @@ class KernTest {
         val zeile = s.gruppen.first().zeilen.first { it.titel == "1. Aufschlag im Feld" }
         assertEquals(listOf("100 % 1/1", "60 % 3/5"), zeile.werte.map { "${it.text} ${it.zusatz}" })
         assertTrue(zeile.besser(0) && !zeile.besser(1))
-        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
+        assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte, davon 1 unsicher · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
     }
 
     /** winner: wie sicher es ein Winner war, wenn vorn oder hinten gewonnen hat. */
@@ -549,7 +595,7 @@ class KernTest {
         val s = Statistik.aus(zeilen(), emptyList())
         assertEquals(listOf(0, 1), s.spieler.map { it.winner })
         assertEquals(listOf(1, 1), s.spieler.map { it.fehler })
-        assertEquals("5 Punkte · 1 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
+        assertEquals("5 Punkte, davon 1 unsicher · 1 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
         val zeile = s.gruppen.first { it.titel == "Punkte" }.zeilen.last()
         assertEquals("Fehler (ohne Doppelfehler)", zeile.titel)
         // Der Nutzer sagt es: Damit ist auch der dritte klar, und das vermeintliche Ass war ein Fehler beim Return
@@ -563,7 +609,7 @@ class KernTest {
         assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
         assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
         assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
-        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1"))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;"))
     }
 
     @Test

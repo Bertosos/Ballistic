@@ -31,6 +31,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
 | Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
 | Winner und Fehler je Spieler | `points.py`, `Gewinner.kt`, `Statistik.kt` | 🔧 in der App ab v0.15.0; Fehler meist richtig (25 von 28), Winner oft übersehen, zum Antippen |
+| Spielstand trotz Fehlalarmen und übersehener Punkte, Spieler per Bild zuordnen | `points.py`, `players.py`, `Spielstand.kt`, `Spielerfrage.kt` | 🔧 in der App ab v0.16.0; an einem ganzen Match nachgerechnet, nur zum Teil geprüft |
 | Abgebrochene Auswertung fortsetzen | `Zwischenstand.kt`, `Unterbrochen.kt` | 🔧 in der App ab v0.15.0; bitgleich zum Lauf ohne Abbruch |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |

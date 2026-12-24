@@ -3,18 +3,20 @@ package app.ballistic.probe
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -74,41 +76,83 @@ object Spielerfrage {
         }
     }
 
-    /** Bilder beider Spieler zeigen; ein Tipp ordnet die Namen zu. */
-    fun werIstWer(ctx: Context, w: Wertung, fertig: () -> Unit) {
+    /**
+     * Bilder aus dem ganzen Video zeigen; der Nutzer tippt alle an, auf denen der erste der beiden Namen zu sehen ist. Daran richtet
+     * sich, wer bei welchem Punkt wo steht. Findet die App damit Seitenwechsel, die sie vorher nicht kannte, fragt sie nach.
+     */
+    fun werIstWer(ctx: Context, w: Wertung, runde: Int = 1, fertig: () -> Unit) {
         val n = w.namen ?: return
         if (w.zeilen.isEmpty()) return
-        val bilder = Spielersuche.bilder(ctx, w.uri, w.zeilen)
+        val fragen = Spielersuche.fragen(ctx, w.uri, w.zeilen, alle = runde == 1)
+        if (fragen.isEmpty()) { if (runde == 1) ohneBilder(ctx, w, fertig); return }
         val dp = ctx.resources.displayMetrics.density
         fun px(d: Int) = (d * dp).toInt()
-        lateinit var dialog: AlertDialog
-        fun knopf(links: String, rechts: String, linksIstA: Boolean) = Button(ctx).apply {
-            text = "Links $links, rechts $rechts"
-            isAllCaps = false
-            setOnClickListener { w.ordneZu(0, linksIstA); dialog.dismiss(); fertig() }
+        val wahl = Array(fragen.size) { i -> if (runde == 1 && w.istA(fragen[i].zeile, fragen[i].seite) == true) Bildwahl.ERSTER else Bildwahl.ZWEITER }
+        fun kachel(i: Int) = TextView(ctx).apply {
+            val bild = BitmapDrawable(ctx.resources, fragen[i].bild)
+            val rand = GradientDrawable()
+            background = LayerDrawable(arrayOf(ColorDrawable(Color.BLACK), bild, rand)).apply {
+                // Ganz zeigen, nicht verzerren
+                val faktor = minOf(px(KACHEL_B).toFloat() / fragen[i].bild.width, px(KACHEL_H).toFloat() / fragen[i].bild.height)
+                setLayerSize(1, (fragen[i].bild.width * faktor).toInt(), (fragen[i].bild.height * faktor).toInt())
+                setLayerGravity(1, Gravity.CENTER)
+            }
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            textSize = 13f
+            maxLines = 1
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            setShadowLayer(4 * dp, 0f, 0f, Color.BLACK)
+            fun zeige() {
+                text = when (wahl[i]) { Bildwahl.ERSTER -> "✓ ${n.a}"; Bildwahl.ZWEITER -> ""; Bildwahl.UNKLAR -> "?" }
+                contentDescription = "Bild ${i + 1}: " + when (wahl[i]) { Bildwahl.ERSTER -> n.a; Bildwahl.ZWEITER -> "nicht ${n.a}"; Bildwahl.UNKLAR -> "nicht zu erkennen" }
+                rand.setColor(if (wahl[i] == Bildwahl.UNKLAR) 0xAA000000.toInt() else Color.TRANSPARENT)
+                rand.setStroke(px(if (wahl[i] == Bildwahl.ERSTER) 4 else 1), if (wahl[i] == Bildwahl.ERSTER) Anzeigetafel.BLAU else Color.GRAY)
+            }
+            zeige()
+            setOnClickListener { wahl[i] = Bildwahl.entries[(wahl[i].ordinal + 1) % 3]; zeige() }
         }
-        fun gruppe(l: List<Bitmap>, wo: String) = LinearLayout(ctx).apply {
-            gravity = Gravity.CENTER
-            if (l.isEmpty()) addView(TextView(ctx).apply { text = "Beim ersten Punkt $wo"; textSize = 15f; gravity = Gravity.CENTER })
-            for (b in l) addView(ImageView(ctx).apply { setImageBitmap(b); adjustViewBounds = true; contentDescription = "Spieler $wo" },
-                LinearLayout.LayoutParams(WRAP_CONTENT, px(BILD_DP)).apply { setMargins(px(2), 0, px(2), 0) })
-        }
-        dialog = AlertDialog.Builder(ctx).setTitle("Wer ist wer?").setView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(4), px(16), 0)
+        val dialog = AlertDialog.Builder(ctx).setTitle("Auf welchen Bildern ist ${n.a}?").setView(ScrollView(ctx).apply {
+            isScrollbarFadingEnabled = false
             addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(gruppe(bilder[0], "vorn"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(TextView(ctx).apply { setBackgroundColor(Color.GRAY) }, LinearLayout.LayoutParams(px(1), px(BILD_DP)).apply { setMargins(px(8), 0, px(8), 0) })
-                addView(gruppe(bilder[1], "hinten"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(20), 0, px(20), 0)
+                addView(TextView(ctx).apply {
+                    text = (if (runde == 1) "Tippe alle an." else "Hier haben sie doch noch einmal gewechselt. Tippe wieder alle an.") + " Zweimal tippen: nicht zu erkennen."
+                    textSize = 13f
+                    setPadding(0, 0, 0, px(6))
+                })
+                val spalten = ((ctx.resources.displayMetrics.widthPixels * BREITE - px(56)) / px(KACHEL_B + 6)).toInt().coerceAtLeast(2)
+                for (reihe in fragen.indices.chunked(spalten)) addView(LinearLayout(ctx).apply {
+                    isBaselineAligned = false
+                    for (i in reihe) addView(kachel(i), LinearLayout.LayoutParams(px(KACHEL_B), px(KACHEL_H)).apply { setMargins(0, 0, px(6), px(6)) })
+                })
             })
-            addView(LinearLayout(ctx).apply {
-                setPadding(0, px(8), 0, 0)
-                addView(knopf(n.a, n.b, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(knopf(n.b, n.a, false), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }).setNegativeButton("Später", null).show()
+        }).setPositiveButton("Fertig", null).setNegativeButton("Später", null).show()
+        dialog.window?.setLayout((ctx.resources.displayMetrics.widthPixels * BREITE).toInt(), WRAP_CONTENT)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (wahl.none { it == Bildwahl.ERSTER } && runde == 1) {
+                Toast.makeText(ctx, "Tippe mindestens ein Bild mit ${n.a} an.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            w.zeige(fragen.zip(wahl).filter { it.second != Bildwahl.UNKLAR }.map { (f, x) -> Triple(f.zeile, f.seite, x == Bildwahl.ERSTER) }, ersetze = runde == 1)
+            dialog.dismiss()
+            fertig()
+            if (runde < RUNDEN) werIstWer(ctx, w, runde + 1, fertig)
+        }
     }
 
-    private const val BILD_DP = 130
+    private enum class Bildwahl { ZWEITER, ERSTER, UNKLAR }
+
+    /** Es gibt keine Bilder, etwa weil die Spieler nie ganz zu sehen waren. */
+    private fun ohneBilder(ctx: Context, w: Wertung, fertig: () -> Unit) {
+        val n = w.namen ?: return
+        AlertDialog.Builder(ctx).setTitle("Wer steht beim ersten Punkt vorn?").setItems(arrayOf(n.a, n.b)) { _, i -> w.ordneZu(0, i == 0); fertig() }
+            .setNegativeButton("Später", null).show()
+    }
+
+    private const val KACHEL_B = 86
+    private const val KACHEL_H = 112
+    private const val BREITE = 0.92 // Anteil des Bildschirms
+    private const val RUNDEN = 3
 }

@@ -286,11 +286,13 @@ class Aufschlagsuche(private val kam: Kamera) {
         /** Hinter der Grundlinie rechts der Mitte (aus Sicht des Aufschlägers) = Einstand. */
         fun haelfte(x: Double, seite: Seite) = if (if (seite == Seite.VORN) x > 0 else x < 0) Haelfte.EINSTAND else Haelfte.VORTEIL
 
+        private const val NAECHSTER = 35.0 // s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
+
         fun punkte(a: List<Aufschlag>): List<Punktbeginn> {
             val aus = ArrayList<ArrayList<Aufschlag>>()
             for (s in a) {
                 val p = aus.lastOrNull()
-                if (p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte) p += s else aus += arrayListOf(s)
+                if (p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER) p += s else aus += arrayListOf(s)
             }
             return aus.map { Punktbeginn(it) }
         }

@@ -160,19 +160,22 @@ def compare(points: list[dict], proposed: list[PointResult]) -> list[str]:
         if q is None:
             continue
         n += 1
-        ok = q.winner is truth
+        ok = q.scored.counts and q.winner is truth
         right, ball = right + ok, ball + (q.end.winner is truth)
         sure, sure_right = sure + q.sure, sure_right + (q.sure and ok)
         if not ok:
-            out.append(f"  falsch: {t:7.2f} s, Vorschlag {q.winner.value} ({q.end.reason}), richtig {truth.value}{', als sicher gemeldet' if q.sure else ''}")
-    wrong, own = sum(r["angabe"] == "zählt nicht" for r in points), sum(r["eigen"] == "1" for r in points)
+            out.append(f"  falsch: {t:7.2f} s, Vorschlag {q.winner.value if q.scored.counts else 'kein Punkt'} ({q.end.reason}), richtig {truth.value}{', als sicher gemeldet' if q.sure else ''}")
+    none = [float(r["zeit_s"]) for r in points if r["angabe"] == "zählt nicht"]
+    alarm = sum(any(abs(p.t - t) < SAME_SERVE and not p.scored.counts for p in proposed) for t in none)
+    own = sum(r["eigen"] == "1" for r in points)
     return [f"Angaben zu {n} von {len(proposed)} erkannten Punkten: Gewinner {right} richtig, nur aus dem Ball {ball}, als sicher gemeldet {sure_right} von {sure}",
-            *out, f"  {wrong} Punkte zählen nicht, {own} von Hand hinzugefügt"]
+            *out, f"  {len(none)} Punkte zählen nicht (davon {alarm} selbst als Fehlalarm erkannt), {own} von Hand hinzugefügt"]
 
 
 def compare_endings(truth: list[dict], proposed: list[PointResult]) -> list[str]:
     """Winner oder Fehler? Gegen von Hand notierte Enden, jeweils für den, der den Punkt wirklich gewonnen hat."""
     word, out, right, n = {True: "winner", False: "fehler", None: "offen"}, [], 0, 0
+    proposed = [p for p in proposed if p.scored.counts]
     for r in truth:
         if r["ende"] not in ("winner", "fehler") or r["punkt"] > len(proposed):
             continue

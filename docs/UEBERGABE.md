@@ -47,13 +47,22 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.15.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.16.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.16.0** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Spielstand hält Fehlalarme und übersehene Punkte aus, Bilder statt „Wer ist wer?“** (Rückmeldung zum ganzen Match, 74 min).
+  - **Anlass:** Im Match beendete ein einzelner falscher „Aufschlag von vorn“ nach 0:30 das Spiel, es stand 1:0. Außerdem wurden Aufschläge mit 43 bis 136 s Abstand zu einem Punkt zusammengelegt, einmal über den Seitenwechsel hinweg.
+    Ab Minute 65 waren die Spieler nicht mehr zu erkennen, die App nahm trotzdem „kein Seitenwechsel“ an und zeigte den falschen Spieler.
+  - **Zählung** (`Spielstand.passe`, Vorlage `fit_score`): Ein Punkt darf jetzt ein Fehlalarm sein (vorher angenommen: 30 % bei einem einzelnen Aufschlag ohne weiteren Schlag, sonst 1 %), und zwischen zwei Punkten dürfen bis zu sechs fehlen (je 3 %). Angaben des Nutzers gelten immer, auch zum Seitenwechsel (`gesagt`).
+    Die Punkteliste zeigt „wohl kein Punkt“ und „Hier fehlt wohl ein Punkt“; wer bei einem verworfenen Punkt den Gewinner antippt, holt ihn zurück. Neue Spalten in `punkte.csv`: `fehlalarm`, `fehlt_davor`, `bild_angabe`.
+  - **Aufschläge mit mehr als 35 s Abstand** sind verschiedene Punkte (`group_points`, `Aufschlagsuche.punkte`).
+  - **Bilder** (`Spielersuche.fragen`, `Spielerfrage.werIstWer`): „Auf welchen Bildern ist …?“ zeigt je Abschnitt zwischen zwei Seitenwechseln ein Bild (bei langen zwei); der Nutzer tippt alle an, auf denen der erste der beiden zu sehen ist, zweimal tippen heißt „nicht zu erkennen“.
+    Jedes Bild ist eine feste Angabe zu diesem Punkt (`Angabe.aVorn`) und berichtigt damit auch falsch erkannte Seitenwechsel. Entstehen dadurch neue Abschnitte ohne Bild, fragt die App nach, höchstens dreimal. Später über „⋮ → Wer ist auf welchem Bild?“.
+  - **Auffrischen** (`FORMAT` 11) liest das Video nur noch für Punkte, die es vorher nicht gab.
 - **v0.15.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Winner und Fehler je Spieler, Auswertung fortsetzen, schneller auswerten** (Wünsche des Nutzers).
   - **Winner und Fehler:** Die Punkteliste zeigt unter dem Gewinner zwei Knöpfe „Winner …“ und „Fehler …“. Heller Rand = erkannt, blau = vom Nutzer angegeben, ohne beides = offen („Winner oder Fehler?“). Statistik mit den Zeilen „Winner (ohne Asse)“ und
     „Fehler (ohne Doppelfehler)“, Filter „Mit Winner“ / „Mit Fehler“ beim Speichern, Spalten `abschluss` und `winner_angabe` in `punkte.csv`. Ältere Auswertungen rechnet die App beim Öffnen aus den Messdaten nach (`Ergebnis.FORMAT` 10). Messwerte unten.
@@ -119,7 +128,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   - Alte Auswertungen ohne Messdaten: Statistik ohne Tempo und Karte.
 - **v0.8.0** (auf dem S23 gelaufen: 9-min-Video aufgefrischt, Messdaten geteilt; eine ganze neue Auswertung und die Tafel im Export sind dort noch nicht bestätigt): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
   - **Ablauf:** „Auswerten“ fragt zuerst nach beiden Namen (`Spielerfrage.kt`, vorbelegt mit den letzten; im Doppel keine Frage). Nach der Ballsuche sieht `Spielersuche.kt` zu jedem Aufschlag bis zu 8 Bilder je Seite
-    noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler. Beides auch später über „⋮ → Spielernamen“.
+    noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler (seit v0.16.0 stattdessen Bilder zum Antippen). Beides auch später über „⋮ → Spielernamen“.
   - **Datenschutz:** Ausschnitte (`filesDir/spieler`) und Namen (`filesDir/wertungen`) bleiben im privaten Speicher der App. Geteilte Messdaten enthalten nur Farbwerte (`spieler.csv`) und „vorn/hinten“; „Bericht als Text“ nennt Namen.
   - **Anzeigetafel** (`Anzeigetafel.kt`, Vorbild ATP/Tennis TV, vom Nutzer gewünscht): unten links im Video und im Export, abschaltbar unter „Anzeige → Spielstand“, dieselbe Tafel in jeder Zeile der Punkteliste. Farben und Maße sind
     aus dem Bild des Nutzers abgenommen. `Punktetafel.tafel` zählt Spiele und Sätze je Spieler (kein Tiebreak); während des Ballwechsels steht der alte Stand, 1,5 s nach dem Ende der neue. Beginnt das Video mitten im Satz: „⋮ → Gewonnene Spiele am Anfang“.
@@ -540,14 +549,16 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
 3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (neue Videos auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
-4. **Tempo der Auswertung:** Mit v0.12.0 brauchte das S23 305 s für 573 s Video (56 Bilder/s). Seit v0.15.0 läuft die Bewegungserkennung auf zwei Kernen: im nächsten Bericht nachsehen, was es bringt. Danach bei 120 fps messen.
+4. **Tempo der Auswertung:** Mit v0.12.0 brauchte das S23 305 s für 573 s Video (56 Bilder/s), mit v0.14.0 fürs ganze Match 2833 s für 4461 s (47 Bilder/s, Bewegung 19,1 ms je Bild). Seit v0.15.0 läuft die Bewegungserkennung auf zwei Kernen: im nächsten Bericht nachsehen, was es bringt. Danach bei 120 fps messen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0.
-   **Als Nächstes:** Messdaten vom ganzen Match (rund 74 min, zwei Sätze; der Nutzer wertet es seit 24.12.2026 mit v0.13.1 oder v0.14.0 aus). Winner und Fehler darin antippen lassen, denn echte Winner fehlen in den Prüfdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
-   (Messdaten teilen, `messdaten.py`).
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0.
+   **Als Nächstes: Spieler nach einem Lichtwechsel.** Im ganzen Match fehlen ab Minute 65 fast alle Spieler. Die Fläche der Fenster (rechts oben) gilt dauerhaft als „bewegt“, ab Minute 65 fast die ganze obere Bildhälfte: Das Licht hat sich geändert, und der gelernte
+   Hintergrund (`Bewegung` in `Bild.kt`) übernimmt nur, was 3 s lang unverändert ist. Prüfen lässt sich das am 9-min-Video, dort flackert die Fensterfläche auch. Danach muss das Match neu ausgewertet werden.
+   **Ganzes Match** (74 min, v0.14.0, mit v0.16.0 nachgerechnet): 6:2 und 5:3, das letzte Spiel ist am Videoende offen. Punkt 1 bis 34 passen in der Spielstruktur zu den bekannten Punktlisten, der Rest ist nicht geprüft; 57 von 115 Punkten sind unsicher. Winner und Fehler darin antippen
+   lassen, denn echte Winner fehlen in den Prüfdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.

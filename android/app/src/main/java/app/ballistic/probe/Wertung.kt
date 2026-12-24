@@ -109,7 +109,19 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     fun nenne(neu: Spielerpaar?) {
         val alt = namen?.takeIf { it.a == neu?.a && it.b == neu.b }
         namen = neu?.let { Spielernamen(it, alt?.anker, alt?.aVorn ?: false) }
-        speichere()
+        aendere(if (alt == null) angaben.map { it.copy(aVorn = null) }.filter { !it.leer } else angaben)
+    }
+
+    /** Auf Bildern gezeigt: bei welchem Punkt auf welcher Seite, und ist es der erste der beiden Namen? ersetze: Frühere gelten nicht mehr. */
+    fun zeige(bilder: List<Triple<Punktzeile, Seite, Boolean>>, ersetze: Boolean) {
+        val n = namen ?: return
+        val neu = LinkedHashMap<Punktzeile, Boolean>()
+        for ((z, s, istA) in bilder) neu.putIfAbsent(z, istA == (s == Seite.VORN))
+        if (neu.isEmpty()) return
+        val bleibt = angaben.filter { a -> neu.keys.none { it.angabe === a } }.map { if (ersetze) it.copy(aVorn = null) else it }
+        val (z, aVorn) = neu.entries.first()
+        if (ersetze) namen = Spielernamen(n.paar, z.punkt.t, aVorn)
+        aendere((bleibt + neu.map { (q, a) -> (q.angabe ?: Angabe(q.punkt.t, q.punkt.seite, q.punkt.haelfte)).copy(aVorn = a) }).filter { !it.leer })
     }
 
     /** wer (0 oder 1, siehe [Punktzeile.werVorn]) ist der erste der beiden Namen oder der zweite. */
@@ -180,11 +192,13 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     fun beginneBei(s: Stand?) = aendere(angaben, s)
     fun beginneMitSpielen(spiele: List<Int>) { spieleAnfang = spiele; aendere(angaben, anfang) }
 
-    /** Highlights bleiben. */
+    /** Highlights bleiben, und wer auf den Bildern zu sehen ist. */
     fun verwirf() {
         spieleAnfang = listOf(0, 0)
-        aendere(angaben.filter { it.favorit && !it.eigen }.map { Angabe(it.t, it.seite, it.haelfte, favorit = true) }, Stand(0, 0))
+        aendere(angaben.filter { !it.eigen }.map { Angabe(it.t, it.seite, it.haelfte, favorit = it.favorit, aVorn = it.aVorn) }.filter { !it.leer }, Stand(0, 0))
     }
+
+    fun fehlt(z: Punktzeile) = if (z.fehltDavor == 1) "Hier fehlt wohl ein Punkt" else "Hier fehlen wohl ${z.fehltDavor} Punkte"
 
     /** Der Punkt, der zur Zeit t läuft. */
     fun bei(t: Double): Int = zeilen.indexOfLast { it.punkt.t <= t + 0.3 }
@@ -192,7 +206,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     private fun speichere() {
         val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
-                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit)
+                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit).putOpt("aVorn", it.aVorn)
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
@@ -209,7 +223,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             l.getJSONObject(i).run {
                 Angabe(getDouble("t"), Seite.valueOf(getString("aufschlag")), Haelfte.valueOf(getString("haelfte")),
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
-                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null)
+                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null, if (has("aVorn")) getBoolean("aVorn") else null)
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
@@ -220,8 +234,8 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
         if (zeilen.isEmpty()) return erg.bericht
         fun name(z: Punktzeile, s: Seite) = if (mitNamen) wer(z, s) else Punktzeile.wer(s)
         val punkte = zeilen.withIndex().joinToString("") { (i, z) ->
-            (if (z.wechsel) "\n       Seitenwechsel" else "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
-                z.gewertet == null -> ""
+            (if (z.fehltDavor > 0) "\n       ${fehlt(z)}" else "") + (if (z.wechsel) "\n       Seitenwechsel" else "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
+                z.gewertet == null -> if (z.verworfen) "Aufschlag passt nicht zum Spielstand" + (if (z.sicher) "" else " ?") else ""
                 z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, von dir angegeben" + (z.angabe?.winner?.let { if (it) ": Winner" else ": Fehler ${name(z, z.gewertet!!.gewinner.andere)}" } ?: "")
                 else -> "Punkt ${name(z, z.gewertet!!.gewinner)}${if (z.sicher) "" else " ?"}, ${if (mitNamen) grund(z) else z.ausgang.grund}"
             })

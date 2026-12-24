@@ -31,7 +31,7 @@ LIST = """punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;
 
 
 def proposals():
-    times, near = [10.6, 20.0, 30.0], [0.9, 0.95, 0.4]
+    times, near = [10.6, 20.0, 30.0], [0.92, 0.95, 0.4]
     score = fit_score([(Side.FAR, h) for h in (CourtHalf.DEUCE, CourtHalf.AD, CourtHalf.DEUCE)], near)
     return [PointResult(t, PointEnd(p, t + 5, "Test"), s, []) for t, p, s in zip(times, near, score)]
 
@@ -56,4 +56,4 @@ def test_only_confirmed_points_are_measured():
     out = messdaten.compare(rows, proposals())
     assert out[0] == "Angaben zu 2 von 3 erkannten Punkten: Gewinner 1 richtig, nur aus dem Ball 1, als sicher gemeldet 1 von 2"
     assert "20.00 s, Vorschlag near" in out[1] and "als sicher gemeldet" in out[1]
-    assert out[-1] == "  1 Punkte zählen nicht, 1 von Hand hinzugefügt"
+    assert out[-1] == "  1 Punkte zählen nicht (davon 0 selbst als Fehlalarm erkannt), 1 von Hand hinzugefügt"

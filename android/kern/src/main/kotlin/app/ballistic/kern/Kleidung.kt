@@ -14,10 +14,10 @@ import kotlin.math.sqrt
 object Kleidung {
     private val MINDESTENS = doubleArrayOf(12.0, 4.0, 4.0) // so stark schwankt derselbe Spieler auf derselben Seite mindestens
     private const val DECKEL = 4.0 // höchstens so viel zählt eine Messung: Ein verrutschter Ausschnitt soll nichts entscheiden
-    private const val FENSTER = 6 // so viele Punkte davor und danach werden verglichen; über ein ganzes Match ändert sich das Licht
+    private const val FENSTER = 6 // so viele gemessene Punkte davor und danach werden verglichen; über ein ganzes Match ändert sich das Licht
     private const val KLAR = 9.0 // so viel muss ein Wechsel erklären: mehr als zwei Messungen
-    private const val ZWEIFEL = 4.0 // ab hier ist auch "kein Wechsel" nicht mehr sicher
-    private const val KNAPP = 2.0 // liegt eine Lücke daneben höchstens so weit zurück, kann der Wechsel auch dort gewesen sein
+    private const val ZWEIFEL = 4.000001 // ab hier ist auch "kein Wechsel" nicht mehr sicher
+    private const val KNAPP = 2.000001 // liegt eine Lücke daneben höchstens so weit zurück, kann der Wechsel auch dort gewesen sein
     private const val WEIT = 4.0 // Streuungen; so weit müssen die Farben vor und nach dem Wechsel auseinanderliegen
     private const val SPIEGEL = 0.2 // was hinten heller wird, muss vorn dunkler werden; sonst war es das Licht oder ein neues Hemd
     private const val KUERZESTENS = 4 // Punkte; so lange bleibt jeder mindestens auf seiner Seite
@@ -104,14 +104,22 @@ object Kleidung {
 
     /**
      * hinten, vorn: Farbe des Oberteils je Punkt, null wenn nicht zu sehen. spielbeginn: Kann mit diesem Punkt ein Spiel beginnen
-     * (Aufschlag von der Einstandseite)? Entscheidet, wenn Punkte am Wechsel nicht messbar sind.
+     * (Aufschlag von der Einstandseite)? Entscheidet, wenn Punkte am Wechsel nicht messbar sind. gezeigt: Der Nutzer hat auf
+     * Bildern gezeigt, ob Spieler A bei diesem Punkt vorn steht. Das gilt immer, auch gegen die Farbe.
      */
-    fun seiten(hinten: List<DoubleArray?>, vorn: List<DoubleArray?>, spielbeginn: List<Boolean>): Seiten {
+    fun seiten(hinten: List<DoubleArray?>, vorn: List<DoubleArray?>, spielbeginn: List<Boolean>, gezeigt: List<Boolean?>? = null): Seiten {
         val n = hinten.size
+        val gesagt = (0 until n).filter { gezeigt?.get(it) != null }
         val streu = streuung(hinten) to streuung(vorn)
         val funde = ArrayList<Int>()
+        val gemessen = (0 until n).filter { hinten[it] != null || vorn[it] != null } // nur sie sagen etwas
         /** Vergleichspunkte um Lücke k; hinter dem nächsten Wechsel sind die Farben wieder andere. */
-        fun um(k: Int) = maxOf(k - FENSTER, 0, funde.filter { it < k }.maxOrNull() ?: 0) to minOf(k + FENSTER, n, funde.filter { it > k }.minOrNull() ?: n)
+        fun um(k: Int): Pair<Int, Int> {
+            val i = gemessen.binarySearch(k).let { if (it < 0) -it - 1 else it } // der erste ab k
+            val von = if (i == 0) 0 else gemessen[max(0, i - FENSTER)]
+            val bis = if (i == gemessen.size) n else gemessen[min(gemessen.size, i + FENSTER) - 1] + 1
+            return max(von, funde.filter { it < k }.maxOrNull() ?: 0) to min(bis, funde.filter { it > k }.minOrNull() ?: n)
+        }
         fun gewinn(k: Int, u: Pair<Int, Int> = um(k)) = gewinn(hinten, vorn, streu, k, u.first, u.second)
         while (true) {
             var bester = KLAR; var wo = 0
@@ -127,18 +135,30 @@ object Kleidung {
         if (funde.isEmpty()) {
             fun mitte(x: List<DoubleArray?>) = x.filterNotNull().let { l -> if (l.isEmpty()) null else DoubleArray(3) { e -> median(DoubleArray(l.size) { l[it][e] }) } }
             val f = mitte(hinten); val m = mitte(vorn)
-            // Kein Wechsel gefunden: Das sagt nur etwas aus, wenn beide deutlich verschieden aussehen
-            if (f == null || m == null || (0..2).none { abs(f[it] - m[it]) > UNGLEICH[it] }) return Seiten(List(n) { null }, List(max(0, n - 1)) { null })
+            // Kein Wechsel gefunden: Das sagt nur etwas aus, wenn beide deutlich verschieden aussehen. Sonst gilt nur, was gezeigt ist
+            if (f == null || m == null || (0..2).none { abs(f[it] - m[it]) > UNGLEICH[it] })
+                return Seiten(List(n) { k -> gezeigt?.get(k)?.let { if (it == gezeigt[gesagt[0]]) 0 else 1 } }, List(max(0, n - 1)) { null })
         }
-        val gewechselt = MutableList<Boolean?>(max(0, n - 1)) { if (gewinn(it + 1).first > ZWEIFEL) null else false }
-        val wer = MutableList<Int?>(n) { i -> funde.count { it <= i } % 2 }
+        for ((a, b) in gesagt.zipWithNext()) { // Stimmt die Zahl der Wechsel dazwischen nicht, fehlt einer oder ist einer zu viel
+            val dazwischen = funde.filter { it in a + 1..b }
+            if ((dazwischen.size % 2 == 1) == (gezeigt!![a] != gezeigt[b])) continue
+            val frei = (a + 1..b).filter { k -> funde.all { abs(k - it) >= KUERZESTENS } }.ifEmpty { (a + 1..b).filter { it !in funde } }
+            val dazu = frei.maxWithOrNull(compareBy({ gewinn(it).first }, { spielbeginn[it] }))
+            val weg = dazwischen.minByOrNull { gewinn(it).first }
+            if (weg != null && (dazu == null || gewinn(weg).first < KLAR - gewinn(dazu).first)) funde -= weg else funde += dazu!!
+            funde.sort()
+        }
+        // Vor dem ersten und nach dem letzten Punkt, von dem man etwas weiß, ist alles möglich
+        val von = min(gemessen.firstOrNull() ?: n, gesagt.firstOrNull() ?: n); val bis = max(gemessen.lastOrNull() ?: -1, gesagt.lastOrNull() ?: -1)
+        val gewechselt = MutableList<Boolean?>(max(0, n - 1)) { if (it + 1 !in von + 1..bis || gewinn(it + 1).first > ZWEIFEL) null else false }
+        val wer = MutableList<Int?>(n) { i -> if (i in von..bis) funde.count { it <= i } % 2 else null }
         for (k in funde) { // lag der Wechsel genau hier, oder passt er daneben fast genauso gut?
             val u = um(k)
             // Beginnt mit diesem Punkt kein Spiel, ist er vielleicht nur schlecht gemessen, oder der Punkt davor wurde übersehen
-            val genug = gewinn(k, u).first - (if (spielbeginn[k]) KNAPP else DECKEL)
+            val genug = gewinn(k, u).first - (if (spielbeginn[k]) KNAPP else DECKEL + 1e-6)
             var erste = k; var letzte = k
-            while (erste - 1 > u.first && gewinn(erste - 1, u).first >= genug) erste--
-            while (letzte + 1 < u.second && gewinn(letzte + 1, u).first >= genug) letzte++
+            while (erste - 1 > u.first && erste - 1 !in gesagt && gewinn(erste - 1, u).first >= genug) erste--
+            while (letzte + 1 < u.second && letzte !in gesagt && gewinn(letzte + 1, u).first >= genug) letzte++
             val moeglich = if (erste == letzte) k else (erste..letzte).filter { spielbeginn[it] }.let { if (it.size == 1) it[0] else null }
             for (g in erste..letzte) gewechselt[g - 1] = if (moeglich == null) null else g == moeglich
             val davor = wer[erste - 1]; val danach = wer[letzte]

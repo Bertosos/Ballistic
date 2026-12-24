@@ -280,10 +280,13 @@ class Point:
         return self.serves[0].half
 
 
+NEXT_SERVE = 35.0  # s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
+
+
 def group_points(serves: list[Serve]) -> list[Point]:
     out: list[Point] = []
     for s in serves:
-        if out and out[-1].side is s.side and out[-1].half is s.half:
+        if out and out[-1].side is s.side and out[-1].half is s.half and s.t - out[-1].serves[-1].t < NEXT_SERVE:
             out[-1].serves.append(s)
         else:
             out.append(Point([s]))

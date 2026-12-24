@@ -266,8 +266,15 @@ class Geraetetest : Instrumentation() {
             }
         }
         melde("  Hemden hinten ${e.punkte[0].hemdHinten!!.toList()}, vorn ${e.punkte[0].hemdVorn!!.toList()}")
-        val koepfe = Spielersuche.bilder(ctx, video, Wertung(ctx, e).zeilen)
-        check(koepfe.size == 2 && koepfe.all { it.size == 1 }) { "Bilder der Spieler: ${koepfe.map { it.size }}" }
+        fun fragen() = Spielersuche.fragen(ctx, video, Wertung(ctx, e).zeilen, alle = true)
+        check(fragen().map { it.seite } == listOf(Seite.VORN, Seite.HINTEN)) { "Bilder der Spieler: ${fragen().map { it.seite }}" }
+        // Nach einem Update fehlt nur ein Punkt: Der andere behält seine Farben und Bilder, ohne dass sein Video noch einmal gelesen wird
+        val p = e.punkte.single()
+        val halb = Dekoder(ctx, video, null).use { d ->
+            val leer = VideoActivity.leererPlatz(d, AtomicBoolean(false)) {}
+            Spielersuche.suche(ctx, video, d, e.zeitenUs, e.messdaten!!, listOf(p, p), leer, false, AtomicBoolean(false), listOf(p.mit(null, doubleArrayOf(1.0, 2.0, 3.0)), null)) {}
+        }
+        check(halb[0].run { hemdHinten == null && hemdVorn!!.toList() == listOf(1.0, 2.0, 3.0) } && halb[1].hemdVorn.contentEquals(p.hemdVorn) && fragen().size == 2) { "Nachmessen einzelner Punkte" }
         ergebnis = g
     }
 
@@ -364,7 +371,7 @@ class Geraetetest : Instrumentation() {
     /** Eintrag oder Knopf im offenen Dialog antippen. */
     private fun klicke(text: String) {
         val n = warte("Eintrag $text") { // Knöpfe in Dialogen zeigen ihren Text in Großbuchstaben
-            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) }
+            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) || it.contentDescription?.toString() == text }
         }
         check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
         waitForIdleSync()
@@ -634,11 +641,18 @@ class Geraetetest : Instrumentation() {
             Thread.sleep(500)
             foto("wer_spielt")
             klicke("Weiter")
-            warte("Wer ist wer?") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Wer ist wer?")?.firstOrNull() }
+            warte("Bilder zur Auswahl") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Auf welchen Bildern ist Anna?")?.firstOrNull() }
+            // Ohne Seitenwechsel gibt es von jeder Seite ein Bild: zuerst vorn, dann hinten. Ohne Auswahl geht es nicht weiter
+            klicke("Fertig")
+            klicke("Bild 1: nicht Anna"); klicke("Bild 1: Anna") // einmal: Anna, noch einmal: nicht zu erkennen
+            klicke("Bild 2: nicht Anna")
+            warte("Bild 2 gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Bild 2: Anna")?.firstOrNull() }
             Thread.sleep(500)
             foto("wer_ist_wer")
-            klicke("Links Ben, rechts Anna")
+            klicke("Bild 1: nicht zu erkennen")
+            klicke("Fertig")
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
+            check(Wertung(ctx, e).zeilen.single().angabe?.aVorn == false) { "Zuordnung nicht gespeichert" }
             m.wertung.zeilen.single().let { z -> check(m.wertung.wer(z, Seite.VORN) == "Ben" && m.wertung.wer(z, Seite.HINTEN) == "Anna") { "Namen falsch zugeordnet" } }
             check(m.wertung.linkshaender == listOf(true, false) && Wertung(ctx, e).linkshaender == listOf(true, false)) { "Linkshänder: ${m.wertung.linkshaender}" }
             check("Linkshänder: Ben" in m.wertung.bericht() && "Linkshänder: Zuerst vorn" in m.wertung.bericht(mitNamen = false)) { "Linkshänder fehlt im Bericht" }
@@ -655,7 +669,7 @@ class Geraetetest : Instrumentation() {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0;0.00;0;0")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }

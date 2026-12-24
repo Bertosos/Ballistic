@@ -110,6 +110,8 @@ def test_halves_and_points():
     p = group_points([s(1, D), s(7, D), s(17, A), s(30, D), s(40, D, Side.NEAR)])
     assert [len(x.serves) for x in p] == [2, 1, 1, 1]
     assert [x.t for x in p] == [1, 17, 30, 40]
+    p = group_points([s(1, D), s(27, D), s(105, D)])  # nach über einer Minute ist es kein 2. Aufschlag mehr, sondern das nächste Spiel
+    assert [len(x.serves) for x in p] == [2, 1]
 
 
 def test_analysis_marks_serve_and_keeps_speed():

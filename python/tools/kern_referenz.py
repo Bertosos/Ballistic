@@ -160,18 +160,20 @@ def scores(seed: int) -> list[str]:
         out.append(f"pause {';'.join(map(str, t.tolist()))} {until_pause(t.tolist())}")
     for _ in range(400):
         side, a, b, games, serving, near = pick(Side), 0, 0, int(rng.integers(0, 2)), [], []
-        front, fronts = 0, []
+        front, fronts, doubt = 0, [], []
         strong = rng.uniform(0.3, 0.7)
         for _ in range(rng.integers(1, 30)):
             won, half = rng.random() < strong, CourtHalf.DEUCE if (a + b) % 2 == 0 else CourtHalf.AD
             if rng.random() > 0.04:  # sonst übersehen
                 serving.append((side, half))
                 fronts.append(front)
+                doubt.append([0.01, 0.01, 0.3, 0.0][int(rng.integers(4))])
                 p = 0.5 + (0.5 if (side is Side.NEAR) == won else -0.5) * rng.uniform(-0.3, 1)
                 near.append(float(won == (side is Side.NEAR)) if rng.random() < 0.2 else round(float(p), 3))
-            if rng.random() < 0.03:  # Fehlalarm
+            if rng.random() < 0.05:  # Fehlalarm
                 serving.append((pick(Side), pick(CourtHalf)))
                 fronts.append(front)
+                doubt.append([0.01, 0.3, 0.3, 0.0][int(rng.integers(4))])
                 near.append(0.5)
             a, b = (a + 1, b) if won else (a, b + 1)
             if max(a, b) >= 4 and abs(a - b) >= 2:
@@ -182,10 +184,12 @@ def scores(seed: int) -> list[str]:
         changed = None
         if rng.random() < 0.6:  # an der Kleidung erkannt, manchmal unklar oder falsch
             changed = [None if q < 0.2 else (a != b) ^ (q > 0.98) for a, b, q in zip(fronts, fronts[1:], rng.random(len(fronts)))]
-        got = fit_score(serving, near, start, changed)
-        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r}" for (s, h), p in zip(serving, near)) + f"|{'-' if start is None else '%d,%d' % start}|{'-' if changed is None else marks(changed)}|"
-                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)}" for q in got)
-                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f}" for q in got))
+        doubt = None if rng.random() < 0.2 else doubt
+        told = None if changed is None or rng.random() < 0.7 else [c is not None and bool(rng.random() < 0.3) for c in changed]  # vom Nutzer
+        got = fit_score(serving, near, start, changed, doubt, told)
+        out.append("stand " + ";".join(f"{s.value},{h.value},{p!r},{f}" for (s, h), p, f in zip(serving, near, doubt or [0.0] * len(near))) + f"|{'-' if start is None else '%d,%d' % start}|{'-' if changed is None else marks(changed)}{'' if told is None else '/' + marks(told)}|"
+                   + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)},{int(q.counts)},{q.missed}" for q in got)
+                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f},{q.phantom:.6f}" for q in got))
     return out
 
 
@@ -202,7 +206,7 @@ def clothes(seed: int) -> list[str]:
         if rng.random() < 0.2:
             shirts[1] = shirts[0] + rng.normal(0, 5, 3)
         front, since, light, lose = 0, 0, 1.0, rng.choice([0.05, 0.3, 0.9])
-        far, near, start = [], [], []
+        far, near, start, fronts = [], [], [], []
         for k in range(n):
             if since >= 4 and rng.random() < 0.12:
                 front, since = 1 - front, 0
@@ -214,10 +218,14 @@ def clothes(seed: int) -> list[str]:
                 c = np.round(shirts[who] * [light, 1, 1] + rng.normal(0, [8, 2, 2]), 1)
                 l.append(None if rng.random() < p else c.tolist())
             start.append(bool(since % 2 == 0))
+            fronts.append(front)
             since += 1
-        s = sides(far, near, start)
+        shown = None
+        if rng.random() < 0.6:  # vom Nutzer gezeigt, selten falsch
+            shown = [None if rng.random() > 0.15 else (f == 0) ^ (rng.random() < 0.05) for f in fronts]
+        s = sides(far, near, start, shown)
         g = lambda l: ";".join("-" if c is None else ",".join(map(str, c)) for c in l)  # noqa: E731
-        out.append(f"kleid {g(far)}|{g(near)}|{marks(start)}|{marks(s.front)}|{marks(s.changed)}")
+        out.append(f"kleid {g(far)}|{g(near)}|{marks(start)}|{'-' if shown is None else marks(shown)}|{marks(s.front)}|{marks(s.changed)}")
     r, c = np.mgrid[0:120, 0:200]
     big = np.repeat(np.repeat(np.stack([r, c]), 2, axis=1), 2, axis=2)
     empty = [((a // 10 * 37 + b // 14 * 53) % 160 + 40).astype(np.uint8) for a, b in (big, (r + 3, c), (r, c + 5))]

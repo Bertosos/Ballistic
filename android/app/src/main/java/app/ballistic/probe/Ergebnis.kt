@@ -102,7 +102,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 10 // seit 0.15.0: Winner und Fehler
+        private const val FORMAT = 11 // seit 0.16.0: Fehlalarme und übersehene Punkte im Spielstand
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -132,16 +132,20 @@ class Ergebnis(
             val neu = aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, m.werteAus(), kopf)
             // Sind die Spieler schon verglichen, muss das Video dafür nicht noch einmal gelesen werden
             val bekannt = neu.punkte.map { p -> alt.punkte.firstOrNull { abs(it.aufschlaege.last() - p.aufschlaege.last()) < 0.02 && it.seite == p.seite } }
-            if (bekannt.all { it != null } && bekannt.any { it!!.hemdHinten != null || it.hemdVorn != null }) {
+            val verglichen = bekannt.any { it?.hemdHinten != null || it?.hemdVorn != null }
+            if (verglichen && bekannt.all { it != null }) {
                 neu.punkte = neu.punkte.zip(bekannt) { p, b -> p.mit(b!!.hemdHinten, b.hemdVorn) }
                 return neu
             }
             if (neu.punkte.isNotEmpty()) runCatching {
                 Dekoder(ctx, alt.uri, null).use { d ->
                     val leer = VideoActivity.leererPlatz(d, abbruch) { p -> fortschritt("Spieler werden verglichen …\n$p %") }
-                    neu.punkte = Spielersuche.suche(ctx, alt.uri, d, alt.zeitenUs, m, neu.punkte, leer, m.doppel, abbruch, fortschritt)
+                    neu.punkte = Spielersuche.suche(ctx, alt.uri, d, alt.zeitenUs, m, neu.punkte, leer, m.doppel, abbruch, bekannt.takeIf { verglichen }, fortschritt)
                 }
-            }.onFailure { Log.w("Ergebnis", "Spieler nicht verglichen", it) }
+            }.onFailure {
+                Log.w("Ergebnis", "Spieler nicht verglichen", it)
+                if (verglichen) neu.punkte = neu.punkte.zip(bekannt) { p, b -> if (b == null) p else p.mit(b.hemdHinten, b.hemdVorn) }
+            }
             return neu
         }
 
