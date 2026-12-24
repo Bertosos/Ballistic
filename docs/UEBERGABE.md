@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.12.0** (am S23 noch nicht gelaufen): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
+- **v0.12.0** (Gerätetest im Emulator grün, dem Nutzer geschickt; am S23 noch nicht gelaufen): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
   - **Kern:** `Schlagart.kt` (Vorlage `ballistic/strokes.py`, 200 Vergleichswerte in `referenz.txt`). Gespeichert wird `Ereignis.rechts` / `Marke.rechts`: Ball rechts vom Körper, vom Spieler aus. Erst die Schlaghand macht daraus
     Vorhand oder Rückhand; wer sie ändert, muss darum nicht neu auswerten.
   - **Linkshänder:** Haken bei den Namen (`Spielerfrage.namen`, später unter „⋮ → Spielernamen und Linkshänder“), gespeichert in `Wertung` (`Spielerpaar`). Folgt dem Spieler über die Seitenwechsel. Ohne Namen oder solange „Wer ist wer?“
