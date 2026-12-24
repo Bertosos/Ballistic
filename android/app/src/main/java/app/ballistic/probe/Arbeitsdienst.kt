@@ -107,6 +107,8 @@ class Arbeitsdienst : Service() {
     private fun meldung(a: Auftrag?): Notification {
         melder(this).createNotificationChannel(NotificationChannel(KANAL, "Auswerten und Speichern", NotificationManager.IMPORTANCE_LOW))
         val b = Notification.Builder(this, KANAL).setSmallIcon(android.R.drawable.ic_media_play)
+        // Sonst hält Android die Meldung bis zu 10 Sekunden zurück
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (a == null) return b.build()
         val r = a.ergebnis
         b.setContentTitle(if (r == null) a.art.laeuft else if (r.isSuccess) a.art.fertig else a.art.fehler).setContentText(a.name)

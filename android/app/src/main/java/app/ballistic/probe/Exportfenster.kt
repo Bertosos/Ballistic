@@ -130,6 +130,7 @@ object Exportfenster {
         fun <T> mehrere(alle: List<T>, name: (T) -> String, setze: (Set<T>) -> Unit): View {
             val gewaehlt = LinkedHashSet<T>()
             return LinearLayout(ctx).apply {
+                isBaselineAligned = false // sonst rutschen Knöpfe mit kleinerer Schrift nach unten und werden abgeschnitten
                 for (x in alle) addView(an(name(x), false) { if (it) gewaehlt += x else gewaehlt -= x; setze(gewaehlt.toSet()) }, LinearLayout.LayoutParams(0, px(36), name(x).length + 4f).apply { marginEnd = px(4) })
             }
         }
@@ -170,6 +171,7 @@ object Exportfenster {
                 View(ctx),
             ).also { nurTeile += it })
             addView(karte("Einblenden", LinearLayout(ctx).apply {
+                isBaselineAligned = false
                 for ((name, gilt, setze) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
                     Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", anzeige.spur) { anzeige.spur = it },
                     Triple("Platzlinien", anzeige.linien) { anzeige.linien = it }, Triple("In/Out", anzeige.inOut) { anzeige.inOut = it },

@@ -305,6 +305,13 @@ class Geraetetest : Instrumentation() {
         return floatArrayOf(ort[0] + ganz.width() / 2f, ort[1] + ganz.height() / 2f)
     }
 
+    /** Rollt so weit, wie man es mit dem Finger täte, wenn der Knopf weiter unten steht. */
+    private fun rolleZu(b: View) {
+        Thread.sleep(100) // bis alles seinen Platz hat
+        runOnMainSync { b.requestRectangleOnScreen(Rect(0, 0, b.width, b.height), true) }
+        Thread.sleep(100)
+    }
+
     /** Echte Berührung, damit auch auffällt, wenn etwas über dem Knopf liegt. */
     private fun tippe(a: Activity, text: String) = tippe(mitte(a, text))
 
@@ -826,8 +833,7 @@ class Geraetetest : Instrumentation() {
                 val ansichten = alle(d.window!!.decorView).toList()
                 return ansichten to { k, n ->
                     val knopf = warte("Knopf $k") { ansichten.filter { it is Button && it.text.startsWith(k) && it.isShown && it.width > 0 }.getOrNull(n) }
-                    runOnMainSync { knopf.requestRectangleOnScreen(android.graphics.Rect(0, 0, knopf.width, knopf.height), true) } // falls er weiter unten steht
-                    Thread.sleep(100)
+                    rolleZu(knopf)
                     tippe(mitte(a, knopf, k))
                 }
             }
@@ -980,7 +986,7 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Export")
             val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             val knoepfe = alle(d.window!!.decorView).filterIsInstance<Button>().toList()
-            fun druecke(text: String, welcher: Int = 0) = tippe(mitte(a, warte("Knopf $text") { knoepfe.filter { it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }, text))
+            fun druecke(text: String, welcher: Int = 0) = tippe(mitte(a, warte("Knopf $text") { knoepfe.filter { it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
             foto("export_auswahl")
             druecke("Schlag für Schlag"); druecke("★ Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
             Thread.sleep(300)
