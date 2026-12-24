@@ -128,9 +128,10 @@ class VideoActivity : Activity() {
         isAllCaps = false
         // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
         textSize = 14f
+        letterSpacing = 0f
         minWidth = 0
         minimumWidth = 0
-        val p = (9 * resources.displayMetrics.density).toInt()
+        val p = (8 * resources.displayMetrics.density).toInt()
         setPadding(p, paddingTop, p, paddingBottom)
         setOnClickListener { tu() }
     }
@@ -422,6 +423,7 @@ class VideoActivity : Activity() {
             spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
         }
         fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
+        fun sekunde(d: Int) { spieler?.ruecke((d * e.fps).roundToInt()) }
         /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
         fun nah(m: Marke) {
             spieler?.spiele(false)
@@ -513,7 +515,7 @@ class VideoActivity : Activity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
             addView(zeile(
-                knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
+                knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") {

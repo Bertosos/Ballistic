@@ -426,6 +426,13 @@ class Geraetetest : Instrumentation() {
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
             bei(i)
+            // Eine Sekunde zurück und vor; am Anfang des Videos ist Schluss
+            for ((k, ziel) in listOf("−1 s" to maxOf(0, i - FPS), "+1 s" to maxOf(0, i - FPS) + FPS, "−1 s" to maxOf(0, i - FPS))) {
+                tippe(a, k)
+                warte("$k: Bild $ziel") { if (sicht.bild == ziel) true else null }
+            }
+            tippe(a, "Aufsprung ⏭")
+            bei(i)
             tippe(a, "+1"); bei(i + 1)
             tippe(a, "+1"); bei(i + 2)
             tippe(a, "−1"); bei(i + 1)
