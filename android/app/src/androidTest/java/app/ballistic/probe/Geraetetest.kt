@@ -921,7 +921,7 @@ class Geraetetest : Instrumentation() {
             druecke("Tempo Aufschlag", 0)
             steht("5 von 95 Punkten"); tempo("194, 193, 192, 191, 190")
             foto("export_tempo")
-            druecke("Der schnellste", 0)
+            druecke("Nur 1", 0)
             steht("1 von 95 Punkten"); tempo("194")
             druecke("Schlag für Schlag", 0) // dort gelten nur die eigenen Knöpfe dafür
             steht("45 von 95 Punkten")

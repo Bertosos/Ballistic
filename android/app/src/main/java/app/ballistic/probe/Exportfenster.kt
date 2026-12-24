@@ -55,6 +55,7 @@ object Exportfenster {
 
     /** Beschriftung, nur so viele der schnellsten Schläge. */
     private val SCHNELLSTE = listOf<Pair<String, Int?>>("Alle" to null, "10 schnellste" to 10, "5 schnellste" to 5, "Der schnellste" to 1)
+    private val ANZAHLEN = SCHNELLSTE.mapNotNull { it.second }
     private val TEMPO = listOf(null, Schnitt.Schlaege.AUFSCHLAG, Schnitt.Schlaege.VORHAND, Schnitt.Schlaege.RUECKHAND)
     /** Mehr Tempi passen nicht in die Zeile. */
     private const val MAX_TEMPI = 5
@@ -213,7 +214,7 @@ object Exportfenster {
                     addView(karte("Nur Ballwechsel mit den schnellsten …", auswahl(TEMPO.map { if (it == null) "Egal" else "Tempo ${it.text}" }) { tempo = TEMPO[it]; zeichne() }))
                     addView(reihe(
                         karte("Wer schlägt sie?", auswahl(listOf("Beide") + beide) { tempoSpieler = wer(it); zeichne() }),
-                        karte("Wie viele?", auswahl(SCHNELLSTE.drop(1).map { it.first }, SCHNELLSTE.drop(1).indexOfFirst { it.second == tempoAnzahl }) { tempoAnzahl = SCHNELLSTE[it + 1].second!!; zeichne() }),
+                        karte("Wie viele?", auswahl(ANZAHLEN.map { if (it == 1) "Nur 1" else "Top $it" }, ANZAHLEN.indexOf(tempoAnzahl)) { tempoAnzahl = ANZAHLEN[it]; zeichne() }),
                     ).also { nurTempo += it })
                 }
                 addView(tempofilter)
