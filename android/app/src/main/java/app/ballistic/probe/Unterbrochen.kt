@@ -8,7 +8,7 @@ import java.io.File
 
 /** Auswertungen, die nicht zu Ende gelaufen sind: je Video ein Ordner mit dem Zwischenstand im privaten Speicher der App. */
 object Unterbrochen {
-    private const val HOECHSTENS = 3 // Videos; ein ganzes Match braucht rund 45 MB
+    private const val HOECHSTENS = 3 // Videos; ein ganzes Match braucht rund 60 MB
 
     class Eintrag(val uri: Uri, val name: String, val prozent: Int, /** beim Start eingegeben */ val namen: Spielerpaar?)
 

@@ -1237,6 +1237,10 @@ class Geraetetest : Instrumentation() {
         check(r.messdaten!!.text() == gemessen) { "Fortgesetzt kommt etwas anderes heraus" }
         check(r.zeitenUs.contentEquals(ergebnis!!.zeitenUs) && r.marken.size == ergebnis!!.marken.size) { "${r.zeitenUs.size} Bilder, ${r.marken.size} Ereignisse" }
         check(erstes.substringAfter("Bild ").substringBefore(' ').toInt() > 15) { "Es ging von vorn los: $erstes" }
+        // Der letzte Stand liegt hinter dem letzten Bild: So geht es weiter, wenn erst beim Rechnen am Schluss etwas dazwischenkommt
+        check(stand.bis() == ergebnis!!.zeitenUs.size) { "Am Schluss nicht gesichert: ${stand.bis()}" }
+        val schluss = VideoActivity.setzeFort(ctx, uri, e.name, Szene.GELB_NETZ, "Ersatznetz", nein, stand = stand) { _, _ -> }
+        check(schluss.messdaten!!.text() == gemessen && schluss.zeitenUs.contentEquals(ergebnis!!.zeitenUs)) { "Vom Schluss aus fortgesetzt kommt etwas anderes heraus" }
         // Ein anderes Video an derselben Stelle: lieber gar nicht als falsch
         stand.beginne(stand.auftrag()!!.run { Zwischenstand.Auftrag(fps, hintergrund, kal, ausblenden, durchlaeufe, doppel, bilder + 1, zusatz) })
         val falsch = runCatching { VideoActivity.setzeFort(ctx, uri, e.name, Szene.GELB_NETZ, "Ersatznetz", nein, stand = stand) { _, _ -> } }.exceptionOrNull()
