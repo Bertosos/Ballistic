@@ -145,8 +145,9 @@ Eine offene **Android**-App mit automatischer Auswertung habe ich weiterhin nich
 | hinten | +170 ms | 14 ms | 7 von 7 |
 
 - Der Unterschied von 76 ms passt zur Schall-Laufzeit über den Platz (69 ms). Ein Bild dauert bei 30 fps 33 ms, der Ton ist also **genauer als das Bild**, die Markierungsfehler schon eingerechnet.
-- **5-min-Video (SwingVision-Export):** Versatz bei allen 27 Aufschlägen zwischen 120 und 254 ms, hinten im Lauf des Videos um rund 80 ms wachsend. Den früher notierten Anstieg auf 0,9 s bestätigt das nicht; der Ton ist auch dort brauchbar.
-- **Als Filter gegen Scheinschläge reicht er nicht:** echte Schläge gegen „keiner“ AUC 0,65 (0,5 = Raten). Oft ist in der Nähe ein anderer Schlag oder Aufsprung zu hören.
+- **5-min-Video (SwingVision-Export):** Versatz bei allen 27 Aufschlägen zwischen 120 und 254 ms, hinten im Lauf des Videos um rund 80 ms wachsend. Den früher notierten Anstieg auf 0,9 s bestätigt das nicht. Mit einem festen Versatz
+  je Seite liegen 22 von 27 höchstens 50 ms daneben, der Unterschied vorn/hinten passt dort nicht zur Schall-Laufzeit (14 statt 69 ms). In geschnittenen Exporten muss der Versatz also mitlaufen.
+- **Als Filter gegen Scheinschläge reicht er nicht:** echte Schläge gegen „keiner“ AUC 0,65 im 9-min-Video und 0,44 im 5-min-Video (0,5 = Raten). Oft ist in der Nähe ein anderer Schlag oder Aufsprung zu hören.
 - Nicht geprüft: Grundschläge (ihre Zeiten sind nicht bildgenau markiert), leise Aufsprünge, Nachbarplätze, 120-fps-Aufnahmen.
 
 ## Gemessen: Körperhaltung
