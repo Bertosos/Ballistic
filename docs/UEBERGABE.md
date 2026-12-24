@@ -54,7 +54,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.11.0** (am S23 noch nicht gelaufen, Zeitgewinn dort also **unbewiesen**): **schnellere Auswertung, läuft im Hintergrund weiter.** Anlass: 396 s für das 9-min-Video, Engpass war die Bewegungserkennung (17–30 ms je Bild).
+- **v0.11.0** (Gerätetest im Emulator grün, dem Nutzer geschickt; am S23 noch nicht gelaufen, Zeitgewinn dort also **unbewiesen**): **schnellere Auswertung, läuft im Hintergrund weiter.** Anlass: 396 s für das 9-min-Video, Engpass war die Bewegungserkennung (17–30 ms je Bild).
   - **Pixelschleifen in C** (`kern/src/main/c/pixel.c`, aufgerufen über `Nativ.kt`; NDK 27.2.12479018 mit `ndkBuild`, kein CMake): Verkleinern, Netzeingabe, Vordergrund, Ballflecken, Kameradrehung. **Bitgleich** mit der
     Kotlin-Fassung, die als Rückfall bleibt (`Nativ.an`). `KernTest` übersetzt das C mit `cc` und vergleicht beide, der Gerätetest vergleicht die fertigen Messdaten. Wer eine Schleife ändert, muss **beide** ändern; `-ffp-contract=off` nicht
     entfernen, sonst rundet arm64 anders. Am PC an 900 echten Bildern bitgleich, ein Kern braucht rund 3,4 ms je Bild statt drei Kerne 5 ms.
