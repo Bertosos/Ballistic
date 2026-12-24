@@ -145,7 +145,8 @@ Entwicklungsdaten; ehrliche Tests: Sand Teil B2 (Bild 2026–3091) und `medenspi
 ### Aufschläge und Punktanfänge (`ballistic/serves.py`, 23.12.2026)
 `eval_serves.py <Markierung.json> <calib.json> <spur.csv|wasb.npy|punkte.csv> [--scan scan.json]`, Toleranz 0,35 s.
 Gewinner je Punkt: `eval_points.py pruefdaten/halle_5min_punkte.json <gewinner.csv>` (ungeschnittenes Video: `halle_9min_punkte.json`).
-Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>] [--winners gewinner.csv]`.
+Messdaten vom Handy nachrechnen (App ab v0.6.1): `messdaten.py <Messdaten.zip> [--serves <Markierung.json>] [--winners gewinner.csv] [--endings <Punkte.json>]`.
+`--endings` vergleicht, ob die Punkte mit Winner oder Fehler endeten (`ende` in `pruefdaten/*_punkte.json`). Ab App v0.15.0 hat `punkte.csv` dazu `abschluss` (Vorschlag) und `winner_angabe` (vom Nutzer: 1 = Winner, 0 = Fehler).
 Ab App v0.7.0 liegt die Punkteliste dabei; das Werkzeug vergleicht dann die Vorschläge mit den Angaben des Nutzers.
 Ab App v0.8.0 stehen in `spieler.csv` die Farben der Oberteile je Punkt; das Werkzeug rechnet daraus die Seitenwechsel nach.
 Ab App v0.10.0 steht in `punkte.csv` zusätzlich `favorit` (1 = als Highlight markiert).

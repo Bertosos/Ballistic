@@ -30,6 +30,8 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; 5-min-Video am S23 in 175 s |
 | Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
 | Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
+| Winner und Fehler je Spieler | `points.py`, `Gewinner.kt`, `Statistik.kt` | 🔧 in der App ab v0.15.0; Fehler meist richtig (25 von 28), Winner oft übersehen, zum Antippen |
+| Abgebrochene Auswertung fortsetzen | `Zwischenstand.kt`, `Unterbrochen.kt` | 🔧 in der App ab v0.15.0; bitgleich zum Lauf ohne Abbruch |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
@@ -111,6 +113,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
+Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet
 
