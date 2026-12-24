@@ -11,6 +11,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.media.MediaCodec
@@ -33,10 +34,14 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import app.ballistic.kern.Ballnetz
+import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Nativ
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Punktende
+import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
@@ -81,6 +86,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Player trifft jedes Bild", ::player)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
+        pruefe("Vorhand und Rückhand", ::schlagarten)
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
@@ -346,6 +352,12 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
+    private fun hakeAn(beschreibung: String) {
+        val n = warte("Haken $beschreibung") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(beschreibung)?.firstOrNull { it.isCheckable } }
+        check(!n.isChecked && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$beschreibung“ lässt sich nicht anhaken" }
+        waitForIdleSync()
+    }
+
     /** In ein Textfeld im offenen Dialog schreiben. */
     private fun trageEin(feld: String, text: String) {
         val n = warte("Feld $feld") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(feld)?.firstOrNull { it.isEditable } }
@@ -587,9 +599,12 @@ class Geraetetest : Instrumentation() {
             check("von dir angegeben" in m.wertung.bericht()) { "Angabe fehlt im Bericht" }
             // Namen eingeben und an den Bildern zuordnen
             tippe(b, "⋮")
-            klicke("Spielernamen")
+            klicke("Spielernamen und Linkshänder")
             trageEin("Name Spieler 1", "Anna")
             trageEin("Name Spieler 2", "Ben")
+            hakeAn("Spieler 2 ist Linkshänder")
+            Thread.sleep(500)
+            foto("wer_spielt")
             klicke("Weiter")
             warte("Wer ist wer?") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Wer ist wer?")?.firstOrNull() }
             Thread.sleep(500)
@@ -597,6 +612,11 @@ class Geraetetest : Instrumentation() {
             klicke("Links Ben, rechts Anna")
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             m.wertung.zeilen.single().let { z -> check(m.wertung.wer(z, Seite.VORN) == "Ben" && m.wertung.wer(z, Seite.HINTEN) == "Anna") { "Namen falsch zugeordnet" } }
+            check(m.wertung.linkshaender == listOf(true, false) && Wertung(ctx, e).linkshaender == listOf(true, false)) { "Linkshänder: ${m.wertung.linkshaender}" }
+            check("Linkshänder: Ben" in m.wertung.bericht() && "Linkshänder: Zuerst vorn" in m.wertung.bericht(mitNamen = false)) { "Linkshänder fehlt im Bericht" }
+            // Dieselben Namen noch einmal, jetzt beide Rechtshänder: Wer wer ist, bleibt
+            runOnMainSync { m.wertung.nenne(Spielerpaar("Anna", "Ben")) }
+            check(Wertung(ctx, e).run { linkshaender == listOf(false, false) && wer(zeilen.single(), Seite.VORN) == "Ben" }) { "Zuordnung vergessen" }
             tippe(mitte(b, zeile(b, 1), "Zeile 1"))
             mitte(b, "✓ Anna (hinten)"); mitte(b, "Ben (vorn)")
             Thread.sleep(300)
@@ -675,6 +695,86 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Alle Tonstücke: Zeit und Inhalt. */
+    /** Ein erfundener Ballwechsel, denn im Testvideo gibt es nur einen Aufschlag: Farben auf der Karte, Filter und Statistik. */
+    private fun schlagarten() {
+        val v = ergebnis ?: error("keine Auswertung")
+        val uri = Uri.parse("test://ballwechsel")
+        val marken = ArrayList<Marke>()
+        fun schlag(t: Double, s: Seite, x: Double, rechts: Boolean?, zusatz: String = "", aufschlag: Boolean = false) {
+            marken += Marke(false, t, x, if (s == Seite.VORN) -12.3 else 12.3, 1.0, "87 km/h", zusatz, "", 0.0, s, aufschlag, 87.0, false, rechts)
+        }
+        fun aufsprung(t: Double, x: Double, y: Double, urteil: String = "IN") { marken += Marke(true, t, x, y, 0.0, urteil, "", urteil, 1.0, if (y > 0) Seite.HINTEN else Seite.VORN) }
+        schlag(1.0, Seite.HINTEN, 1.0, null, "Aufschlag", aufschlag = true); aufsprung(1.6, 2.0, -5.0)
+        schlag(2.2, Seite.VORN, 2.5, true, "Topspin"); aufsprung(3.2, -2.0, 8.5)
+        schlag(4.0, Seite.HINTEN, -2.5, true, "Slice"); aufsprung(5.0, -3.0, -9.0)
+        schlag(5.8, Seite.VORN, -3.5, false, "flach"); aufsprung(6.8, 3.0, 9.5)
+        schlag(7.5, Seite.HINTEN, 3.0, false); aufsprung(8.4, 0.5, -7.5)
+        schlag(9.0, Seite.VORN, 0.0, null); aufsprung(10.0, 1.0, 10.5)
+        schlag(10.8, Seite.HINTEN, 0.5, true); aufsprung(11.8, 3.8, -12.6, "OUT")
+        val punkt = Punktvorschlag(listOf(1.0), Seite.HINTEN, Haelfte.EINSTAND, Punktende(0.97, 10.8, "Fehler hinten: aus", 7))
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            Ergebnis(uri, "Ballwechsel", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n", punkte = listOf(punkt)).speichere(ctx)
+            val e = Ergebnis.lade(ctx, uri)!!
+            check(e.marken.map { it.rechts } == marken.map { it.rechts }) { "Körperseite nicht gespeichert: ${e.marken.map { it.rechts }}" }
+            val w = Wertung(ctx, e)
+            w.nenne(Spielerpaar("Anna", "Ben", linksB = true)) // Ben, der Linkshänder, steht hinten
+            check(w.linkshaender == listOf(false, false)) { "Linkshänder, bevor klar ist, wer wer ist" }
+            w.ordneZu(0, true)
+            val anzeige = Anzeige(e, w.punktbild(), spur = false)
+            val bild = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            /** Farbe der Karte an dieser Stelle des Platzes [m]. */
+            fun karte(t: Double, x: Double, y: Double): Int {
+                bild.eraseColor(Color.rgb(60, 90, 130))
+                anzeige.zeichne(Canvas(bild), bild.width, bild.height, (t * e.fps).roundToInt())
+                val p = 7.2; val m = 32 * p / 31
+                return bild.getPixel((11 * p + x * m).roundToInt(), (27 * p - y * m).roundToInt())
+            }
+            val vorhand = farbeFuer(Schlagart.VORHAND); val rueckhand = farbeFuer(Schlagart.RUECKHAND)
+            for ((was, ist, soll) in listOf(
+                Triple("Aufschlag", karte(1.7, 2.0, -5.0), Color.WHITE),
+                Triple("Vorhand vorn", karte(3.3, -2.0, 8.5), vorhand),
+                Triple("Rückhand des Linkshänders", karte(5.1, -3.0, -9.0), rueckhand),
+                Triple("Rückhand vorn", karte(6.9, 3.0, 9.5), rueckhand),
+                Triple("Vorhand des Linkshänders", karte(8.5, 0.5, -7.5), vorhand),
+                Triple("nicht erkannt", karte(10.1, 1.0, 10.5), farbeFuer(null as Schlagart?)),
+            )) check(ist == soll) { "$was auf der Karte: %08x statt %08x".format(ist, soll) }
+            // Im Feld gefüllt, im Aus ein Ring; einen halben Meter neben der Mitte, denn dort endet die Fluglinie
+            check(karte(5.1, -2.5, -9.0) == rueckhand && karte(11.9, 4.3, -12.6) != rueckhand) { "Im Feld und im Aus sehen gleich aus" }
+            karte(5.1, 0.0, 0.0)
+            foto("karte_farben", bild)
+
+            lateinit var d: android.app.Dialog
+            runOnMainSync { d = Statistikfenster.zeige(a, w) { } }
+            warte("Statistik") { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
+            val ansichten = alle(d.window!!.decorView).toList()
+            fun waehle(k: String) = tippe(mitte(a, warte("Knopf $k") { ansichten.firstOrNull { it is Button && it.text == k && it.isShown && it.width > 0 } }, k))
+            for (z in listOf("Vorhand: Anna 50 %, Ben 33 %", "Rückhand: Anna 50 %, Ben 67 %")) {
+                check(ansichten.any { it.contentDescription == z }) { "Zeile fehlt: $z; da sind ${ansichten.mapNotNull { it.contentDescription }}" }
+            }
+            val karte = ansichten.filterIsInstance<Schlagkarte>().single()
+            waehle("Platzierung")
+            for ((wer, alle, vh) in listOf(Triple("Ben", 3, 1), Triple("Anna", 3, 1))) {
+                waehle(wer)
+                for ((k, n) in listOf("Vorhand" to vh, "Rückhand" to if (wer == "Ben") 2 else 1, "Alle" to alle)) {
+                    waehle(k)
+                    warte("$wer $k") { if (karte.isShown && karte.orte.size == n) true else null }
+                }
+                Thread.sleep(300)
+                foto("platzierung_${wer.lowercase()}")
+            }
+            waehle("Position")
+            waehle("Rückhand")
+            warte("Position der Rückhand") { karte.orte.singleOrNull()?.takeIf { it.x == -3.5 && it.art == Schlagart.RUECKHAND } }
+            Thread.sleep(300)
+            foto("position_rueckhand")
+            runOnMainSync { d.dismiss() }
+        } finally {
+            runOnMainSync { a.finish() }
+            for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
+        }
+    }
+
     private fun toene(uri: Uri): List<Pair<Long, Int>> {
         val x = MediaExtractor().apply { setDataSource(ctx, uri, null) }
         try {

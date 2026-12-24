@@ -12,19 +12,21 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
-/** Fragt, wie die beiden Spieler heißen und wer auf den Bildern wer ist. */
+/** Fragt, wie die beiden Spieler heißen, mit welcher Hand sie spielen und wer auf den Bildern wer ist. */
 @SuppressLint("SetTextI18n")
 object Spielerfrage {
     private const val LAENGE = 14 // Buchstaben; mehr passt nicht in die Punkteliste
 
-    /** Beide Namen eingeben, vorbelegt mit bisher oder denen vom letzten Mal. fertig bekommt null, wenn es ohne Namen weitergehen soll. */
-    fun namen(ctx: Context, bisher: Pair<String, String>?, weiter: String, ohne: String, fertig: (Pair<String, String>?) -> Unit) {
+    /** Beide Namen und Linkshänder eingeben, vorbelegt mit bisher oder denen vom letzten Mal. fertig bekommt null, wenn es ohne Namen weitergehen soll. */
+    fun namen(ctx: Context, bisher: Spielerpaar?, weiter: String, ohne: String, fertig: (Spielerpaar?) -> Unit) {
         val dp = ctx.resources.displayMetrics.density
         val prefs = ctx.getSharedPreferences("spieler", Context.MODE_PRIVATE)
         fun feld(nr: Int, s: String?) = EditText(ctx).apply {
@@ -38,13 +40,24 @@ object Spielerfrage {
             imeOptions = (if (nr == 1) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             maxLines = 1
         }
-        val a = feld(1, bisher?.first); val b = feld(2, bisher?.second)
+        fun hand(nr: Int, links: Boolean?) = CheckBox(ctx).apply {
+            text = "Linkshänder"
+            contentDescription = "Spieler $nr ist Linkshänder"
+            isChecked = links ?: prefs.getBoolean("links$nr", false)
+        }
+        val a = feld(1, bisher?.a); val b = feld(2, bisher?.b)
+        val linksA = hand(1, bisher?.linksA); val linksB = hand(2, bisher?.linksB)
+        fun spalte(name: EditText, hand: CheckBox) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(hand)
+        }
         val dialog = AlertDialog.Builder(ctx).setTitle("Wer spielt?")
-            .setView(LinearLayout(ctx).apply {
+            .setView(ScrollView(ctx).apply { addView(LinearLayout(ctx).apply { // Neben der Tastatur ist wenig Platz
                 setPadding((20 * dp).toInt(), 0, (20 * dp).toInt(), 0)
-                addView(a, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = (12 * dp).toInt() })
-                addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            })
+                addView(spalte(a, linksA), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = (12 * dp).toInt() })
+                addView(spalte(b, linksB), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }) })
             .setPositiveButton(weiter, null).setNeutralButton(ohne) { _, _ -> fertig(null) }.setNegativeButton("Abbrechen", null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val x = a.text.toString().trim(); val y = b.text.toString().trim()
@@ -53,9 +66,9 @@ object Spielerfrage {
                 x.isEmpty() || y.isEmpty() -> Toast.makeText(ctx, "Bitte beide Namen eingeben.", Toast.LENGTH_SHORT).show()
                 x.equals(y, ignoreCase = true) -> Toast.makeText(ctx, "Bitte zwei verschiedene Namen eingeben.", Toast.LENGTH_SHORT).show()
                 else -> {
-                    prefs.edit().putString("name1", x).putString("name2", y).apply()
+                    prefs.edit().putString("name1", x).putString("name2", y).putBoolean("links1", linksA.isChecked).putBoolean("links2", linksB.isChecked).apply()
                     dialog.dismiss()
-                    fertig(x to y)
+                    fertig(Spielerpaar(x, y, linksA.isChecked, linksB.isChecked))
                 }
             }
         }

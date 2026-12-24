@@ -31,6 +31,7 @@ class Marke(
     val titel: String, val zusatz: String, val urteil: String, val fehlerPx: Double, // Aufsprung: Messgenauigkeit im Bild
     /** Schlag: Seite des Schlägers; null in Auswertungen vor 0.9.0 */ val seite: Seite? = null,
     val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag */ val kmh: Double? = null, val geschaetzt: Boolean = false,
+    /** Schlag im Ballwechsel: Ball rechts vom Körper, vom Spieler aus; null: nicht erkannt */ val rechts: Boolean? = null,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -48,7 +49,7 @@ class Ergebnis(
 ) {
     /** Schläge und Aufsprünge für Statistik und Schnitt. */
     val ball: List<Ballkontakt> by lazy {
-        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT") }
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts) }
     }
     val dauer get() = zeitenUs.size / fps
 
@@ -64,7 +65,7 @@ class Ergebnis(
             .put("marken", JSONArray(marken.map {
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
-                    .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt)
+                    .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts)
             }))
             .put("punkte", JSONArray(punkte.map {
                 JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
@@ -97,7 +98,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 7 // seit 0.9.0: Zahlen für die Statistik
+        private const val FORMAT = 8 // seit 0.12.0: Körperseite des Balls für Vorhand und Rückhand
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -203,7 +204,7 @@ class Ergebnis(
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
                             titel, zusatz, getString("urteil"), getDouble("fehler"),
                             optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
-                            if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"))
+                            if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null)
                     }
                 },
                 j.getString("bericht"),
@@ -233,7 +234,7 @@ class Ergebnis(
                     Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
                 } else {
                     val art = if (q.aufschlag) "Aufschlag" else m?.spinText ?: ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt)
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt, q.rechts)
                 }
             }
             val punkte = e.punkte.withIndex().joinToString("") { (i, p) ->

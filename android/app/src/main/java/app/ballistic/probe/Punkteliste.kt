@@ -225,7 +225,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (z?.gewertet != null && wertung.zeilen.take(i).any { it.gewertet != null }) {
             eintraege += (if (z.wechsel) "Kein Seitenwechsel vor Punkt ${i + 1}" else "Seitenwechsel vor Punkt ${i + 1}") to { aendere { wertung.setzeWechsel(z, !z.wechsel) } }
         }
-        eintraege += "Spielernamen" to ::nenne
+        eintraege += "Spielernamen und Linkshänder" to ::nenne
         eintraege += "Spielstand am Anfang" to ::waehleAnfang
         eintraege += "Gewonnene Spiele am Anfang" to ::waehleSpiele
         eintraege += "Alle meine Angaben verwerfen" to {
@@ -235,7 +235,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         AlertDialog.Builder(context).setTitle("Punkteliste").setItems(eintraege.map { it.first }.toTypedArray()) { _, k -> eintraege[k].second() }.show()
     }
 
-    fun nenne() = Spielerfrage.namen(context, wertung.namen?.let { it.a to it.b }, "Weiter", "Keine Namen") { n ->
+    fun nenne() = Spielerfrage.namen(context, wertung.namen?.paar, "Weiter", "Keine Namen") { n ->
         aendere { wertung.nenne(n) }
         frageWerIstWer()
     }

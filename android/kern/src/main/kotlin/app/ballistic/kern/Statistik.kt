@@ -7,7 +7,7 @@ import kotlin.math.abs
 class Ballkontakt(
     val aufsprung: Boolean, val t: Double, val seite: Seite, val x: Double, val y: Double,
     val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag; null: nicht messbar */ val kmh: Double? = null, val geschaetzt: Boolean = false,
-    /** Aufsprung: neben dem Feld */ val aus: Boolean = false,
+    /** Aufsprung: neben dem Feld */ val aus: Boolean = false, /** Schlag: siehe [Ereignis.rechts] */ val rechts: Boolean? = null,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -51,7 +51,7 @@ class Aufschlagort(
  * Wo ein Schlag im Ballwechsel getroffen wurde oder aufsprang, vom Schläger aus gesehen: Netz bei y = 0, das eigene Feld davor
  * (y < 0), das des Gegners dahinter; x nach rechts. drin: kein Fehler.
  */
-class Schlagort(val t: Double, val x: Double, val y: Double, val drin: Boolean, /** Punkt gewonnen? */ val gewonnen: Boolean)
+class Schlagort(val t: Double, val x: Double, val y: Double, val drin: Boolean, /** Punkt gewonnen? */ val gewonnen: Boolean, /** null: nicht erkannt */ val art: Schlagart? = null)
 
 class Spielerwerte {
     var asse = 0; internal set
@@ -72,6 +72,11 @@ class Spielerwerte {
     val tempoErster = Tempo()
     val tempoZweiter = Tempo()
     val tempoSchlaege = Tempo()
+    val tempoVorhand = Tempo()
+    val tempoRueckhand = Tempo()
+
+    /** Vorhände unter den Schlägen im Ballwechsel, deren Art erkannt ist. */
+    var vorhand = Quote(); internal set
     /** Alle Aufschläge, auch die Fehler; [orte] nur, wenn der Aufsprung zu sehen war. */
     var aufschlaege = 0; internal set
     val orte = ArrayList<Aufschlagort>()
@@ -85,9 +90,11 @@ class Spielerwerte {
 /** Ein Wert zum Anzeigen. menge: zum Vergleichen; null: keine Angabe. anteil: menge ist ein Anteil von 0 bis 1. */
 class Statistikwert(val text: String, val zusatz: String, val menge: Double?, val anteil: Boolean)
 
-class Statistikzeile(val titel: String, val werte: List<Statistikwert>, private val mehrIstBesser: Boolean = true) {
+/** mehrIstBesser null: Der Unterschied sagt nichts darüber, wer besser spielt. */
+class Statistikzeile(val titel: String, val werte: List<Statistikwert>, private val mehrIstBesser: Boolean? = true) {
     /** Hat dieser Spieler den besseren Wert? Bei Gleichstand keiner. */
     fun besser(spieler: Int): Boolean {
+        if (mehrIstBesser == null) return false
         val a = werte[spieler].menge ?: return false
         val b = werte[1 - spieler].menge ?: return false
         return if (mehrIstBesser) a > b else a < b
@@ -101,11 +108,11 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
     val gruppen: List<Statistikgruppe> by lazy {
         fun zahl(titel: String, mehr: Boolean = true, w: (Spielerwerte) -> Int) =
             Statistikzeile(titel, spieler.map { Statistikwert("${w(it)}", "", w(it).toDouble(), false) }, mehr)
-        fun quote(titel: String, w: (Spielerwerte) -> Quote) = Statistikzeile(titel, spieler.map { s ->
+        fun quote(titel: String, mehr: Boolean? = true, w: (Spielerwerte) -> Quote) = Statistikzeile(titel, spieler.map { s ->
             val q = w(s)
             if (q.von == 0) Statistikwert("–", "", null, true)
             else Statistikwert(String.format(Locale.GERMANY, "%.0f %%", 100.0 * q.ja / q.von), "${q.ja}/${q.von}", q.ja.toDouble() / q.von, true)
-        })
+        }, mehr)
         fun tempo(titel: String, w: (Spielerwerte) -> Double?, ungefaehr: (Spielerwerte) -> Boolean) = Statistikzeile(titel, spieler.map { s ->
             val v = w(s)
             if (v == null) Statistikwert("–", "", null, false)
@@ -139,6 +146,12 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 mittel("1. Aufschlag Ø") { it.tempoErster },
                 mittel("2. Aufschlag Ø") { it.tempoZweiter },
                 mittel("Schläge im Ballwechsel Ø") { it.tempoSchlaege },
+                mittel("Vorhand Ø") { it.tempoVorhand },
+                mittel("Rückhand Ø") { it.tempoRueckhand },
+            )),
+            Statistikgruppe("Schläge im Ballwechsel, soweit erkannt", listOf(
+                quote("Vorhand", null) { it.vorhand },
+                quote("Rückhand", null) { Quote(it.vorhand.von - it.vorhand.ja, it.vorhand.von) },
             )),
         ).map { g -> Statistikgruppe(g.titel, g.zeilen.filter { z -> z.werte.any { it.menge != null } }) }.filter { it.zeilen.isNotEmpty() }
     }
@@ -164,7 +177,8 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         private const val MAX_FLUG = 1.5 // s; länger ist kein Aufschlag unterwegs
         private const val MAX_FLUG_SCHLAG = 3.5 // s, für hohe Bälle
 
-        fun aus(zeilen: List<Punktzeile>, ball: List<Ballkontakt>): Statistik {
+        /** linkshaender: je Spieler. */
+        fun aus(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, linkshaender: List<Boolean> = listOf(false, false)): Statistik {
             val w = listOf(Spielerwerte(), Spielerwerte())
             val gezaehlt = zeilen.filter { it.gewertet != null }
             var laengster = 0
@@ -218,13 +232,18 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 for (i in schlagfolge) {
                     val b = ball[i]
                     val wer = z.spieler(b.seite)
+                    val art = Schlagart.aus(b.rechts, linkshaender[wer])
                     w[wer].tempoSchlaege += b
+                    if (art != null) {
+                        w[wer].vorhand += art == Schlagart.VORHAND
+                        (if (art == Schlagart.VORHAND) w[wer].tempoVorhand else w[wer].tempoRueckhand) += b
+                    }
                     w[wer].schlaege++
                     val gut = i != schlagfolge.last() || wer == sieger // sonst war es der Fehler zum Punktende
                     val s = if (b.seite == Seite.VORN) 1 else -1
-                    if (b.ortBekannt && s * b.y < 0) w[wer].position += Schlagort(b.t, s * b.x, s * b.y, gut, wer == sieger)
+                    if (b.ortBekannt && s * b.y < 0) w[wer].position += Schlagort(b.t, s * b.x, s * b.y, gut, wer == sieger, art)
                     val o = ball.getOrNull(i + 1)?.takeIf { it.aufsprung && it.seite != b.seite && it.t - b.t < MAX_FLUG_SCHLAG } ?: continue
-                    w[wer].platzierung += Schlagort(b.t, s * o.x, s * o.y, gut || !o.aus, wer == sieger)
+                    w[wer].platzierung += Schlagort(b.t, s * o.x, s * o.y, gut || !o.aus, wer == sieger, art)
                 }
             }
             return Statistik(w, gezaehlt.size, gezaehlt.count { !it.sicher }, laengster)

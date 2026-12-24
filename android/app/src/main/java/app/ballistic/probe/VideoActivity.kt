@@ -67,7 +67,7 @@ class VideoActivity : Activity() {
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) {
             if (fertig.veraltet && Ergebnis.hatMessdaten(this, uri)) return frischeAuf(fertig)
-            if (fertig.veraltet) Toast.makeText(this, "Neu: Statistik je Spieler. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+            if (fertig.veraltet) Toast.makeText(this, "Neu: Vorhand und Rückhand. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
             zeigePlayer(fertig)
             laeuft?.let(::zeigeSpeichern)
             return
@@ -265,7 +265,7 @@ class VideoActivity : Activity() {
             }
             merkePunkte(ansicht.punkte, bg.w, bg.h)
             prefs.edit().putBoolean("swing", swing.isChecked).putBoolean("gruendlich", gruendlich.isChecked).putBoolean("doppel", doppel.isChecked).apply()
-            fun los(namen: Pair<String, String>?) = werteAus(bg, k, swing.isChecked, gruendlich.isChecked, doppel.isChecked, namen)
+            fun los(namen: Spielerpaar?) = werteAus(bg, k, swing.isChecked, gruendlich.isChecked, doppel.isChecked, namen)
             // Im Doppel stehen zwei auf jeder Seite, dafür reichen zwei Namen nicht
             if (doppel.isChecked) los(null) else Spielerfrage.namen(this, Wertung.namen(this, uri), "Auswerten", "Ohne Namen", ::los)
         }.apply { isEnabled = false }
@@ -291,7 +291,7 @@ class VideoActivity : Activity() {
     }
 
     // ------------------------------------------------------------ Schritt 2: auswerten
-    private fun werteAus(bg: YuvBild, k: Kalibrierung, swing: Boolean, gruendlich: Boolean, doppel: Boolean, namen: Pair<String, String>?) {
+    private fun werteAus(bg: YuvBild, k: Kalibrierung, swing: Boolean, gruendlich: Boolean, doppel: Boolean, namen: Spielerpaar?) {
         val app = applicationContext; val uri = uri; val name = dateiname()
         val a = beginne(Auftrag.Art.AUSWERTEN) { a ->
             val e = Modell.lade(app).use { m ->

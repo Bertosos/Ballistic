@@ -167,6 +167,21 @@ class KernTest {
     }
 
     @Test
+    fun `Körperseite des Balls wie in Python`() {
+        val alle = vorlage("schlag")
+        assertEquals(200, alle.size)
+        for (z in alle) {
+            val (kopf, ball, spieler, abstand, rechts) = z.split("|")
+            val (fps, t, wo) = kopf.split(",")
+            val u = ball.split(";").map(::zahl).toDoubleArray()
+            val k = spieler.split(";").map { s -> if (s == "-") null else s.split(",").map { it.toDouble() }.let { (x, y, b, h) -> Kasten(x, y, b, h) } }
+            val ist = Schlagart.abstand(Spur(u, u.copyOf()), { k[it] }, t.toDouble(), fps.toDouble())
+            assertEquals(z, abstand, ist?.toString() ?: "-")
+            assertEquals(z, rechts, Schlagart.ballRechts(ist, seite(wo))?.let { if (it) "1" else "0" } ?: "-")
+        }
+    }
+
+    @Test
     fun `Farbe des Oberteils wie in Python`() {
         val leer = YuvBild(400, 240)
         fun muster(z: Int, s: Int) = ((z / 10 * 37 + s / 14 * 53) % 160 + 40).toByte()
@@ -409,6 +424,26 @@ class KernTest {
         assertEquals(listOf(listOf(12.5, -3.0, -13.0, true, true)), orte(hinten.position)) // von hinten gesehen; der Schlag bei 20 s war nach dem Punkt
         assertEquals(listOf(listOf(12.5, 1.0, 9.0, true, true)), orte(hinten.platzierung))
         assertEquals(listOf(2, 1), listOf(vorn.schlaege, hinten.schlaege))
+    }
+
+    @Test
+    fun `Vorhand und Rückhand je Spieler, auch nach dem Seitenwechsel und für Linkshänder`() {
+        assertEquals(listOf(Schlagart.VORHAND, Schlagart.RUECKHAND, Schlagart.RUECKHAND, Schlagart.VORHAND), listOf(true to false, true to true, false to false, false to true).map { (r, l) -> Schlagart.aus(r, l) })
+        assertEquals(null, Schlagart.aus(null, true))
+        fun s(t: Double, wo: Seite, rechts: Boolean?, kmh: Double) = Ballkontakt(false, t, wo, 1.0, if (wo == Seite.VORN) -12.0 else 12.0, kmh = kmh, rechts = rechts)
+        val punkte = listOf(bis(14.0, E, 0.02, 10.0), bis(34.0, V, 0.02, 30.0))
+        val ball = listOf(aufschlag(10.0, Seite.HINTEN, 150.0), s(11.0, Seite.VORN, true, 80.0), s(12.0, Seite.HINTEN, true, 90.0), s(13.0, Seite.VORN, false, 60.0), s(14.0, Seite.HINTEN, null, 70.0),
+            aufschlag(30.0, Seite.HINTEN, 150.0), s(31.0, Seite.VORN, true, 100.0), aufsprung(31.8, 0.0, 9.0), s(34.0, Seite.HINTEN, false, 50.0))
+        val gewechselt = Punktetafel.zeilen(punkte, listOf(Angabe(30.0, Seite.HINTEN, V, wechsel = true)))
+        val (a, b) = Statistik.aus(gewechselt, ball, listOf(false, true)).spieler // Spieler 1 ist Linkshänder und steht erst hinten, dann vorn
+        assertEquals(listOf(Quote(1, 3), Quote(0, 2)), listOf(a.vorhand, b.vorhand))
+        assertEquals(listOf(80.0, 55.0, null, 95.0), listOf(a.tempoVorhand, a.tempoRueckhand, b.tempoVorhand, b.tempoRueckhand).map { it.mittel })
+        assertEquals(listOf(Schlagart.RUECKHAND, null, Schlagart.RUECKHAND), b.position.map { it.art })
+        val anteil = Statistik.aus(gewechselt, ball, listOf(false, true)).gruppen.last().zeilen
+        assertEquals(listOf("Vorhand 33 % 1/3 0 % 0/2", "Rückhand 67 % 2/3 100 % 2/2"), anteil.map { z -> z.titel + z.werte.joinToString("") { " ${it.text} ${it.zusatz}" } })
+        assertTrue(anteil.none { it.besser(0) || it.besser(1) }) // mehr Vorhände sind weder gut noch schlecht
+        assertEquals(listOf(Schlagart.RUECKHAND), b.platzierung.map { it.art })
+        assertEquals(listOf(Quote(1, 3), Quote(2, 2)), Statistik.aus(gewechselt, ball).spieler.map { it.vorhand }) // beide Rechtshänder
     }
 
     @Test
@@ -863,6 +898,7 @@ class KernTest {
         assertTrue(a.spur.u.contentEquals(b.spur.u) && a.spur.v.contentEquals(b.spur.v))
         assertEquals(a.punkte.map { it.t }, b.punkte.map { it.t })
         assertEquals(a.punkte.size, a.vorschlaege.size)
+        assertEquals(a.ereignisse.map { it.rechts }, b.ereignisse.map { it.rechts })
         assertEquals(a.vorschlaege.map { it.ende.vorn to it.ende.grund }, b.vorschlaege.map { it.ende.vorn to it.ende.grund })
     }
 

@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schlagart
 import kotlin.math.abs
 
 /** Liegt im Player über dem Video und nimmt die Finger für die [Lupe] entgegen: zwei zoomen, einer schiebt, Doppeltippen schaltet um. */
@@ -71,6 +72,7 @@ class Punktbild(
     /** Beginn jedes Punkts [s] */ val punkte: List<Double> = emptyList(),
     /** Zeit [s] jedes Aufschlags und ob es der zweite war; null: unbekannt */ val aufschlaege: List<Pair<Double, Boolean?>> = emptyList(),
     val tafel: List<Tafelbild> = emptyList(),
+    /** Vorhand oder Rückhand zur Zeit [s] des Schlags, soweit erkannt */ val arten: Map<Double, Schlagart> = emptyMap(),
 )
 
 /**
@@ -129,15 +131,32 @@ class Anzeige(
         voll.color = dunkel
         c.drawRoundRect(RAND * p, RAND * p, (RAND + BREITE) * p, (RAND + TEMPO_H) * p, 1.2f * p, 1.2f * p, voll)
         // Mit einer breiten Schriftart des Handys wird der Text schmaler statt die Tafel größer
-        fun zeile(text: String, y: Float, farbe: Paint) {
-            farbe.textScaleX = minOf(1f, (BREITE - 2.4f) * p / maxOf(1f, farbe.measureText(text)))
-            c.drawText(text, (RAND + 1.2f) * p, (RAND + y) * p, farbe)
+        fun zeile(text: String, y: Float, farbe: Paint, ab: Float = 1.2f) {
+            farbe.textScaleX = minOf(1f, (BREITE - 1.2f - ab) * p / maxOf(1f, farbe.measureText(text)))
+            c.drawText(text, (RAND + ab) * p, (RAND + y) * p, farbe)
             farbe.textScaleX = 1f
         }
         zeile(m.titel, 3.8f, radar)
+        val art = liste.arten[m.t]
+        if (art != null) { // Der Punkt erklärt zugleich die Farben der Karte
+            voll.color = farbeFuer(art)
+            c.drawCircle((RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.7f * p, voll)
+            return zeile(if (m.zusatz.isEmpty()) art.text else "${art.text} · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
+        }
         val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
         zeile(if (zweiter == null) m.zusatz else "${if (zweiter) 2 else 1}. Aufschlag", 6.6f, klein)
     }
+
+    /** Zu jedem Aufsprung der Schlag, aus dem er kam; fehlt, wenn dieser nicht erkannt wurde. */
+    private val schlagZu: Map<Marke, Marke> by lazy {
+        buildMap {
+            var schlag: Marke? = null
+            for (m in erg.marken) if (!m.aufsprung) schlag = m else schlag?.takeIf { it.seite != m.seite }?.let { put(m, it) }
+        }
+    }
+
+    /** Farbe des Schlags auf der Karte: Aufschläge weiß, sonst nach Vorhand und Rückhand. */
+    internal fun farbeVon(schlag: Marke?) = if (schlag?.aufschlag == true) Color.WHITE else farbeFuer(schlag?.let { liste.arten[it.t] })
 
     private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean) {
         val lang = (0.45 * erg.fps).toInt()
@@ -178,7 +197,7 @@ class Anzeige(
         c.drawText(m.zusatz, links + 1.2f * p, oben + 5.5f * p, klein)
     }
 
-    /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp. */
+    /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp; die Farbe zeigt den Schlag. */
     private fun karte(c: Canvas, jetzt: Double) {
         val k = RectF(RAND * p, KARTE_Y * p, (RAND + BREITE) * p, (KARTE_Y + KARTE_H) * p)
         voll.color = dunkel
@@ -195,9 +214,9 @@ class Anzeige(
         val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (ab == null || it.t >= ab - 1) }.let { if (ab == null) it.takeLast(5) else it }
         for ((i, a) in auf.withIndex()) {
             val letzter = i == auf.size - 1
-            val farbe = farbeFuer(a.urteil)
+            val farbe = farbeVon(schlagZu[a])
             // Die letzten fünf deutlich, ältere aus demselben Spiel blasser
-            voll.color = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 150 else 80, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
+            voll.color = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 210 else 120, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
             strich.color = voll.color
             strich.strokeWidth = 0.4f * p
             val r = (if (letzter) 1.1f else 0.75f) * p
@@ -211,7 +230,7 @@ class Anzeige(
         val s = erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.takeIf { it.ortBekannt } ?: return
         val ziel = erg.marken.firstOrNull { it.t > s.t }?.takeIf { it.aufsprung && jetzt < it.t + 3 } ?: return
         val f = ((jetzt - s.t) / (ziel.t - s.t)).coerceIn(0.0, 1.0)
-        strich.color = Color.rgb(255, 225, 40)
+        strich.color = farbeVon(s)
         strich.strokeWidth = 0.35f * p
         c.drawLine(x(s.x), y(s.y), x(s.x + f * (ziel.x - s.x)), y(s.y + f * (ziel.y - s.y)), strich)
     }

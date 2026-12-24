@@ -42,6 +42,9 @@ class Messdaten(
         }
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet)
+        val spieler = HashMap<Int, Map<Seite, Kasten>>()
+        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag)
+            e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { i -> spieler.getOrPut(i) { spieler(i) }[e.seite] }, e.t, fps), e.seite)
         fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
         val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }

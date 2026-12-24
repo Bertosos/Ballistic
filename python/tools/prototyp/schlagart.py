@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
-"""Vorhand oder Rückhand aus den Messdaten der App: Auf welcher Körperseite ist der Ball kurz vor dem Treffer?
+"""Vorhand oder Rückhand aus den Messdaten der App, mit der Regel aus `ballistic/strokes.py`.
 
     python tools/prototyp/schlagart.py "Messdaten halle.zip" [--truth pruefdaten/halle_9min_schlagart.json] [--left vorn|hinten ...]
-
-Studie, noch nicht in der App. Der vordere Spieler ist von hinten zu sehen: Beim Rechtshänder liegt der Ball bei der Vorhand rechts
-vom Körper. Der hintere Spieler schaut zur Kamera, dort ist es umgekehrt. Gemessen wird der Abstand Ball - Mitte des Spielerkastens in
-Körperhöhen an den letzten zwei Bildern mit Ball vor dem Treffer. Nach dem Treffer zählt nichts mehr, da ist der Ball schon unterwegs.
-Ist der Abstand zu klein oder fehlt Ball oder Spieler, bleibt die Schlagart offen (None).
 """
 from __future__ import annotations
 
 import argparse
 import json
 
-import numpy as np
-
 import messdaten as md
 from ballistic.camera_motion import rotate_points
 from ballistic.court import Side
 from ballistic.players import plausible_box
+from ballistic.strokes import ball_on_right, body_offset, stroke
 
-BEFORE = 10 / 30  # s vor dem Treffer, in denen der Ball gesucht wird
-BOX_GAP = 6 / 30  # s, so weit darf der nächste Spielerkasten vom Ballbild entfernt sein
-LAST = 2  # so viele Ballorte vor dem Treffer
-MIN_OFFSET = 0.12  # Körperhöhen
 SAME = 0.35  # s
 
 
@@ -48,27 +38,6 @@ def boxes_by_side(m: md.Measurements) -> list[dict]:
     return out
 
 
-def body_side(uv: np.ndarray, boxes: list[dict], t: float, side: Side, fps: float) -> float | None:
-    """Abstand des Balls von der Körpermitte kurz vor dem Treffer in Körperhöhen, positiv = rechts im Bild."""
-    hit, offsets = round(t * fps), []
-    for i in range(min(hit, len(uv) - 1), max(-1, hit - round(BEFORE * fps) - 1), -1):
-        if np.isnan(uv[i, 0]):
-            continue
-        near = [j for j in range(max(0, i - round(BOX_GAP * fps)), min(len(boxes), i + round(BOX_GAP * fps) + 1)) if side in boxes[j]]
-        if near:
-            x, _, w, h = boxes[min(near, key=lambda j: abs(j - i))][side]
-            offsets.append((uv[i, 0] - x - w / 2) / h)
-            if len(offsets) == LAST:
-                break
-    return float(np.median(offsets)) if offsets else None
-
-
-def stroke(offset: float | None, side: Side, left_handed: bool = False) -> str | None:
-    if offset is None or abs(offset) < MIN_OFFSET:
-        return None
-    return "vorhand" if (offset > 0) == ((side is Side.NEAR) != left_handed) else "rueckhand"
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
@@ -79,7 +48,8 @@ def main() -> None:
     uv, _, res = md.analyze(m)
     boxes, serves = boxes_by_side(m), [s.t for s in res.serves]
     name = {Side.NEAR: "vorn", Side.FAR: "hinten"}
-    found = [(h.t, name[h.side], o := body_side(uv, boxes, h.t, h.side, m.fps), stroke(o, h.side, name[h.side] in args.left))
+    found = [(h.t, name[h.side], o := body_offset(uv, lambda i, s=h.side: boxes[i].get(s), h.t, m.fps),
+              stroke(ball_on_right(o, h.side), name[h.side] in args.left))
              for h in res.hits if min((abs(h.t - s) for s in serves), default=9) > SAME]
     if not args.truth:
         for t, s, o, k in found:

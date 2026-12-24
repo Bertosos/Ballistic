@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py oder players.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py oder strokes.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
+from ballistic.strokes import ball_on_right, body_offset  # noqa: E402
 from ballistic.synthetic import make_rally, observe  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
@@ -231,6 +232,23 @@ def clothes(seed: int) -> list[str]:
     return out
 
 
+def strokes(seed: int) -> list[str]:
+    """`schlag`: ausgewürfelte Ballorte und Spielerkästen mit Lücken; Bildrate, Trefferzeit und Seite | Ball | Kästen | Abstand | rechts."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(200):
+        fps, n, side = float(rng.choice([30.0, 59.94, 120.0])), int(rng.integers(20, 90)), Side.NEAR if rng.random() < 0.5 else Side.FAR
+        t = round(float(rng.uniform(0, n / fps)), 3)
+        u = np.round(rng.normal(500, 45, n), 2)
+        u[rng.random(n) < rng.choice([0.2, 0.8, 0.95])] = np.nan
+        lose = rng.choice([0.1, 0.9, 0.97])
+        boxes = [None if rng.random() < lose else tuple(int(x) for x in rng.integers([440, 300, 30, 100], [500, 400, 90, 260])) for _ in range(n)]
+        o = body_offset(np.c_[u, u], lambda i: boxes[i], t, fps)
+        right = ball_on_right(o, side)
+        out.append(f"schlag {fps},{t},{side.value}|{';'.join('-' if np.isnan(x) else repr(float(x)) for x in u)}|"
+                   f"{';'.join('-' if b is None else ','.join(map(str, b)) for b in boxes)}|{'-' if o is None else repr(o)}|{'-' if right is None else int(right)}")
+    return out
+
+
 def net_serve(name: str, fps: float, seed: int, kmh: float) -> list[str]:
     """Aufschlag hinten ins Netz, danach ist der gebremste Ball noch 4 Bilder zu sehen: Nur das kürzere Stück passt."""
     cam = CAMS[name]
@@ -261,7 +279,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
-            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1), (clothes, 2)]
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1), (clothes, 2), (strokes, 3)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

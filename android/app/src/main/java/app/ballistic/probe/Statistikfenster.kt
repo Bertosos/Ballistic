@@ -26,6 +26,7 @@ import android.widget.TextView
 import app.ballistic.kern.Aufschlagort
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schlagort
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Statistikwert
@@ -106,17 +107,38 @@ object Statistikfenster {
         var wer = 0
         var art = 0
         var karte = 0
+        var hand: Schlagart? = null
         lateinit var versuche: View
+        lateinit var haende: View
+        val legende = text(12f, HELL, "").apply { gravity = Gravity.CENTER }
+        fun erklaere(vararg zeichen: Triple<String, Int, String>) = SpannableStringBuilder().apply {
+            for ((z, farbe, name) in zeichen) {
+                val i = length
+                append(z)
+                setSpan(ForegroundColorSpan(farbe), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(Typeface.BOLD), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append(" $name    ")
+            }
+        }
         fun zeichne() {
             val s = statistik.spieler[reihe[wer].first]
             aufschlagkarte.orte = s.orte.filter { art == 0 || it.zweiter == (art == 2) }
-            schlagkarte.stelle(if (karte == 1) s.platzierung else s.position, eigenesFeld = karte == 2)
+            val orte = (if (karte == 1) s.platzierung else s.position).filter { hand == null || it.art == hand }
+            schlagkarte.stelle(orte, eigenesFeld = karte == 2)
             aufschlagkarte.visibility = if (karte == 0) View.VISIBLE else View.GONE
             schlagkarte.visibility = if (karte == 0) View.GONE else View.VISIBLE
             versuche.visibility = aufschlagkarte.visibility
+            haende.visibility = schlagkarte.visibility
+            legende.text = if (karte == 0) erklaere(Triple("●", GEWONNEN, "Punkt gewonnen"), Triple("○", VERLOREN, "verloren"), Triple("×", GRAU, "Fehler"))
+            else erklaere(Triple("●", farbeFuer(Schlagart.VORHAND), "Vorhand"), Triple("●", farbeFuer(Schlagart.RUECKHAND), "Rückhand"), Triple("●", GRAU, "nicht erkannt"))
+                .append("\n").append(erklaere(Triple("●", HELL, "Punkt gewonnen"), Triple("○", HELL, "verloren"), Triple("×", HELL, "Fehler")))
             zahl.text = when {
                 karte == 0 -> if (s.aufschlaege == 0) "Kein Aufschlag in diesem Video" else "Aufsprung gesehen: ${s.orte.size} von ${s.aufschlaege} · Antippen zeigt ihn"
                 s.schlaege == 0 -> "Kein Schlag in diesem Video"
+                hand != null -> {
+                    val alle = if (hand == Schlagart.VORHAND) s.vorhand.ja else s.vorhand.von - s.vorhand.ja
+                    "${hand!!.text}: ${if (karte == 1) "Aufsprung gesehen" else "Treffpunkt bekannt"} bei ${orte.size} von $alle"
+                }
                 karte == 1 -> "Wohin: Aufsprung gesehen bei ${s.platzierung.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
                 else -> "Von wo: Treffpunkt bekannt bei ${s.position.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
             }
@@ -136,17 +158,11 @@ object Statistikfenster {
                 addView(auswahl(reihe.map { it.second }) { wer = it; zeichne() }, nebeneinander(1.2f))
                 versuche = auswahl(listOf("Alle", "1.", "2.")) { art = it; zeichne() }
                 addView(versuche, nebeneinander(1f).apply { marginStart = px(6) })
+                haende = auswahl(listOf("Alle") + Schlagart.entries.map { it.text }) { hand = Schlagart.entries.getOrNull(it - 1); zeichne() }
+                addView(haende, nebeneinander(1.4f).apply { marginStart = px(6) })
             })
             for (k in listOf(aufschlagkarte, schlagkarte)) addView(k, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(text(12f, HELL, SpannableStringBuilder().apply {
-                for ((zeichen, farbe, name) in listOf(Triple("●", GEWONNEN, "Punkt gewonnen"), Triple("○", VERLOREN, "verloren"), Triple("×", GRAU, "Fehler"))) {
-                    val i = length
-                    append(zeichen)
-                    setSpan(ForegroundColorSpan(farbe), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(StyleSpan(Typeface.BOLD), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    append(" $name    ")
-                }
-            }).apply { gravity = Gravity.CENTER })
+            addView(legende)
             addView(zahl)
         }
         zeichne()
@@ -168,6 +184,7 @@ object Statistikfenster {
     private const val HINWEIS = "Die Länge eines Ballwechsels zählt alle Schläge mit dem Aufschlag und ist ungefähr. " +
         "Ass heißt: kein Rückschlag erkannt. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
         "~ heißt, dass es meist nur geschätzt ist. " +
+        "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist. Sind Ball oder Spieler gerade nicht zu sehen, bleibt es offen. " +
         "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler. Das änderst du in der Punkteliste mit ⋮."
 
     /** Zwei Balken von der Mitte nach außen; der bessere Wert leuchtet. */
@@ -193,7 +210,7 @@ object Statistikfenster {
     }
 }
 
-/** Karte mit Punkten zum Antippen. Gewonnen: blauer Punkt, verloren: oranger Ring, Fehler: Kreuz. */
+/** Karte mit Punkten zum Antippen. Gewonnen: Punkt, verloren: Ring, Fehler: Kreuz. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 abstract class Ortskarte<T>(ctx: Context, private val angetippt: (T) -> Unit) : View(ctx) {
     protected var eintraege: List<T> = emptyList()
@@ -217,10 +234,11 @@ abstract class Ortskarte<T>(ctx: Context, private val angetippt: (T) -> Unit) : 
         c.drawText(s, x, grundlinie, schrift)
     }
 
-    protected fun marke(c: Canvas, o: T, drin: Boolean, gewonnen: Boolean, r: Float) {
+    /** farbe null: gewonnen blau, verloren orange, Fehler grau. */
+    protected fun marke(c: Canvas, o: T, drin: Boolean, gewonnen: Boolean, r: Float, farbe: Int? = null) {
         val (x, y) = ort(o)
         if (!drin) {
-            zeichen.color = GRAU
+            zeichen.color = farbe ?: GRAU
             zeichen.strokeWidth = 2 * dp
             c.drawLine(x - 0.8f * r, y - 0.8f * r, x + 0.8f * r, y + 0.8f * r, zeichen)
             c.drawLine(x - 0.8f * r, y + 0.8f * r, x + 0.8f * r, y - 0.8f * r, zeichen)
@@ -228,8 +246,8 @@ abstract class Ortskarte<T>(ctx: Context, private val angetippt: (T) -> Unit) : 
         }
         flaeche.color = Anzeigetafel.SCHWARZ // Rand, damit sich Nachbarn abheben
         c.drawCircle(x, y, r + 2 * dp, flaeche)
-        if (gewonnen) { flaeche.color = GEWONNEN; c.drawCircle(x, y, r, flaeche) }
-        else { zeichen.color = VERLOREN; zeichen.strokeWidth = 2.5f * dp; c.drawCircle(x, y, r - dp, zeichen) }
+        if (gewonnen) { flaeche.color = farbe ?: GEWONNEN; c.drawCircle(x, y, r, flaeche) }
+        else { zeichen.color = farbe ?: VERLOREN; zeichen.strokeWidth = 2.5f * dp; c.drawCircle(x, y, r - dp, zeichen) }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -326,7 +344,7 @@ class Schlagkarte(ctx: Context, angetippt: (Schlagort) -> Unit) : Ortskarte<Schl
         c.drawLine(links, y(t), x(-d), y(t), teiler)
         if (eigenes) c.drawLine(links, y(g), x(-d), y(g), teiler)
 
-        for (o in orte.sortedBy { it.drin }) marke(c, o, o.drin, o.gewonnen, 4 * dp)
+        for (o in orte.sortedBy { it.drin }) marke(c, o, o.drin, o.gewonnen, 4 * dp, farbeFuer(o.art))
 
         // Wohin: nur, was im Feld war. Von wo: alle.
         val zaehlt = if (eigenes) orte else orte.filter { it.drin }

@@ -17,6 +17,9 @@ class Ereignis(
     val fehlerPx: Double = 0.0, // Aufsprung: Unsicherheit des Orts im Bild
 ) {
     val aufschlag get() = haelfte != null
+
+    /** Schlag im Ballwechsel: War der Ball rechts vom Körper, vom Spieler aus? null: nicht zu sehen; siehe [Schlagart]. */
+    var rechts: Boolean? = null; internal set
 }
 
 /**

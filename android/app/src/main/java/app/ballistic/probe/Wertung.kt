@@ -6,6 +6,7 @@ import app.ballistic.kern.Angabe
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Punktzeile
+import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Stand
 import app.ballistic.kern.Statistik
@@ -15,8 +16,14 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
 
-/** Namen der beiden Spieler. anker: Bei dem Punkt zu dieser Zeit ist geklärt, wer vorn steht; null: noch nicht gefragt. */
-class Spielernamen(val a: String, val b: String, val anker: Double? = null, val aVorn: Boolean = false)
+/** Namen der beiden Spieler und wer von ihnen Linkshänder ist. */
+data class Spielerpaar(val a: String, val b: String, val linksA: Boolean = false, val linksB: Boolean = false)
+
+/** anker: Bei dem Punkt zu dieser Zeit ist geklärt, wer vorn steht; null: noch nicht gefragt. */
+class Spielernamen(val paar: Spielerpaar, val anker: Double? = null, val aVorn: Boolean = false) {
+    val a get() = paar.a
+    val b get() = paar.b
+}
 
 /**
  * Punkteliste eines Videos: die Vorschläge der Auswertung und was der Nutzer dazu sagt. Seine Angaben liegen in einer eigenen
@@ -73,12 +80,30 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     /** Nummern der als Highlight markierten Punkte. */
     val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }
 
-    fun punktbild() = Punktbild(Punktetafel.spiele(zeilen), zeilen.map { it.punkt.t }, Punktetafel.aufschlaege(zeilen), tafel())
+    fun punktbild() = Punktbild(Punktetafel.spiele(zeilen), zeilen.map { it.punkt.t }, Punktetafel.aufschlaege(zeilen), tafel(), arten())
+
+    /** Je Spieler (siehe [Punktzeile.werVorn]). Solange offen ist, wer wer ist, gelten beide als Rechtshänder. */
+    val linkshaender: List<Boolean> get() {
+        val p = namen?.paar ?: return listOf(false, false)
+        if (p.linksA == p.linksB) return listOf(p.linksA, p.linksB)
+        val z = zeilen.firstOrNull()
+        val vornIstA = z?.let { istA(it, Seite.VORN) } ?: return listOf(false, false)
+        return List(2) { if ((it == z.werVorn) == vornIstA) p.linksA else p.linksB }
+    }
+
+    private fun arten(): Map<Double, Schlagart> = buildMap {
+        val links = linkshaender
+        for (m in erg.marken) {
+            val s = m.seite ?: continue
+            val z = zeilen.lastOrNull { it.punkt.t <= m.t } ?: zeilen.firstOrNull()
+            Schlagart.aus(m.rechts, links[z?.spieler(s) ?: 0])?.let { put(m.t, it) }
+        }
+    }
 
     /** Neue Namen gelten erst, wenn sie zugeordnet sind; dieselben bleiben, wie sie waren. */
-    fun nenne(neu: Pair<String, String>?) {
-        if (neu != null && neu.first == namen?.a && neu.second == namen?.b) return
-        namen = neu?.let { Spielernamen(it.first, it.second) }
+    fun nenne(neu: Spielerpaar?) {
+        val alt = namen?.takeIf { it.a == neu?.a && it.b == neu.b }
+        namen = neu?.let { Spielernamen(it, alt?.anker, alt?.aVorn ?: false) }
         speichere()
     }
 
@@ -86,7 +111,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     fun ordneZu(wer: Int, istA: Boolean) {
         val n = namen ?: return
         val z = zeilen.firstOrNull() ?: return
-        namen = Spielernamen(n.a, n.b, z.punkt.t, (z.werVorn == wer) == istA)
+        namen = Spielernamen(n.paar, z.punkt.t, (z.werVorn == wer) == istA)
         speichere()
     }
 
@@ -101,7 +126,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     /** Name des Spielers auf dieser Seite, sonst "vorn" oder "hinten". */
     fun wer(z: Punktzeile, s: Seite): String = istA(z, s)?.let { if (it) namen!!.a else namen!!.b } ?: Punktzeile.wer(s)
 
-    fun statistik() = Statistik.aus(zeilen, erg.ball)
+    fun statistik() = Statistik.aus(zeilen, erg.ball, linkshaender)
 
     /** Name eines der beiden Spieler (siehe [Punktzeile.werVorn]) ohne Bezug auf einen Punkt, denn die Seiten wechseln. */
     fun spieler(p: Int, mitNamen: Boolean = true): String {
@@ -158,7 +183,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
                 .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).put("favorit", it.favorit)
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
-        namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
+        namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
         val neu = File(datei.path + ".neu")
         neu.writeText(j.toString())
         check(neu.renameTo(datei)) { "Speichern fehlgeschlagen" }
@@ -175,7 +200,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
                     if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"))
             }
         }
-        namen = j.optJSONObject("namen")?.run { Spielernamen(getString("a"), getString("b"), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
+        namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
     }
 
     /** Bericht mit der Punkteliste, wie sie gerade ist. Die Messdaten-Datei bekommt ihn ohne Namen. */
@@ -191,7 +216,8 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
         }
         val kopf = erg.bericht.substringBefore("\n\n")
         return "$kopf\n\nPunkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" +
-            statistik().text(reihe.map { it to spieler(it, mitNamen) }) + "\n\n" + erg.bericht.substringAfter("\n\n", "")
+            statistik().text(reihe.map { it to spieler(it, mitNamen) }) + "\n\nLinkshänder: " +
+            reihe.filter { linkshaender[it] }.joinToString { spieler(it, mitNamen) }.ifEmpty { "keiner" } + "\n\n" + erg.bericht.substringAfter("\n\n", "")
     }
 
     fun alsDatei() = Punktetafel.datei(zeilen)
@@ -202,9 +228,9 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
 
         fun uhr(t: Double) = Ergebnis.uhr(t)
 
+        private fun paar(j: JSONObject) = Spielerpaar(j.getString("a"), j.getString("b"), j.optBoolean("linksA"), j.optBoolean("linksB"))
+
         /** Namen aus einer früheren Auswertung dieses Videos. */
-        fun namen(ctx: Context, uri: Uri): Pair<String, String>? = runCatching {
-            JSONObject(datei(ctx, uri).readText()).getJSONObject("namen").run { getString("a") to getString("b") }
-        }.getOrNull()
+        fun namen(ctx: Context, uri: Uri): Spielerpaar? = runCatching { paar(JSONObject(datei(ctx, uri).readText()).getJSONObject("namen")) }.getOrNull()
     }
 }
