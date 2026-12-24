@@ -7,7 +7,11 @@ import kotlin.math.abs
 class Ballkontakt(
     val aufsprung: Boolean, val t: Double, val seite: Seite, val x: Double, val y: Double,
     val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag; null: nicht messbar */ val kmh: Double? = null, val geschaetzt: Boolean = false,
-)
+    /** Aufsprung: neben dem Feld */ val aus: Boolean = false,
+) {
+    /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
+    val ortBekannt get() = x != 0.0 || y != 0.0
+}
 
 /** Wie oft von wie vielen Malen. */
 data class Quote(val ja: Int = 0, val von: Int = 0) {
@@ -43,6 +47,12 @@ class Aufschlagort(
     val zone get() = Zone.entries[2 - (abs(x) / (Platz.EINZEL / 3)).toInt().coerceIn(0, 2)]
 }
 
+/**
+ * Wo ein Schlag im Ballwechsel getroffen wurde oder aufsprang, vom Schläger aus gesehen: Netz bei y = 0, das eigene Feld davor
+ * (y < 0), das des Gegners dahinter; x nach rechts. drin: kein Fehler.
+ */
+class Schlagort(val t: Double, val x: Double, val y: Double, val drin: Boolean, /** Punkt gewonnen? */ val gewonnen: Boolean)
+
 class Spielerwerte {
     var asse = 0; internal set
     var doppelfehler = 0; internal set
@@ -58,12 +68,18 @@ class Spielerwerte {
     var serie = 0; internal set
     /** Gewonnene Punkte nach Länge des Ballwechsels, siehe [Statistik.LAENGEN]. */
     val laengen = Array(Statistik.LAENGEN.size) { Quote() }
+    /** Nur Aufschläge, mit denen gespielt wurde: Fehler zählen wie bei der ATP nicht mit. */
     val tempoErster = Tempo()
     val tempoZweiter = Tempo()
     val tempoSchlaege = Tempo()
     /** Alle Aufschläge, auch die Fehler; [orte] nur, wenn der Aufsprung zu sehen war. */
     var aufschlaege = 0; internal set
     val orte = ArrayList<Aufschlagort>()
+
+    /** Schläge im Ballwechsel ohne Aufschläge; [platzierung] nur, wenn der Aufsprung, [position] nur, wenn der Treffpunkt bekannt ist. */
+    var schlaege = 0; internal set
+    val platzierung = ArrayList<Schlagort>()
+    val position = ArrayList<Schlagort>()
 }
 
 /** Ein Wert zum Anzeigen. menge: zum Vergleichen; null: keine Angabe. anteil: menge ist ein Anteil von 0 bis 1. */
@@ -146,6 +162,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         val LAENGEN = listOf(0..4, 5..8, 9..Int.MAX_VALUE)
         private const val GLEICH = 0.05 // s; Punkteliste und Schläge nennen dieselbe Zeit
         private const val MAX_FLUG = 1.5 // s; länger ist kein Aufschlag unterwegs
+        private const val MAX_FLUG_SCHLAG = 3.5 // s, für hohe Bälle
 
         fun aus(zeilen: List<Punktzeile>, ball: List<Ballkontakt>): Statistik {
             val w = listOf(Spielerwerte(), Spielerwerte())
@@ -190,15 +207,25 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 for ((i, t) in p.aufschlaege.withIndex()) {
                     val b = ball.indexOfFirst { it.aufschlag && abs(it.t - t) < GLEICH }.takeIf { it >= 0 } ?: continue
                     val letzter = i == n - 1
-                    // Nach mehr als zwei Versuchen gab es eine Wiederholung: Welcher war dann der erste?
-                    val zweiterVersuch = if (letzter && (n < 3 || z.angabe?.zweiter != null)) zweiter else if (i == 0) false else null
-                    when (zweiterVersuch) { true -> a.tempoZweiter += ball[b]; false -> a.tempoErster += ball[b]; null -> {} }
+                    val drin = letzter && !doppelfehler // mit ihm wurde gespielt, auch wenn er knapp im Aus gemessen ist
+                    val zweiterVersuch = z.zweiterVersuch(i)
+                    if (drin) when (zweiterVersuch) { true -> a.tempoZweiter += ball[b]; false -> a.tempoErster += ball[b]; null -> {} }
                     val o = ball.getOrNull(b + 1)?.takeIf { it.aufsprung && it.seite != g.seite && it.t - t < MAX_FLUG } ?: continue
                     val s = if (g.seite == Seite.VORN) 1 else -1
-                    val drin = letzter && !doppelfehler
                     a.orte += Aufschlagort(t, s * o.x, s * o.y, p.haelfte, zweiterVersuch, drin, drin && sieger == auf, ball[b].kmh, ball[b].geschaetzt)
                 }
-                for (b in ball) if (!b.aufsprung && !b.aufschlag && b.t > p.aufschlaege.last() && b.t < p.ende.t + GLEICH) w[z.spieler(b.seite)].tempoSchlaege += b
+                val schlagfolge = ball.indices.filter { ball[it].run { !aufsprung && !aufschlag && t > p.aufschlaege.last() && t < p.ende.t + GLEICH } }
+                for (i in schlagfolge) {
+                    val b = ball[i]
+                    val wer = z.spieler(b.seite)
+                    w[wer].tempoSchlaege += b
+                    w[wer].schlaege++
+                    val gut = i != schlagfolge.last() || wer == sieger // sonst war es der Fehler zum Punktende
+                    val s = if (b.seite == Seite.VORN) 1 else -1
+                    if (b.ortBekannt && s * b.y < 0) w[wer].position += Schlagort(b.t, s * b.x, s * b.y, gut, wer == sieger)
+                    val o = ball.getOrNull(i + 1)?.takeIf { it.aufsprung && it.seite != b.seite && it.t - b.t < MAX_FLUG_SCHLAG } ?: continue
+                    w[wer].platzierung += Schlagort(b.t, s * o.x, s * o.y, gut || !o.aus, wer == sieger)
+                }
             }
             return Statistik(w, gezaehlt.size, gezaehlt.count { !it.sicher }, laengster)
         }

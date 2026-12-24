@@ -34,7 +34,6 @@ import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Kalibrierung
-import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
@@ -49,6 +48,7 @@ class VideoActivity : Activity() {
     private val exportAbbruch = AtomicBoolean(false)
     internal var spieler: Abspieler? = null
     internal var statistik: Dialog? = null
+    internal var exportwahl: Dialog? = null
     internal var nachgezogen = 0 // so oft blieb die Einblendung hinter dem Bild zurück (für den Gerätetest)
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
@@ -293,8 +293,8 @@ class VideoActivity : Activity() {
     // ------------------------------------------------------------ Schritt 3: ansehen
     private fun zeigePlayer(e: Ergebnis, frageNamen: Boolean = false) {
         val wertung = Wertung(this, e)
-        val anzeige = Anzeige(e, prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
-            prefs.getBoolean("zeige_inout", true), Punktetafel.spiele(wertung.zeilen), prefs.getBoolean("zeige_stand", true), wertung.tafel())
+        val anzeige = Anzeige(e, wertung.punktbild(), prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
+            prefs.getBoolean("zeige_inout", true), prefs.getBoolean("zeige_stand", true), prefs.getBoolean("zeige_nurpunkt", false))
         val video = TextureView(this)
         lateinit var lupenKnopf: Button
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
@@ -307,13 +307,24 @@ class VideoActivity : Activity() {
         val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
         lateinit var play: Button
         lateinit var liste: Punkteliste
+        lateinit var stern: Button
         var tempo = 1.0
+
+        /** Der Stern gehört zu dem Ballwechsel, der gerade zu sehen ist. */
+        fun zeigeStern() {
+            val an = wertung.zeilen.getOrNull(wertung.bei(einblendung.bild / e.fps))?.favorit == true
+            if (stern.isSelected == an && stern.text.isNotEmpty()) return // sonst baut sich die Leiste bei jedem Bild neu auf
+            stern.isSelected = an
+            stern.text = if (an) "★ Highlight" else "☆ Highlight"
+            stern.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+        }
 
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
             uhr.text = String.format(Locale.GERMANY, "%.2f s  Bild %d/%d", i / e.fps, i + 1, e.zeitenUs.size)
             liste.stelleZeit(i / e.fps)
+            zeigeStern()
         }
 
         video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -402,14 +413,19 @@ class VideoActivity : Activity() {
         fun halte() { spieler?.spiele(false); play.text = "▶" }
         liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
             halte()
-            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer)), "Punkt ${i + 1}")
+            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}")
         }) {
-            anzeige.spiele = Punktetafel.spiele(wertung.zeilen)
-            anzeige.tafel = wertung.tafel()
+            anzeige.liste = wertung.punktbild()
             einblendung.invalidate()
+            zeigeStern()
         }
         val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
         liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
+        stern = knopf("") {
+            val i = wertung.bei(einblendung.bild / e.fps)
+            if (i < 0) Toast.makeText(this, "Hier läuft noch kein Ballwechsel.", Toast.LENGTH_SHORT).show() else liste.markiere(i)
+        }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
+        zeigeStern()
         val statistikKnopf = knopf("Statistik") {
             halte()
             statistik = Statistikfenster.zeige(this, wertung) { t -> spieleAb(t - 1) }
@@ -442,12 +458,15 @@ class VideoActivity : Activity() {
                 addView(rahmen, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
                 addView(liste, LinearLayout.LayoutParams((LISTE_DP * resources.displayMetrics.density).toInt(), MATCH_PARENT))
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(geteilt(balken, uhr, punkteKnopf, statistikKnopf))
+            addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
             addView(zeile(
                 knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) },
                 knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
-                knopf("Export") { halte(); waehleExport(e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) },
+                knopf("Export") {
+                    halte()
+                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) { exportiere(e, it.anzeige, it.teile, it.zusatz) }
+                },
             ))
         })
         if (wertung.ungeklaert) liste.frageWerIstWer()
@@ -456,27 +475,12 @@ class VideoActivity : Activity() {
 
     private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
         AlertDialog.Builder(this).setTitle("Einblenden")
-            .setMultiChoiceItems(arrayOf("Spielstand", "Ballspur", "Platzkarte", "Platzlinien", "In/Out"), booleanArrayOf(a.stand, a.spur, a.karte, a.linien, a.inOut)) { _, i, an ->
-                when (i) { 0 -> a.stand = an; 1 -> a.spur = an; 2 -> a.karte = an; 3 -> a.linien = an; else -> a.inOut = an }
+            .setMultiChoiceItems(arrayOf("Spielstand", "Ballspur", "Platzkarte", "Platzlinien", "In/Out", "Platzkarte nur mit dem laufenden Ballwechsel"), booleanArrayOf(a.stand, a.spur, a.karte, a.linien, a.inOut, a.nurPunkt)) { _, i, an ->
+                when (i) { 0 -> a.stand = an; 1 -> a.spur = an; 2 -> a.karte = an; 3 -> a.linien = an; 4 -> a.inOut = an; else -> a.nurPunkt = an }
                 prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
-                    .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).apply()
+                    .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).putBoolean("zeige_nurpunkt", a.nurPunkt).apply()
                 einblendung.invalidate()
             }.setPositiveButton("OK", null).show()
-    }
-
-    /** Ganz, ohne Pausen oder nur der Punkt, der gerade zu sehen ist. */
-    private fun waehleExport(e: Ergebnis, w: Wertung, a: Anzeige, punkt: Int) {
-        if (w.zeilen.none { it.gewertet != null }) return exportiere(e, a)
-        fun dauer(t: List<ClosedFloatingPointRange<Double>>) = t.sumOf { it.endInclusive - it.start }.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
-        val kurz = Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer)
-        val moeglich = arrayListOf<Pair<String, () -> Unit>>(
-            "Ganzes Video (${dauer(listOf(0.0..e.dauer))})" to { exportiere(e, a) },
-            "Nur die Punkte, ohne Pausen (${dauer(kurz)})" to { exportiere(e, a, kurz, "ohne Pausen") },
-        )
-        if (punkt >= 0) listOf(Schnitt.punkt(w.zeilen, punkt, e.ball, e.dauer)).let { c ->
-            moeglich += "Punkt ${punkt + 1} als Clip (${dauer(c)})" to { exportiere(e, a, c, "Punkt ${punkt + 1}") }
-        }
-        AlertDialog.Builder(this).setTitle("Mit Einblendung speichern").setItems(moeglich.map { it.first }.toTypedArray()) { _, i -> moeglich[i].second() }.show()
     }
 
     /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]. */
@@ -488,7 +492,7 @@ class VideoActivity : Activity() {
         Thread {
             // Eigene Kopie, denn gezeichnet wird gleichzeitig auch auf dem Bildschirm
             val r = runCatching {
-                Export(this, e, Anzeige(e, a.spur, a.karte, a.linien, a.inOut, a.spiele, a.stand, a.tafel), exportAbbruch, teile, zusatz) { p ->
+                Export(this, e, a.kopie(), exportAbbruch, teile, zusatz) { p ->
                     val rest = (SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000
                     runOnUiThread { if (!isDestroyed) stand.setMessage("$p %, noch etwa $rest s\nBitte die App geöffnet lassen.") }
                 }.schreibe()

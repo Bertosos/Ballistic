@@ -189,6 +189,8 @@ class KernTest {
     // ------------------------------------------------ Punkteliste mit den Angaben des Nutzers
     private fun vorschlag(t: Double, h: Haelfte, vorn: Double, s: Seite = Seite.HINTEN, vararg weitere: Double) =
         Punktvorschlag(listOf(t) + weitere.toList(), s, h, Punktende(vorn, t + 5, "Test"))
+    /** Punkt von hinten mit diesen Aufschlägen, letzter Schlag bei ende. */
+    private fun bis(ende: Double, h: Haelfte, vorn: Double, vararg t: Double) = Punktvorschlag(t.toList(), Seite.HINTEN, h, Punktende(vorn, ende, "Test"))
     private val E = Haelfte.EINSTAND
     private val V = Haelfte.VORTEIL
 
@@ -243,7 +245,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -347,8 +349,10 @@ class KernTest {
         // Der letzte Punkt endet angeblich mit einem einzelnen Aufschlag im Aus: Das kann nicht stimmen, die Länge ist unbekannt
         assertEquals(listOf(Quote(2, 3), Quote(1, 1), Quote(1, 1)), a.laengen.toList())
         assertEquals(10, s.laengster)
-        assertEquals(145.0, b.tempoErster.mittel!!.let { (it * 3 - 180) / 2 }, 1e-9)
-        assertEquals(150.0, b.tempoErster.hoechstes!!, 1e-9) // die geschätzten 180 zählen nicht als Bestwert
+        // Nur Aufschläge, mit denen gespielt wurde: ohne den Fehler mit 180 und den Doppelfehler mit 110
+        assertEquals(listOf(145.0, 150.0, 100.0), listOf(b.tempoErster.mittel, b.tempoErster.hoechstes, b.tempoZweiter.mittel))
+        // Geschätzte zählen nicht als Bestwert
+        assertEquals(150.0, Tempo().also { it += aufschlag(1.0, Seite.VORN, 180.0, true); it += aufschlag(2.0, Seite.VORN, 150.0) }.hoechstes)
         assertEquals(95.0, b.tempoSchlaege.mittel!!, 1e-9)
         assertEquals(80.0, a.tempoSchlaege.mittel!!, 1e-9)
         val zeile = s.gruppen.first().zeilen.first { it.titel == "1. Aufschlag im Feld" }
@@ -390,6 +394,53 @@ class KernTest {
     }
 
     @Test
+    fun `Schlagorte vom Schläger aus gesehen`() {
+        fun s(t: Double, x: Double, y: Double) = Ballkontakt(false, t, if (y > 0) Seite.HINTEN else Seite.VORN, x, y, kmh = 80.0)
+        fun aus(t: Double, x: Double, y: Double) = Ballkontakt(true, t, if (y > 0) Seite.HINTEN else Seite.VORN, x, y, aus = true)
+        // Hinten schlägt auf. Vorn: Return angeblich im Aus, aber es ging weiter; zuletzt ein Ball ins Aus
+        val punkt = listOf(bis(14.0, E, 0.02, 10.0))
+        val ball = listOf(aufschlag(10.0, Seite.HINTEN, 150.0), aufsprung(10.6, 1.3, -5.0), s(11.0, 2.0, -12.5), aus(12.0, 4.3, 8.0), s(12.5, 3.0, 13.0), aufsprung(13.4, -1.0, -9.0),
+            s(14.0, -2.0, -11.0), aus(15.0, 0.5, 12.5), s(20.0, 1.0, 12.0), aufsprung(20.8, 1.0, -3.0))
+        val (vorn, hinten) = Statistik.aus(Punktetafel.zeilen(punkt, emptyList()), ball).spieler
+        fun orte(l: List<Schlagort>) = l.map { listOf(it.t, it.x, it.y, it.drin, it.gewonnen) }
+        assertEquals(listOf(listOf(11.0, 2.0, -12.5, true, false), listOf(14.0, -2.0, -11.0, false, false)), orte(vorn.position))
+        assertEquals(listOf(listOf(11.0, 4.3, 8.0, true, false), listOf(14.0, 0.5, 12.5, false, false)), orte(vorn.platzierung))
+        assertEquals(listOf(listOf(12.5, -3.0, -13.0, true, true)), orte(hinten.position)) // von hinten gesehen; der Schlag bei 20 s war nach dem Punkt
+        assertEquals(listOf(listOf(12.5, 1.0, 9.0, true, true)), orte(hinten.platzierung))
+        assertEquals(listOf(2, 1), listOf(vorn.schlaege, hinten.schlaege))
+    }
+
+    @Test
+    fun `Schnitt nach Wunsch`() {
+        val punkte = listOf(bis(23.0, E, 0.9, 10.0, 20.0), bis(50.0, V, 0.9, 50.0))
+        val ball = listOf(schlag(10.0, Seite.HINTEN), schlag(12.0, Seite.VORN), schlag(20.0, Seite.HINTEN), aufsprung(20.6, 1.0, -5.0), schlag(21.0, Seite.VORN), schlag(23.0, Seite.HINTEN),
+            schlag(50.0, Seite.HINTEN), aufsprung(50.7, 1.0, -5.0))
+        val z = Punktetafel.zeilen(punkte, listOf(Angabe(50.0, Seite.HINTEN, V, favorit = true)))
+        assertEquals(listOf(false, true), z.map { it.favorit })
+        fun teile(r: Schnittregel, nur: List<Int>? = null) = Schnitt.ohnePausen(z, ball, 100.0, r, nur)
+        assertEquals(listOf(10.0..10.5, 20.0..24.0, 50.0..51.0), teile(Schnittregel(0.0, 0.0)))
+        assertEquals(listOf(19.0..26.0, 49.0..53.0), teile(Schnittregel(1.0, 2.0, fehlaufschlaege = false)))
+        assertEquals(listOf(48.0..53.0), teile(Schnittregel(), listOf(1)))
+        assertTrue(teile(Schnittregel(), emptyList()).isEmpty())
+
+        // Schlag für Schlag: bis zum Aufsprung oder zum Rückschlag, sonst höchstens 2 s; der zugespielte Ball bei 12 s fehlt
+        fun s(r: Schnittregel, spieler: Int? = null, nur: List<Int>? = null) = Schnitt.schlaege(z, ball, 100.0, r, spieler, nur)
+        assertEquals(listOf(10.0..12.0, 20.0..20.6, 21.0..25.0, 50.0..50.7), s(Schnittregel(0.0, 0.0)))
+        assertEquals(listOf(20.0..20.6, 23.0..25.0, 50.0..50.7), s(Schnittregel(0.0, 0.0, fehlaufschlaege = false), spieler = 1))
+        assertEquals(listOf(20.0..24.0), s(Schnittregel(1.0, 1.0), spieler = 0))
+        assertEquals(listOf(49.0..51.7), s(Schnittregel(1.0, 1.0), nur = listOf(1)))
+    }
+
+    @Test
+    fun `Erster und zweiter Aufschlag`() {
+        val p = listOf(Punktvorschlag(listOf(10.0), Seite.VORN, E, Punktende(0.9, 12.0, "")), Punktvorschlag(listOf(20.0, 25.0), Seite.VORN, V, Punktende(0.9, 27.0, "")),
+            Punktvorschlag(listOf(30.0, 35.0, 40.0), Seite.VORN, E, Punktende(0.9, 42.0, "")))
+        fun art(vararg a: Angabe) = Punktetafel.aufschlaege(Punktetafel.zeilen(p, a.toList()))
+        assertEquals(listOf(10.0 to false, 20.0 to false, 25.0 to true, 30.0 to false, 35.0 to null, 40.0 to null), art())
+        assertEquals(listOf(25.0 to false, 40.0 to true), art(Angabe(20.0, Seite.VORN, V, zweiter = false), Angabe(30.0, Seite.VORN, E, zweiter = true)).let { listOf(it[2], it[5]) })
+    }
+
+    @Test
     fun `Schnitt ohne Pausen verliert keinen Punkt`() {
         val punkte = listOf(vorschlag(10.0, E, 0.9, Seite.HINTEN, 30.0), vorschlag(50.0, V, 0.9), vorschlag(56.0, E, 0.9), vorschlag(120.0, V, 0.5))
         val ball = listOf(10.0, 30.0, 31.0, 32.0, 36.5, 39.0, 45.0).mapIndexed { i, t -> schlag(t, if (i % 2 == 0) Seite.HINTEN else Seite.VORN) } +
@@ -400,7 +451,7 @@ class KernTest {
         assertEquals(listOf(8.0..12.5, 28.0..42.0, 48.0..64.0, 76.0..87.0), Schnitt.ohnePausen(z, ball, 200.0))
         assertEquals(listOf(28.0..42.0, 48.0..55.5, 54.0..64.0), z.indices.take(3).map { Schnitt.punkt(z, it, ball, 200.0) })
         assertEquals(54.0..60.0, Schnitt.punkt(z, 2, ball, 60.0))
-        assertEquals(listOf(1.0..5.0, 7.0..8.0), Schnitt.verbinde(listOf(7.0..8.0, 1.0..3.0, 4.0..5.0, 2.0..2.5)))
+        assertEquals(listOf(1.0..5.0, 7.0..8.0), Schnitt.verbinde(listOf(7.0..8.0, 1.0..3.0, 4.0..5.0, 2.0..2.5), 1.5))
     }
 
     @Test

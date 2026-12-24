@@ -6,12 +6,15 @@ import kotlin.math.max
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
- * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt.
+ * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
-    val wechsel: Boolean? = null, val zweiter: Boolean? = null,
-)
+    val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
+) {
+    /** Sagt sie überhaupt etwas? */
+    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit
+}
 
 /** Eine Zeile der Punkteliste: Vorschlag, Angabe des Nutzers und der Spielstand aus allen Punkten zusammen. */
 class Punktzeile(
@@ -24,6 +27,14 @@ class Punktzeile(
 
     /** Lief der Punkt mit dem 2. Aufschlag? null: unbekannt, weil der Nutzer ihn ohne die Fehlversuche davor hinzugefügt hat. */
     val zweiter: Boolean? get() = angabe?.zweiter ?: if (eigen && punkt.offen) null else punkt.aufschlaege.size > 1
+
+    val favorit get() = angabe?.favorit == true
+
+    /** War der i-te erkannte Aufschlag ein zweiter? null: unbekannt. Nach mehr als zwei gab es eine Wiederholung: Welcher war dann der erste? */
+    fun zweiterVersuch(i: Int): Boolean? {
+        val n = punkt.aufschlaege.size
+        return if (i == n - 1 && (n < 3 || angabe?.zweiter != null)) zweiter else if (i == 0) false else null
+    }
 
     /** Spieler 0 oder 1, der bei diesem Punkt auf dieser Seite steht. */
     fun spieler(s: Seite) = if (s == Seite.VORN) werVorn else 1 - werVorn
@@ -180,6 +191,9 @@ object Punktetafel {
         return aus
     }
 
+    /** Alle Aufschläge: Zeit [s] und ob es der zweite war (null: unbekannt). */
+    fun aufschlaege(zeilen: List<Punktzeile>): List<Pair<Double, Boolean?>> = zeilen.flatMap { z -> z.punkt.aufschlaege.mapIndexed { i, t -> t to z.zweiterVersuch(i) } }
+
     /** Von wann bis wann [s] dauert jedes Spiel? Das erste ab 0, jedes bis zum Beginn des nächsten. */
     fun spiele(zeilen: List<Punktzeile>): List<ClosedFloatingPointRange<Double>> {
         val beginn = zeilen.filter { it.gewertet != null }.groupBy { it.gewertet!!.spiel }.values.map { g -> g.minOf { it.punkt.t } }.sorted()
@@ -192,14 +206,14 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
                 "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
                 z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
                 if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "",
-                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
+                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0).joinToString(";")).append('\n')
         }
     }
 

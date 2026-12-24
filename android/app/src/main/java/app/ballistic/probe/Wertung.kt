@@ -53,23 +53,27 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
         speichere()
     }
 
+    private fun sage(z: Punktzeile, neu: Angabe.() -> Angabe) =
+        aendere(angaben.filter { it !== z.angabe } + listOf((z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).neu()).filter { !it.leer })
+
     /** gewinner null und zaehlt: wieder der Vorschlag. */
-    fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) {
-        val rest = angaben.filter { it !== z.angabe }
-        aendere(if (gewinner == null && zaehlt && !z.eigen && z.angabe?.wechsel == null && z.angabe?.zweiter == null) rest
-        else rest + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(gewinner = gewinner, zaehlt = zaehlt))
-    }
+    fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) = sage(z) { copy(gewinner = gewinner, zaehlt = zaehlt) }
 
     fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte) = aendere(angaben + Angabe(t, seite, haelfte, eigen = true))
     fun loesche(z: Punktzeile) = aendere(angaben.filter { it !== z.angabe })
 
     /** Haben die Spieler vor diesem Punkt die Seiten gewechselt? */
-    fun setzeWechsel(z: Punktzeile, ja: Boolean) =
-        aendere(angaben.filter { it !== z.angabe } + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(wechsel = ja))
+    fun setzeWechsel(z: Punktzeile, ja: Boolean) = sage(z) { copy(wechsel = ja) }
 
     /** Lief der Punkt mit dem 2. Aufschlag? Etwa nach einem Netzroller stimmt die Zahl der Versuche nicht. */
-    fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) =
-        aendere(angaben.filter { it !== z.angabe } + (z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).copy(zweiter = zweiter))
+    fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) = sage(z) { copy(zweiter = zweiter) }
+
+    fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja) }
+
+    /** Nummern der als Highlight markierten Punkte. */
+    val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }
+
+    fun punktbild() = Punktbild(Punktetafel.spiele(zeilen), zeilen.map { it.punkt.t }, Punktetafel.aufschlaege(zeilen), tafel())
 
     /** Neue Namen gelten erst, wenn sie zugeordnet sind; dieselben bleiben, wie sie waren. */
     fun nenne(neu: Pair<String, String>?) {
@@ -138,7 +142,12 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
 
     fun beginneBei(s: Stand?) = aendere(angaben, s)
     fun beginneMitSpielen(spiele: List<Int>) { spieleAnfang = spiele; aendere(angaben, anfang) }
-    fun verwirf() { spieleAnfang = listOf(0, 0); aendere(emptyList(), Stand(0, 0)) }
+
+    /** Highlights bleiben. */
+    fun verwirf() {
+        spieleAnfang = listOf(0, 0)
+        aendere(angaben.filter { it.favorit && !it.eigen }.map { Angabe(it.t, it.seite, it.haelfte, favorit = true) }, Stand(0, 0))
+    }
 
     /** Der Punkt, der zur Zeit t läuft. */
     fun bei(t: Double): Int = zeilen.indexOfLast { it.punkt.t <= t + 0.3 }
@@ -146,7 +155,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     private fun speichere() {
         val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
-                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter)
+                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).put("favorit", it.favorit)
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
@@ -163,7 +172,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             l.getJSONObject(i).run {
                 Angabe(getDouble("t"), Seite.valueOf(getString("aufschlag")), Haelfte.valueOf(getString("haelfte")),
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
-                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null)
+                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"))
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(getString("a"), getString("b"), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }

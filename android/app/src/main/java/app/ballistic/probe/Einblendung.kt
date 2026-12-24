@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import app.ballistic.kern.Platz
+import kotlin.math.abs
 
 /** Liegt im Player über dem Video und nimmt die Finger für die [Lupe] entgegen: zwei zoomen, einer schiebt, Doppeltippen schaltet um. */
 @SuppressLint("ViewConstructor")
@@ -63,20 +64,32 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
     }
 }
 
+/** Was die [Anzeige] aus der Punkteliste braucht; ändert sich mit jeder Angabe des Nutzers. */
+class Punktbild(
+    /** Von wann bis wann [s] jedes Spiel dauert: Die Karte zeigt nur die Aufsprünge des laufenden. Leer: die letzten fünf. */
+    val spiele: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    /** Beginn jedes Punkts [s] */ val punkte: List<Double> = emptyList(),
+    /** Zeit [s] jedes Aufschlags und ob es der zweite war; null: unbekannt */ val aufschlaege: List<Pair<Double, Boolean?>> = emptyList(),
+    val tafel: List<Tafelbild> = emptyList(),
+)
+
 /**
  * Zeichnet Ballspur, Aufsprünge mit In/Out, Tempo und Platzkarte über ein Videobild. Alle Größen hängen an der Bildhöhe,
  * damit Player und exportiertes Video gleich aussehen. Nicht aus mehreren Threads zugleich benutzen.
  */
 class Anzeige(
-    private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true,
-    /** Von wann bis wann [s] jedes Spiel dauert: Die Karte zeigt nur die Aufsprünge des laufenden. Leer: die letzten fünf. */
-    @Volatile var spiele: List<ClosedFloatingPointRange<Double>> = emptyList(),
-    var stand: Boolean = true, @Volatile var tafel: List<Tafelbild> = emptyList(),
+    private val erg: Ergebnis, @Volatile var liste: Punktbild = Punktbild(),
+    var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true, var stand: Boolean = true,
+    /** Karte nur mit dem laufenden Ballwechsel statt mit dem ganzen Spiel */ var nurPunkt: Boolean = false,
 ) {
+    /** Zum Zeichnen in einem anderen Thread. */
+    fun kopie() = Anzeige(erg, liste, spur, karte, linien, inOut, stand, nurPunkt)
+
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
     private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(215, 220, 228) }
+    private val radar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true }
     private val dunkel = Color.argb(175, 18, 24, 32)
     private val anzeigetafel = Anzeigetafel()
     private var p = 1f // ein Prozent der Bildhöhe
@@ -89,6 +102,7 @@ class Anzeige(
         p = Einpassung(breite, hoehe, erg.breite, erg.hoehe).rahmen.height() / 100
         gross.textSize = 2.5f * p
         klein.textSize = 1.9f * p
+        radar.textSize = 3.2f * p
         val jetzt = bild / erg.fps
         kamera = erg.kameraBei(bild)
         if (linien) {
@@ -101,7 +115,7 @@ class Anzeige(
         if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + ZEIGEDAUER) aufsprung(c, e, m, breite, hoehe, nah)
         if (karte) karte(c, jetzt)
         erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.let { tempo(c, it) }
-        if (stand) tafel.lastOrNull { it.ab <= jetzt }?.let { anzeigetafel.zeichne(c, RAND * p, hoehe - (3 + 2 * STAND_H) * p, STAND_H * p, it.zeilen) }
+        if (stand) liste.tafel.lastOrNull { it.ab <= jetzt }?.let { anzeigetafel.zeichne(c, RAND * p, hoehe - (3 + 2 * STAND_H) * p, STAND_H * p, it.zeilen) }
     }
 
     fun aufsprungOrt(bild: Int): DoubleArray? {
@@ -110,19 +124,19 @@ class Anzeige(
         return erg.kameraBei(bild).projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
     }
 
-    /** Immer gleich groß an derselben Stelle, bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
+    /** Tempo beim Abflug wie vom Radar am Platz, immer an derselben Stelle bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
     private fun tempo(c: Canvas, m: Marke) {
         voll.color = dunkel
         c.drawRoundRect(RAND * p, RAND * p, (RAND + BREITE) * p, (RAND + TEMPO_H) * p, 1.2f * p, 1.2f * p, voll)
-        gross.color = Color.WHITE
         // Mit einer breiten Schriftart des Handys wird der Text schmaler statt die Tafel größer
         fun zeile(text: String, y: Float, farbe: Paint) {
             farbe.textScaleX = minOf(1f, (BREITE - 2.4f) * p / maxOf(1f, farbe.measureText(text)))
             c.drawText(text, (RAND + 1.2f) * p, (RAND + y) * p, farbe)
             farbe.textScaleX = 1f
         }
-        zeile(m.titel, 3.2f, gross)
-        for ((i, z) in m.zusatz.split('\n').withIndex()) zeile(z, 5.9f + 2.4f * i, klein)
+        zeile(m.titel, 3.8f, radar)
+        val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
+        zeile(if (zweiter == null) m.zusatz else "${if (zweiter) 2 else 1}. Aufschlag", 6.6f, klein)
     }
 
     private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean) {
@@ -177,8 +191,8 @@ class Anzeige(
         for (l in Platz.LINIEN) c.drawLine(x(l[0]), y(l[1]), x(l[2]), y(l[3]), strich)
         strich.color = Color.WHITE
         c.drawLine(x(-6.4), y(0.0), x(6.4), y(0.0), strich)
-        val spiel = spiele.lastOrNull { jetzt >= it.start - 1 }
-        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (spiel == null || it.t >= spiel.start - 1) }.let { if (spiel == null) it.takeLast(5) else it }
+        val ab = if (nurPunkt) liste.punkte.lastOrNull { jetzt >= it - 1 } else liste.spiele.lastOrNull { jetzt >= it.start - 1 }?.start
+        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (ab == null || it.t >= ab - 1) }.let { if (ab == null) it.takeLast(5) else it }
         for ((i, a) in auf.withIndex()) {
             val letzter = i == auf.size - 1
             val farbe = farbeFuer(a.urteil)
@@ -203,5 +217,5 @@ class Anzeige(
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 9.6f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
 }

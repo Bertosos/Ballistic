@@ -19,7 +19,6 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.view.InputDevice
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -32,6 +31,7 @@ import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Schnitt
+import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
@@ -524,7 +524,15 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "zählt nicht", "Punkte", "Statistik", "Export")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export")) mitte(a, k)
+            // Als Highlight markieren: am Punkt in der Liste, mit dem Knopf unter dem Video wieder weg und noch einmal hin
+            tippe(a, "☆")
+            check(l.wertung.favoriten == listOf(0) && !l.wertung.zeilen.single().bestaetigt) { "Highlight nicht gemerkt" }
+            for (an in listOf(false, true)) {
+                tippe(a, if (an) "☆ Highlight" else "★ Highlight")
+                check(l.wertung.zeilen.single().favorit == an) { "Knopf für Highlights wirkt nicht" }
+            }
+            foto("highlight")
             tippe(a, "zählt nicht")
             check(l.wertung.zeilen.single().run { gewertet == null && stand == "zählt nicht" }) { "Punkt zählt noch" }
             tippe(a, "Punkt hinten")
@@ -583,13 +591,13 @@ class Geraetetest : Instrumentation() {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
             } finally { ctx.contentResolver.delete(ablage, null, null) }
             runOnMainSync { m.wertung.verwirf() }
-            check(Wertung(ctx, e).zeilen.single().let { !it.bestaetigt && it.stand == "15:0" }) { "Verwerfen wirkt nicht" }
+            check(Wertung(ctx, e).zeilen.single().let { !it.bestaetigt && it.stand == "15:0" && it.favorit }) { "Verwerfen wirkt nicht" }
         } finally {
             runOnMainSync { b.finish() }
         }
@@ -620,6 +628,14 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("statistik")
+            // Karten der Schläge: Im Testvideo gibt es nur den Aufschlag
+            for (k in listOf("Platzierung", "Position", "Aufschlag")) {
+                tippe(mitte(a, ansichten.first { it is Button && it.text == k }, k))
+                val schlagkarte = ansichten.filterIsInstance<Schlagkarte>().single()
+                warte("Karte $k") { if ((schlagkarte.isShown && schlagkarte.width > 0) == (k != "Aufschlag") && karte.isShown == (k == "Aufschlag")) true else null }
+                check(schlagkarte.orte.isEmpty()) { "Schläge, die es nicht gibt" }
+                if (k == "Position") foto("statistik_position")
+            }
             for ((k, n) in listOf("2." to 0, "1." to 1)) {
                 tippe(mitte(a, ansichten.first { it is Button && it.text == k }, k))
                 warte("Auswahl $k") { if (karte.orte.size == n) true else null }
@@ -722,7 +738,7 @@ class Geraetetest : Instrumentation() {
     private fun export() {
         val e = ergebnis ?: error("keine Auswertung")
         val t = System.nanoTime()
-        val uri = Export(ctx, e, Anzeige(e, spur = false, tafel = Wertung(ctx, e).tafel()), AtomicBoolean(false)) { }.schreibe()
+        val uri = Export(ctx, e, Anzeige(e, Wertung(ctx, e).punktbild(), spur = false), AtomicBoolean(false)) { }.schreibe()
         melde("  %d Bilder in %.1f s gespeichert".format(e.zeitenUs.size, (System.nanoTime() - t) / 1e9))
         foto("export", pruefeVideo(uri, listOf(e.zeitenUs.indices), ball = true))
         ctx.contentResolver.delete(uri, null, null)
@@ -736,34 +752,47 @@ class Geraetetest : Instrumentation() {
         // Zwei Teile, deren erste Bilder keine Schlüsselbilder sind
         val teile = listOf(10..34, 50..(e.zeitenUs.size - 5))
         val zeiten = teile.map { it.first / e.fps..it.last / e.fps }
-        val uri = Export(ctx, e, Anzeige(e, spur = false, tafel = Wertung(ctx, e).tafel()), AtomicBoolean(false), zeiten, "Schnitt") { }.schreibe()
+        val uri = Export(ctx, e, Anzeige(e, Wertung(ctx, e).punktbild(), spur = false), AtomicBoolean(false), zeiten, "Schnitt") { }.schreibe()
         try { pruefeVideo(uri, teile, ball = true) } finally { ctx.contentResolver.delete(uri, null, null) }
 
-        // Über die Oberfläche: der Punkt als Clip, mit dem, was unter „Anzeige“ gewählt ist (player() hat die Karte abgeschaltet)
-        ctx.getSharedPreferences("platz", Context.MODE_PRIVATE).edit().putBoolean("zeige_karte", true).commit()
+        // Über die Oberfläche: der Punkt als Clip, mit dem, was unter „Anzeige“ gewählt ist (player() hat einiges umgeschaltet)
+        ctx.getSharedPreferences("platz", Context.MODE_PRIVATE).edit().putBoolean("zeige_karte", true).putBoolean("zeige_spur", true).putBoolean("zeige_linien", false).commit()
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         var clip: Uri? = null
         try {
             val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            // Nur das Highlight, Schlag für Schlag, nichts davor und danach: vom Aufschlag bis zum Aufsprung
             tippe(a, "Export")
-            for (k in listOf("Ganzes Video (", "Nur die Punkte, ohne Pausen (", "Punkt 1 als Clip (")) {
-                warte("Auswahl $k") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(k)?.firstOrNull() }
-            }
-            Thread.sleep(300)
+            val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            val knoepfe = alle(d.window!!.decorView).filterIsInstance<Button>().toList()
+            fun druecke(text: String, welcher: Int = 0) = tippe(mitte(a, warte("Knopf $text") { knoepfe.filter { it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }, text))
             foto("export_auswahl")
-            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
+            druecke("Schlag für Schlag"); druecke("★ Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
+            Thread.sleep(300)
+            foto("export_schlag")
+            druecke("Speichern (")
+            fun gespeichert(name: String): Uri {
+                warte("$name gespeichert", 60_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
+                val uri = ctx.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID),
+                    "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("%_$name%"), null)!!.use {
+                    check(it.count == 1 && it.moveToFirst()) { "${it.count} Videos „$name“ in der Galerie" }
+                    ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0))
+                }
+                klicke("OK")
+                return uri
+            }
+            clip = gespeichert("Highlights Schläge")
+            val schlag = Schnitt.schlaege(l.wertung.zeilen, e.ball, e.dauer, Schnittregel(0.0, 0.0), null, listOf(0)).single()
+            check(schlag.start < e.marken.first { !it.aufsprung }.t + 0.01 && kotlin.math.abs(schlag.endInclusive - e.marken.first { it.aufsprung }.t) < 0.01) { "Schlag von ${schlag.start} bis ${schlag.endInclusive}" }
+            fun bilder(t: ClosedFloatingPointRange<Double>) = (t.start * e.fps).roundToInt()..minOf(e.zeitenUs.size - 1, (t.endInclusive * e.fps).roundToInt())
+            foto("schlag", pruefeVideo(clip!!, listOf(bilder(schlag)), ball = true))
+            ctx.contentResolver.delete(clip!!, null, null)
+            clip = null
             tippe(mitte(a, warte("Zeile 1") { suche<View>(a) { it.contentDescription == "Punkt 1" && it.width > 0 } }, "Zeile 1"))
             tippe(a, "Clip")
-            warte("Clip gespeichert", 60_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
-            clip = ctx.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID),
-                "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("%_Punkt 1%"), null)!!.use {
-                check(it.count == 1 && it.moveToFirst()) { "${it.count} Clips in der Galerie" }
-                ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0))
-            }
-            klicke("OK")
-            val soll = Schnitt.punkt(l.wertung.zeilen, 0, e.ball, e.dauer)
-            foto("clip", pruefeVideo(clip, listOf((soll.start * e.fps).roundToInt()..minOf(e.zeitenUs.size - 1, (soll.endInclusive * e.fps).roundToInt())), ball = false))
+            clip = gespeichert("Punkt 1")
+            // Der Clip nimmt die Sekunden davor und danach, die beim Export zuletzt galten
+            foto("clip", pruefeVideo(clip!!, listOf(bilder(Schnitt.punkt(l.wertung.zeilen, 0, e.ball, e.dauer, Schnittregel(0.0, 0.0)))), ball = false))
         } finally {
             clip?.let { ctx.contentResolver.delete(it, null, null) }
             runOnMainSync { a.finish() }

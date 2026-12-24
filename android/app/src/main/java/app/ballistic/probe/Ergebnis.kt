@@ -25,7 +25,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 
-/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild, zusatz kann mehrere Zeilen haben. */
+/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild. Beim Schlag ist titel das Tempo beim Abflug wie vom Radar am Platz, zusatz die Schlagart. */
 class Marke(
     val aufsprung: Boolean, val t: Double, val x: Double, val y: Double, val z: Double,
     val titel: String, val zusatz: String, val urteil: String, val fehlerPx: Double, // Aufsprung: Messgenauigkeit im Bild
@@ -48,7 +48,7 @@ class Ergebnis(
 ) {
     /** Schläge und Aufsprünge für Statistik und Schnitt. */
     val ball: List<Ballkontakt> by lazy {
-        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt) }
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT") }
     }
     val dauer get() = zeitenUs.size / fps
 
@@ -98,6 +98,13 @@ class Ergebnis(
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
         private const val FORMAT = 7 // seit 0.9.0: Zahlen für die Statistik
+
+        /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
+        private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
+            if (!titel.startsWith("Ø")) return titel to zusatz
+            val abflug = Regex("Abflug (.*)").find(zusatz)?.groupValues?.get(1) ?: return "–" to zusatz
+            return (if ('~' in titel) "~" else "") + abflug to zusatz.substringAfter('\n', "")
+        }
 
         /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
         private const val AELTESTES = 2
@@ -192,8 +199,9 @@ class Ergebnis(
                 Linse(j.getDouble("k1"), j.getDouble("k2"), w, h),
                 List(m.length()) { i ->
                     m.getJSONObject(i).run {
+                        val (titel, zusatz) = nurAbflug(getString("titel"), getString("zusatz"))
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
-                            getString("titel"), getString("zusatz"), getString("urteil"), getDouble("fehler"),
+                            titel, zusatz, getString("urteil"), getDouble("fehler"),
                             optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
                             if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"))
                     }
@@ -225,8 +233,7 @@ class Ergebnis(
                     Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
                 } else {
                     val art = if (q.aufschlag) "Aufschlag" else m?.spinText ?: ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "Ø –" else s("Ø %s%.0f km/h", if (q.geschaetzt) "~" else "", m.mittelKmh),
-                        if (m == null) art else s("Abflug %.0f km/h\n%s", m.abflugKmh, art), "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt)
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt)
                 }
             }
             val punkte = e.punkte.withIndex().joinToString("") { (i, p) ->

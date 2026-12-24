@@ -118,7 +118,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         val g = z.gewertet
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(12f, GRAU).apply { text = "${i + 1}\n${Ergebnis.uhr(z.punkt.t).substringBefore(',')}" }, LayoutParams(px(38), WRAP_CONTENT))
+            addView(text(12f, GRAU).apply { text = "${i + 1}${if (z.favorit) " ★" else ""}\n${Ergebnis.uhr(z.punkt.t).substringBefore(',')}"; if (z.favorit) setTextColor(GELB) }, LayoutParams(px(38), WRAP_CONTENT))
             val tafel = wertung.tafelNach(i)
             if (g == null || tafel == null) { addView(text(15f, GRAU).apply { text = "zählt nicht"; minHeight = px(36); gravity = Gravity.CENTER_VERTICAL }); return@apply }
             addView(Tafelansicht(context, tafel, ZEILE_DP * dp), LayoutParams(0, WRAP_CONTENT, 1f))
@@ -150,6 +150,8 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             addView(wahl("▶ ganz", false) { spieleAb(z.punkt.aufschlaege.first() - 1) }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
             addView(wahl("▶ Ende", false) { zeigeEnde(z) }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
             addView(wahl("Clip", false) { clip(i) }, LayoutParams(0, px(36), 0.8f).apply { marginEnd = px(5) })
+            addView(wahl(if (z.favorit) "★" else "☆", false) { markiere(i) }.apply { contentDescription = if (z.favorit) "Kein Highlight mehr" else "Als Highlight markieren"; if (z.favorit) setTextColor(GELB) },
+                LayoutParams(px(36), px(36)).apply { marginEnd = px(5) })
             addView(wahl(if (z.eigen) "löschen" else "zählt nicht", g == null, haken = false) {
                 aendere { if (z.eigen) wertung.loesche(z) else if (g == null) wertung.setze(z, null) else wertung.setze(z, null, zaehlt = false) }
             }, LayoutParams(0, px(36), 1.2f).apply { marginEnd = px(5) })
@@ -177,6 +179,9 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         zeige(i)
         zeigeEnde(wertung.zeilen[i])
     }
+
+    /** Als Highlight markieren oder nicht mehr. */
+    fun markiere(i: Int) = wertung.zeilen[i].let { z -> aendere { wertung.setzeFavorit(z, !z.favorit) } }
 
     /** Die letzten Schläge; bei kurzen Punkten von Anfang an. */
     private fun zeigeEnde(z: Punktzeile) = spieleAb(maxOf(z.punkt.aufschlaege.last() - 1, z.punkt.ende.t - 2.5))
@@ -224,7 +229,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         eintraege += "Spielstand am Anfang" to ::waehleAnfang
         eintraege += "Gewonnene Spiele am Anfang" to ::waehleSpiele
         eintraege += "Alle meine Angaben verwerfen" to {
-            AlertDialog.Builder(context).setMessage("Alle Gewinner und Seitenwechsel, die du angegeben hast, und selbst hinzugefügte Punkte entfernen?")
+            AlertDialog.Builder(context).setMessage("Alle Gewinner und Seitenwechsel, die du angegeben hast, und selbst hinzugefügte Punkte entfernen? Highlights bleiben.")
                 .setPositiveButton("Verwerfen") { _, _ -> aendere { wertung.verwirf() } }.setNegativeButton("Abbrechen", null).show()
         }
         AlertDialog.Builder(context).setTitle("Punkteliste").setItems(eintraege.map { it.first }.toTypedArray()) { _, k -> eintraege[k].second() }.show()

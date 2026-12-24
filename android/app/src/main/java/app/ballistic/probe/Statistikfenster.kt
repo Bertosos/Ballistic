@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -21,85 +20,45 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import app.ballistic.kern.Aufschlagort
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schlagort
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Statistikwert
 import app.ballistic.kern.Statistikzeile
 import app.ballistic.kern.Zone
+import app.ballistic.probe.Bausteine.GRAU
+import app.ballistic.probe.Bausteine.GRUND
+import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.auswahl
+import app.ballistic.probe.Bausteine.knopf
+import app.ballistic.probe.Bausteine.nebeneinander
+import app.ballistic.probe.Bausteine.px
+import app.ballistic.probe.Bausteine.text
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
-private val GRUND = Color.rgb(12, 24, 42)
-private val GRAU = Color.rgb(150, 162, 178)
-private val HELL = Color.rgb(215, 220, 228)
 private val GEWONNEN = Color.rgb(0, 163, 208)
 private val VERLOREN = Color.rgb(232, 121, 28)
 
-/** Beide Spieler nebeneinander wie im Tennisfernsehen, daneben die Karte ihrer Aufschläge. Füllt den ganzen Bildschirm. */
+/** Beide Spieler nebeneinander wie im Tennisfernsehen, daneben Karten ihrer Aufschläge und Schläge. Füllt den ganzen Bildschirm. */
 @SuppressLint("SetTextI18n")
 object Statistikfenster {
     /** spieleAb: Das Fenster ist zu, das Video soll ab dieser Zeit [s] laufen. */
-    fun zeige(ctx: Context, wertung: Wertung, spieleAb: (Double) -> Unit): Dialog {
-        val dp = ctx.resources.displayMetrics.density
-        fun px(x: Int) = Math.round(x * dp)
+    fun zeige(ctx: Context, wertung: Wertung, spieleAb: (Double) -> Unit): Dialog = with(ctx) {
+        fun px(x: Int) = ctx.px(x)
         val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
         val statistik = wertung.statistik()
         val reihe = wertung.reihe.map { it to wertung.spieler(it) }
 
-        fun text(groesse: Float, farbe: Int, s: CharSequence, fett: Boolean = false) = TextView(ctx).apply {
-            textSize = groesse
-            setTextColor(farbe)
-            text = s
-            if (fett) typeface = Typeface.DEFAULT_BOLD
-        }
-        fun knopf(s: String, tu: () -> Unit) = Button(ctx).apply {
-            text = s
-            isAllCaps = false
-            textSize = 14f
-            minWidth = 0; minimumWidth = 0
-            setPadding(px(12), 0, px(12), 0)
-            setOnClickListener { tu() }
-        }
-
-        /** Reihe von Schaltern, von denen genau einer gilt. */
-        fun auswahl(namen: List<String>, gewaehlt: (Int) -> Unit) = LinearLayout(ctx).apply {
-            isBaselineAligned = false
-            val schalter = namen.mapIndexed { i, s ->
-                Button(ctx).apply {
-                    text = s
-                    isAllCaps = false
-                    maxLines = 1
-                    setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
-                    setPadding(px(4), 0, px(4), 0)
-                    stateListAnimator = null
-                    setTextColor(Color.WHITE)
-                    setOnClickListener { gewaehlt(i) }
-                }
-            }
-            fun faerbe(an: Int) = schalter.forEachIndexed { i, b ->
-                b.isSelected = i == an
-                b.background = GradientDrawable().apply {
-                    cornerRadius = 6 * dp
-                    setColor(if (i == an) Anzeigetafel.BLAU else Color.TRANSPARENT)
-                    setStroke(px(1), if (i == an) Anzeigetafel.BLAU else Anzeigetafel.STRICH)
-                }
-            }
-            schalter.forEachIndexed { i, b ->
-                b.setOnClickListener { faerbe(i); gewaehlt(i) }
-                addView(b, LinearLayout.LayoutParams(0, px(36), 1f).apply { marginEnd = px(4) })
-            }
-            faerbe(0)
-        }
-
         // ------------------------------------------------ links: Vergleich
-        fun wert(w: Statistikwert, besser: Boolean, links: Boolean) = text(15f, if (besser) Color.WHITE else HELL, SpannableStringBuilder().apply {
+        fun wert(w: Statistikwert, besser: Boolean, links: Boolean) = ctx.text(15f, if (besser) Color.WHITE else HELL, SpannableStringBuilder().apply {
             fun teil(s: String, vararg art: Any) { val a = length; append(s); art.forEach { setSpan(it, a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
             val gross = { teil(w.text, StyleSpan(if (besser) Typeface.BOLD else Typeface.NORMAL)) }
             val klein = { teil(w.zusatz, RelativeSizeSpan(0.72f), ForegroundColorSpan(GRAU)) }
@@ -122,7 +81,8 @@ object Statistikfenster {
 
         val tabelle = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(14), 0, px(14), px(16))
+            setPadding(px(14), px(6), px(14), px(16))
+            addView(text(12f, GRAU, statistik.kopf).apply { gravity = Gravity.CENTER })
             for (g in statistik.gruppen) {
                 addView(text(13f, HELL, g.titel, fett = true).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, px(2)) })
                 g.zeilen.forEach { addView(vergleich(it)) }
@@ -138,24 +98,46 @@ object Statistikfenster {
             }
         }
 
-        // ------------------------------------------------ rechts: Aufschläge
-        val karte = Aufschlagkarte(ctx) { dialog.dismiss(); spieleAb(it.t) }
-        val zahl = text(11f, GRAU, "")
+        // ------------------------------------------------ rechts: Karten
+        fun zurStelle(t: Double) { dialog.dismiss(); spieleAb(t) }
+        val aufschlagkarte = Aufschlagkarte(ctx) { zurStelle(it.t) }
+        val schlagkarte = Schlagkarte(ctx) { zurStelle(it.t) }
+        val zahl = text(11f, GRAU, "").apply { gravity = Gravity.CENTER }
         var wer = 0
         var art = 0
+        var karte = 0
+        lateinit var versuche: View
         fun zeichne() {
             val s = statistik.spieler[reihe[wer].first]
-            karte.orte = s.orte.filter { art == 0 || it.zweiter == (art == 2) }
-            zahl.text = if (s.aufschlaege == 0) "Kein Aufschlag in diesem Video" else "Aufsprung gesehen: ${s.orte.size} von ${s.aufschlaege} · Antippen zeigt ihn"
+            aufschlagkarte.orte = s.orte.filter { art == 0 || it.zweiter == (art == 2) }
+            schlagkarte.stelle(if (karte == 1) s.platzierung else s.position, eigenesFeld = karte == 2)
+            aufschlagkarte.visibility = if (karte == 0) View.VISIBLE else View.GONE
+            schlagkarte.visibility = if (karte == 0) View.GONE else View.VISIBLE
+            versuche.visibility = aufschlagkarte.visibility
+            zahl.text = when {
+                karte == 0 -> if (s.aufschlaege == 0) "Kein Aufschlag in diesem Video" else "Aufsprung gesehen: ${s.orte.size} von ${s.aufschlaege} · Antippen zeigt ihn"
+                s.schlaege == 0 -> "Kein Schlag in diesem Video"
+                karte == 1 -> "Wohin: Aufsprung gesehen bei ${s.platzierung.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
+                else -> "Von wo: Treffpunkt bekannt bei ${s.position.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
+            }
         }
         val rechts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(8), px(6), px(8), px(6))
+            setPadding(px(8), px(2), px(8), px(6))
             addView(LinearLayout(ctx).apply {
-                addView(auswahl(reihe.map { it.second }) { wer = it; zeichne() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.2f).apply { marginEnd = px(6) })
-                addView(auswahl(listOf("Alle", "1.", "2.")) { art = it; zeichne() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                gravity = Gravity.CENTER_VERTICAL
+                addView(auswahl(listOf("Aufschlag", "Platzierung", "Position")) { karte = it; zeichne() }, nebeneinander(1f))
+                addView(knopf("Teilen") {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, statistik.text(reihe)), "Statistik teilen"))
+                })
+                addView(knopf("Schließen") { dialog.dismiss() })
             })
-            addView(karte, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(LinearLayout(ctx).apply {
+                addView(auswahl(reihe.map { it.second }) { wer = it; zeichne() }, nebeneinander(1.2f))
+                versuche = auswahl(listOf("Alle", "1.", "2.")) { art = it; zeichne() }
+                addView(versuche, nebeneinander(1f).apply { marginStart = px(6) })
+            })
+            for (k in listOf(aufschlagkarte, schlagkarte)) addView(k, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(text(12f, HELL, SpannableStringBuilder().apply {
                 for ((zeichen, farbe, name) in listOf(Triple("●", GEWONNEN, "Punkt gewonnen"), Triple("○", VERLOREN, "verloren"), Triple("×", GRAU, "Fehler"))) {
                     val i = length
@@ -165,38 +147,27 @@ object Statistikfenster {
                     append(" $name    ")
                 }
             }).apply { gravity = Gravity.CENTER })
-            addView(zahl.apply { gravity = Gravity.CENTER })
+            addView(zahl)
         }
         zeichne()
 
         dialog.setContentView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
             setBackgroundColor(GRUND)
             haltAbstand()
             addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(14), 0, px(6), 0)
-                addView(text(14f, HELL, statistik.kopf), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(knopf("Teilen") {
-                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, statistik.text(reihe)), "Statistik teilen"))
-                })
-                addView(knopf("Schließen") { dialog.dismiss() })
-            })
-            addView(LinearLayout(ctx).apply {
-                addView(LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(namen)
-                    addView(ScrollView(ctx).apply { addView(tabelle) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-                }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-                addView(rechts, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                orientation = LinearLayout.VERTICAL
+                addView(namen)
+                addView(ScrollView(ctx).apply { addView(tabelle) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(rechts, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.1f))
         })
         dialog.show()
-        return dialog
+        dialog
     }
 
     private const val HINWEIS = "Die Länge eines Ballwechsels zählt alle Schläge mit dem Aufschlag und ist ungefähr. " +
-        "Ass heißt: kein Rückschlag erkannt. ~ heißt, dass das Tempo meist nur geschätzt ist. " +
+        "Ass heißt: kein Rückschlag erkannt. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
+        "~ heißt, dass es meist nur geschätzt ist. " +
         "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler. Das änderst du in der Punkteliste mit ⋮."
 
     /** Zwei Balken von der Mitte nach außen; der bessere Wert leuchtet. */
@@ -222,25 +193,63 @@ object Statistikfenster {
     }
 }
 
-/** Aufschlagfelder aus der Sicht des Aufschlägers, darin jeder Aufschlag an seinem Aufsprung und je Zone die Verteilung. */
+/** Karte mit Punkten zum Antippen. Gewonnen: blauer Punkt, verloren: oranger Ring, Fehler: Kreuz. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class Aufschlagkarte(ctx: Context, private val angetippt: (Aufschlagort) -> Unit) : View(ctx) {
-    var orte: List<Aufschlagort> = emptyList()
-        set(neu) { field = neu; contentDescription = "Karte mit ${neu.size} Aufschlägen"; invalidate() }
-
-    private val dp = resources.displayMetrics.density
-    private val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
-    private val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 2 * dp }
-    private val teiler = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+abstract class Ortskarte<T>(ctx: Context, private val angetippt: (T) -> Unit) : View(ctx) {
+    protected var eintraege: List<T> = emptyList()
+    protected val dp = resources.displayMetrics.density
+    protected val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
+    protected val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
+    protected val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 2 * dp }
+    protected val teiler = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; color = Anzeigetafel.STRICH; strokeWidth = dp; pathEffect = DashPathEffect(floatArrayOf(4 * dp, 4 * dp), 0f)
     }
     private val zeichen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val schrift = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
+    /** Wo dieser Eintrag in der Ansicht liegt. */
+    internal abstract fun ort(o: T): FloatArray
+
+    protected fun text(c: Canvas, s: String, x: Float, grundlinie: Float, groesse: Float, farbe: Int, fett: Boolean = false) {
+        schrift.textSize = groesse * sp
+        schrift.color = farbe
+        schrift.typeface = if (fett) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        c.drawText(s, x, grundlinie, schrift)
+    }
+
+    protected fun marke(c: Canvas, o: T, drin: Boolean, gewonnen: Boolean, r: Float) {
+        val (x, y) = ort(o)
+        if (!drin) {
+            zeichen.color = GRAU
+            zeichen.strokeWidth = 2 * dp
+            c.drawLine(x - 0.8f * r, y - 0.8f * r, x + 0.8f * r, y + 0.8f * r, zeichen)
+            c.drawLine(x - 0.8f * r, y + 0.8f * r, x + 0.8f * r, y - 0.8f * r, zeichen)
+            return
+        }
+        flaeche.color = Anzeigetafel.SCHWARZ // Rand, damit sich Nachbarn abheben
+        c.drawCircle(x, y, r + 2 * dp, flaeche)
+        if (gewonnen) { flaeche.color = GEWONNEN; c.drawCircle(x, y, r, flaeche) }
+        else { zeichen.color = VERLOREN; zeichen.strokeWidth = 2.5f * dp; c.drawCircle(x, y, r - dp, zeichen) }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.action != MotionEvent.ACTION_UP) return true
+        fun weit(o: T) = ort(o).let { hypot(it[0] - e.x, it[1] - e.y) }
+        eintraege.minByOrNull(::weit)?.takeIf { weit(it) < 28 * dp }?.let(angetippt)
+        return true
+    }
+}
+
+/** Aufschlagfelder aus der Sicht des Aufschlägers, darin jeder Aufschlag an seinem Aufsprung und je Zone die Verteilung. */
+class Aufschlagkarte(ctx: Context, angetippt: (Aufschlagort) -> Unit) : Ortskarte<Aufschlagort>(ctx, angetippt) {
+    var orte: List<Aufschlagort>
+        get() = eintraege
+        set(neu) { eintraege = neu; contentDescription = "Karte mit ${neu.size} Aufschlägen"; invalidate() }
+
     /** Ort auf dem Bildschirm; was weiter draußen aufkam, steht am Rand. Breiter als in echt, damit die Zahlen je Zone Platz haben. */
     private fun x(x: Double) = (width / 2 * (1 + x.coerceIn(-RAND + 0.2, RAND - 0.2) / RAND)).toFloat()
     private fun y(y: Double) = (OBEN_SP * sp + (height - (OBEN_SP + UNTEN_SP) * sp) * (1 - y.coerceIn(0.0, TIEFE - 0.2) / TIEFE)).toFloat()
+    override fun ort(o: Aufschlagort) = floatArrayOf(x(o.x), y(o.y))
 
     override fun onDraw(c: Canvas) {
         val b = Platz.EINZEL; val t = Platz.AUFSCHLAGLINIE
@@ -252,51 +261,20 @@ class Aufschlagkarte(ctx: Context, private val angetippt: (Aufschlagort) -> Unit
         linie.strokeWidth = 4 * dp
         c.drawLine(x(-b) - 8 * dp, y(0.0), x(b) + 8 * dp, y(0.0), linie) // Netz
         linie.strokeWidth = 2 * dp
-
-        fun text(s: String, um: Double, grundlinie: Float, groesse: Float, farbe: Int, fett: Boolean = false) {
-            schrift.textSize = groesse * sp
-            schrift.color = farbe
-            schrift.typeface = if (fett) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            c.drawText(s, x(um), grundlinie, schrift)
-        }
         for (h in Haelfte.entries) {
             val s = if (h == Haelfte.EINSTAND) -1 else 1
-            text(if (h == Haelfte.EINSTAND) "bei Einstand" else "bei Vorteil", s * b / 2, 12 * sp, 11f, GRAU)
+            text(c, if (h == Haelfte.EINSTAND) "bei Einstand" else "bei Vorteil", x(s * b / 2), 12 * sp, 11f, GRAU)
             val drin = orte.filter { it.haelfte == h && it.drin }
             for (z in Zone.entries) {
-                val um = s * b * (2 - z.ordinal + 0.5) / 3
-                text(z.text, um, y(0.0) + 14 * sp, 10f, GRAU)
+                val um = x(s * b * (2 - z.ordinal + 0.5) / 3)
+                text(c, z.text, um, y(0.0) + 14 * sp, 10f, GRAU)
                 val hier = drin.filter { it.zone == z }
                 if (hier.isEmpty()) continue
-                text("${Math.round(100.0 * hier.size / drin.size)} %", um, y(0.0) - 17 * sp, 13f, Color.WHITE, fett = true)
-                text("${hier.count { it.gewonnen }}/${hier.size} gew.", um, y(0.0) - 5 * sp, 9f, HELL)
+                text(c, "${Math.round(100.0 * hier.size / drin.size)} %", um, y(0.0) - 17 * sp, 13f, Color.WHITE, fett = true)
+                text(c, "${hier.count { it.gewonnen }}/${hier.size} gew.", um, y(0.0) - 5 * sp, 9f, HELL)
             }
         }
-        val r = 5 * dp
-        for (o in orte.sortedBy { it.drin }) {
-            val px = x(o.x); val py = y(o.y)
-            if (!o.drin) {
-                zeichen.color = GRAU
-                zeichen.strokeWidth = 2 * dp
-                c.drawLine(px - 0.8f * r, py - 0.8f * r, px + 0.8f * r, py + 0.8f * r, zeichen)
-                c.drawLine(px - 0.8f * r, py + 0.8f * r, px + 0.8f * r, py - 0.8f * r, zeichen)
-                continue
-            }
-            flaeche.color = Anzeigetafel.SCHWARZ // Rand, damit sich Nachbarn abheben
-            c.drawCircle(px, py, r + 2 * dp, flaeche)
-            if (o.gewonnen) { flaeche.color = GEWONNEN; c.drawCircle(px, py, r, flaeche) }
-            else { zeichen.color = VERLOREN; zeichen.strokeWidth = 2.5f * dp; c.drawCircle(px, py, r - dp, zeichen) }
-        }
-    }
-
-    /** Wo dieser Aufschlag in der Ansicht liegt. */
-    internal fun ort(o: Aufschlagort) = floatArrayOf(x(o.x), y(o.y))
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.action != MotionEvent.ACTION_UP) return true
-        fun weit(o: Aufschlagort) = ort(o).let { hypot(it[0] - e.x, it[1] - e.y) }
-        orte.minByOrNull(::weit)?.takeIf { weit(it) < 28 * dp }?.let(angetippt)
-        return true
+        for (o in orte.sortedBy { it.drin }) marke(c, o, o.drin, o.gewonnen, 5 * dp)
     }
 
     private companion object {
@@ -304,5 +282,71 @@ class Aufschlagkarte(ctx: Context, private val angetippt: (Aufschlagort) -> Unit
         const val TIEFE = 8.0 // und so weit hinter dem Netz zu sehen
         const val OBEN_SP = 16f // Platz für die Beschriftung
         const val UNTEN_SP = 18f
+    }
+}
+
+/**
+ * Eine Platzhälfte aus der Sicht des Spielers, der Gegner ist oben: wohin seine Schläge gingen (Netz unten) oder von wo er sie
+ * schlug (Netz oben). Links steht die Verteilung nach der Tiefe, am offenen Rand die nach links, Mitte und rechts.
+ */
+class Schlagkarte(ctx: Context, angetippt: (Schlagort) -> Unit) : Ortskarte<Schlagort>(ctx, angetippt) {
+    private var eigenes = false
+    val orte: List<Schlagort> get() = eintraege
+
+    fun stelle(orte: List<Schlagort>, eigenesFeld: Boolean) {
+        eintraege = orte
+        eigenes = eigenesFeld
+        contentDescription = "Karte mit ${orte.size} Schlägen"
+        invalidate()
+    }
+
+    private val links get() = LINKS_SP * sp
+    private fun x(x: Double) = (links + (width - links) / 2 * (1 + x.coerceIn(-RAND + 0.2, RAND - 0.2) / RAND)).toFloat()
+    /** tief: Abstand vom Netz [m] */
+    private fun y(tief: Double): Float {
+        val h = height - (ZAHL_SP + NETZ_SP) * sp
+        val f = tief.coerceIn(0.0, TIEFE - 0.2) / TIEFE
+        return (if (eigenes) NETZ_SP * sp + h * f else ZAHL_SP * sp + h * (1 - f)).toFloat()
+    }
+    override fun ort(o: Schlagort) = floatArrayOf(x(o.x), y(abs(o.y)))
+
+    override fun onDraw(c: Canvas) {
+        val b = Platz.EINZEL; val d = Platz.DOPPEL; val t = Platz.AUFSCHLAGLINIE; val g = Platz.HALBE_LAENGE
+        fun rechteck(x0: Double, y0: Double, x1: Double, y1: Double, p: Paint) = c.drawRect(x(x0), minOf(y(y0), y(y1)), x(x1), maxOf(y(y0), y(y1)), p)
+        flaeche.color = Anzeigetafel.GRAU
+        rechteck(-b, 0.0, b, g, flaeche)
+        for (i in listOf(-1, 1)) c.drawLine(x(i * b / 3), y(0.0), x(i * b / 3), y(TIEFE), teiler)
+        rechteck(-d, 0.0, d, g, linie)
+        rechteck(-b, 0.0, b, g, linie)
+        c.drawLine(x(-b), y(t), x(b), y(t), linie)
+        c.drawLine(x(0.0), y(0.0), x(0.0), y(t), linie)
+        linie.strokeWidth = 4 * dp
+        c.drawLine(x(-d) - 8 * dp, y(0.0), x(d) + 8 * dp, y(0.0), linie) // Netz
+        linie.strokeWidth = 2 * dp
+        c.drawLine(links, y(t), x(-d), y(t), teiler)
+        if (eigenes) c.drawLine(links, y(g), x(-d), y(g), teiler)
+
+        for (o in orte.sortedBy { it.drin }) marke(c, o, o.drin, o.gewonnen, 4 * dp)
+
+        // Wohin: nur, was im Feld war. Von wo: alle.
+        val zaehlt = if (eigenes) orte else orte.filter { it.drin }
+        if (zaehlt.isEmpty()) return
+        fun anteil(l: List<Schlagort>) = "${Math.round(100.0 * l.size / zaehlt.size)} %"
+        val rand = if (eigenes) height - 4 * sp else 13 * sp
+        for ((k, l) in zaehlt.groupBy { ((it.x + b) / (2 * b / 3)).toInt().coerceIn(0, 2) }) text(c, anteil(l), x((k - 1) * 2 * b / 3), rand, 13f, Color.WHITE, fett = true)
+        val stufen = if (eigenes) listOf(Triple(0.0, t, "am Netz"), Triple(t, g, "im Feld"), Triple(g, TIEFE, "dahinter")) else listOf(Triple(0.0, t, "kurz"), Triple(t, TIEFE, "lang"))
+        for ((von, bis, name) in stufen) {
+            val um = y((von + minOf(bis, if (eigenes) TIEFE else g)) / 2)
+            text(c, anteil(zaehlt.filter { abs(it.y) >= von && (abs(it.y) < bis || bis == TIEFE) }), links / 2, um, 13f, Color.WHITE, fett = true)
+            text(c, name, links / 2, um + 12 * sp, 10f, GRAU)
+        }
+    }
+
+    private companion object {
+        const val RAND = 7.2 // m; so weit ist neben der Mitte
+        const val TIEFE = 15.5 // und so weit hinter dem Netz zu sehen
+        const val LINKS_SP = 50f // Platz für die Zahlen
+        const val ZAHL_SP = 18f
+        const val NETZ_SP = 4f
     }
 }
