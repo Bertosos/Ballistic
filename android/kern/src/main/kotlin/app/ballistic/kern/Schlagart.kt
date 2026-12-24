@@ -7,8 +7,10 @@ import kotlin.math.min
 /**
  * Vorhand oder Rückhand (Port von strokes.py): Auf welcher Körperseite ist der Ball kurz vor dem Treffer? Der vordere Spieler ist
  * von hinten zu sehen, der hintere schaut zur Kamera. Gemessen wird der Abstand zur Mitte des Spielerkastens an den letzten zwei
- * Bildern mit Ball. Ist er zu klein oder fehlt Ball oder Spieler, bleibt die Schlagart offen. Volleys zählen mit, ein Schlag über
- * Kopf wird nicht als solcher erkannt.
+ * Bildern mit Ball. Ist er zu klein oder fehlt Ball oder Spieler, bleibt die Schlagart offen.
+ *
+ * Volley, auch ein Schmetterball: Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht
+ * nah am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
  */
 enum class Schlagart(val text: String) {
     VORHAND("Vorhand"), RUECKHAND("Rückhand");
@@ -18,6 +20,9 @@ enum class Schlagart(val text: String) {
         private const val KASTEN_NAH = 6.0 / 30 // s; so weit darf der nächste Spielerkasten vom Ballbild entfernt sein
         private const val LETZTE = 2 // so viele Ballorte vor dem Treffer
         private const val MIN_ABSTAND = 0.12 // Körperhöhen
+        private const val FUESSE_NAH = 0.6 // s um den Treffer, in denen die Füße gesucht werden; am Netz verdeckt der vordere Spieler oft den hinteren
+        private const val VOLLEY_NETZ = 9.5 // m; in den Prüfvideos standen Volleyspieler bis 8,7 m, alle anderen ab 10,4 m
+        private const val VOLLEY_FLUG = 2.0 // s seit dem Schlag des Gegners; länger bleibt kaum ein Ball in der Luft
 
         /** rechts: siehe [ballRechts]. Erst mit der Schlaghand wird daraus Vorhand oder Rückhand. */
         fun aus(rechts: Boolean?, linkshaender: Boolean): Schlagart? = rechts?.let { if (it != linkshaender) VORHAND else RUECKHAND }
@@ -41,5 +46,19 @@ enum class Schlagart(val text: String) {
         /** Ist der Ball rechts vom Körper, vom Spieler aus gesehen? null: nicht zu entscheiden. */
         internal fun ballRechts(abstand: Double?, seite: Seite): Boolean? =
             if (abstand == null || abs(abstand) < MIN_ABSTAND) null else (abstand > 0) == (seite == Seite.VORN)
+
+        /** Abstand der Füße vom Netz [m] beim Treffer: Median über das Zeitfenster, denn einzelne Kästen liegen daneben. je: Abstand in einem Bild; null: Spieler nicht zu sehen. */
+        internal fun netzabstand(je: (Int) -> Double?, bilder: Int, t: Double, fps: Double): Double? {
+            val treffer = rundeGanz(t * fps); val nah = rundeGanz(FUESSE_NAH * fps)
+            val aus = (max(0, treffer - nah)..min(bilder - 1, treffer + nah)).mapNotNull(je)
+            return if (aus.isEmpty()) null else median(aus.toDoubleArray())
+        }
+
+        /**
+         * flug: Zeit seit dem Schlag des Gegners [s]; null nach einem Aufschlag (der Return ist nie ein Volley) oder wenn der Schlag
+         * davor nicht vom Gegner kam. netzabstand: Spieler vom Netz [m].
+         */
+        internal fun volley(aufsprung: Boolean, flug: Double?, netzabstand: Double?): Boolean =
+            !aufsprung && flug != null && flug <= VOLLEY_FLUG && netzabstand != null && netzabstand <= VOLLEY_NETZ
     }
 }

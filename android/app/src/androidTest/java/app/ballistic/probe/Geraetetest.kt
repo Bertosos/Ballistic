@@ -36,10 +36,12 @@ import android.widget.TextView
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Lage
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Nativ
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
+import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schnitt
@@ -87,6 +89,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
+        pruefe("Zwei Sätze in 74 Minuten: Statistik je Satz und Filter", ::ganzesMatch)
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
@@ -700,23 +703,23 @@ class Geraetetest : Instrumentation() {
         val v = ergebnis ?: error("keine Auswertung")
         val uri = Uri.parse("test://ballwechsel")
         val marken = ArrayList<Marke>()
-        fun schlag(t: Double, s: Seite, x: Double, rechts: Boolean?, zusatz: String = "", aufschlag: Boolean = false) {
-            marken += Marke(false, t, x, if (s == Seite.VORN) -12.3 else 12.3, 1.0, "87 km/h", zusatz, "", 0.0, s, aufschlag, 87.0, false, rechts)
+        fun schlag(t: Double, s: Seite, x: Double, rechts: Boolean?, zusatz: String = "", aufschlag: Boolean = false, volley: Boolean = false) {
+            marken += Marke(false, t, x, if (s == Seite.VORN) -12.3 else 12.3, 1.0, "87 km/h", zusatz, "", 0.0, s, aufschlag, 87.0, false, rechts, volley)
         }
         fun aufsprung(t: Double, x: Double, y: Double, urteil: String = "IN") { marken += Marke(true, t, x, y, 0.0, urteil, "", urteil, 1.0, if (y > 0) Seite.HINTEN else Seite.VORN) }
         schlag(1.0, Seite.HINTEN, 1.0, null, "Aufschlag", aufschlag = true); aufsprung(1.6, 2.0, -5.0)
         schlag(2.2, Seite.VORN, 2.5, true, "Topspin"); aufsprung(3.2, -2.0, 8.5)
-        schlag(4.0, Seite.HINTEN, -2.5, true, "Slice"); aufsprung(5.0, -3.0, -9.0)
-        schlag(5.8, Seite.VORN, -3.5, false, "flach"); aufsprung(6.8, 3.0, 9.5)
+        schlag(4.0, Seite.HINTEN, -2.5, true); aufsprung(5.0, -3.0, -9.0)
+        schlag(5.8, Seite.VORN, -3.5, false); aufsprung(6.8, 3.0, 9.5)
         schlag(7.5, Seite.HINTEN, 3.0, false); aufsprung(8.4, 0.5, -7.5)
         schlag(9.0, Seite.VORN, 0.0, null); aufsprung(10.0, 1.0, 10.5)
-        schlag(10.8, Seite.HINTEN, 0.5, true); aufsprung(11.8, 3.8, -12.6, "OUT")
+        schlag(10.8, Seite.HINTEN, 0.5, true, "Volley", volley = true); aufsprung(11.8, 3.8, -12.6, "OUT")
         val punkt = Punktvorschlag(listOf(1.0), Seite.HINTEN, Haelfte.EINSTAND, Punktende(0.97, 10.8, "Fehler hinten: aus", 7))
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         try {
             Ergebnis(uri, "Ballwechsel", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n", punkte = listOf(punkt)).speichere(ctx)
             val e = Ergebnis.lade(ctx, uri)!!
-            check(e.marken.map { it.rechts } == marken.map { it.rechts }) { "Körperseite nicht gespeichert: ${e.marken.map { it.rechts }}" }
+            check(e.marken.map { it.rechts to it.volley } == marken.map { it.rechts to it.volley }) { "Schlagart nicht gespeichert: ${e.marken.map { it.rechts to it.volley }}" }
             val w = Wertung(ctx, e)
             w.nenne(Spielerpaar("Anna", "Ben", linksB = true)) // Ben, der Linkshänder, steht hinten
             check(w.linkshaender == listOf(false, false)) { "Linkshänder, bevor klar ist, wer wer ist" }
@@ -751,14 +754,14 @@ class Geraetetest : Instrumentation() {
             warte("Statistik") { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
             val ansichten = alle(d.window!!.decorView).toList()
             fun waehle(k: String) = tippe(mitte(a, warte("Knopf $k") { ansichten.firstOrNull { it is Button && it.text == k && it.isShown && it.width > 0 } }, k))
-            for (z in listOf("Vorhand: Anna 50 %, Ben 33 %", "Rückhand: Anna 50 %, Ben 67 %")) {
+            for (z in listOf("Vorhand: Anna 50 %, Ben 33 %", "Rückhand: Anna 50 %, Ben 67 %", "Volleys: Anna 0, Ben 1", "Punkte mit Volley gewonnen: Anna –, Ben 0 %")) {
                 check(ansichten.any { it.contentDescription == z }) { "Zeile fehlt: $z; da sind ${ansichten.mapNotNull { it.contentDescription }}" }
             }
             val karte = ansichten.filterIsInstance<Schlagkarte>().single()
             waehle("Platzierung")
             for ((wer, alle, vh) in listOf(Triple("Ben", 3, 1), Triple("Anna", 3, 1))) {
                 waehle(wer)
-                for ((k, n) in listOf("Vorhand" to vh, "Rückhand" to if (wer == "Ben") 2 else 1, "Alle" to alle)) {
+                for ((k, n) in listOf("Vorhand" to vh, "Rückhand" to if (wer == "Ben") 2 else 1, "Volley" to if (wer == "Ben") 1 else 0, "Alle" to alle)) {
                     waehle(k)
                     warte("$wer $k") { if (karte.isShown && karte.orte.size == n) true else null }
                 }
@@ -771,6 +774,100 @@ class Geraetetest : Instrumentation() {
             Thread.sleep(300)
             foto("position_rueckhand")
             runOnMainSync { d.dismiss() }
+        } finally {
+            runOnMainSync { a.finish() }
+            for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
+        }
+    }
+
+    /** 6:4 und 3:6 aus lauter Spielen zu 15, jeder dritte Ballwechsel ist lang; jeder Punkt hat einen Fehlaufschlag, wenn seine Nummer durch 4 teilbar ist. */
+    private fun ganzesMatch() {
+        val v = ergebnis ?: error("keine Auswertung")
+        val uri = Uri.parse("test://match")
+        val fps = 30.0; val bilder = (74 * 60 * fps).toInt()
+        val punkte = ArrayList<Punktvorschlag>(); val marken = ArrayList<Marke>()
+        var vorn = 0; var auf = 1; var spiele = 0
+        fun spiel(sieger: Int) {
+            for (k in 0..4) {
+                val n = punkte.size; val t = 10.0 + 46 * n
+                val gewinner = if (k == 2) 1 - sieger else sieger
+                val seite = if (auf == vorn) Seite.VORN else Seite.HINTEN
+                val zeiten = if (n % 4 == 0) listOf(t, t + 8) else listOf(t)
+                val laenge = if (n % 3 == 0) 6 + n % 7 else 3
+                var s = seite
+                for (i in 0 until laenge) {
+                    marken += Marke(false, zeiten.last() + 1.3 * i, 1.0, if (s == Seite.VORN) -12.0 else 12.0, 1.0, "90 km/h", "", "", 0.0, s, i == 0, 90.0, false, i % 2 == 0)
+                    s = s.andere
+                }
+                if (zeiten.size > 1) marken.add(marken.size - laenge, Marke(false, t, 1.0, if (seite == Seite.VORN) -12.0 else 12.0, 2.7, "120 km/h", "Aufschlag", "", 0.0, seite, true, 120.0))
+                punkte += Punktvorschlag(zeiten, seite, if (k % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(if (gewinner == vorn) 0.97 else 0.03, zeiten.last() + 1.3 * (laenge - 1), "Test", laenge))
+            }
+            auf = 1 - auf
+            if (++spiele % 2 == 1) vorn = 1 - vorn
+        }
+        for ((a, b) in listOf(6 to 4, 3 to 6)) { spiele = 0; repeat(minOf(a, b)) { spiel(0); spiel(1) }; repeat(kotlin.math.abs(a - b)) { spiel(if (a > b) 0 else 1) } }
+        val zufall = java.util.Random(1)
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            var t0 = SystemClock.elapsedRealtime()
+            fun ms() = (SystemClock.elapsedRealtime() - t0).also { t0 = SystemClock.elapsedRealtime() }
+            Ergebnis(uri, "Ganzes Match", v.breite, v.hoehe, fps, LongArray(bilder) { (it * 1e6 / fps).toLong() }, DoubleArray(bilder) { 1900 * zufall.nextDouble() }, DoubleArray(bilder) { 1000 * zufall.nextDouble() },
+                v.kamera, v.linse, marken, "Test\n\n", lagen = List(bilder) { DoubleArray(3) { 1e-3 * zufall.nextDouble() } }, punkte = punkte).speichere(ctx)
+            val gespeichert = ms()
+            val e = Ergebnis.lade(ctx, uri)!!
+            melde("  $bilder Bilder, ${punkte.size} Punkte: gespeichert in $gespeichert ms, geladen in ${ms()} ms")
+            val w = Wertung(ctx, e)
+            check(w.tafel().last().zeilen.map { it.saetze } == listOf(listOf(6, 3), listOf(4, 6))) { "Sätze: ${w.tafel().last().zeilen.map { it.saetze }}" }
+            w.nenne(Spielerpaar("Anna", "Ben"))
+            w.ordneZu(0, true)
+
+            fun fenster(d: android.app.Dialog, was: String): Pair<List<View>, (String, Int) -> Unit> {
+                warte(was) { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
+                val ansichten = alle(d.window!!.decorView).toList()
+                return ansichten to { k, n ->
+                    val knopf = warte("Knopf $k") { ansichten.filter { it is Button && it.text.startsWith(k) && it.isShown && it.width > 0 }.getOrNull(n) }
+                    runOnMainSync { knopf.requestRectangleOnScreen(android.graphics.Rect(0, 0, knopf.width, knopf.height), true) } // falls er weiter unten steht
+                    Thread.sleep(100)
+                    tippe(mitte(a, knopf, k))
+                }
+            }
+            lateinit var d: android.app.Dialog
+            runOnMainSync { d = Statistikfenster.zeige(a, w) { } }
+            val (_, waehle) = fenster(d, "Statistik")
+            for ((satz, zeile) in listOf("Satz 1" to "Anna 56 %, Ben 44 %", "Ganzes Match" to "Anna 48 %, Ben 52 %", "Satz 2" to "Anna 40 %, Ben 60 %")) {
+                waehle(satz, 0)
+                warte("$satz: $zeile") { alle(d.window!!.decorView).firstOrNull { it.contentDescription == "Punkte gewonnen: $zeile" } }
+            }
+            Thread.sleep(300)
+            foto("statistik_satz")
+            runOnMainSync { d.dismiss() }
+
+            var wahl: Exportfenster.Wahl? = null
+            runOnMainSync { d = Exportfenster.zeige(a, e, w, Anzeige(e, w.punktbild()), -1) { wahl = it } }
+            val (alles, druecke) = fenster(d, "Exportfenster")
+            fun steht(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.startsWith(text) } }
+            druecke("Punkt für Punkt", 0)
+            druecke("Filter", 0)
+            steht("95 von 95 Punkten")
+            druecke("Breakball", 0)
+            val breaks = w.finde(Punktfilter(lagen = setOf(Lage.BREAKBALL)))
+            steht("${breaks.size} von 95 Punkten")
+            foto("export_filter")
+            druecke("Satzball", 0)
+            steht("${w.finde(Punktfilter(lagen = setOf(Lage.BREAKBALL, Lage.SATZBALL))).size} von 95 Punkten")
+            druecke("Breakball", 0); druecke("Satzball", 0); druecke("Satz 2", 0)
+            steht("45 von 95 Punkten")
+            // Der Rest des Fensters liegt weiter unten
+            val rolle = alles.filterIsInstance<android.widget.ScrollView>().single()
+            runOnMainSync { rolle.scrollTo(0, rolle.getChildAt(0).height) }
+            Thread.sleep(300)
+            foto("export_filter_unten")
+            druecke("5 längste", 0)
+            steht("5 von 95 Punkten")
+            druecke("Speichern (", 0)
+            warte("Wahl") { wahl }
+            val lange = w.finde(Punktfilter(satz = 1, laengste = 5))
+            check(wahl!!.zusatz == "Satz 2 5 längste" && wahl!!.teile!!.size >= 5 && lange.size == 5 && lange.all { w.zeilen[it].schlaege!! >= 10 }) { "${wahl!!.zusatz}: ${wahl!!.teile}, ${lange.map { w.zeilen[it].schlaege }}" }
         } finally {
             runOnMainSync { a.finish() }
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()

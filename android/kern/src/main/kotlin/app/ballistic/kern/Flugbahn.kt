@@ -60,7 +60,8 @@ class Schlagwerte(
     val abflugKmh: Double, val landungKmh: Double, val mittelKmh: Double, val flugzeit: Double, val weite: Double,
     val treffhoehe: Double, val hinterGrundlinie: Double, val scheitel: Double, val netzabstand: Double?, val spin: Double,
 ) {
-    val spinText get() = if (spin > 0.06) "Topspin" else if (spin < -0.06) "Slice" else "flach"
+    /** Nur Topspin ist verlässlich zu erkennen (siehe docs/UEBERGABE.md), alles andere bleibt leer. */
+    val spinText get() = if (spin > 0.06) "Topspin" else ""
 }
 
 fun schlagwerte(f: Flugbahn, tTreff: Double, tAufsprung: Double): Schlagwerte {

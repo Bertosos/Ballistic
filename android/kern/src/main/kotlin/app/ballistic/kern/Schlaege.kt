@@ -20,6 +20,9 @@ class Ereignis(
 
     /** Schlag im Ballwechsel: War der Ball rechts vom Körper, vom Spieler aus? null: nicht zu sehen; siehe [Schlagart]. */
     var rechts: Boolean? = null; internal set
+
+    /** Schlag im Ballwechsel: vorn am Netz aus der Luft getroffen, siehe [Schlagart]. */
+    var volley = false; internal set
 }
 
 /**
@@ -310,6 +313,7 @@ fun beschreibe(e: Ereignis): String {
     }
     val art = (if (e.aufschlag) "Aufschlag" else "Schlag") + " " + wo
     val m = e.werte ?: return "%.2f s  %s: Tempo nicht messbar".de(e.t, art)
-    return "%.2f s  %s%s: Ø %.0f km/h, Abflug %.0f km/h, Treffpunkt %.1f m hoch, %s".de(
-        e.t, art, if (e.geschaetzt) " (geschätzt)" else "", m.mittelKmh, m.abflugKmh, m.treffhoehe, m.spinText)
+    return "%.2f s  %s%s: Ø %.0f km/h, Abflug %.0f km/h, Treffpunkt %.1f m hoch".de(
+        e.t, art, if (e.geschaetzt) " (geschätzt)" else "", m.mittelKmh, m.abflugKmh, m.treffhoehe) +
+        (if (e.volley) ", Volley" else "") + if (m.spinText.isEmpty()) "" else ", ${m.spinText}"
 }

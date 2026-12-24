@@ -8,6 +8,7 @@ class Ballkontakt(
     val aufsprung: Boolean, val t: Double, val seite: Seite, val x: Double, val y: Double,
     val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag; null: nicht messbar */ val kmh: Double? = null, val geschaetzt: Boolean = false,
     /** Aufsprung: neben dem Feld */ val aus: Boolean = false, /** Schlag: siehe [Ereignis.rechts] */ val rechts: Boolean? = null,
+    /** Schlag: siehe [Ereignis.volley] */ val volley: Boolean = false,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -51,7 +52,7 @@ class Aufschlagort(
  * Wo ein Schlag im Ballwechsel getroffen wurde oder aufsprang, vom Schläger aus gesehen: Netz bei y = 0, das eigene Feld davor
  * (y < 0), das des Gegners dahinter; x nach rechts. drin: kein Fehler.
  */
-class Schlagort(val t: Double, val x: Double, val y: Double, val drin: Boolean, /** Punkt gewonnen? */ val gewonnen: Boolean, /** null: nicht erkannt */ val art: Schlagart? = null)
+class Schlagort(val t: Double, val x: Double, val y: Double, val drin: Boolean, /** Punkt gewonnen? */ val gewonnen: Boolean, /** null: nicht erkannt */ val art: Schlagart? = null, val volley: Boolean = false)
 
 class Spielerwerte {
     var asse = 0; internal set
@@ -77,6 +78,9 @@ class Spielerwerte {
 
     /** Vorhände unter den Schlägen im Ballwechsel, deren Art erkannt ist. */
     var vorhand = Quote(); internal set
+    var volleys = 0; internal set
+    /** Punkte, in denen er mindestens einen Volley schlug. */
+    var volleyPunkte = Quote(); internal set
     /** Alle Aufschläge, auch die Fehler; [orte] nur, wenn der Aufsprung zu sehen war. */
     var aufschlaege = 0; internal set
     val orte = ArrayList<Aufschlagort>()
@@ -106,7 +110,7 @@ class Statistikgruppe(val titel: String, val zeilen: List<Statistikzeile>)
 /** Statistik je Spieler wie bei der ATP, aus der Punkteliste und den Schlägen. Spieler 0 stand beim ersten Punkt vorn. */
 class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte: Int, /** Gewinner nur vermutet */ val unsicher: Int, val laengster: Int) {
     val gruppen: List<Statistikgruppe> by lazy {
-        fun zahl(titel: String, mehr: Boolean = true, w: (Spielerwerte) -> Int) =
+        fun zahl(titel: String, mehr: Boolean? = true, w: (Spielerwerte) -> Int) =
             Statistikzeile(titel, spieler.map { Statistikwert("${w(it)}", "", w(it).toDouble(), false) }, mehr)
         fun quote(titel: String, mehr: Boolean? = true, w: (Spielerwerte) -> Quote) = Statistikzeile(titel, spieler.map { s ->
             val q = w(s)
@@ -152,6 +156,9 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
             Statistikgruppe("Schläge im Ballwechsel, soweit erkannt", listOf(
                 quote("Vorhand", null) { it.vorhand },
                 quote("Rückhand", null) { Quote(it.vorhand.von - it.vorhand.ja, it.vorhand.von) },
+            ) + if (spieler.all { it.volleys == 0 }) emptyList() else listOf(
+                zahl("Volleys", null) { it.volleys },
+                quote("Punkte mit Volley gewonnen") { it.volleyPunkte },
             )),
         ).map { g -> Statistikgruppe(g.titel, g.zeilen.filter { z -> z.werte.any { it.menge != null } }) }.filter { it.zeilen.isNotEmpty() }
     }
@@ -177,27 +184,22 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         private const val MAX_FLUG = 1.5 // s; länger ist kein Aufschlag unterwegs
         private const val MAX_FLUG_SCHLAG = 3.5 // s, für hohe Bälle
 
-        /** linkshaender: je Spieler. */
-        fun aus(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, linkshaender: List<Boolean> = listOf(false, false)): Statistik {
+        /** linkshaender: je Spieler. nur: Nummern in der Punkteliste, etwa die eines Satzes; null: alle. */
+        fun aus(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, linkshaender: List<Boolean> = listOf(false, false), nur: Set<Int>? = null): Statistik {
             val w = listOf(Spielerwerte(), Spielerwerte())
-            val gezaehlt = zeilen.filter { it.gewertet != null }
+            val alle = zeilen.filter { it.gewertet != null }
+            val gezaehlt = if (nur == null) alle else zeilen.filterIndexed { i, z -> z.gewertet != null && i in nur }
+            val folgt = alle.zipWithNext().toMap()
             var laengster = 0
             var serie = 0 to -1
-            for ((k, z) in gezaehlt.withIndex()) {
+            for (z in gezaehlt) {
                 val p = z.punkt; val g = z.gewertet!!
                 val auf = z.spieler(g.seite); val sieger = z.spieler(g.gewinner)
                 val a = w[auf]; val r = w[1 - auf]
                 val zweiter = z.zweiter
 
-                // Mit dem Aufschlag zu Ende: Passt der Gewinner nicht dazu, war es anders. Ein einzelner Aufschlag im Aus wäre kein
-                // Punkt, sondern es käme ein zweiter.
-                val passt = p.ende.gewinner == g.gewinner
-                val doppelfehler = p.ende.schlaege == 1 && passt && sieger != auf && zweiter == true
-                val schlaege = when {
-                    doppelfehler -> 0
-                    p.ende.schlaege == 1 && !(passt && sieger == auf) -> null
-                    else -> p.ende.schlaege.takeIf { it > 0 }
-                }
+                val doppelfehler = z.doppelfehler
+                val schlaege = z.schlaege
                 if (doppelfehler) a.doppelfehler++
                 if (schlaege == 1) a.asse++
                 if (zweiter != null) {
@@ -205,7 +207,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                     if (zweiter) { a.punkteZweiter += sieger == auf; r.returnZweiter += sieger != auf }
                     else { a.punkteErster += sieger == auf; r.returnErster += sieger != auf }
                 }
-                if (g.bekannt && g.vorher.nach(false).vorbei) { a.breakAbgewehrt += sieger == auf; r.breakGenutzt += sieger != auf }
+                if (Lage.BREAKBALL.gilt(g)) { a.breakAbgewehrt += sieger == auf; r.breakGenutzt += sieger != auf }
                 for (s in 0..1) w[s].punkte += s == sieger
                 if (schlaege != null) {
                     laengster = maxOf(laengster, schlaege)
@@ -214,7 +216,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 }
                 serie = if (serie.second == sieger) serie.first + 1 to sieger else 1 to sieger
                 w[sieger].serie = maxOf(w[sieger].serie, serie.first)
-                Punktetafel.spielsieger(z, gezaehlt.getOrNull(k + 1))?.let { a.aufschlagspiele += it == auf }
+                if (!g.vorher.tiebreak) Punktetafel.spielsieger(z, folgt[z])?.let { a.aufschlagspiele += it == auf }
 
                 val n = p.aufschlaege.size
                 a.aufschlaege += n
@@ -239,12 +241,14 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                         (if (art == Schlagart.VORHAND) w[wer].tempoVorhand else w[wer].tempoRueckhand) += b
                     }
                     w[wer].schlaege++
+                    if (b.volley) w[wer].volleys++
                     val gut = i != schlagfolge.last() || wer == sieger // sonst war es der Fehler zum Punktende
                     val s = if (b.seite == Seite.VORN) 1 else -1
-                    if (b.ortBekannt && s * b.y < 0) w[wer].position += Schlagort(b.t, s * b.x, s * b.y, gut, wer == sieger, art)
+                    if (b.ortBekannt && s * b.y < 0) w[wer].position += Schlagort(b.t, s * b.x, s * b.y, gut, wer == sieger, art, b.volley)
                     val o = ball.getOrNull(i + 1)?.takeIf { it.aufsprung && it.seite != b.seite && it.t - b.t < MAX_FLUG_SCHLAG } ?: continue
-                    w[wer].platzierung += Schlagort(b.t, s * o.x, s * o.y, gut || !o.aus, wer == sieger, art)
+                    w[wer].platzierung += Schlagort(b.t, s * o.x, s * o.y, gut || !o.aus, wer == sieger, art, b.volley)
                 }
+                for (s in schlagfolge.filter { ball[it].volley }.map { z.spieler(ball[it].seite) }.distinct()) w[s].volleyPunkte += s == sieger
             }
             return Statistik(w, gezaehlt.size, gezaehlt.count { !it.sicher }, laengster)
         }

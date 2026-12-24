@@ -85,5 +85,17 @@
   {"frame": 7610, "seite": "vorn", "art": "rueckhand"},
   {"frame": 7641, "seite": "hinten", "art": "rueckhand"},
   {"frame": 7688, "seite": "vorn", "art": "rueckhand"}
+ ],
+ "volleys_hinweis": "Entwicklungsdaten der Volley-Regel in ballistic/strokes.py. Nur unter den von der App gemeldeten Schlaegen gesucht, im ganzen Video. Bei Bild 1847 verdeckt der vordere Spieler den Treffer, der Volley ist dort nur wahrscheinlich.",
+ "volleys": [
+  {"frame": 406, "seite": "hinten", "schmetterball": true},
+  {"frame": 1380, "seite": "hinten"},
+  {"frame": 1480, "seite": "hinten"},
+  {"frame": 1847, "seite": "hinten"},
+  {"frame": 1895, "seite": "hinten"},
+  {"frame": 3168, "seite": "hinten"},
+  {"frame": 6875, "seite": "hinten"},
+  {"frame": 7291, "seite": "vorn"},
+  {"frame": 7689, "seite": "vorn"}
  ]
 }

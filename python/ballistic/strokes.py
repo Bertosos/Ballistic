@@ -1,9 +1,12 @@
-"""Vorhand oder Rückhand: Auf welcher Körperseite ist der Ball kurz vor dem Treffer?
+"""Vorhand oder Rückhand: Auf welcher Körperseite ist der Ball kurz vor dem Treffer? Volley: Trifft ihn der Spieler vorn am Netz aus der Luft?
 
 Der vordere Spieler ist von hinten zu sehen: Beim Rechtshänder liegt der Ball bei der Vorhand rechts vom Körper. Der hintere schaut
 zur Kamera, dort ist es umgekehrt. Gemessen wird der Abstand Ball - Mitte des Spielerkastens in Körperhöhen an den letzten zwei
 Bildern mit Ball vor dem Treffer. Nach dem Treffer zählt nichts mehr, da ist der Ball schon unterwegs. Ist der Abstand zu klein oder
 fehlt Ball oder Spieler, bleibt die Schlagart offen (None). Ergebnisse an echten Videos: docs/UEBERGABE.md.
+
+Volley (auch ein Schmetterball): Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht nah
+am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
 """
 from __future__ import annotations
 
@@ -17,6 +20,10 @@ BEFORE = 10 / 30  # s vor dem Treffer, in denen der Ball gesucht wird
 BOX_GAP = 6 / 30  # s, so weit darf der nächste Spielerkasten vom Ballbild entfernt sein
 LAST = 2  # so viele Ballorte vor dem Treffer
 MIN_OFFSET = 0.12  # Körperhöhen
+
+FEET_GAP = 0.6  # s um den Treffer, in denen die Füße gesucht werden; am Netz verdeckt der vordere Spieler oft den hinteren
+VOLLEY_DEPTH = 9.5  # m vom Netz; in den Prüfvideos standen Volleyspieler bis 8,7 m, alle anderen ab 10,4 m
+VOLLEY_FLIGHT = 2.0  # s seit dem Schlag des Gegners; länger bleibt kaum ein Ball in der Luft
 
 FOREHAND, BACKHAND = "vorhand", "rueckhand"
 
@@ -50,3 +57,17 @@ def ball_on_right(offset: Optional[float], side: Side) -> Optional[bool]:
 def stroke(right: Optional[bool], left_handed: bool = False) -> Optional[str]:
     """Aus der Körperseite des Balls wird erst mit der Schlaghand Vorhand oder Rückhand."""
     return None if right is None else FOREHAND if right != left_handed else BACKHAND
+
+
+def feet_depth(depth: Callable[[int], Optional[float]], n: int, t: float, fps: float) -> Optional[float]:
+    """Abstand der Füße vom Netz [m] beim Treffer: Median über das Zeitfenster, denn einzelne Spielerkästen liegen daneben.
+    depth(i): Abstand in Bild i oder None; n: Bilder."""
+    hit, gap = round(t * fps), round(FEET_GAP * fps)
+    found = [d for i in range(max(0, hit - gap), min(n, hit + gap + 1)) if (d := depth(i)) is not None]
+    return float(np.median(found)) if found else None
+
+
+def is_volley(bounced: bool, flight: Optional[float], depth: Optional[float]) -> bool:
+    """bounced: Aufsprung auf der eigenen Seite seit dem letzten Schlag; flight: Zeit seit dem Schlag des Gegners [s], None nach einem
+    Aufschlag (der Return ist nie ein Volley) oder wenn der Schlag davor nicht vom Gegner kam; depth: Abstand des Spielers vom Netz [m]."""
+    return not bounced and flight is not None and flight <= VOLLEY_FLIGHT and depth is not None and depth <= VOLLEY_DEPTH

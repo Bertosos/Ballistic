@@ -60,11 +60,17 @@ object Schnitt {
         return verbinde(teile, LUECKE)
     }
 
+    /** Welche Schläge? */
+    enum class Schlaege(val text: String) { ALLE("Alle"), AUFSCHLAG("Aufschlag"), RETURN("Return"), VORHAND("Vorhand"), RUECKHAND("Rückhand"), VOLLEY("Volley") }
+
     /**
      * Schlag für Schlag, vom Treffen bis zum Aufsprung. spieler: 0 oder 1, siehe [Punktzeile.werVorn]; null: beide. nur: Nummern in
-     * der Punkteliste; null: alle gezählten.
+     * der Punkteliste; null: alle gezählten. linkshaender: je Spieler, für Vorhand und Rückhand.
      */
-    fun schlaege(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel, spieler: Int? = null, nur: Collection<Int>? = null): List<ClosedFloatingPointRange<Double>> {
+    fun schlaege(
+        zeilen: List<Punktzeile>, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel, spieler: Int? = null, nur: Collection<Int>? = null,
+        welche: Schlaege = Schlaege.ALLE, linkshaender: List<Boolean> = listOf(false, false),
+    ): List<ClosedFloatingPointRange<Double>> {
         val teile = ArrayList<ClosedFloatingPointRange<Double>>()
         for ((i, z) in zeilen.withIndex()) if (if (nur != null) i in nur else z.gewertet != null) {
             val auf = z.punkt.aufschlaege
@@ -73,7 +79,18 @@ object Schnitt {
                 if (b.aufsprung || b.t < auf.first() - GLEICH || b.t > bis) continue
                 // Zwischen Fehlversuch und nächstem Aufschlag wird nur zugespielt
                 if (b.t < auf.last() - GLEICH && !(regel.fehlaufschlaege && auf.any { kotlin.math.abs(it - b.t) < GLEICH })) continue
-                if (spieler != null && z.spieler(b.seite) != spieler) continue
+                val wer = z.spieler(b.seite)
+                if (spieler != null && wer != spieler) continue
+                val art = Schlagart.aus(b.rechts, linkshaender[wer])
+                if (!when (welche) {
+                        Schlaege.ALLE -> true
+                        Schlaege.AUFSCHLAG -> b.aufschlag
+                        // Der erste Schlag nach dem gültigen Aufschlag, wenn er vom Gegner kommt
+                        Schlaege.RETURN -> b.seite != z.punkt.seite && ball.none { !it.aufsprung && it.t > auf.last() + GLEICH && it.t < b.t } && b.t > auf.last() + GLEICH
+                        Schlaege.VORHAND -> art == Schlagart.VORHAND
+                        Schlaege.RUECKHAND -> art == Schlagart.RUECKHAND
+                        Schlaege.VOLLEY -> b.volley
+                    }) continue
                 val ende = ball.getOrNull(k + 1)?.t?.coerceIn(b.t + MIND_FLUG, b.t + MAX_FLUG) ?: (b.t + MAX_FLUG)
                 teile += max(0.0, b.t - regel.vorlauf)..min(dauer, ende + regel.nachlauf)
             }

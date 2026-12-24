@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.random.Random
 
 class KernTest {
@@ -182,6 +184,20 @@ class KernTest {
     }
 
     @Test
+    fun `Volley wie in Python`() {
+        val alle = vorlage("volley")
+        assertEquals(200, alle.size)
+        for (z in alle) {
+            val (kopf, fuesse, abstand, volley) = z.split("|")
+            val (fps, t, aufsprung, flug) = kopf.split(",")
+            val f = fuesse.split(";").map { it.toDoubleOrNull() }
+            val ist = Schlagart.netzabstand({ f[it] }, f.size, t.toDouble(), fps.toDouble())
+            assertEquals(z, abstand, ist?.toString() ?: "-")
+            assertEquals(z, volley == "1", Schlagart.volley(aufsprung == "1", flug.toDoubleOrNull(), ist))
+        }
+    }
+
+    @Test
     fun `Farbe des Oberteils wie in Python`() {
         val leer = YuvBild(400, 240)
         fun muster(z: Int, s: Int) = ((z / 10 * 37 + s / 14 * 53) % 160 + 40).toByte()
@@ -315,6 +331,121 @@ class KernTest {
         val einstand = List(7) { i -> vorschlag(10.0 * (i + 1), if (i % 2 == 0) E else V, if (i in 0..2) 0.02 else 0.98) }
         assertEquals("AD:40", Punktetafel.tafel(Punktetafel.zeilen(einstand, emptyList())).last().punkte!!.joinToString(":"))
         assertEquals(null, Punktetafel.tafel(Punktetafel.zeilen(einstand.take(2), emptyList(), null)).last().punkte)
+    }
+
+    /** Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand. */
+    private inner class Match(private val gemessen: Boolean) {
+        val punkte = ArrayList<Punktvorschlag>()
+        val wahr = ArrayList<Int>() // je Punkt: Wer stand vorn?
+        private var vorn = 0
+        private var auf = 1
+        private var spiele = 0
+
+        private fun punkt(aufschlaeger: Int, h: Haelfte, sieger: Int) {
+            val p = vorschlag(20.0 * (punkte.size + 1), h, if (sieger == vorn) 0.9 else 0.1, if (aufschlaeger == vorn) Seite.VORN else Seite.HINTEN)
+            punkte += if (!gemessen) p else if (vorn == 0) p.mit(dunkel, hell) else p.mit(hell, dunkel)
+            wahr += vorn
+        }
+        private fun ende() { auf = 1 - auf; if (++spiele % 2 == 1) vorn = 1 - vorn }
+
+        /** 4:1 */
+        fun spiel(sieger: Int) { for (k in 0..4) punkt(auf, if (k % 2 == 0) E else V, if (k == 2) 1 - sieger else sieger); ende() }
+        fun satz(a: Int, b: Int) { spiele = 0; val m = min(a, b); repeat(m) { spiel(0); spiel(1) }; repeat(abs(a - b)) { spiel(if (a > b) 0 else 1) } }
+        /** sieger: je Punkt */
+        fun tiebreak(sieger: List<Int>) {
+            for ((k, s) in sieger.withIndex()) {
+                if (k > 0 && k % 6 == 0) vorn = 1 - vorn
+                punkt(if ((k + 1) / 2 % 2 == 0) auf else 1 - auf, if (k % 2 == 0) E else V, s)
+            }
+            ende()
+        }
+    }
+
+    @Test
+    fun `Tiebreak bei 6 zu 6, danach beginnt der nächste Satz`() {
+        val tb = List(10) { it % 2 } + listOf(0, 0) // 5:5, dann 7:5 für Spieler 0
+        for (gemessen in listOf(true, false)) {
+            val m = Match(gemessen).apply { satz(6, 6); tiebreak(tb); satz(3, 6) }
+            val z = Punktetafel.zeilen(m.punkte, emptyList())
+            assertEquals(m.wahr, z.map { it.werVorn })
+            val tafel = Punktetafel.tafel(z)
+            assertEquals(listOf(listOf(7, 6), listOf(3, 6)), tafel.last().saetze)
+            // Aufschläger zuerst: Spieler 1 beginnt und verliert, dann schlägt Spieler 0 zweimal auf
+            assertEquals(listOf("TB 0:1", "TB 1:1", "TB 2:1", "TB 2:2", "TB 2:3"), z.subList(60, 65).map { it.stand })
+            assertEquals("Spiel", z[71].stand)
+            // Anzeigetafel zählt je Spieler; vor dem 8. Punkt steht es 4:3
+            assertEquals(listOf("4", "3"), tafel.first { it.zeile == 67 && !it.danach }.punkte)
+            assertEquals(listOf(6, 6), tafel.first { it.zeile == 67 && !it.danach }.spiele)
+            val saetze = Punktetafel.saetze(z)
+            assertEquals(listOf(72, 45), listOf(saetze.count { it == 0 }, saetze.count { it == 1 }))
+            assertEquals(1 + 12 + 9, z.filter { it.gewertet != null }.distinctBy { it.gewertet!!.spiel }.size)
+
+            // Statistik je Satz; der Tiebreak ist kein Aufschlagspiel und hat keine Breakbälle
+            fun s(satz: Int?) = Statistik.aus(z, emptyList(), nur = satz?.let { n -> saetze.indices.filter { saetze[it] == n }.toSet() })
+            assertEquals(listOf(117, 72, 45), listOf(s(null), s(0), s(1)).map { it.punkte })
+            assertEquals(12, s(0).spieler.sumOf { it.aufschlagspiele.von })
+            assertEquals(9, s(1).spieler.sumOf { it.aufschlagspiele.von })
+            assertEquals(6 * 4 + 6 + 7, s(0).spieler[0].punkte.ja)
+        }
+    }
+
+    @Test
+    fun `Tiebreak auch, wenn das Video bei 6 zu 6 beginnt oder darin endet`() {
+        val m = Match(true).apply { tiebreak(listOf(0, 0, 1)) }
+        val z = Punktetafel.zeilen(m.punkte, emptyList(), spiele = listOf(6, 6))
+        assertEquals(listOf("TB 0:1", "TB 2:0", "TB 2:1"), z.map { it.stand })
+        val ende = Punktetafel.tafel(z, listOf(6, 6)).last()
+        assertEquals(listOf(listOf("2", "1"), listOf(6, 6)), listOf(ende.punkte, ende.spiele))
+        assertEquals(1, ende.aufschlag) // der 4. Punkt gehört wieder dem, der begonnen hat
+    }
+
+    @Test
+    fun `Filter findet Breakbälle, Satzbälle, Druckpunkte und die längsten Ballwechsel`() {
+        val z = Punktetafel.zeilen(spielMitBreak, listOf(Angabe(30.0, Seite.HINTEN, E, favorit = true)))
+        assertEquals(listOf("15:0", "15:15", "15:30", "15:40", "Spiel", "0:15"), z.map { it.stand })
+        fun f(filter: Punktfilter) = filter.finde(z)
+        assertEquals((0..5).toList(), f(Punktfilter()))
+        assertEquals(listOf(4), f(Punktfilter(lagen = setOf(Lage.BREAKBALL))))
+        assertEquals(listOf(3, 4), f(Punktfilter(lagen = setOf(Lage.DRUCK)))) // bei 15:30 und 15:40
+        assertEquals(listOf(5), f(Punktfilter(aufschlaeger = 0)))
+        assertEquals(listOf(0, 5), f(Punktfilter(gewinner = 1)))
+        assertEquals(listOf(0, 2, 4, 5), f(Punktfilter(eroeffnungen = setOf(Eroeffnung.ERSTER))))
+        assertEquals(listOf(0, 1), f(Punktfilter(eroeffnungen = setOf(Eroeffnung.ASS, Eroeffnung.DOPPELFEHLER))))
+        assertEquals(listOf(2, 3), f(Punktfilter(abSchlaege = 5)))
+        assertEquals(listOf(3), f(Punktfilter(laengste = 1)))
+        assertEquals(listOf(2, 3), f(Punktfilter(laengste = 2)))
+        assertEquals(listOf(2), f(Punktfilter(laengste = 1, eroeffnungen = setOf(Eroeffnung.ERSTER)))) // der längste unter diesen
+        assertEquals(listOf(2), f(Punktfilter(favoriten = true)))
+        assertTrue(f(Punktfilter(lagen = setOf(Lage.SPIELBALL, Lage.SATZBALL))).isEmpty())
+        // Steht es 4:5, ist der Breakball zugleich Satzball für den Rückschläger; bei 5:4 für den Aufschläger nicht
+        assertEquals(listOf(4), Punktfilter(lagen = setOf(Lage.SATZBALL)).finde(z, listOf(5, 4)))
+        assertTrue(Punktfilter(lagen = setOf(Lage.SATZBALL)).finde(z, listOf(4, 5)).isEmpty())
+
+        val m = Match(true).apply { satz(6, 1); satz(0, 1) }
+        val y = Punktetafel.zeilen(m.punkte, emptyList())
+        assertEquals((35..39).toList(), Punktfilter(satz = 1).finde(y))
+        assertEquals(listOf(34), Punktfilter(lagen = setOf(Lage.SATZBALL)).finde(y))
+        assertEquals(7 + 1, Punktfilter(lagen = setOf(Lage.SPIELBALL, Lage.BREAKBALL)).finde(y).size) // je Spiel einer
+        assertTrue(Punktfilter(satz = 1, lagen = setOf(Lage.SATZBALL)).finde(y).isEmpty())
+    }
+
+    @Test
+    fun `Schläge nach Art aussuchen`() {
+        fun b(t: Double, wo: Seite, rechts: Boolean? = null, volley: Boolean = false) = Ballkontakt(false, t, wo, 0.0, 0.0, rechts = rechts, volley = volley)
+        val z = Punktetafel.zeilen(listOf(bis(24.0, E, 0.1, 10.0, 20.0)), emptyList())
+        val ball = listOf(aufschlag(10.0, Seite.HINTEN, 150.0), aufschlag(20.0, Seite.HINTEN, 150.0), b(21.0, Seite.VORN, true), b(22.0, Seite.HINTEN, true, true), b(23.0, Seite.VORN, false), b(24.0, Seite.HINTEN))
+        fun s(w: Schnitt.Schlaege, spieler: Int? = null, fehler: Boolean = true) =
+            Schnitt.schlaege(z, ball, 100.0, Schnittregel(0.0, -0.5, fehler), spieler, null, w, listOf(false, true)).map { it.start }
+        assertEquals(listOf(10.0, 20.0), s(Schnitt.Schlaege.AUFSCHLAG))
+        assertEquals(listOf(20.0), s(Schnitt.Schlaege.AUFSCHLAG, fehler = false))
+        assertEquals(listOf(21.0), s(Schnitt.Schlaege.RETURN))
+        assertEquals(listOf(21.0), s(Schnitt.Schlaege.VORHAND))
+        assertEquals(listOf(22.0, 23.0), s(Schnitt.Schlaege.RUECKHAND)) // der hintere ist Linkshänder
+        assertEquals(listOf(22.0), s(Schnitt.Schlaege.VOLLEY, 1))
+        assertTrue(s(Schnitt.Schlaege.VOLLEY, 0).isEmpty())
+        val (vorn, hinten) = Statistik.aus(z, ball).spieler
+        assertEquals(listOf(0, 1), listOf(vorn.volleys, hinten.volleys))
+        assertEquals(listOf(Quote(), Quote(1, 1)), listOf(vorn.volleyPunkte, hinten.volleyPunkte))
     }
 
     @Test

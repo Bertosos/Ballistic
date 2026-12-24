@@ -5,6 +5,7 @@ import android.net.Uri
 import app.ballistic.kern.Angabe
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Punktetafel
+import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Seite
@@ -51,7 +52,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
         rechne()
     }
 
-    private fun rechne() { zeilen = Punktetafel.zeilen(erg.punkte, angaben, anfang) }
+    private fun rechne() { zeilen = Punktetafel.zeilen(erg.punkte, angaben, anfang, spieleAnfang) }
 
     private fun aendere(neu: List<Angabe>, stand: Stand? = anfang) {
         angaben = neu
@@ -126,7 +127,14 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     /** Name des Spielers auf dieser Seite, sonst "vorn" oder "hinten". */
     fun wer(z: Punktzeile, s: Seite): String = istA(z, s)?.let { if (it) namen!!.a else namen!!.b } ?: Punktzeile.wer(s)
 
-    fun statistik() = Statistik.aus(zeilen, erg.ball, linkshaender)
+    /** Je Punkt, zu welchem Satz im Video er gehört (ab 0). */
+    val saetze: List<Int> get() = Punktetafel.saetze(zeilen, spieleAnfang)
+
+    /** satz: ab 0; null: das ganze Video. */
+    fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
+
+    /** Nummern der Punkte, auf die der Filter passt. */
+    fun finde(f: Punktfilter): List<Int> = f.finde(zeilen, spieleAnfang)
 
     /** Name eines der beiden Spieler (siehe [Punktzeile.werVorn]) ohne Bezug auf einen Punkt, denn die Seiten wechseln. */
     fun spieler(p: Int, mitNamen: Boolean = true): String {
@@ -215,8 +223,10 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             })
         }
         val kopf = erg.bericht.substringBefore("\n\n")
+        val spieler = reihe.map { it to spieler(it, mitNamen) }
+        val je = (saetze.maxOrNull() ?: 0).let { letzter -> if (letzter == 0) "" else (0..letzter).joinToString("") { "\n\n${it + 1}. Satz · " + statistik(it).text(spieler) } }
         return "$kopf\n\nPunkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" +
-            statistik().text(reihe.map { it to spieler(it, mitNamen) }) + "\n\nLinkshänder: " +
+            statistik().text(spieler) + je + "\n\nLinkshänder: " +
             reihe.filter { linkshaender[it] }.joinToString { spieler(it, mitNamen) }.ifEmpty { "keiner" } + "\n\n" + erg.bericht.substringAfter("\n\n", "")
     }
 

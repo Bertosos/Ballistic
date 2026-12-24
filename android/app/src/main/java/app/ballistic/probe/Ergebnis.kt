@@ -32,6 +32,7 @@ class Marke(
     /** Schlag: Seite des Schlägers; null in Auswertungen vor 0.9.0 */ val seite: Seite? = null,
     val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag */ val kmh: Double? = null, val geschaetzt: Boolean = false,
     /** Schlag im Ballwechsel: Ball rechts vom Körper, vom Spieler aus; null: nicht erkannt */ val rechts: Boolean? = null,
+    /** Schlag im Ballwechsel: vorn am Netz aus der Luft */ val volley: Boolean = false,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -49,7 +50,7 @@ class Ergebnis(
 ) {
     /** Schläge und Aufsprünge für Statistik und Schnitt. */
     val ball: List<Ballkontakt> by lazy {
-        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts) }
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley) }
     }
     val dauer get() = zeitenUs.size / fps
 
@@ -65,7 +66,7 @@ class Ergebnis(
             .put("marken", JSONArray(marken.map {
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
-                    .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts)
+                    .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts).put("volley", it.volley)
             }))
             .put("punkte", JSONArray(punkte.map {
                 JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
@@ -87,18 +88,19 @@ class Ergebnis(
         val m = messdaten ?: return
         runCatching {
             ZipOutputStream(ziel.outputStream().buffered()).use { z ->
-                for ((n, text) in listOf("messdaten.txt" to m.text(), "bericht.txt" to bericht)) {
-                    z.putNextEntry(ZipEntry(n))
-                    z.write(text.toByteArray())
-                    z.closeEntry()
-                }
+                z.putNextEntry(ZipEntry("messdaten.txt"))
+                z.bufferedWriter().apply { m.schreibe(this); flush() } // schließen würde auch das ZIP schließen
+                z.closeEntry()
+                z.putNextEntry(ZipEntry("bericht.txt"))
+                z.write(bericht.toByteArray())
+                z.closeEntry()
             }
         }.onFailure { ziel.delete() }
     }
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 8 // seit 0.12.0: Körperseite des Balls für Vorhand und Rückhand
+        private const val FORMAT = 9 // seit 0.13.0: Volleys, nur noch Topspin
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -204,7 +206,7 @@ class Ergebnis(
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
                             titel, zusatz, getString("urteil"), getDouble("fehler"),
                             optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
-                            if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null)
+                            if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null, optBoolean("volley"))
                     }
                 },
                 j.getString("bericht"),
@@ -233,8 +235,8 @@ class Ergebnis(
                     val wie = if (maxOf(d, u.unsicherM) < 1) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
                     Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
                 } else {
-                    val art = if (q.aufschlag) "Aufschlag" else m?.spinText ?: ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt, q.rechts)
+                    val art = if (q.aufschlag) "Aufschlag" else if (q.volley) "Volley" else m?.spinText ?: ""
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt, q.rechts, q.volley)
                 }
             }
             val punkte = e.punkte.withIndex().joinToString("") { (i, p) ->

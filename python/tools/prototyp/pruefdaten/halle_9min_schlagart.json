@@ -83,5 +83,10 @@
   {"frame": 15803, "seite": "hinten", "art": "vorhand"},
   {"frame": 15855, "seite": "vorn", "art": "keiner"},
   {"frame": 16979, "seite": "vorn", "art": "keiner"}
+ ],
+ "volleys_hinweis": "Entwicklungsdaten der Volley-Regel in ballistic/strokes.py. Nur unter den von der App gemeldeten Schlaegen gesucht.",
+ "volleys": [
+  {"frame": 12648, "seite": "hinten"},
+  {"frame": 12750, "seite": "hinten", "schmetterball": true}
  ]
 }

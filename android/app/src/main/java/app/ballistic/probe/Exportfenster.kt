@@ -10,6 +10,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import app.ballistic.kern.Eroeffnung
+import app.ballistic.kern.Lage
+import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittregel
 import app.ballistic.probe.Bausteine.GELB
@@ -35,6 +38,24 @@ object Exportfenster {
     private const val SCHLAEGE = 1
     private const val GANZ = 2
 
+    private const val ALLE = 0
+    private const val HIGHLIGHTS = 1
+    private const val FILTER = 2
+
+    /** Beschriftung, mindestens so viele Schläge, nur so viele der längsten. */
+    private val LAENGEN = listOf<Triple<String, Int, Int?>>(
+        Triple("Alle", 0, null), Triple("ab 5 Schlägen", 5, null), Triple("ab 9 Schlägen", 9, null), Triple("10 längste", 0, 10), Triple("5 längste", 0, 5), Triple("Der längste", 0, 1),
+    )
+
+    private fun schlagname(s: Schnitt.Schlaege) = if (s == Schnitt.Schlaege.ALLE) "Schläge" else s.text
+
+    /** Für den Dateinamen. */
+    private fun name(w: Wertung, f: Punktfilter) = listOfNotNull(
+        f.satz?.let { "Satz ${it + 1}" }, f.aufschlaeger?.let { "Aufschlag ${w.spieler(it)}" }, f.gewinner?.let { "Punkt ${w.spieler(it)}" },
+        *f.lagen.map { it.text }.toTypedArray(), *f.eroeffnungen.map { it.text }.toTypedArray(),
+        LAENGEN.first { it.second == f.abSchlaege && it.third == f.laengste }.first.takeIf { it != "Alle" },
+    ).joinToString(" ").ifEmpty { "Auswahl" }.take(80)
+
     private fun merker(ctx: Context) = ctx.getSharedPreferences("export", Context.MODE_PRIVATE)
 
     /** So, wie zuletzt gewählt; gilt auch für „Clip“ in der Punkteliste. */
@@ -50,32 +71,38 @@ object Exportfenster {
         val gezaehlt = w.zeilen.indices.filter { w.zeilen[it].gewertet != null }
         val favoriten = w.favoriten
         val hatPunkte = gezaehlt.isNotEmpty()
-        val welche = listOfNotNull("Alle ${gezaehlt.size}" to null, "★ Highlights ${favoriten.size}" to favoriten, if (punkt >= 0) "Nur Punkt ${punkt + 1}" to listOf(punkt) else null)
+        var filter = Punktfilter()
+        val welche = listOfNotNull<Pair<String, () -> List<Int>?>>(
+            "Alle ${gezaehlt.size}" to { null }, "★ Highlights ${favoriten.size}" to { favoriten }, "Filter" to { w.finde(filter) }, if (punkt >= 0) "Nur Punkt ${punkt + 1}" to { listOf(punkt) } else null,
+        )
 
         var art = if (hatPunkte) merker.getInt("art", PUNKTE) else GANZ
         var auswahl = 0
         var spieler: Int? = null
+        var schlaege = Schnitt.Schlaege.ALLE
         var regel = regel(ctx)
 
         fun teile() = when (art) {
-            PUNKTE -> Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, regel, welche[auswahl].second)
-            SCHLAEGE -> Schnitt.schlaege(w.zeilen, e.ball, e.dauer, regel, spieler, welche[auswahl].second)
+            PUNKTE -> Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, regel, welche[auswahl].second())
+            SCHLAEGE -> Schnitt.schlaege(w.zeilen, e.ball, e.dauer, regel, spieler, welche[auswahl].second(), schlaege, w.linkshaender)
             else -> null
         }
         fun zusatz() = when {
             art == GANZ -> "ballistic"
-            auswahl == 0 -> if (art == PUNKTE) "ohne Pausen" else "Schläge"
-            else -> (if (auswahl == 1) "Highlights" else "Punkt ${punkt + 1}") + if (art == SCHLAEGE) " Schläge" else ""
+            auswahl == ALLE -> if (art == PUNKTE) "ohne Pausen" else schlagname(schlaege)
+            else -> when (auswahl) { HIGHLIGHTS -> "Highlights"; FILTER -> name(w, filter); else -> "Punkt ${punkt + 1}" } + if (art == SCHLAEGE) " ${schlagname(schlaege)}" else ""
         } + if (art == SCHLAEGE && spieler != null) " ${w.spieler(spieler!!)}" else ""
 
-        val stand = text(13f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), px(8)) }
+        val stand = text(13f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(px(18), px(2), px(18), px(4)) }
         val nurTeile = ArrayList<View>() // gilt nicht für das ganze Video
         val nurSchlaege = ArrayList<View>()
+        val nurFilter = ArrayList<View>()
         lateinit var speichern: Button
 
         fun zeichne() {
             nurTeile.forEach { it.visibility = if (art == GANZ) View.GONE else View.VISIBLE }
             nurSchlaege.forEach { it.visibility = if (art == SCHLAEGE) View.VISIBLE else View.GONE }
+            nurFilter.forEach { it.visibility = if (art != GANZ && auswahl == FILTER) View.VISIBLE else View.GONE }
             val t = teile()
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
@@ -84,10 +111,10 @@ object Exportfenster {
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(dauer)})"
             stand.setTextColor(if (leer) GELB else GRAU)
             stand.text = when {
-                leer && auswahl == 1 && favoriten.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „☆ Highlight“."
+                leer && auswahl == HIGHLIGHTS && favoriten.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „☆ Highlight“."
                 leer -> "Dazu gibt es in diesem Video nichts."
                 t == null -> "Das ganze Video, ${uhr(e.dauer)}."
-                else -> "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}."
+                else -> (if (auswahl == FILTER) "${w.finde(filter).size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}."
             }
         }
 
@@ -100,22 +127,48 @@ object Exportfenster {
         fun reihe(vararg v: View) = LinearLayout(ctx).apply { for (x in v) addView(x, nebeneinander(1f)) }
         fun an(s: String, gilt: Boolean, tu: (Boolean) -> Unit) = schalter(s) { b -> b.faerbe(!b.isSelected); tu(b.isSelected); zeichne() }.apply { faerbe(gilt) }
 
+        fun <T> mehrere(alle: List<T>, name: (T) -> String, setze: (Set<T>) -> Unit): View {
+            val gewaehlt = LinkedHashSet<T>()
+            return LinearLayout(ctx).apply {
+                for (x in alle) addView(an(name(x), false) { if (it) gewaehlt += x else gewaehlt -= x; setze(gewaehlt.toSet()) }, LinearLayout.LayoutParams(0, px(36), name(x).length + 4f).apply { marginEnd = px(4) })
+            }
+        }
+        val beide = w.reihe.map { w.spieler(it) }
+        fun wer(i: Int) = if (i == 0) null else w.reihe[i - 1]
+        val saetze = (w.saetze.maxOrNull() ?: 0) + 1
+
         val sekunden = listOf("0", "1", "2", "3", "4")
         val inhalt = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(12), 0, px(12), px(8))
             addView(reihe(
                 karte("Welche Ballwechsel?", auswahl(welche.map { it.first }) { auswahl = it; zeichne() }),
-                karte("Wessen Schläge?", auswahl(listOf("Beide") + w.reihe.map { w.spieler(it) }) { spieler = if (it == 0) null else w.reihe[it - 1]; zeichne() }).also { nurSchlaege += it },
+                karte("Wessen Schläge?", auswahl(listOf("Beide") + beide) { spieler = wer(it); zeichne() }).also { nurSchlaege += it },
             ).also { nurTeile += it })
+            addView(karte("Welche Schläge?", auswahl(Schnitt.Schlaege.entries.map { it.text }) { schlaege = Schnitt.Schlaege.entries[it]; zeichne() }).also { nurSchlaege += it })
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                if (saetze > 1) addView(karte("Satz", auswahl(listOf("Alle") + List(saetze) { "Satz ${it + 1}" }) { filter = filter.copy(satz = if (it == 0) null else it - 1); zeichne() }))
+                addView(reihe(
+                    karte("Wer schlägt auf?", auswahl(listOf("Beide") + beide) { filter = filter.copy(aufschlaeger = wer(it)); zeichne() }),
+                    karte("Wer gewinnt den Punkt?", auswahl(listOf("Egal") + beide) { filter = filter.copy(gewinner = wer(it)); zeichne() }),
+                ))
+                addView(reihe(
+                    karte("Spielstand (auch mehrere)", mehrere(Lage.entries, { it.text }) { filter = filter.copy(lagen = it) }),
+                    karte("Aufschlag (auch mehrere)", mehrere(Eroeffnung.entries, { it.text }) { filter = filter.copy(eroeffnungen = it) }),
+                ))
+                addView(karte("Länge des Ballwechsels", auswahl(LAENGEN.map { it.first }) { filter = filter.copy(abSchlaege = LAENGEN[it].second, laengste = LAENGEN[it].third); zeichne() }))
+                addView(text(11f, GRAU, "Druckpunkt heißt: 0:30, 15:30, 30:30, Einstand, jeder Breakball und jeder Punkt im Tiebreak. Die Schläge eines Ballwechsels sind ungefähr gezählt, mit dem Aufschlag.")
+                    .apply { setPadding(px(6), px(2), px(6), px(4)) })
+            }.also { nurFilter += it })
             addView(reihe(
                 karte("Beginn: Sekunden vorher", auswahl(sekunden, regel.vorlauf.toInt()) { regel = regel.copy(vorlauf = it.toDouble()); zeichne() }),
                 karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }),
             ).also { nurTeile += it })
             addView(reihe(
-                karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }).also { nurTeile += it },
-                stand,
-            ).apply { gravity = Gravity.CENTER_VERTICAL })
+                karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }),
+                View(ctx),
+            ).also { nurTeile += it })
             addView(karte("Einblenden", LinearLayout(ctx).apply {
                 for ((name, gilt, setze) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
                     Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", anzeige.spur) { anzeige.spur = it },
@@ -141,6 +194,7 @@ object Exportfenster {
                 addView(knopf("Abbrechen") { dialog.dismiss() })
                 addView(speichern, LinearLayout.LayoutParams(WRAP_CONTENT, px(36)))
             })
+            addView(stand)
             addView(ScrollView(ctx).apply { addView(inhalt) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
         zeichne()

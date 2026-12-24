@@ -55,7 +55,9 @@ object Statistikfenster {
     fun zeige(ctx: Context, wertung: Wertung, spieleAb: (Double) -> Unit): Dialog = with(ctx) {
         fun px(x: Int) = ctx.px(x)
         val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
-        val statistik = wertung.statistik()
+        val saetze = (wertung.saetze.maxOrNull() ?: 0) + 1
+        var satz: Int? = null // null: ganzes Match
+        var statistik = wertung.statistik()
         val reihe = wertung.reihe.map { it to wertung.spieler(it) }
 
         // ------------------------------------------------ links: Vergleich
@@ -83,6 +85,9 @@ object Statistikfenster {
         val tabelle = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(14), px(6), px(14), px(16))
+        }
+        fun fuelle() = tabelle.run {
+            removeAllViews()
             addView(text(12f, GRAU, statistik.kopf).apply { gravity = Gravity.CENTER })
             for (g in statistik.gruppen) {
                 addView(text(13f, HELL, g.titel, fett = true).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, px(2)) })
@@ -108,6 +113,7 @@ object Statistikfenster {
         var art = 0
         var karte = 0
         var hand: Schlagart? = null
+        var nurVolleys = false
         lateinit var versuche: View
         lateinit var haende: View
         val legende = text(12f, HELL, "").apply { gravity = Gravity.CENTER }
@@ -123,7 +129,7 @@ object Statistikfenster {
         fun zeichne() {
             val s = statistik.spieler[reihe[wer].first]
             aufschlagkarte.orte = s.orte.filter { art == 0 || it.zweiter == (art == 2) }
-            val orte = (if (karte == 1) s.platzierung else s.position).filter { hand == null || it.art == hand }
+            val orte = (if (karte == 1) s.platzierung else s.position).filter { (hand == null || it.art == hand) && (!nurVolleys || it.volley) }
             schlagkarte.stelle(orte, eigenesFeld = karte == 2)
             aufschlagkarte.visibility = if (karte == 0) View.VISIBLE else View.GONE
             schlagkarte.visibility = if (karte == 0) View.GONE else View.VISIBLE
@@ -135,9 +141,9 @@ object Statistikfenster {
             zahl.text = when {
                 karte == 0 -> if (s.aufschlaege == 0) "Kein Aufschlag in diesem Video" else "Aufsprung gesehen: ${s.orte.size} von ${s.aufschlaege} · Antippen zeigt ihn"
                 s.schlaege == 0 -> "Kein Schlag in diesem Video"
-                hand != null -> {
-                    val alle = if (hand == Schlagart.VORHAND) s.vorhand.ja else s.vorhand.von - s.vorhand.ja
-                    "${hand!!.text}: ${if (karte == 1) "Aufsprung gesehen" else "Treffpunkt bekannt"} bei ${orte.size} von $alle"
+                hand != null || nurVolleys -> {
+                    val alle = if (nurVolleys) s.volleys else if (hand == Schlagart.VORHAND) s.vorhand.ja else s.vorhand.von - s.vorhand.ja
+                    "${hand?.text ?: "Volley"}: ${if (karte == 1) "Aufsprung gesehen" else "Treffpunkt bekannt"} bei ${orte.size} von $alle"
                 }
                 karte == 1 -> "Wohin: Aufsprung gesehen bei ${s.platzierung.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
                 else -> "Von wo: Treffpunkt bekannt bei ${s.position.size} von ${s.schlaege} Schlägen, ohne Aufschläge"
@@ -150,21 +156,22 @@ object Statistikfenster {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(auswahl(listOf("Aufschlag", "Platzierung", "Position")) { karte = it; zeichne() }, nebeneinander(1f))
                 addView(knopf("Teilen") {
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, statistik.text(reihe)), "Statistik teilen"))
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, (satz?.let { "${it + 1}. Satz · " } ?: "") + statistik.text(reihe)), "Statistik teilen"))
                 })
                 addView(knopf("Schließen") { dialog.dismiss() })
             })
             addView(LinearLayout(ctx).apply {
-                addView(auswahl(reihe.map { it.second }) { wer = it; zeichne() }, nebeneinander(1.2f))
+                addView(auswahl(reihe.map { it.second }) { wer = it; zeichne() }, nebeneinander(1f))
                 versuche = auswahl(listOf("Alle", "1.", "2.")) { art = it; zeichne() }
                 addView(versuche, nebeneinander(1f).apply { marginStart = px(6) })
-                haende = auswahl(listOf("Alle") + Schlagart.entries.map { it.text }) { hand = Schlagart.entries.getOrNull(it - 1); zeichne() }
-                addView(haende, nebeneinander(1.4f).apply { marginStart = px(6) })
+                haende = auswahl(listOf("Alle") + Schlagart.entries.map { it.text } + "Volley") { hand = Schlagart.entries.getOrNull(it - 1); nurVolleys = it > Schlagart.entries.size; zeichne() }
+                addView(haende, nebeneinander(1.7f).apply { marginStart = px(6) })
             })
             for (k in listOf(aufschlagkarte, schlagkarte)) addView(k, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(legende)
             addView(zahl)
         }
+        fuelle()
         zeichne()
 
         dialog.setContentView(LinearLayout(ctx).apply {
@@ -173,6 +180,12 @@ object Statistikfenster {
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(namen)
+                if (saetze > 1) addView(auswahl(listOf("Ganzes Match") + List(saetze) { "Satz ${it + 1}" }) {
+                    satz = if (it == 0) null else it - 1
+                    statistik = wertung.statistik(satz)
+                    fuelle()
+                    zeichne()
+                }.apply { setPadding(px(14), px(6), px(10), 0) })
                 addView(ScrollView(ctx).apply { addView(tabelle) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(rechts, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.1f))
@@ -185,6 +198,7 @@ object Statistikfenster {
         "Ass heißt: kein Rückschlag erkannt. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
         "~ heißt, dass es meist nur geschätzt ist. " +
         "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist. Sind Ball oder Spieler gerade nicht zu sehen, bleibt es offen. " +
+        "Volley heißt: vorn am Netz aus der Luft getroffen, auch als Schmetterball. " +
         "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler. Das änderst du in der Punkteliste mit ⋮."
 
     /** Zwei Balken von der Mitte nach außen; der bessere Wert leuchtet. */

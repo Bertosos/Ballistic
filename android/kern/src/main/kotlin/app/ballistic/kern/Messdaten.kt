@@ -43,14 +43,29 @@ class Messdaten(
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet)
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
-        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag)
-            e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { i -> spieler.getOrPut(i) { spieler(i) }[e.seite] }, e.t, fps), e.seite)
+        fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
+        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
         fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
         val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
         val punkte = Aufschlagsuche.punkte(a.aufschlaege)
         val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte)
+        // Zwischen den Punkten spielen sie sich die Bälle am Netz zu, das sind keine Volleys
+        for ((k, e) in ereignisse.withIndex()) if (!e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }) {
+            val vor = (k - 1 downTo 0).firstOrNull { !ereignisse[it].aufsprung } ?: continue
+            val flug = if (ereignisse[vor].aufschlag || ereignisse[vor].seite == e.seite) null else e.t - ereignisse[vor].t
+            val aufsprung = (vor + 1 until k).any { ereignisse[it].seite == e.seite }
+            // Ist der Spieler nicht zu sehen, hilft der Treffpunkt aus der Flugbahn
+            val netzabstand = Schlagart.netzabstand({ i -> kasten(i, e.seite)?.let { fuesse(i, it, zurueck) } }, n, e.t, fps) ?: Math.abs(e.ort[1]).takeIf { it > 0 }
+            e.volley = Schlagart.volley(aufsprung, flug, netzabstand)
+        }
         return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, this)
+    }
+
+    /** Abstand der Füße vom Netz [m] in Bild i. */
+    private fun fuesse(i: Int, k: Kasten, zurueck: List<DoubleArray>?): Double {
+        val p = linse.entzerre(k.x + k.b / 2, k.y + k.h).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
+        return Math.abs(kamera.aufHoehe(p[0], p[1], 0.0)[1])
     }
 
     /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
@@ -112,7 +127,10 @@ class Messdaten(
     }
 
     /** Kopfzeilen "Name Werte", nach der Zeile "bilder" je Bild: Netz;bewegte Bälle;am Spieler;Spieler x,y,b,h;Kameradrehung. */
-    fun text(): String = buildString {
+    fun text(): String = buildString { schreibe(this) }
+
+    /** Wie [text], aber gleich in eine Datei: Bei einem ganzen Match sind es über 30 MB. */
+    fun schreibe(aus: Appendable) = with(aus) {
         fun zahlen(d: DoubleArray) = d.joinToString(" ")
         append(KENNUNG).append('\n')
         append("video $fps $w $h ${if (doppel) 1 else 0}\n")
@@ -131,13 +149,14 @@ class Messdaten(
             lagen?.let { liste(listOf(it[i]), 1e6) }
             append('\n')
         }
+        Unit
     }
 
     /** Punkte durch Leerzeichen, Zahlen durch Komma getrennt, ganze Zahlen in 1/fein: schnell und kurz. */
-    private fun StringBuilder.liste(l: List<DoubleArray>, fein: Double) {
+    private fun Appendable.liste(l: List<DoubleArray>, fein: Double) {
         for ((k, p) in l.withIndex()) {
             if (k > 0) append(' ')
-            for (j in p.indices) { if (j > 0) append(','); append(Math.round(p[j] * fein)) }
+            for (j in p.indices) { if (j > 0) append(','); append(Math.round(p[j] * fein).toString()) }
         }
     }
 
