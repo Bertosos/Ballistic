@@ -730,6 +730,8 @@ class Geraetetest : Instrumentation() {
                 val p = 7.2; val m = 32 * p / 31
                 return bild.getPixel((11 * p + x * m).roundToInt(), (27 * p - y * m).roundToInt())
             }
+            // Die Kantenglättung rundet um 1; die Farben selbst liegen weit auseinander
+            fun gleich(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs((a shr it and 255) - (b shr it and 255)) <= 3 }
             val vorhand = farbeFuer(Schlagart.VORHAND); val rueckhand = farbeFuer(Schlagart.RUECKHAND)
             for ((was, ist, soll) in listOf(
                 Triple("Aufschlag", karte(1.7, 2.0, -5.0), Color.WHITE),
@@ -738,9 +740,9 @@ class Geraetetest : Instrumentation() {
                 Triple("Rückhand vorn", karte(6.9, 3.0, 9.5), rueckhand),
                 Triple("Vorhand des Linkshänders", karte(8.5, 0.5, -7.5), vorhand),
                 Triple("nicht erkannt", karte(10.1, 1.0, 10.5), farbeFuer(null as Schlagart?)),
-            )) check(ist == soll) { "$was auf der Karte: %08x statt %08x".format(ist, soll) }
+            )) check(gleich(ist, soll)) { "$was auf der Karte: %08x statt %08x".format(ist, soll) }
             // Im Feld gefüllt, im Aus ein Ring; einen halben Meter neben der Mitte, denn dort endet die Fluglinie
-            check(karte(5.1, -2.5, -9.0) == rueckhand && karte(11.9, 4.3, -12.6) != rueckhand) { "Im Feld und im Aus sehen gleich aus" }
+            check(gleich(karte(5.1, -2.5, -9.0), rueckhand) && !gleich(karte(11.9, 4.3, -12.6), rueckhand)) { "Im Feld und im Aus sehen gleich aus" }
             karte(5.1, 0.0, 0.0)
             foto("karte_farben", bild)
 
