@@ -47,11 +47,11 @@ object Schnitt {
             teile += punkt(zeilen, i, ball, dauer, regel)
         }
         if (nur == null) {
-            // Beim Zuspielen der Bälle ist das Tempo nicht messbar, deshalb zählt nur, was eines hat. Was der Nutzer nicht zählt,
+            // Beim Zuspielen der Bälle ist das Tempo nicht messbar, deshalb zählt nur, was eines hat (auch ein unglaubwürdiges). Was der Nutzer nicht zählt,
             // bleibt weg, ebenso die Fehlversuche, wenn sie nicht gewünscht sind.
             val weg = zeilen.indices.filter { zeilen[it].gewertet == null }.map { punkt(zeilen, it, ball, dauer) } +
                 zeilen.flatMap { z -> z.punkt.aufschlaege.map { it - 0.1..it + NACH_FEHLER + 2 } }
-            var rest = schlaege(ball.filter { it.kmh != null }).filter { t -> (teile + weg).none { t in it } }
+            var rest = schlaege(ball.filter { it.kmh != null || it.verworfen }).filter { t -> (teile + weg).none { t in it } }
             while (rest.isNotEmpty()) {
                 val n = Gewinnersuche.bisPause(rest)
                 if (n >= BALLWECHSEL) teile += max(0.0, rest[0] - 2 - regel.vorlauf)..min(dauer, rest[n - 1] + AUFSPRUNG + regel.nachlauf)

@@ -222,7 +222,9 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
     for f in sorted(found, key=lambda f: f.cost):
         if all(abs(f.t - o.t) > 1.0 for o in out):
             # Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur.
-            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < SAME_LANDING and g.cost < f.cost + 5]
+            # Läuft sie glatt durch das spätere Bild, ist das sicher, auch wenn sie ab dem früheren schlechter passt.
+            limit = MAX_COST if _smooth(cam, t, uv, f.t) else f.cost + 5
+            same = [g for g in found if f.t - 0.35 < g.t < f.t and g.side is f.side and abs(g.t_landing - f.t_landing) < SAME_LANDING and g.cost < limit]
             f = min(same, key=lambda g: g.t, default=f)
             f.toss, f.incoming = _before(cam, t, uv, f, cuts)
             f.smooth = _smooth(cam, t, uv, f.t)

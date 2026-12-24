@@ -19,6 +19,7 @@ class Aufschlag(
     var wurf = 0 // Bilder, in denen der Ballwurf zu sehen ist
     var anflug = 0 // Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
+    var unterwegs = false // … und zwar ganz glatt: Wann er getroffen wurde, ist nicht zu sehen
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
 }
 
@@ -145,13 +146,13 @@ class Aufschlagsuche(private val kam: Kamera) {
     }
 
     /**
-     * Läuft die Spur ohne Knick durch t0? Ein von unten kommender Grundschlag kreuzt irgendwann die Aufschlaghöhe und sieht ab
-     * dort wie ein Aufschlag aus; getroffen wurde er aber schon vorher.
+     * Wie stark knickt die Spur bei t0 [px]? Läuft sie glatt durch, flog der Ball schon: Ein von unten kommender Grundschlag kreuzt
+     * irgendwann die Aufschlaghöhe und sieht ab dort wie ein Aufschlag aus; getroffen wurde er aber vorher. Unendlich: nicht zu sagen.
      */
-    private fun glatt(s: Reihe, t0: Double): Boolean {
+    private fun knick(s: Reihe, t0: Double): Double {
         val k = s.t.indices.filter { abs(s.t[it] - t0) < 0.22 && !s.u[it].isNaN() }
         val n = k.count { s.t[it] < t0 - 0.01 }
-        if (n < 3 || k.size - n < 3) return false
+        if (n < 3 || k.size - n < 3) return Double.POSITIVE_INFINITY
         val t = DoubleArray(k.size) { s.t[k[it]] }
         var summe = 0.0
         for (q in listOf(s.u, s.v)) {
@@ -159,7 +160,7 @@ class Aufschlagsuche(private val kam: Kamera) {
             val f = ausgleich(t, y, t0, 3)
             for (i in t.indices) { val x = t[i] - t0; val r = f[0] + x * (f[1] + x * (f[2] + x * f[3])) - y[i]; summe += r * r }
         }
-        return sqrt(summe / k.size) < GLATT_PX * px
+        return sqrt(summe / k.size) / px
     }
 
     /** Alle Stellen der Spur, die ein Aufschlag sein können, je Stelle nur die beste. schnitte: Schnitte im Video (Zeit). */
@@ -207,11 +208,15 @@ class Aufschlagsuche(private val kam: Kamera) {
         val aus = ArrayList<Aufschlag>()
         for (f in gefunden.sortedBy { it.kosten }) {
             if (aus.any { abs(f.t - it.t) <= 1.0 }) continue
-            // Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur.
-            val a = gefunden.filter { it.t > f.t - 0.35 && it.t < f.t && it.seite == f.seite && abs(it.tLandung - f.tLandung) < GLEICHE_LANDUNG && it.kosten < f.kosten + 5 }
+            // Dieselbe Flugbahn passt oft auch ab einem späteren Bild. Getroffen wurde am Anfang der Spur. Läuft sie glatt durch das
+            // spätere Bild, ist das sicher, auch wenn sie ab dem früheren schlechter passt.
+            val bis = if (knick(s, f.t) < GLATT_PX) MAX_KOSTEN else f.kosten + 5
+            val a = gefunden.filter { it.t > f.t - 0.35 && it.t < f.t && it.seite == f.seite && abs(it.tLandung - f.tLandung) < GLEICHE_LANDUNG && it.kosten < bis }
                 .minByOrNull { it.t } ?: f
             davor(s, a, schnitte)
-            a.glatt = glatt(s, a.t)
+            val knick = knick(s, a.t)
+            a.glatt = knick < GLATT_PX
+            a.unterwegs = knick < UNTERWEGS_PX
             aus += a
         }
         return aus.sortedBy { it.t }
@@ -279,6 +284,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val HAELFTENWECHSEL = 4.0 // s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
         private const val SICHERER_WURF = 8 // Bilder
         private const val GLATT_PX = 2.6 // bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
+        private const val UNTERWEGS_PX = 1.0 // ebenso; höchstens das Rauschen der Spur
         private const val GLATT_KOSTEN = 4.0 // je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
         private const val MAX_KOSTEN = 11.0
         private const val GLEICHE_LANDUNG = 0.1215 // s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung

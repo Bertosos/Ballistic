@@ -56,7 +56,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(13, alle.size)
+        assertEquals(15, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -105,6 +105,54 @@ class KernTest {
                 assertEquals(wo, e[7].replace('_', ' '), nah[k].ende.grund)
             }
         }
+    }
+
+    /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */
+    @Test
+    fun `Kein Tempo, wenn das Treffen nicht zu sehen war`() {
+        val (gefunden, unterwegs) = szenen().filter { it.name == "halle" }.map { s ->
+            val spur = Spur(DoubleArray(s.spur.size) { s.spur[it][0] }, DoubleArray(s.spur.size) { s.spur[it][1] })
+            val a = Schlagauswertung(s.kamera)
+            a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps)).single { it.aufschlag } to a.aufschlaege.single()
+        }
+        assertTrue(beschreibe(gefunden.first), abs(gefunden.second.t - 40 / 30.0) < 0.08 && gefunden.first.tempoGilt)
+        assertEquals(105.0, gefunden.first.werte!!.abflugKmh, 12.0)
+        assertTrue("${unterwegs.second.t}", unterwegs.second.t > 1.5 && unterwegs.second.unterwegs)
+        assertTrue(beschreibe(unterwegs.first), !unterwegs.first.tempoGilt)
+    }
+
+    /** Ein Aufsprung in einer Lücke der Ballspur wurde im echten Match 7 m zu weit hinten vermutet: 133 statt 88 km/h. */
+    @Test
+    fun `Gegenprobe findet falsche Tempi`() {
+        val kam = Kamera.blickAuf(doubleArrayOf(0.1, -18.2, 1.3), doubleArrayOf(0.0, 1.0, 0.0), 73.0, 1920, 1080)
+        val zufall = Random(5)
+        for ((v, ab) in listOf(24.0 to 2.2, 27.0 to 1.5, 31.0 to 0.8)) for (tiefe in listOf(11.4, 12.4)) {
+            val p0 = doubleArrayOf(-1.4, -tiefe + 0.6, 1.1)
+            val v0 = doubleArrayOf(2.5, v, ab)
+            val raster = DoubleArray(400) { 0.005 * it }
+            val flug = Flug.bahn(p0, v0, raster, 0.1)
+            val l = raster.indices.first { flug[6 * it + 2] <= Platz.BALLRADIUS }
+            val t = ArrayList<Double>(); val u = ArrayList<Double>(); val w = ArrayList<Double>()
+            fun sieh(zeit: Double, x: Double, y: Double, z: Double) { val q = kam.projiziere(x, y, z); t += zeit; u += q[0] + zufall.nextDouble(-0.7, 0.7); w += q[1] + zufall.nextDouble(-0.7, 0.7) }
+            // Anflug von schräg vorn, Schlag bei 1 s, drei Bilder verdeckt, dann der Flug bis kurz vor dem Aufsprung
+            for (i in 24..29) { val d = i / 30.0 - 1; sieh(i / 30.0, p0[0] + 2 * d, p0[1] - 11 * d, p0[2] - 2.5 * d) }
+            for (i in 33 until 60) { val d = i / 30.0 - 1; if (d < raster[l] - 0.02) flug.let { f -> val k = (d / 0.005).toInt(); sieh(i / 30.0, f[6 * k], f[6 * k + 1], f[6 * k + 2]) } }
+            val spur = Reihe(t.toDoubleArray(), u.toDoubleArray(), w.toDoubleArray())
+            val wahr = 3.6 * Math.sqrt(v0.sumOf { it * it })
+            val richtig = Ziel(1 + raster[l], doubleArrayOf(flug[6 * l], flug[6 * l + 1], Platz.BALLRADIUS))
+            val falsch = Ziel(richtig.t - 0.066, doubleArrayOf(richtig.ort[0] + 0.7, richtig.ort[1] + 7, Platz.BALLRADIUS))
+            val probe = Gegenprobe(kam)
+            for ((ziel, kmh) in listOf(richtig to wahr, falsch to 1.45 * wahr)) {
+                val p = probe.tempo(spur, 1.0, -1, tiefe, p0, ziel, null)
+                val wo = "$v m/s, Tiefe $tiefe, Aufsprung ${ziel.ort[1]}: ${p?.kmh} ± ${p?.unsicher} statt $wahr"
+                assertTrue(wo, p != null && abs(p.kmh / wahr - 1) < 0.15)
+                assertEquals(wo, ziel === richtig, probe.passt(kmh, false, p))
+            }
+        }
+        val probe = Gegenprobe(kam)
+        assertTrue("genau gesehen, nichts zum Vergleichen", probe.passt(90.0, true, null) && !probe.passt(90.0, false, null))
+        assertTrue("genau gesehen, grob gleich", probe.passt(90.0, true, Gegenprobe.Tempo(70.0, 30.0)) && !probe.passt(90.0, true, Gegenprobe.Tempo(50.0, 5.0)))
+        assertTrue("zu unsicher", !probe.passt(90.0, false, Gegenprobe.Tempo(90.0, 25.0)))
     }
 
     private fun seite(s: String) = if (s == "far") Seite.HINTEN else Seite.VORN
@@ -801,6 +849,8 @@ class KernTest {
         // Fehlaufschlag; Punkt bis zum letzten Schlag vor der Pause; zwei Punkte kurz nacheinander; Ballwechsel ohne Aufschlag.
         // Zugespielte Bälle ohne messbares Tempo und was nicht zählt, bleiben weg.
         assertEquals(listOf(8.0..12.5, 28.0..42.0, 48.0..64.0, 76.0..87.0), Schnitt.ohnePausen(z, ball, 200.0))
+        // Ein Schlag, dessen Tempo nur nicht glaubwürdig ist, gehört trotzdem zum Ballwechsel
+        assertEquals(96.0..107.0, Schnitt.ohnePausen(z, ball + List(5) { Ballkontakt(false, 100.0 + it, Seite.VORN, 0.0, 0.0, verworfen = true) }, 200.0).last())
         assertEquals(listOf(28.0..42.0, 48.0..55.5, 54.0..64.0), z.indices.take(3).map { Schnitt.punkt(z, it, ball, 200.0) })
         assertEquals(54.0..60.0, Schnitt.punkt(z, 2, ball, 60.0))
         assertEquals(listOf(1.0..5.0, 7.0..8.0), Schnitt.verbinde(listOf(7.0..8.0, 1.0..3.0, 4.0..5.0, 2.0..2.5), 1.5))

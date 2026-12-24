@@ -98,4 +98,21 @@ def observe(cam, rally: SynthRally, noise_px: float = 1.0, drop_rate: float = 0.
     return uv
 
 
-__all__ = ["make_rally", "observe", "shot_for_speed", "SynthRally", "SynthShot", "propagate"]
+def slice_serve(cam, speed: float, target: tuple[float, float], drift: float, toss_s: float, seed: int = 0, fps: float = 30, before: int = 40):
+    """Aufschlag von hinten mit Drall zur Seite, dazu das Ende des Ballwurfs. drift: seitliche Beschleunigung [m/s²]; gelandet
+    wird trotzdem in target. Getroffen wird in Bild before. Ergebnis: Zeiten, Bildspur."""
+    r = make_rally([-1.3, 11.7, 2.75], [(target, speed, 0.1)], fps=fps)
+    s = r.shots[0]
+    k = r.t <= s.bounce_time + 0.25
+    pos, x = r.pos[k].copy(), np.minimum(r.t[k], s.bounce_time)
+    pos[:, 0] += 0.5 * drift * x * (x - s.bounce_time)
+    n = int(toss_s * fps)
+    u = 0.15 - np.arange(n, 0, -1) / fps  # Scheitel des Ballwurfs 0,15 s vor dem Treffen
+    toss = np.c_[np.full(n, pos[0, 0]), np.full(n, pos[0, 1]), pos[0, 2] - 0.5 * 9.81 * (u * u - 0.15**2)]
+    uv = cam.project(np.vstack([toss, pos]))
+    uv += np.random.default_rng(seed).normal(0, 0.5, uv.shape)
+    uv = np.vstack([np.full((before - n, 2), np.nan), uv])
+    return np.arange(len(uv)) / fps, uv
+
+
+__all__ = ["make_rally", "observe", "slice_serve", "shot_for_speed", "SynthRally", "SynthShot", "propagate"]

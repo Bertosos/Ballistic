@@ -136,6 +136,9 @@ class VideoActivity : Activity() {
         setOnClickListener { tu() }
     }
 
+    /** Für Knöpfe, auf denen nur ein Zeichen steht: Vorlesen und langes Drücken nennen den Namen. */
+    private fun Button.erklaert(name: String) = apply { contentDescription = name; tooltipText = name }
+
     /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
     private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
         addView(LinearLayout(context).apply {
@@ -515,8 +518,8 @@ class VideoActivity : Activity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
             addView(zeile(
-                knopf("⏮ Aufsprung") { aufsprung(-1) }, knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
-                knopf("Aufsprung ⏭") { aufsprung(1) }, tempoKnopf, lupenKnopf,
+                knopf("⏮") { aufsprung(-1) }.erklaert("Voriger Aufsprung"), knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
+                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") {
                     halte()

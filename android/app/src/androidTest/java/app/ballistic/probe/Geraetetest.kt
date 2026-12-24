@@ -421,8 +421,8 @@ class Geraetetest : Instrumentation() {
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
             warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
-            for (k in listOf("⏮ Aufsprung", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
-            tippe(a, "Aufsprung ⏭")
+            for (k in listOf("⏮", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
+            tippe(a, "⏭")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
             bei(i)
@@ -431,7 +431,7 @@ class Geraetetest : Instrumentation() {
                 tippe(a, k)
                 warte("$k: Bild $ziel") { if (sicht.bild == ziel) true else null }
             }
-            tippe(a, "Aufsprung ⏭")
+            tippe(a, "⏭")
             bei(i)
             tippe(a, "+1"); bei(i + 1)
             tippe(a, "+1"); bei(i + 2)
@@ -457,7 +457,7 @@ class Geraetetest : Instrumentation() {
             check(sicht.bild == i + 23 && a.spieler!!.gezeigt == i + 23) { "Lupe springt von Bild ${i + 23} auf ${sicht.bild}" }
             szene.ballBei((i + 23) / FPS.toDouble()).let { q -> check(hypot2(sicht.lupe.mx - q[0], sicht.lupe.my - q[1]) < 5) { "Lupe zeigt auf ${sicht.lupe.mx}, ${sicht.lupe.my} statt auf den Ball ${q.toList()}" } }
             foto("lupe_hier")
-            tippe(a, "⏮ Aufsprung")
+            tippe(a, "⏮")
             warte("Lupe am Aufsprung") { if (sicht.lupe.an && sicht.bild == j) true else null }
             Thread.sleep(300)
             foto("lupe")

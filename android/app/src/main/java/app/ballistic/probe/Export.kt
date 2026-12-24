@@ -198,8 +198,11 @@ class Export(
             if (i != null) {
                 quelle.selectTrack(i)
                 format = quelle.getTrackFormat(i).also { puffer = ByteBuffer.allocateDirect(maxOf(256 * 1024, it.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0))) }
+                springe() // sonst liefe der Ton ab dem Anfang durch, bei einem Clip aus der Mitte eines Matches mehrere Sekunden lang
             }
         }
+
+        private fun springe() = quelle.seekTo(maxOf(0L, teile[nr].vonUs), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
         fun anmelden(m: MediaMuxer) { format?.let { spur = m.addTrack(it) } }
 
@@ -209,7 +212,7 @@ class Export(
                 val teil = teile[nr]
                 val zeit = quelle.sampleTime
                 if (zeit < 0 || zeit >= teil.bisUs) {
-                    if (++nr < teile.size) quelle.seekTo(teile[nr].vonUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    if (++nr < teile.size) springe()
                     continue
                 }
                 if (zeit < teil.vonUs) { quelle.advance(); continue }

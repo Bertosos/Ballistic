@@ -25,11 +25,12 @@ from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally,
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
-from ballistic.synthetic import make_rally, observe  # noqa: E402
+from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
 CAMS = {"hoch": Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70),
-        "tief": Camera.look_at([0.3, -HALF_LENGTH - 6.3, 1.6], [0, 1.0, 0], hfov_deg=74)}
+        "tief": Camera.look_at([0.3, -HALF_LENGTH - 6.3, 1.6], [0, 1.0, 0], hfov_deg=74),
+        "halle": Camera.look_at([0.1, -HALF_LENGTH - 6.3, 1.3], [0, 1.0, 0], hfov_deg=73)}
 
 
 def f(x) -> str:
@@ -45,6 +46,11 @@ def rally_only(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]
         if s.bounce_pos[1] > 0:
             uv[np.abs(rally.t - s.bounce_time) < hide] = np.nan
     return scene(name, fps, seed, uv)
+
+
+def sliced(name: str, fps: float, seed: int, speed: float, target: tuple, drift: float, toss: float) -> list[str]:
+    """Aufschlag mit Drall zur Seite: Die Bahn passt erst ab einem späteren Bild gut."""
+    return scene(name, fps, seed, slice_serve(CAMS[name], speed, target, drift, toss, seed, fps)[1])
 
 
 def match(name: str, fps: float, seed: int, lift: float = 0.0) -> list[str]:
@@ -303,7 +309,8 @@ def main() -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
-            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4)]
+            *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:
