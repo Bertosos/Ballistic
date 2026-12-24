@@ -6,15 +6,20 @@ import kotlin.math.max
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
- * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert.
+ * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert. winner:
+ * Endete der Punkt mit einem unerreichbaren Ball des Gewinners und nicht mit einem Fehler des anderen? null: wie erkannt.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
     val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
+    val winner: Boolean? = null,
 ) {
     /** Sagt sie überhaupt etwas? */
-    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit
+    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null
 }
+
+/** Womit ein Punkt endete. Ob ein Fehler erzwungen war, ist nicht zu erkennen. */
+enum class Abschluss(val text: String) { WINNER("Winner"), FEHLER("Fehler"), ASS("Ass"), DOPPELFEHLER("Doppelfehler") }
 
 /** Eine Zeile der Punkteliste: Vorschlag, Angabe des Nutzers und der Spielstand aus allen Punkten zusammen. */
 class Punktzeile(
@@ -36,8 +41,27 @@ class Punktzeile(
         return if (i == n - 1 && (n < 3 || angabe?.zweiter != null)) zweiter else if (i == 0) false else null
     }
 
+    /** So endete der Punkt, passend zu dem, der ihn gewonnen hat. */
+    val ausgang: Ausgang get() = punkt.ende.falls(gewertet?.gewinner ?: punkt.ende.gewinner)
+
     /** Mit dem Aufschlag zu Ende, und der 2. war es: Dann passt auch der Gewinner dazu. */
-    val doppelfehler: Boolean get() = gewertet?.gewinner != null && punkt.ende.schlaege == 1 && passt && !gewertet.aufschlaeger && zweiter == true
+    val doppelfehler: Boolean get() = gewertet != null && ausgang.schlaege == 1 && passt && !gewertet.aufschlaeger && zweiter == true && angabe?.winner != true
+
+    /**
+     * null: unklar. Kommt ein Ball nicht zurück, war er ein Winner, oder der letzte Schlag des anderen wurde übersehen. Vorn passiert
+     * das kaum, dort sind Spieler und Ball groß. Hinten fehlte an zwei echten Videos jeder vierte Fehler am Ende, und keiner der
+     * vermuteten Winner von vorn war einer. Die bleiben deshalb offen, bis der Nutzer sie angibt.
+     */
+    val abschluss: Abschluss? get() {
+        val g = gewertet ?: return null
+        val w = angabe?.winner
+        return when {
+            doppelfehler -> Abschluss.DOPPELFEHLER
+            schlaege == 1 -> Abschluss.ASS
+            w != null -> if (w) Abschluss.WINNER else Abschluss.FEHLER
+            else -> ausgang.winner?.let { if (it <= 0.5) Abschluss.FEHLER else if (g.gewinner == Seite.HINTEN) Abschluss.WINNER else null }
+        }
+    }
 
     /**
      * Schläge des Ballwechsels mit Aufschlag und letztem Schlag, ungefähr; 0 beim Doppelfehler, 1 beim Ass, null: unbekannt. Ein
@@ -46,8 +70,9 @@ class Punktzeile(
     val schlaege: Int? get() = when {
         gewertet == null -> null
         doppelfehler -> 0
-        punkt.ende.schlaege == 1 && !(passt && gewertet.aufschlaeger) -> null
-        else -> punkt.ende.schlaege.takeIf { it > 0 }
+        ausgang.schlaege == 1 && !(passt && gewertet.aufschlaeger) -> null
+        ausgang.schlaege == 1 && angabe?.winner == false -> 2 // der Return war der Fehler
+        else -> ausgang.schlaege.takeIf { it > 0 }
     }
     private val passt get() = punkt.ende.gewinner == gewertet!!.gewinner
 
@@ -262,7 +287,7 @@ object Punktetafel {
             if (spielEnde) {
                 spiele = nachSpiel(spiele, sieger!!) ?: listOf(0, 0).also { saetze += mehr(spiele, sieger) }
             }
-            val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.punkt.ende.t + 1.5
+            val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.ausgang.t + 1.5
             val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: g.nachher.run { if (spielEnde || tiebreak && andererAufschlaeger(this.auf + rueck)) 1 - auf else auf }
             aus += Tafelstand(
                 max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, saetze.toList(), spiele,
@@ -294,14 +319,15 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
                 "%.3f".format(java.util.Locale.US, p.ende.vorn), "%.2f".format(java.util.Locale.US, p.ende.t), p.ende.grund,
                 z.gewertet?.takeIf { it.bekannt }?.vorher?.let { "${it.auf}:${it.rueck}" } ?: "", s(z.gewertet?.gewinner), z.stand,
                 if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "",
-                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0).joinToString(";")).append('\n')
+                p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0,
+                z.abschluss?.text?.lowercase() ?: "", z.angabe?.winner?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
         }
     }
 

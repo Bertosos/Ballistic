@@ -19,11 +19,23 @@ class Schlagbild(
 )
 
 /**
- * vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. t: letzter gültiger Schlag. schlaege: Länge des Ballwechsels mit
- * Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt.
+ * So endete der Punkt, falls eine bestimmte Seite gewonnen hat. t: letzter gültiger Schlag. schlaege: Länge des Ballwechsels mit
+ * Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt. winner: Wahrscheinlichkeit, dass der Gewinner den letzten
+ * Ball schlug und der andere ihn nicht erreichte; sonst machte der andere den Fehler. null: unbekannt.
  */
-class Punktende(val vorn: Double, val t: Double, val grund: String, val schlaege: Int = 0) {
+class Ausgang(val t: Double, val grund: String, val schlaege: Int = 0, val winner: Double? = null)
+
+/** vorn: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat. falls: der Ausgang, je nachdem, wer gewonnen hat. */
+class Punktende(val vorn: Double, private val fallsVorn: Ausgang, private val fallsHinten: Ausgang) {
+    /** Nur ein Ausgang bekannt, der zum wahrscheinlichen Gewinner passt: Mit dem Aufschlag allein endete der Punkt sonst nicht. */
+    constructor(vorn: Double, t: Double, grund: String, schlaege: Int = 0) :
+        this(vorn, Ausgang(t, grund, if (schlaege == 1 && vorn <= 0.5) 0 else schlaege), Ausgang(t, grund, if (schlaege == 1 && vorn > 0.5) 0 else schlaege))
+
     val gewinner get() = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
+    fun falls(gewinner: Seite) = if (gewinner == Seite.VORN) fallsVorn else fallsHinten
+    val t get() = falls(gewinner).t
+    val grund get() = falls(gewinner).grund
+    val schlaege get() = falls(gewinner).schlaege
 }
 
 /** Ein erkannter Punkt mit dem Urteil allein aus dem Ball; den Spielstand dazu rechnet [Spielstand]. */
@@ -260,21 +272,26 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 repeat(m - 1) { p *= NACH_MEHR }
                 return p
             }
-            class Ausgang(val gewicht: Double, val gewinner: Seite, val t: Double, val grund: String, val schlaege: Int)
-            val aus = ArrayList<Ausgang>()
+            class Moeglich(val gewicht: Double, val gewinner: Seite, val winner: Boolean, val t: Double, val grund: String, val schlaege: Int)
+            val alle = ArrayList<Moeglich>()
             var laeuft = 1.0
             for ((k, s) in kette.withIndex()) {
                 val (f, warum) = fehler(s)
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
-                aus += Ausgang(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
-                aus += Ausgang(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, s.t, "Ball von $wer kommt nicht zurück", k + 1)
+                alle += Moeglich(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
+                alle += Moeglich(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, true, s.t, "Ball von $wer kommt nicht zurück", k + 1)
                 laeuft *= (1 - f) * GUT_ZURUECK
             }
-            val vorn = aus.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / aus.sumOf { it.gewicht }
-            val sieger = if (vorn > 0.5) Seite.VORN else Seite.HINTEN
-            val b = aus.filter { it.gewinner == sieger }.maxBy { it.gewicht }
-            return Punktende(vorn, b.t, b.grund, b.schlaege)
+            /** Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu. */
+            fun falls(sieger: Seite): Ausgang {
+                val seine = alle.filter { it.gewinner == sieger }
+                val winner = seine.filter { it.winner }.sumOf { it.gewicht } / seine.sumOf { it.gewicht }
+                val b = seine.filter { it.winner == winner > 0.5 }.maxBy { it.gewicht }
+                return Ausgang(b.t, b.grund, b.schlaege, winner)
+            }
+            val vorn = alle.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / alle.sumOf { it.gewicht }
+            return Punktende(vorn, falls(Seite.VORN), falls(Seite.HINTEN))
         }
     }
 }

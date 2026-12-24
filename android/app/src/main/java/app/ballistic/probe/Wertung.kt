@@ -64,8 +64,12 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     private fun sage(z: Punktzeile, neu: Angabe.() -> Angabe) =
         aendere(angaben.filter { it !== z.angabe } + listOf((z.angabe ?: Angabe(z.punkt.t, z.punkt.seite, z.punkt.haelfte)).neu()).filter { !it.leer })
 
-    /** gewinner null und zaehlt: wieder der Vorschlag. */
-    fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) = sage(z) { copy(gewinner = gewinner, zaehlt = zaehlt) }
+    /** gewinner null und zaehlt: wieder der Vorschlag. Gewann doch der andere, gilt auch nicht mehr, wie der Punkt endete. */
+    fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) =
+        sage(z) { copy(gewinner = gewinner, zaehlt = zaehlt, winner = winner.takeIf { gewinner != null && gewinner == z.gewertet?.gewinner }) }
+
+    /** Endete der Punkt mit einem Winner oder mit einem Fehler des anderen? Damit steht auch der Gewinner fest. null: wie erkannt. */
+    fun setzeEnde(z: Punktzeile, winner: Boolean?) = sage(z) { copy(gewinner = if (winner == null) gewinner else z.gewertet?.gewinner, winner = winner) }
 
     fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte) = aendere(angaben + Angabe(t, seite, haelfte, eigen = true))
     fun loesche(z: Punktzeile) = aendere(angaben.filter { it !== z.angabe })
@@ -170,8 +174,8 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     })
 
     /** Warum dieser Gewinner vorgeschlagen wird, mit Namen. */
-    fun grund(z: Punktzeile) = if (istA(z, Seite.VORN) == null) z.punkt.ende.grund
-    else z.punkt.ende.grund.replace(Regex("\\b(vorn|hinten)\\b")) { wer(z, if (it.value == "vorn") Seite.VORN else Seite.HINTEN) }
+    fun grund(z: Punktzeile) = if (istA(z, Seite.VORN) == null) z.ausgang.grund
+    else z.ausgang.grund.replace(Regex("\\b(vorn|hinten)\\b")) { wer(z, if (it.value == "vorn") Seite.VORN else Seite.HINTEN) }
 
     fun beginneBei(s: Stand?) = aendere(angaben, s)
     fun beginneMitSpielen(spiele: List<Int>) { spieleAnfang = spiele; aendere(angaben, anfang) }
@@ -188,7 +192,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
     private fun speichere() {
         val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
-                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).put("favorit", it.favorit)
+                .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit)
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
@@ -205,7 +209,7 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
             l.getJSONObject(i).run {
                 Angabe(getDouble("t"), Seite.valueOf(getString("aufschlag")), Haelfte.valueOf(getString("haelfte")),
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
-                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"))
+                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null)
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
@@ -218,8 +222,8 @@ class Wertung(ctx: Context, private val erg: Ergebnis) {
         val punkte = zeilen.withIndex().joinToString("") { (i, z) ->
             (if (z.wechsel) "\n       Seitenwechsel" else "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
                 z.gewertet == null -> ""
-                z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, von dir angegeben"
-                else -> "Punkt ${name(z, z.gewertet!!.gewinner)}${if (z.sicher) "" else " ?"}, ${if (mitNamen) grund(z) else z.punkt.ende.grund}"
+                z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, von dir angegeben" + (z.angabe?.winner?.let { if (it) ": Winner" else ": Fehler ${name(z, z.gewertet!!.gewinner.andere)}" } ?: "")
+                else -> "Punkt ${name(z, z.gewertet!!.gewinner)}${if (z.sicher) "" else " ?"}, ${if (mitNamen) grund(z) else z.ausgang.grund}"
             })
         }
         val kopf = erg.bericht.substringBefore("\n\n")

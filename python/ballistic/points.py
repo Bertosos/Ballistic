@@ -83,15 +83,37 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
 
 
 @dataclass
+class Ending:
+    """So endete der Punkt, falls eine bestimmte Seite gewonnen hat."""
+
+    t: float  # letzter gültiger Schlag
+    reason: str
+    strokes: int
+    winner: float  # Wahrscheinlichkeit, dass der Gewinner den letzten Ball schlug und der andere ihn nicht erreichte; sonst Fehler des anderen
+
+
+@dataclass
 class PointEnd:
     near: float  # Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat
     t: float  # letzter gültiger Schlag
     reason: str
     strokes: int = 0  # Länge des Ballwechsels mit Aufschlag und letztem Schlag, auch wenn der ein Fehler war; 0: unbekannt
+    if_near: Optional[Ending] = None  # so endete er, falls der vordere Spieler gewonnen hat
+    if_far: Optional[Ending] = None
 
     @property
     def winner(self) -> Side:
         return Side.NEAR if self.near > 0.5 else Side.FAR
+
+
+def was_winner(end: Ending, side: Side) -> Optional[bool]:
+    """War der letzte Ball ein Winner des Gewinners (side) oder ein Fehler des anderen? None: unklar.
+
+    Kommt ein Ball nicht zurück, war er ein Winner, oder der letzte Schlag des anderen wurde übersehen. Hinten sind Spieler und
+    Ball klein: Dort fehlten an zwei Videos 3 von 13 Fehlern am Ende, vorn 0 von 15."""
+    if end.winner <= 0.5:
+        return False
+    return True if side is Side.FAR else None
 
 
 def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
@@ -110,18 +132,25 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
 
-    ends, alive = [], 1.0  # (Gewicht, Gewinner, Zeit, Grund, Zahl der Schläge)
+    ends, alive = [], 1.0  # (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge)
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
-        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
-        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
+        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
+        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
         alive *= (1 - f) * RETURNED_GOOD
     total = sum(e[0] for e in ends)
     near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
-    winner = Side.NEAR if near > 0.5 else Side.FAR
-    best = max((e for e in ends if e[1] is winner), key=lambda e: e[0])
-    return PointEnd(near, *best[2:])
+
+    def if_won(side: Side) -> Ending:
+        """Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu."""
+        own = [e for e in ends if e[1] is side]
+        winner = sum(e[0] for e in own if e[2]) / sum(e[0] for e in own)
+        return Ending(*max((e for e in own if e[2] is (winner > 0.5)), key=lambda e: e[0])[3:], winner)
+
+    n, f = if_won(Side.NEAR), if_won(Side.FAR)
+    e = n if near > 0.5 else f
+    return PointEnd(near, e.t, e.reason, e.strokes, n, f)
 
 
 @dataclass

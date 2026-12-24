@@ -32,13 +32,13 @@ enum class Eroeffnung(val text: String) {
 }
 
 /**
- * Sucht Punkte aus der Punkteliste aus. Alle Angaben müssen zutreffen; bei [lagen] und [eroeffnungen] genügt je eine der gewählten.
+ * Sucht Punkte aus der Punkteliste aus. Alle Angaben müssen zutreffen; bei [lagen], [eroeffnungen] und [abschluesse] genügt je eine der gewählten.
  * Spieler sind 0 oder 1, siehe [Punktzeile.werVorn]; null heißt überall: egal.
  */
 data class Punktfilter(
     val satz: Int? = null, val aufschlaeger: Int? = null, val gewinner: Int? = null, val lagen: Set<Lage> = emptySet(), val eroeffnungen: Set<Eroeffnung> = emptySet(),
     /** Schläge mit dem Aufschlag; siehe [Punktzeile.schlaege] */ val abSchlaege: Int = 0, /** nur so viele, die längsten von allen, die sonst passen */ val laengste: Int? = null,
-    val favoriten: Boolean = false,
+    val favoriten: Boolean = false, /** Winner und Fehler; Asse und Doppelfehler siehe [eroeffnungen] */ val abschluesse: Set<Abschluss> = emptySet(),
 ) {
     /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. */
     fun finde(zeilen: List<Punktzeile>, spiele: List<Int> = listOf(0, 0)): List<Int> {
@@ -50,7 +50,7 @@ data class Punktfilter(
                 (aufschlaeger == null || z.spieler(g.seite) == aufschlaeger) && (gewinner == null || z.spieler(g.gewinner) == gewinner) &&
                 (lagen.isEmpty() || lagen.any { it.gilt(g) || it == Lage.SATZBALL && satzball(z, g, davor.getValue(i)) }) &&
                 (eroeffnungen.isEmpty() || eroeffnungen.any { it.gilt(z) }) &&
-                (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit)
+                (abschluesse.isEmpty() || z.abschluss in abschluesse) && (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit)
         }
         if (laengste == null) return passend
         return passend.filter { (zeilen[it].schlaege ?: 0) > 0 }.sortedByDescending { zeilen[it].schlaege }.let { it.subList(0, min(laengste, it.size)) }.sorted()

@@ -34,7 +34,7 @@ object Schnitt {
         val p = zeilen[nr].punkt
         val t = p.aufschlaege.last()
         val bis = zeilen.getOrNull(nr + 1)?.punkt?.t ?: dauer
-        val ende = max(p.ende.t, letzter(schlaege(ball), t, bis)) + AUFSPRUNG + regel.nachlauf
+        val ende = max(zeilen[nr].ausgang.t, letzter(schlaege(ball), t, bis)) + AUFSPRUNG + regel.nachlauf
         return max(0.0, t - regel.vorlauf)..min(ende, min(dauer, max(t + 1, bis - 0.5)))
     }
 
@@ -74,7 +74,7 @@ object Schnitt {
         val teile = ArrayList<ClosedFloatingPointRange<Double>>()
         for ((i, z) in zeilen.withIndex()) if (if (nur != null) i in nur else z.gewertet != null) {
             val auf = z.punkt.aufschlaege
-            val bis = max(z.punkt.ende.t, auf.last()) + GLEICH
+            val bis = max(z.ausgang.t, auf.last()) + GLEICH
             for ((k, b) in ball.withIndex()) {
                 if (b.aufsprung || b.t < auf.first() - GLEICH || b.t > bis) continue
                 // Zwischen Fehlversuch und nächstem Aufschlag wird nur zugespielt

@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, _Net
+from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, was_winner, _Net
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 N, F = Side.NEAR, Side.FAR
@@ -26,6 +26,18 @@ def test_out_ball_loses_even_if_it_is_played_back():
 def test_ball_that_does_not_come_back_wins():
     e = judge_rally([shot(0, F, line=GOOD), shot(1, N), shot(2, F, line=GOOD), shot(3, N, real=False)])
     assert e.winner is F and e.near < 0.3
+
+
+def test_ending_is_known_for_either_winner():
+    """Korrigiert der Spielstand den Gewinner, passt der Grund trotzdem zu ihm."""
+    good = [shot(0, F, line=GOOD), shot(1, N, line=GOOD), shot(2, F, line=GOOD)]
+    e = judge_rally(good)
+    assert e.winner is F and e.if_far.winner > 0.8 and e.if_far.t == e.t == 2 and was_winner(e.if_far, F)
+    assert was_winner(e.if_near, N) is False and e.if_near.t == 2 and "Fehler hinten" in e.if_near.reason
+    e = judge_rally(good + [shot(3, N, net=True)])
+    assert e.winner is F and was_winner(e.if_far, F) is False and e.if_far.strokes == 4
+    e = judge_rally(good[:2])
+    assert e.winner is N and was_winner(e.if_near, N) is None  # vielleicht fehlt nur der letzte Schlag hinten
 
 
 def test_net_and_double_fault():

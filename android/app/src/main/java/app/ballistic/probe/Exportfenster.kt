@@ -11,6 +11,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import app.ballistic.kern.Abschluss
 import app.ballistic.kern.Eroeffnung
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Punktfilter
@@ -54,7 +55,7 @@ object Exportfenster {
     /** Für den Dateinamen. */
     private fun name(w: Wertung, f: Punktfilter) = listOfNotNull(
         f.satz?.let { "Satz ${it + 1}" }, f.aufschlaeger?.let { "Aufschlag ${w.spieler(it)}" }, f.gewinner?.let { "Punkt ${w.spieler(it)}" },
-        *f.lagen.map { it.text }.toTypedArray(), *f.eroeffnungen.map { it.text }.toTypedArray(),
+        *f.lagen.map { it.text }.toTypedArray(), *f.eroeffnungen.map { it.text }.toTypedArray(), *f.abschluesse.map { it.text }.toTypedArray(),
         LAENGEN.first { it.second == f.abSchlaege && it.third == f.laengste }.first.takeIf { it != "Alle" },
     ).joinToString(" ").ifEmpty { "Auswahl" }.take(80)
 
@@ -170,6 +171,7 @@ object Exportfenster {
                 ))
                 addView(karte("Spielstand (auch mehrere)", mehrere(Lage.entries, { it.text }) { filter = filter.copy(lagen = it) }))
                 addView(karte("Aufschlag (auch mehrere)", mehrere(Eroeffnung.entries, { it.text }) { filter = filter.copy(eroeffnungen = it) }))
+                addView(karte("Ende des Punkts (auch mehrere)", mehrere(listOf(Abschluss.WINNER, Abschluss.FEHLER), { "Mit ${it.text}" }) { filter = filter.copy(abschluesse = it) }))
                 addView(karte("Länge des Ballwechsels", auswahl(LAENGEN.map { it.first }) { filter = filter.copy(abSchlaege = LAENGEN[it].second, laengste = LAENGEN[it].third); zeichne() }))
                 addView(text(11f, GRAU, "Druckpunkt heißt: 0:30, 15:30, 30:30, Einstand, jeder Breakball und jeder Punkt im Tiebreak. Die Schläge eines Ballwechsels sind ungefähr gezählt, mit dem Aufschlag.")
                     .apply { setPadding(px(6), px(2), px(6), px(4)) })

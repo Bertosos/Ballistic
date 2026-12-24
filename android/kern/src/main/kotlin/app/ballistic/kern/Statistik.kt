@@ -67,6 +67,9 @@ class Spielerwerte {
     var returnZweiter = Quote(); internal set
     var punkte = Quote(); internal set
     var serie = 0; internal set
+    /** Ohne Asse und Doppelfehler, soweit das Ende klar ist; siehe [Punktzeile.abschluss]. */
+    var winner = 0; internal set
+    var fehler = 0; internal set
     /** Gewonnene Punkte nach Länge des Ballwechsels, siehe [Statistik.LAENGEN]. */
     val laengen = Array(Statistik.LAENGEN.size) { Quote() }
     /** Nur Aufschläge, mit denen gespielt wurde: Fehler zählen wie bei der ATP nicht mit. */
@@ -108,7 +111,8 @@ class Statistikzeile(val titel: String, val werte: List<Statistikwert>, private 
 class Statistikgruppe(val titel: String, val zeilen: List<Statistikzeile>)
 
 /** Statistik je Spieler wie bei der ATP, aus der Punkteliste und den Schlägen. Spieler 0 stand beim ersten Punkt vorn. */
-class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte: Int, /** Gewinner nur vermutet */ val unsicher: Int, val laengster: Int) {
+class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte: Int, /** Gewinner nur vermutet */ val unsicher: Int, val laengster: Int,
+    /** Winner oder Fehler? */ val offenesEnde: Int = 0) {
     val gruppen: List<Statistikgruppe> by lazy {
         fun zahl(titel: String, mehr: Boolean? = true, w: (Spielerwerte) -> Int) =
             Statistikzeile(titel, spieler.map { Statistikwert("${w(it)}", "", w(it).toDouble(), false) }, mehr)
@@ -141,6 +145,9 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
             Statistikgruppe("Punkte", listOf(
                 quote("Punkte gewonnen") { it.punkte },
                 zahl("Längste Punkteserie") { it.serie },
+            ) + if (spieler.all { it.winner + it.fehler == 0 }) emptyList() else listOf(
+                zahl("Winner (ohne Asse)") { it.winner },
+                zahl("Fehler (ohne Doppelfehler)", false) { it.fehler },
             )),
             Statistikgruppe("Gewonnen nach Länge des Ballwechsels", LAENGEN.mapIndexed { i, l ->
                 quote("${l.first}${if (l.last == Int.MAX_VALUE) "+" else "–${l.last}"} Schläge") { it.laengen[i] }
@@ -175,7 +182,8 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         }
     }
 
-    val kopf get() = "$punkte ${if (punkte == 1) "Punkt" else "Punkte"}" + (if (unsicher > 0) ", davon $unsicher unsicher" else "") + if (laengster > 0) " · längster Ballwechsel $laengster ${if (laengster == 1) "Schlag" else "Schläge"}" else ""
+    val kopf get() = "$punkte ${if (punkte == 1) "Punkt" else "Punkte"}" + (if (unsicher > 0) ", davon $unsicher unsicher" else "") +
+        (if (offenesEnde > 0 && spieler.any { it.winner + it.fehler > 0 }) " · $offenesEnde mal offen, ob Winner oder Fehler" else "") + if (laengster > 0) " · längster Ballwechsel $laengster ${if (laengster == 1) "Schlag" else "Schläge"}" else ""
 
     companion object {
         /** Schläge je Ballwechsel, mit Aufschlag und dem letzten Schlag. */
@@ -191,6 +199,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
             val gezaehlt = if (nur == null) alle else zeilen.filterIndexed { i, z -> z.gewertet != null && i in nur }
             val folgt = alle.zipWithNext().toMap()
             var laengster = 0
+            var offen = 0
             var serie = 0 to -1
             for (z in gezaehlt) {
                 val p = z.punkt; val g = z.gewertet!!
@@ -209,6 +218,12 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 }
                 if (Lage.BREAKBALL.gilt(g)) { a.breakAbgewehrt += sieger == auf; r.breakGenutzt += sieger != auf }
                 for (s in 0..1) w[s].punkte += s == sieger
+                when (z.abschluss) {
+                    Abschluss.WINNER -> w[sieger].winner++
+                    Abschluss.FEHLER -> w[1 - sieger].fehler++
+                    null -> offen++
+                    else -> {}
+                }
                 if (schlaege != null) {
                     laengster = maxOf(laengster, schlaege)
                     val l = LAENGEN.indexOfFirst { schlaege in it }
@@ -230,7 +245,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                     val s = if (g.seite == Seite.VORN) 1 else -1
                     a.orte += Aufschlagort(t, s * o.x, s * o.y, p.haelfte, zweiterVersuch, drin, drin && sieger == auf, ball[b].kmh, ball[b].geschaetzt)
                 }
-                val schlagfolge = ball.indices.filter { ball[it].run { !aufsprung && !aufschlag && t > p.aufschlaege.last() && t < p.ende.t + GLEICH } }
+                val schlagfolge = ball.indices.filter { ball[it].run { !aufsprung && !aufschlag && t > p.aufschlaege.last() && t < z.ausgang.t + GLEICH } }
                 for (i in schlagfolge) {
                     val b = ball[i]
                     val wer = z.spieler(b.seite)
@@ -250,7 +265,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 }
                 for (s in schlagfolge.filter { ball[it].volley }.map { z.spieler(ball[it].seite) }.distinct()) w[s].volleyPunkte += s == sieger
             }
-            return Statistik(w, gezaehlt.size, gezaehlt.count { !it.sicher }, laengster)
+            return Statistik(w, gezaehlt.size, gezaehlt.count { !it.sicher }, laengster, offen)
         }
     }
 }

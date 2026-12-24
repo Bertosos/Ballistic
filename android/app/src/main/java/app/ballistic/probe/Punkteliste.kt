@@ -17,6 +17,7 @@ import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import app.ballistic.kern.Abschluss
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Punktetafel.hatAufschlag
 import app.ballistic.kern.Punktzeile
@@ -134,7 +135,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
                 g == null -> "Zählt nicht mit."
                 z.bestaetigt -> "Punkt ${wertung.wer(z, g.gewinner)}, von dir angegeben."
                 z.punkt.ende.gewinner != g.gewinner -> "Der Ball sprach eher für ${wertung.wer(z, g.gewinner.andere)}, der Spielstand für ${wertung.wer(z, g.gewinner)}."
-                else -> "Punkt ${wertung.wer(z, g.gewinner)}: ${wertung.grund(z)}"
+                else -> "Punkt ${wertung.wer(z, g.gewinner)}: ${wertung.grund(z)}" + if (z.abschluss == null && !z.punkt.offen) ". Winner oder Fehler?" else ""
             }
             setPadding(0, px(3), 0, px(2))
         })
@@ -143,6 +144,17 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             for (s in listOf(Seite.HINTEN, Seite.VORN)) addView(wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
                 aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
             }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
+        })
+        // Womit er endete. Erkannt: heller Rand; angegeben: blau. Doppelfehler und Ass stehen im Text darüber.
+        if (g != null) addView(LinearLayout(context).apply {
+            isBaselineAligned = false
+            setPadding(0, px(5), 0, 0)
+            for ((winner, was) in listOf(true to "Winner ${wertung.wer(z, g.gewinner)}", false to "Fehler ${wertung.wer(z, g.gewinner.andere)}")) {
+                val erkannt = z.angabe?.winner == null && z.abschluss == if (winner) Abschluss.WINNER else Abschluss.FEHLER
+                addView(wahl(was, z.angabe?.winner == winner) { aendere { wertung.setzeEnde(z, if (z.angabe?.winner == winner) null else winner) } }.apply {
+                    if (erkannt) background = flaeche(Color.TRANSPARENT, HELL)
+                }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
+            }
         })
         addView(LinearLayout(context).apply {
             isBaselineAligned = false

@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballkontakt
 import app.ballistic.kern.Haelfte
@@ -71,6 +72,7 @@ class Ergebnis(
             .put("punkte", JSONArray(punkte.map {
                 JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
                     .put("vorn", it.ende.vorn).put("ende", it.ende.t).put("grund", it.ende.grund).put("schlaege", it.ende.schlaege)
+                    .put("falls", JSONArray(listOf(Seite.VORN, Seite.HINTEN).map { s -> it.ende.falls(s).run { JSONObject().put("t", t).put("grund", grund).put("schlaege", schlaege).putOpt("winner", winner) } }))
                     .putOpt("hemdHinten", it.hemdHinten?.let(::zahlen)).putOpt("hemdVorn", it.hemdVorn?.let(::zahlen))
             }))
         lagen?.let { l -> j.put("lagen", JSONArray(l.flatMap { w -> w.map { Math.rint(it * 1e6) / 1e6 } })) }
@@ -100,7 +102,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 9 // seit 0.13.0: Volleys, nur noch Topspin
+        private const val FORMAT = 10 // seit 0.15.0: Winner und Fehler
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -189,6 +191,13 @@ class Ergebnis(
             .sortedByDescending { it.lastModified() }
             .mapNotNull { f -> runCatching { JSONObject(f.readText()).let { it.getString("name") to Uri.parse(it.getString("uri")) } }.getOrNull() }
 
+        private fun ende(p: JSONObject): Punktende {
+            val vorn = p.getDouble("vorn")
+            val falls = p.optJSONArray("falls") ?: return Punktende(vorn, p.getDouble("ende"), p.getString("grund"), p.optInt("schlaege"))
+            val (v, h) = List(2) { i -> falls.getJSONObject(i).run { Ausgang(getDouble("t"), getString("grund"), getInt("schlaege"), if (has("winner")) getDouble("winner") else null) } }
+            return Punktende(vorn, v, h)
+        }
+
         private fun lies(f: File): Ergebnis {
             val j = JSONObject(f.readText())
             val format = j.optInt("format")
@@ -215,7 +224,7 @@ class Ergebnis(
                     List(l.length()) { i ->
                         l.getJSONObject(i).run {
                             Punktvorschlag(getJSONArray("aufschlaege").zahlen().toList(), Seite.valueOf(getString("seite")), Haelfte.valueOf(getString("haelfte")),
-                                Punktende(getDouble("vorn"), getDouble("ende"), getString("grund"), optInt("schlaege")),
+                                ende(this),
                                 optJSONArray("hemdHinten")?.zahlen(), optJSONArray("hemdVorn")?.zahlen())
                         }
                     }

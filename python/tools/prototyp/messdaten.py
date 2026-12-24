@@ -32,7 +32,7 @@ from ballistic.io import Calibration  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import Sides, sides  # noqa: E402
-from ballistic.points import PointResult, find_winners  # noqa: E402
+from ballistic.points import PointResult, find_winners, was_winner  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 
 MAGIC = "ballistic-messdaten 1"
@@ -170,11 +170,27 @@ def compare(points: list[dict], proposed: list[PointResult]) -> list[str]:
             *out, f"  {wrong} Punkte zählen nicht, {own} von Hand hinzugefügt"]
 
 
+def compare_endings(truth: list[dict], proposed: list[PointResult]) -> list[str]:
+    """Winner oder Fehler? Gegen von Hand notierte Enden, jeweils für den, der den Punkt wirklich gewonnen hat."""
+    word, out, right, n = {True: "winner", False: "fehler", None: "offen"}, [], 0, 0
+    for r in truth:
+        if r["ende"] not in ("winner", "fehler") or r["punkt"] > len(proposed):
+            continue
+        q, side = proposed[r["punkt"] - 1], Side(r["seite"])
+        end = q.end.if_near if side is Side.NEAR else q.end.if_far
+        found = word[was_winner(end, side)]
+        n, right = n + 1, right + (found == r["ende"])
+        if found != r["ende"]:
+            out.append(f"  Punkt {r['punkt']} ({q.t:.1f} s): {found} statt {r['ende']} ({end.winner:.2f}, {end.reason})")
+    return [f"Winner oder Fehler: {right} von {n} richtig", *out]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
     ap.add_argument("--serves", help="Markierte Aufschläge (JSON) zum Vergleich")
     ap.add_argument("--winners", help="Gewinner je Punkt hierhin schreiben (CSV für eval_points.py)")
+    ap.add_argument("--endings", help="Von Hand notierte Punkte (halle_5min_punkte.json): Winner oder Fehler vergleichen")
     args = ap.parse_args()
     m = read(args.file)
     uv, flat, res = analyze(m)
@@ -189,7 +205,7 @@ def main() -> None:
         wrong = [g for g in got if min((abs(t - g) for t in true), default=9) > 0.35]
         print(f"{len(true) - len(missed)} von {len(true)} Aufschlägen gefunden; verpasst: {[round(t, 1) for t in missed]}, falsch: {[round(g, 1) for g in wrong]}")
 
-    if args.winners or m.points:
+    if args.winners or args.endings or m.points:
         proposed = winners(m, flat, res)
         if args.winners:
             from pipeline import write_winners
@@ -199,6 +215,9 @@ def main() -> None:
             print("Seitenwechsel vor Punkt", [k + 2 for k, c in enumerate(who_stands_where(m, res.points).changed) if c])
         if m.points:
             print("\n".join(compare(m.points, proposed)))
+        if args.endings:
+            with open(args.endings, encoding="utf-8") as fh:
+                print("\n".join(compare_endings(json.load(fh)["punkte"], proposed)))
 
 
 if __name__ == "__main__":

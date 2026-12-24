@@ -116,6 +116,8 @@ class KernTest {
         assertEquals(300, alle.size)
         for (z in alle) {
             val (kette, vorn, t, grund, schlaege) = z.split(" ")
+            val falls = z.split(" ").drop(5)
+            assertEquals(z, 2, falls.size)
             fun paar(s: String) = if (s == "-") null else s.split(",").map { it.toDouble() }.toDoubleArray()
             val e = Gewinnersuche.beurteile(kette.split(";").map { q ->
                 val x = q.split("|")
@@ -125,6 +127,13 @@ class KernTest {
             assertEquals(z, t.toDouble(), e.t, 1e-9)
             assertEquals(z, grund.replace('_', ' '), e.grund)
             assertEquals(z, schlaege.toInt(), e.schlaege)
+            for ((soll, wer) in falls.zip(listOf(Seite.VORN, Seite.HINTEN))) {
+                val (t1, grund1, schlaege1, winner) = soll.split(";")
+                val a = e.falls(wer)
+                assertEquals(z, t1.toDouble(), a.t, 1e-9)
+                assertEquals(z, listOf(grund1.replace('_', ' '), schlaege1.toInt()), listOf(a.grund, a.schlaege))
+                assertEquals(z, winner.toDouble(), a.winner!!, 2e-6)
+            }
         }
     }
 
@@ -278,7 +287,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -524,6 +533,48 @@ class KernTest {
         assertEquals(listOf("100 % 1/1", "60 % 3/5"), zeile.werte.map { "${it.text} ${it.zusatz}" })
         assertTrue(zeile.besser(0) && !zeile.besser(1))
         assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
+    }
+
+    /** winner: wie sicher es ein Winner war, wenn vorn oder hinten gewonnen hat. */
+    private fun ende(t: Double, h: Haelfte, vorn: Double, winnerVorn: Double, winnerHinten: Double, s: Seite = Seite.HINTEN, schlaege: Int = 5) =
+        Punktvorschlag(listOf(t), s, h, Punktende(vorn, Ausgang(t + 4, "falls vorn", schlaege, winnerVorn), Ausgang(t + 6, "falls hinten", schlaege, winnerHinten)))
+
+    @Test
+    fun `Winner und Fehler je Spieler`() {
+        // Hinten (Spieler 1) schlägt auf: Winner hinten, Fehler vorn, Ball von vorn kommt nicht zurück, Fehler hinten, Ass
+        val p = listOf(ende(10.0, E, 0.02, 0.9, 0.8), ende(20.0, V, 0.02, 0.9, 0.1), ende(30.0, E, 0.98, 0.9, 0.1), ende(40.0, V, 0.98, 0.1, 0.9), ende(50.0, E, 0.02, 0.1, 0.9, schlaege = 1))
+        fun zeilen(vararg a: Angabe) = Punktetafel.zeilen(p, a.toList())
+        val W = Abschluss.WINNER; val F = Abschluss.FEHLER
+        assertEquals(listOf(W, F, null, F, Abschluss.ASS), zeilen().map { it.abschluss })
+        val s = Statistik.aus(zeilen(), emptyList())
+        assertEquals(listOf(0, 1), s.spieler.map { it.winner })
+        assertEquals(listOf(1, 1), s.spieler.map { it.fehler })
+        assertEquals("5 Punkte · 1 mal offen, ob Winner oder Fehler · längster Ballwechsel 5 Schläge", s.kopf)
+        val zeile = s.gruppen.first { it.titel == "Punkte" }.zeilen.last()
+        assertEquals("Fehler (ohne Doppelfehler)", zeile.titel)
+        // Der Nutzer sagt es: Damit ist auch der dritte klar, und das vermeintliche Ass war ein Fehler beim Return
+        val z = zeilen(Angabe(30.0, Seite.HINTEN, E, Seite.VORN, winner = true), Angabe(50.0, Seite.HINTEN, E, Seite.HINTEN, winner = false))
+        assertEquals(listOf(W, F, W, F, F), z.map { it.abschluss })
+        assertEquals(listOf(5, 5, 5, 5, 2), z.map { it.schlaege })
+        assertEquals(listOf(1 to 2, 1 to 1), Statistik.aus(z, emptyList()).run { spieler.map { it.winner to it.fehler } })
+        // Gewann doch der andere, gilt auch der Grund für ihn
+        val anders = zeilen(Angabe(10.0, Seite.HINTEN, E, Seite.VORN), Angabe(40.0, Seite.HINTEN, V, Seite.HINTEN))
+        assertEquals(listOf("falls vorn" to 14.0, "falls hinten" to 46.0), listOf(anders[0], anders[3]).map { it.ausgang.grund to it.ausgang.t })
+        assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
+        assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
+        assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1"))
+    }
+
+    @Test
+    fun `Doppelfehler ist kein Winner des Rückschlägers`() {
+        val p = listOf(Punktvorschlag(listOf(10.0, 20.0), Seite.HINTEN, E, Punktende(0.98, Ausgang(20.0, "Fehler hinten: aus", 1, 0.02), Ausgang(20.0, "", 1, 0.9))))
+        assertEquals(Abschluss.DOPPELFEHLER, Punktetafel.zeilen(p, emptyList()).single().abschluss)
+        assertEquals(Abschluss.WINNER, Punktetafel.zeilen(p, listOf(Angabe(10.0, Seite.HINTEN, E, Seite.VORN, winner = true))).single().abschluss)
+        // Auswertung einer älteren Fassung: Das Ende ist nicht bekannt
+        val alt = Punktetafel.zeilen(listOf(Punktvorschlag(listOf(10.0), Seite.HINTEN, E, Punktende(0.02, 14.0, "Fehler vorn: aus", 4))), emptyList())
+        assertEquals(null to 4, alt.single().run { abschluss to schlaege })
+        assertTrue("Winner" !in Statistik.aus(alt, emptyList()).text(listOf(0 to "A", 1 to "B")))
     }
 
     @Test
