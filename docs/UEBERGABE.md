@@ -1,4 +1,4 @@
-# Übergabe – Stand 23.12.2026
+# Übergabe – Stand 24.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
@@ -27,14 +27,16 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 75 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 120 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
 `stats.py` (ATP-Statistik), `io.py` (Kalibrierung JSON, Spur-CSV), `lens.py` (Objektiv), `autocalib.py`
 (Kamera + Objektiv aus Platzlinien, 5 grobe Punkte genügen), `linking.py` (Ballspur aus Kandidaten),
 `arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
-aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen).
+aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
+`serves.py` (Aufschläge und Punktanfänge, seit v0.6.0 auch in der App), `points.py` (Punktende, Gewinner, Abgleich mit dem Spielstand; seit v0.7.0 auch in der App),
+`players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -42,17 +44,115 @@ markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; man
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
-In/Out, `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), `Auswerter` (Bild für Bild → Ergebnis). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.5.4, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.13.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
-  Ergebnisse liegen als JSON in `filesDir/auswertungen`. Die Auswertung läuft nur, solange die App offen ist.
+  Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.5.4** (auf dem S23 noch nicht gelaufen): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
+- **v0.13.1** (am S23 noch nicht gelaufen): Filterknöpfe im Speichern-Fenster nicht mehr abgeschnitten (Knopfreihen brauchen `isBaselineAligned = false`, weil `schalter` die Schrift verkleinert). Die Benachrichtigung beim Auswerten und Speichern kommt
+  sofort; Android hält sie sonst bis zu 10 s zurück. Der Gerätetest rollt im Speichern-Fenster zu Knöpfen, die weiter unten stehen.
+- **v0.13.0** (dem Nutzer geschickt, Gerätetest rot wegen der beiden Punkte darüber): **Volley, Statistik je Satz, Tiebreak, Filter beim Speichern.**
+  - **Volley** (`Schlagart.volley`, Vorlage `strokes.py`, 200 Vergleichswerte `volley` in `referenz.txt`): steht in der Tempo-Tafel, in Bericht, Statistik (Zahl, Punkte mit Volley gewonnen) und als Filter auf den Karten. Regel und Messwerte unten.
+  - **Drall:** Die App nennt nur noch **Topspin**; „Slice“ und „flach“ stimmten zu selten (Messwerte unten). `spinText` ist sonst leer.
+  - **Tiebreak** (`Punktetafel.Zaehlung`): Steht es 6:6, gehören die nächsten Punkte dazu, bis einer 7 mit zwei Vorsprung hat. Wer aufschlägt, steht dort nach der Nummer des Punkts fest; daraus folgt, wer wo steht, auch ohne Kleidung. Immer bei 6:6, auch
+    im letzten Satz; ein Match-Tiebreak bis 10 fehlt noch. Geprüft an durchgespielten Matches, noch an keinem Video.
+  - **Statistik je Satz:** Auswahl „Ganzes Match / Satz 1 / Satz 2“, sobald das Video mehr als einen Satz enthält. Der Bericht nennt alle Sätze.
+  - **Filter** (`Punktfilter`, im Speichern-Fenster unter „Filter“): Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt (0:30, 15:30, 30:30, Einstand, Breakball, Tiebreak), 1. Aufschlag drin, 2. Aufschlag, Ass, Doppelfehler, ab 5 oder
+    9 Schlägen, die 1, 5 oder 10 längsten. Alles kombinierbar. Bei „Schlag für Schlag“ dazu Aufschlag, Return, Vorhand, Rückhand, Volley. Grundlage ist die Punkteliste: Stimmt dort der Spielstand nicht, stimmen auch die Filter nicht.
+  - **Ganzes Match (74 min, 133 000 Bilder):** Am PC mit achtmal aneinandergehängten Messdaten gerechnet: 120 MB Speicher von erlaubten 512 MB, Rechenzeit wächst gleichmäßig mit (30 s statt 6,6 s für ein Achtel). Messdaten gehen jetzt gleich in die Datei statt
+    erst als Text in den Speicher. Der Gerätetest speichert und lädt eine Auswertung dieser Größe.
+- **v0.12.0** (vom Nutzer am S23 benutzt; 9-min-Video in **305 s**, 56 Bilder/s, davon 261 s im Hintergrund): **Vorhand und Rückhand.** Regel und Messwerte im Abschnitt „Vorhand und Rückhand“ unten.
+  - **Kern:** `Schlagart.kt` (Vorlage `ballistic/strokes.py`, 200 Vergleichswerte in `referenz.txt`). Gespeichert wird `Ereignis.rechts` / `Marke.rechts`: Ball rechts vom Körper, vom Spieler aus. Erst die Schlaghand macht daraus
+    Vorhand oder Rückhand; wer sie ändert, muss darum nicht neu auswerten.
+  - **Linkshänder:** Haken bei den Namen (`Spielerfrage.namen`, später unter „⋮ → Spielernamen und Linkshänder“), gespeichert in `Wertung` (`Spielerpaar`). Folgt dem Spieler über die Seitenwechsel. Ohne Namen oder solange „Wer ist wer?“
+    offen ist, gelten beide als Rechtshänder. Der Bericht nennt die Linkshänder, in den Messdaten ohne Namen.
+  - **Anzeige:** Gold = Vorhand, Violett = Rückhand (`farbeFuer(Schlagart)`, auch bei Farbschwäche zu unterscheiden), grau = nicht erkannt, auf der Platzkarte weiß = Aufschlag. Die Form sagt weiter IN, OUT oder zu knapp. Die Tempo-Tafel nennt
+    die Schlagart mit demselben Farbpunkt. Statistik: Anteil und Tempo je Schlagart, Filter bei „Platzierung“ und „Position“.
+  - **Alte Auswertungen** rechnet die App beim Öffnen aus ihren Messdaten nach (Format 8).
+  - **An echten Videos** (5 und 9 min) bekommen rund 60 % der Punkte auf den Karten eine Farbe.
+- **v0.11.0** (vom Nutzer am S23 benutzt; bei gesperrtem Bildschirm lief sie weiter, die Meldung am Ende kam). **Gemessen am S23:** 5-min-Video in **174,6 s**, davon 160 s im Hintergrund, 5338 Durchläufe, 27 von 27 Aufschlägen, 18 von 18 Punktanfängen,
+  kein Fehlalarm. Davor waren es 164 s (v0.6.1), 279 s (v0.6.2) und 323 s (v0.6.0), wohl je nach Wärme. Ein Vergleich unter gleichen Bedingungen fehlt also. Am längsten dauert je Bild jetzt die Bewegungserkennung (16,7 ms), die auf einem Kern läuft: **schnellere Auswertung, läuft im Hintergrund weiter.** Anlass: 396 s für das 9-min-Video, Engpass war die Bewegungserkennung (17–30 ms je Bild).
+  - **Pixelschleifen in C** (`kern/src/main/c/pixel.c`, aufgerufen über `Nativ.kt`; NDK 27.2.12479018 mit `ndkBuild`, kein CMake): Verkleinern, Netzeingabe, Vordergrund, Ballflecken, Kameradrehung. **Bitgleich** mit der
+    Kotlin-Fassung, die als Rückfall bleibt (`Nativ.an`). `KernTest` übersetzt das C mit `cc` und vergleicht beide, der Gerätetest vergleicht die fertigen Messdaten. Wer eine Schleife ändert, muss **beide** ändern; `-ffp-contract=off` nicht
+    entfernen, sonst rundet arm64 anders. Am PC an 900 echten Bildern bitgleich, ein Kern braucht rund 3,4 ms je Bild statt drei Kerne 5 ms.
+  - **Weniger Netz-Durchläufe** (`Durchlaeufe`): Jedes Bild kommt einmal dran; nur wo der Ball kurz fehlt (Lücke bis 0,33 s), sieht das Netz mit versetzten Fenstern noch einmal hin (`LUECKEN`). „Gründlich“ rechnet weiter alles
+    dreimal (`DREIMAL`), ab 70 Bildern je Sekunde bleibt es bei `EINMAL`. Gemessen am ganzen 5-min-Video (am PC, alle 8998 Fenster echt gerechnet): 5418 statt 8998 Durchläufe, dieselben 26 von 27 Aufschläge ohne Fehlalarm,
+    dieselben 16 Punktanfänge und Gewinner, 6 zusätzliche und 8 fehlende von rund 198 Ereignissen.
+  - **Verworfen:** pauschal weniger Durchläufe (nur jedes 3. Fenster: 35–42 von 191 Ereignissen fehlen). **Pausen überspringen:** spart im ungeschnittenen Video nur rund 25 %, im geschnittenen unter 10 %, und kostet teils Aufschläge.
+  - **Dienst** (`Arbeitsdienst.kt`, `Auftrag`): Auswerten und Speichern laufen bei ausgeschaltetem Bildschirm oder unter einer anderen App weiter, mit Fortschritt in der Benachrichtigung und „Auswertung fertig“ am Ende (Antippen öffnet
+    das Video). Immer nur ein Auftrag zugleich. Der Bericht nennt die Zeit im Hintergrund, weil Android dort drosseln kann. Neue Rechte: Vordergrunddienst, Benachrichtigungen, wach halten; weiterhin **kein** Internetzugriff.
+- **v0.10.0** (Gerätetest grün, dem Nutzer geschickt, Rückmeldung steht aus): **Wünsche des Nutzers zu Anzeige, Statistik und Export.**
+  - **Tempo:** Im Video und in der Statistik steht nur noch das Tempo gleich nach dem Schlag („wie Radar“), dazu „1. Aufschlag“ oder „2. Aufschlag“. Der technische Bericht nennt weiter auch den Durchschnitt.
+  - **Aufschlagtempo** zählt nur Aufschläge, mit denen gespielt wurde, auch wenn die App sie als AUS gemessen hat. Bis v0.9.0 zählten Aufschlagfehler mit.
+  - **Platzkarte:** weiter das laufende Spiel (seit v0.7.0); „Anzeige → Platzkarte nur mit dem laufenden Ballwechsel“ schränkt sie ein.
+  - **Statistik** mit drei Reitern: Aufschlag (Filter 1./2. und Einstand/Vorteil), Platzierung (wohin), Position (von wo). Ohne Winner und Fehler: Wer zuletzt schlug, stimmt nur bei 14 von 17 Punkten, von 3 Winnern wurde einer erkannt.
+  - **Highlights:** ☆ im Player und in der Punkteliste; Spalte `favorit` in `punkte.csv` der Messdaten.
+  - **Export** (`Exportfenster.kt`, Vorbild SwingVision): ganzes Video, Punkt für Punkt oder Schlag für Schlag, Sekunden davor und danach, mit oder ohne Aufschlagfehler, alle oder nur Highlights.
+- **v0.9.0** (vom Nutzer am S23 benutzt: Statistik und Messdaten; Rückmeldung zu Schnitt und Clip fehlt): **Statistik je Spieler, Schnitt ohne Pausen, Clip je Punkt.**
+  - **Knopf „Statistik“** (`Statistikfenster.kt`): links der Vergleich wie im Tennisfernsehen, rechts die Aufschlagfelder aus Sicht des Aufschlägers. Punkt = gewonnen, Ring = verloren, Kreuz = Fehler; Antippen spielt den
+    Aufschlag ab. „Teilen“ gibt den Text aus, er steht auch im Bericht (in den Messdaten ohne Namen).
+  - **Rechnung** im Kern (`Statistik.kt`, `KernTest`): eigene, kleine Zählung statt `android/core`, weil hier Aufschlag, Länge und Tempo unbekannt sein dürfen. Unbekanntes zählt nicht mit und steht als „–“ da.
+    Tempo = Abflug; „~“ = mindestens die Hälfte nur geschätzt; der schnellste Aufschlag nimmt nur gemessene (geschätzte liegen einzeln weit daneben, z. B. 174 km/h).
+  - **`Punktende.schlaege`** (Python `PointEnd.strokes`): Länge des Ballwechsels aus derselben Kette, die den Gewinner bestimmt. Endet ein Punkt mit nur einem Aufschlag angeblich durch dessen Fehler, ist die Länge unbekannt
+    (es käme ja ein zweiter). **Verworfen:** dieselbe Überlegung beim Gewinner. Logisch richtig, aber im 9-min-Video kippen damit Punkt 4 und 11 auf falsch, weil die Returns dort fälschlich als Netz gelten.
+  - **Berichtigen:** „⋮ → Punkt n lief mit dem 1./2. Aufschlag“ (`Angabe.zweiter`), etwa nach einem Netzroller, den die App für einen Fehler hält.
+  - **Export** fragt: ganzes Video, nur die Punkte, oder der gezeigte Punkt; „Clip“ steht auch bei jedem Punkt in der Liste. `Export` nimmt dafür Bereiche in Sekunden, setzt Bild und Ton mit demselben Versatz aneinander.
+  - **Schnittregel** (`Schnitt.kt`): 2 s vor dem Aufschlag bis 3 s nach dem **letzten Schlag vor einer Pause**, nicht nach dem vermuteten Punktende; Fehlaufschläge kurz; Ballwechsel ohne erkannten Aufschlag ab 4 messbaren Schlägen.
+  - **Auffrischen** von v0.8.0 liest das Video nicht noch einmal, die Farben der Spieler werden übernommen (`FORMAT` 7).
+  - Alte Auswertungen ohne Messdaten: Statistik ohne Tempo und Karte.
+- **v0.8.0** (auf dem S23 gelaufen: 9-min-Video aufgefrischt, Messdaten geteilt; eine ganze neue Auswertung und die Tafel im Export sind dort noch nicht bestätigt): **Spieler mit Namen, Spielstand wie im Tennisfernsehen, Lupe ohne Zeitsprung.**
+  - **Ablauf:** „Auswerten“ fragt zuerst nach beiden Namen (`Spielerfrage.kt`, vorbelegt mit den letzten; im Doppel keine Frage). Nach der Ballsuche sieht `Spielersuche.kt` zu jedem Aufschlag bis zu 8 Bilder je Seite
+    noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler. Beides auch später über „⋮ → Spielernamen“.
+  - **Datenschutz:** Ausschnitte (`filesDir/spieler`) und Namen (`filesDir/wertungen`) bleiben im privaten Speicher der App. Geteilte Messdaten enthalten nur Farbwerte (`spieler.csv`) und „vorn/hinten“; „Bericht als Text“ nennt Namen.
+  - **Anzeigetafel** (`Anzeigetafel.kt`, Vorbild ATP/Tennis TV, vom Nutzer gewünscht): unten links im Video und im Export, abschaltbar unter „Anzeige → Spielstand“, dieselbe Tafel in jeder Zeile der Punkteliste. Farben und Maße sind
+    aus dem Bild des Nutzers abgenommen. `Punktetafel.tafel` zählt Spiele und Sätze je Spieler (kein Tiebreak); während des Ballwechsels steht der alte Stand, 1,5 s nach dem Ende der neue. Beginnt das Video mitten im Satz: „⋮ → Gewonnene Spiele am Anfang“.
+  - **Seitenwechsel** erkennt die App an der Kleidung, sonst am Spielstand; berichtigen über „⋮ → (Kein) Seitenwechsel vor Punkt n“ (`Angabe.wechsel`).
+  - **Lupe** vergrößert genau das gezeigte Bild um Ball oder Aufsprung herum. Nur die Aufsprung-Knöpfe springen weiter.
+  - Auswertungen ab v0.6.1 werden beim Öffnen aufgefrischt; dafür liest die App jetzt noch einmal Bilder aus dem Video (grob eine halbe bis eine Minute) und fragt danach nach den Namen.
+- **v0.7.1** (Gerätetest bestanden, auf dem S23 nicht bestätigt): Gewinner-Vorschlag auch für **ungeschnittene** Videos brauchbar (`Gewinner.kt`: `MAX_PAUSE`, `HIN_UND_ZURUECK`; Messung unten bei „Punktende und
+  Gewinner“). Auswertungen ab v0.6.1 frischt die App beim Öffnen selbst auf, die Angaben des Nutzers bleiben.
+- **v0.7.0** (auf dem S23 gelaufen, Messdaten mit Angaben zu allen 17 Punkten geteilt): **Punkteliste mit Gewinner-Vorschlag** neben dem Video (Knopf „Punkte“).
+  - Antippen spielt das Ende des Ballwechsels ab und klappt „Punkt hinten“, „Punkt vorn“, „▶ ganz“, „▶ Ende“, „zählt nicht“ auf. „Prüfen“ springt zum nächsten unsicheren Punkt. Unter „⋮“: Punkt
+    hinzufügen, Spielstand am Anfang des Videos, eigene Angaben verwerfen. Spieler heißen nur „vorn“ und „hinten“; nach einem Seitenwechsel ist „vorn“ also der andere.
+  - **Angaben des Nutzers** (`Wertung.kt`, je Video in `filesDir/wertungen`) überstimmt der Spielstand-Abgleich nie; er rechnet die übrigen Punkte darum herum neu. Sie hängen an der Zeit des
+    Aufschlags (± 1,5 s) und überstehen „Neu auswerten“.
+  - Passt die Folge der Aufschläge zu keinem Spielstand (Punkt übersehen, Fehlalarm), steht „?“ statt eines geratenen Stands, bis die andere Seite aufschlägt.
+  - Geteilte Messdaten enthalten zusätzlich `punkte.csv` (Vorschlag und Angabe je Punkt). `messdaten.py <zip>` rechnet die Vorschläge **ohne** die Angaben neu und zählt sie dagegen. Vorsicht beim Deuten:
+    Wer den Vorschlag schon sieht, stimmt ihm leichter zu, und oft werden nur die unsicheren Punkte bestätigt.
+  - Auswertungen aus v0.6.1 und v0.6.2 werden beim Öffnen aus ihren Messdaten in Sekunden aufgefrischt (`Ergebnis.frischeAuf`), ältere brauchen „Bericht → Neu auswerten“.
+  - **Minikarte:** nur die Aufsprünge des laufenden Spiels, die letzten fünf kräftiger.
+- **v0.6.2** (auf dem S23 gelaufen, Messdaten geteilt): Netzaufschlag steht auf der richtigen Seite, Schmetterball nach einem Lob gilt nicht mehr als Aufschlag
+  (`Aufschlaege.NETZBALL`, `WURF_HOCH`). Messung unten bei „App v0.6.2 am S23“ und „Ungeschnittenes 9-min-Video“.
+- **v0.6.1** (auf dem S23 gelaufen, Messdaten geteilt; Ergebnis unten bei „App v0.6.1 am S23“):
+  - **Scheinschläge vor dem Aufschlag** (`Aufschlagsuche.laeuft`, `serves._running`): Ein Schlag beweist nur noch dann, dass der Ballwechsel läuft, wenn in den
+    2,5 s davor (und seit dem letzten Schnitt) ein Ball zu sehen war. Messung unten bei „App v0.6.0 am S23“.
+  - **Messdaten teilen** (`Messdaten.kt`; Bericht → Teilen → „Messdaten als Datei“): ZIP mit allem, was die Bildverarbeitung gemessen hat, ohne Bilder, rund
+    0,7 MB für 5 min; liegt in `Download/Ballistic`. Am PC: `prototyp/messdaten.py <zip> [--serves …]`. Gerechnet wird schon am Handy mit den gerundeten Werten der
+    Datei, darum ergibt das Nachspielen exakt dasselbe (Kern-Test und Gerätetest). Auswertungen aus älteren Fassungen haben keine Messdaten.
+    **Datei nicht ins Repo legen**, sie stammt aus einem echten Video.
+  - **Schneller:** Verkleinern, Netz, Bewegung und Schnittsuche laufen nebeneinander, die Bewegungserkennung zusätzlich zeilenweise auf 3 Helfern (`Zeilenhelfer`);
+    Ergebnis unverändert. Am PC im Wechsel gemessen 8,0 statt 12,3 ms je Bild (Median aus 3 Läufen, Netz mit 3 ms nachgeahmt). Am S23: **164 s** für 5 min.
+    Der Ton-Test im Gerätetest misst nur noch, solange das 1,2-s-Testvideo sicher läuft, und beginnt sonst neu; vorher fragte er manchmal zu spät („Ton setzt aus“).
+    „Lesen“ im Bericht enthält die Wartezeit auf freie Bilder nicht mehr, ist also nicht mit älteren Berichten vergleichbar.
+- **v0.6.0** (auf dem S23 gelaufen, Bericht unten): **Aufschläge und Punktanfänge werden erkannt** (`Aufschlaege.kt`, Port von `serves.py`; auf sieben echten
+  Ballspuren findet er dieselben 40 Aufschläge wie Python). Aufschläge werden am richtigen Aufschlagfeld gemessen, der Bericht listet die Punktanfänge.
+  Alte Auswertungen (`format` 2) bleiben lesbar, die App weist aber auf „Bericht → Neu auswerten“ hin.
+  - **Hintergrund lernt mit** (`Bewegung.lerne`, `MotionDetector._learn`): Sackt das Handy nur 1–2 px nach, galten sonst Netz, Fenster und Pfosten dauerhaft als
+    Spieler (im 5-min-Video 10–17 falsche Kästen je Bild) und verdeckten den Ball. Was 3 s lang gleich bleibt, wird deshalb zum Hintergrund. Ausnahme: große
+    Kästen, in denen sich noch etwas bewegt, sonst zerfiel ein wartender Spieler in Stücke. Außerdem wächst der Rand um den nahen Spieler mit dem Alter
+    des Kastens (er wird nur jedes 4. Bild neu bestimmt), sonst galt der Schuh beim Ausfallschritt als Ball und verhinderte einen Aufschlag.
+  - **Player:** Nach schnellem Tippen auf „+1“/„−1“ blieb die Einblendung selten 1–2 Bilder hinter dem Bild zurück (Gerätetest manchmal rot). Vermutlich
+    ersetzt ein Bild das vorige im letzten Moment, ohne dass `onSurfaceTextureUpdated` es meldet. Ruht der Player, wird jetzt abgeglichen (`beiRuhe`).
+    Im Gerätetest griff das bei 12 schnellen Tippfolgen und den Schritten davor 19-mal; auf dem trägen Emulator sind darunter auch nur verspätete Meldungen.
+- **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
+  Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
+  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
+- **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
   gesperrt. Jetzt 0,80 mit denselben Punkten.
@@ -77,8 +177,8 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   die Ballspur schon beim Verknüpfen (`spur(..., amSpieler)`), zählen aber höchstens so viel wie die KI-Treffer der Spur. Ein Aufsprung ohne
   gesehenen Absprung gilt nicht, wenn der Ball danach weiter fällt. Damit ist der letzte Ball von Video 964 auch mit dem Handy-Modell OUT.
 - **v0.5.1** (Gerätetest auf dem Emulator bestanden): Tempo steht gleich groß immer oben links bis zum nächsten Schlag, ohne „vorn/hinten“.
-  Schalter „In/Out“ unter „Anzeige“, gilt auch für den Export. **Lupe** (`Lupe` in `Zeichnen.kt`): Knopf hält an und zeigt den nächstgelegenen
-  Aufsprung groß, Ring = Messgenauigkeit im Bild; zwei Finger zoomen, einer schiebt, Doppeltippen schaltet um, „Aufsprung ⏮ ⏭“ springt dabei
+  Schalter „In/Out“ unter „Anzeige“, gilt auch für den Export. **Lupe** (`Lupe` in `Zeichnen.kt`): Knopf zeigte bis v0.7.1 den nächstgelegenen
+  Aufsprung groß (seit v0.8.0 das gerade gezeigte Bild), Ring = Messgenauigkeit im Bild; zwei Finger zoomen, einer schiebt, Doppeltippen schaltet um, „Aufsprung ⏮ ⏭“ springt dabei
   von Aufsprung zu Aufsprung. UNKLAR statt ZU KNAPP ab ± 50 cm. Gespeicherte Auswertungen älterer Fassungen werden nicht mehr gelesen
   (`Ergebnis.FORMAT`), die App bittet um neues Auswerten.
 - **v0.5.0** (auf dem S23 bestanden: KI-Test, Videoauswertung, Export mit Ton): 16-Bit-Modell für den KI-Chip, sonst 8 Bit, sonst Prozessor; das übersetzte Modell wird
@@ -143,6 +243,8 @@ GitHub-Release-**Entwurf** „Testvideo“ (Tag `Testvideo-1`, nur für Repo-Bes
 - `12-22-2026-Alle-Punkte.mp4` – eigenes Hallenvideo, SwingVision-Export, 1080p30, 5 min, Kamera 1,30 m hoch. Bei 14,7–16,2 s ist das Handy
   heruntergefallen oder war in der Hand; danach steht es fast an derselben Stelle, um rund 50 px verdreht, und sackt langsam weiter ab.
   Echtes Match mit Aufschlägen von beiden Seiten und Seitenwechsel bei etwa 190 s.
+- Ungeschnittener Abschnitt desselben Matches: 9:33 min, 1080p30, gleiche Kamera, keine SwingVision-Schnitte. Bild 0–2270 deckt sich mit den letzten 45 s des 5-min-Videos.
+  Aufschläge markiert in `pruefdaten/halle_9min_aufschlaege.json`; Gewinner sind bei 1,30 m Kamerahöhe im Bild nicht sicher abzulesen, dafür braucht es die Punktliste des Nutzers.
 - `medenspiel_lang2.zip` – `wasb.npy`, `calib.json`, `camera.json` zum unmarkierten Sand-Video (3215 Bilder).
 
 Neue Testvideos lädt der Nutzer am Handy in diesen Entwurf hoch („Save draft“, nicht „Publish“).
@@ -186,7 +288,142 @@ das jetzt über `CalibrationFit.ok`).
 **5-min-Hallenvideo mit verrutschtem Handy** (`12-22-2026-Alle-Punkte.mp4`, 9000 Bilder, Kamera 1,30 m hoch): Die mitgeführten Platzlinien
 passen in 298 von 300 geprüften Sekunden, nur bei 15–16 s nicht, als das Handy nicht auf dem Stativ war (dort entsteht mindestens ein Scheinschlag, 15,1 s). 122 Schläge, 54 Aufsprünge; bei dieser Kamerahöhe sind
 92 der Schläge nur geschätzt. Ohne Ausgleich (`--no-turn`) läge der Aufsprung bei 7,4 s um 2,7 m falsch. Die Schlagliste ist **nicht** von Hand
-geprüft.
+geprüft, nur die Aufschläge.
+
+**Punktende und Gewinner** (`ballistic/points.py`, gemessen mit `prototyp/eval_points.py`): Wahrheit ist die Punktliste eines Spielers
+(`pruefdaten/halle_5min_punkte.json`, Punkt 1–15; 16 und 17 im Bild geprüft; 18 bricht mit dem Video ab). Sie bestätigt 10 + 5 Punkte in den ersten beiden Spielen.
+- **Weg:** Je Schlag eine Fehlerwahrscheinlichkeit aus Aufsprung und Linie, Netz (Ball verliert schlagartig das Tempo quer, springt auf der eigenen Seite auf
+  oder kommt vorn nie an) und vorhergesagter Landung. Schläge nach dem Punktende werden erwartet. `fit_score` sucht dann die wahrscheinlichste gültige Punktfolge
+  und findet auch das Spielende nach Punkt 10, das an den Aufschlägen nicht zu sehen ist.
+- **Ergebnis:** 17 von 17 mit Spielstand, 15 von 17 nur aus dem Ball (Punkt 8 und 12 korrigiert erst der Spielstand). **Entwicklungsdaten, also zu optimistisch:**
+  Die erste Fassung traf 10 von 15, die Regeln entstanden an diesen Punkten. Vom ehrlichen Test (16 und 17, vorher festgelegt) stimmte einer von zwei; der Fehler
+  (Ball springt vor dem Netz auf) ist behoben. Alle Konstanten zufällig um rund 35 % verstellt: im Mittel 16,8 von 17. Ein ehrlicher Wert braucht ein neues Video mit Punktliste.
+- **Mit den Messdaten vom S23** (v0.6.1 und v0.6.2, Regeln unverändert): je **17 von 17**, nur aus dem Ball 16 von 17 (Punkt 8), 10 als sicher gemeldet, alle richtig. Gleiches Video, also weiter
+  optimistisch, aber die Ballspur vom Handy genügt. Kotlin und Python stimmen bei allen 36 Punkten überein.
+- **Ehrliche Erstmessung am ungeschnittenen 9-min-Video** (v0.7.0 am S23, Regeln vorher unverändert; Wahrheit: Angaben des Nutzers in der Punkteliste, `pruefdaten/halle_9min_punkte.json`; er sah die
+  Vorschläge dabei). Punkt 1 und 2 stehen auch im alten Video und zählen nicht mit:
+
+  | Fassung | Gewinner | nur aus dem Ball | als sicher gemeldet |
+  |---|---|---|---|
+  | v0.7.0, ehrlich | **10 von 15** | 11 von 15 | 7 von 9 richtig |
+  | v0.7.1, danach nachgebessert, optimistisch | 14 von 15 | 14 von 15 | 7 von 8 richtig |
+
+  - **Ursache:** Das alte Video war von SwingVision geschnitten. Ungeschnitten wird der Ball nach dem Punkt noch zurückgespielt oder eingesammelt; bei Punkt 6 zählte ein Schlag 110 s später, nach dem
+    Seitenwechsel. Jetzt endet der Ballwechsel, wenn 5 s lang kein Schlag kommt (`MAX_GAP`; im Spiel höchstens 3,7 s, danach meist über 5 s; 4 bis 8 s ergeben dasselbe).
+  - **Übersehener Return:** Schlägt der Aufschläger noch einmal, wird ein Return dazwischen angenommen (`BOTH_WAYS`). Vorher fiel sein zweiter Schlag einfach weg.
+  - **Offen:** Punkt 15 (letzter Ball nur vorhergesagt, „aus“ stimmt nicht, trotzdem als sicher gemeldet). „Sicher“ heißt also nicht fehlerfrei.
+  - **Verworfen:** einen letzten, nicht gesehenen Schlag des Gegners einrechnen (kein Punkt mehr richtig, weniger als sicher gemeldet).
+  - Mit den Handy-Messdaten des 5-min-Videos bleibt es bei 17 von 17. Der nächste ehrliche Wert braucht wieder ein neues Video.
+- **Landevorhersage** gegen gesehene Aufsprünge: quer im Mittel etwa 0,2 m daneben, längs 1,5 m (Schläge von hinten) bis 3 m (von vorn). Knapp zu lange Bälle hinten sind
+  bei 1,30 m Kamerahöhe so nicht zu erkennen (Punkt 4).
+- **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein Tiebreak, kein No-Ad. Winner oder erzwungener Fehler wird nicht unterschieden.
+  Der Grund im Bericht ist unsicherer als der Gewinner (Punkt 7: Gewinner richtig, falscher Schlag genannt).
+- **Hausregel in diesem Video:** Jeder hatte einen Doppelfehler frei; darum zählen in Punkt 10 vier Aufschläge.
+
+**Erster oder zweiter Aufschlag:** Die Zahl der Aufschläge je Punkt stimmt im 5-min-Video bei allen 15 Punkten mit der Punktliste des Nutzers überein (S23-Messdaten, v0.6.2). Quote und gewonnene Punkte je Aufschlag
+lassen sich daraus rechnen. Im 9-min-Video fehlt ein Aufschlag (470,8 s), einer ist falsch (507,1 s).
+
+**Aufschläge und Punktbeginn** (`ballistic/serves.py`, gemessen mit `prototyp/eval_serves.py`, Tabelle in `prototyp/README.md`): Alle 27 Aufschläge des
+5-min-Videos sind im Bild geprüft und markiert (`pruefdaten/halle_5min_aufschlaege.json`, 18 Punkte: Spiel 1 mit 10, Spiel 2 mit 5, Spiel 3 läuft).
+- **Ehrliche Erstmessung** (Fassung vorher eingefroren): letzte 110 s der Halle 10 von 10, 1 Fehlalarm, 7 von 8 Punktanfängen; Sand 3 von 6.
+- **Danach nachgebessert**, also optimistisch: Halle 27 von 27 und 18 von 18 Punktanfängen, Hartplatz 9 von 9, Sand 4 von 6, kein Fehlalarm. Ein neuer
+  ehrlicher Test braucht ein neues Video.
+- **App-Kern v0.6.0 am selben Video** (am PC gerechnet, mit den Netztreffern aus der Cloud statt vom KI-Chip): alle 27 Aufschläge, kein
+  Fehlalarm, 18 von 18 Punktanfängen, Zeitfehler im Mittel 0,03 s. Das Video ist Entwicklungsmaterial, die Zahl also optimistisch. Beim zu langen Aufschlag
+  bei 202,9 s fehlen Tempo und Aufsprung: Dort entscheidet ein halber Pixel, ob der Knick als Aufsprung gilt (Python zeigt OUT).
+- **App v0.6.0 am S23** (Bericht des Nutzers, KI-Chip): **23 von 27 Aufschlägen, kein Fehlalarm, 15 von 18 Punktanfängen.** Es fehlen 17,1, 79,6, 191,2 und 212,1 s
+  (Punkt 2 beginnt dadurch zu spät, 11 und 12 stecken in Punkt 10). An der Schwelle liegt es nicht (Kosten am PC 0,5–4,9 bei Grenze 11). Vor jedem dieser Aufschläge meldet
+  das Handy 1–2 s vorher einen „Schlag vorn“, den die Pipeline am PC nicht hat; dann gilt der Ballwechsel als noch laufend. Mit den Schlägen aus dem Bericht und der Ballspur vom PC fallen
+  191,2 und 212,1 s genauso weg. Bei 17,1 und 79,6 s reicht das nicht als Erklärung, dort weicht wohl auch die Ballspur ab. Bei 191,2 s liegt der Scheinschlag 0,02 s nach einem Schnitt,
+  bei 212,1 s vor dem ersten Ballbild.
+  - **Behoben in v0.6.1:** 191,2 und 212,1 s (geprüft mit den Schlägen aus dem Bericht und der Ballspur vom PC: 27 von 27). Die beiden anderen findet v0.6.1 am S23 ebenfalls (nächster Punkt).
+  - **Nachbildung am PC** (Rechenkern wie am Handy, jedes Bild dreimal bewertet, alle 8998 Fenster gerechnet): 26 von 27, kein Fehlalarm
+    (58,7 s fehlt; Stand v0.11.0). **Berichtigt am 24.12.2026:** Hier standen 24 von 27 mit einem Fehlalarm. Zwischen Bild 600 und 4200 waren die Netztreffer ein Bild verschoben, weil OpenCV nach dem Springen im Video daneben landet
+    (`CAP_PROP_POS_FRAMES`, siehe Umgebungshinweise). Der Schluss, der PC könne das Handy nicht nachstellen, war damit falsch. Prüfung für künftige Nachbauten: Netz- und Bewegungstreffer müssen im selben Bild auf wenige Pixel übereinanderliegen.
+  - **Härtetest** (Netztreffer zufällig weggelassen, Fremdbälle eingestreut, je 8 Läufe): Mit der neuen Regel 0,2–0,8 Aufschläge und 0,3–1,3 Punktanfänge mehr, Fehlalarme
+    höchstens +0,13. Verworfen: Schläge ignorieren, die länger als 1,7 oder 2,0 s zurückliegen (bis zu dreimal so viele Fehlalarme).
+  - Auswertung 322,6 s statt 222,3 s mit v0.5.4; Lesen, Verkleinern und Bewegung sind alle rund 45 % langsamer, das Netz nicht. Am neuen Code liegt nur ein kleiner Teil
+    (am PC rund 10 %), denn auch das unveränderte Verkleinern war 49 % langsamer. Wahrscheinlich war das Handy warm und gedrosselt.
+- **App v0.6.1 am S23** (Messdaten vom Handy, KI-Chip): **27 von 27 Aufschlägen, kein Fehlalarm**, aber der Netzaufschlag bei 17,1 s stand auf der falschen Seite (vorn statt
+  hinten), deshalb 19 statt 18 Punktanfänge. Auswertung **164,2 s** (55 Bilder/s; v0.6.0 322,6 s, v0.5.4 222,3 s). Je Bild: Lesen 5,8, Verkleinern 6,4, Bewegung 17,3 ms, Netz 13,9 ms je
+  Durchlauf. `messdaten.py` ergibt am PC exakt denselben Bericht. Das Video ist Entwicklungsmaterial, die Trefferquote also optimistisch.
+  - **Ursache bei 17,1 s:** Die Suche nahm das längste Flugstück, das irgendwie passte (0,55 s, Kosten 14 bei Grenze 11), und versuchte das kürzere nicht mehr (0,4 s, Kosten 0,1).
+    Bei einem Netzaufschlag knickt die Bahn aber am Netz ab.
+  - **Behoben nach v0.6.1** (`serves.NET_BALL`, `Aufschlaege.NETZBALL`): Passt das längere Stück zu schlecht, wird weiter gekürzt; das kürzere zählt nur, wenn die Bahn am Netz unter
+    1,2 m liegt. Mit denselben Messdaten: 27 von 27 auf der richtigen Seite, 18 von 18 Punktanfängen. Simuliert: 20 statt 10 von 48 Netzaufschlägen richtig, der Rest gilt weiter als
+    Aufschlag von vorn.
+- **App v0.6.2 am S23** (Messdaten vom Handy, gleiches 5-min-Video): 27 von 27 Aufschlägen, kein Fehlalarm, 18 von 18 Punktanfängen, Netzaufschlag bei 17,1 s auf der richtigen Seite. Auswertung **279,1 s**
+  statt 164,2 s mit v0.6.1, obwohl sich am Messcode nichts geändert hat. Je Bild: Lesen 10,1, Verkleinern 10,7, Bewegung 29,8 ms, Netz 15,1 ms: alles langsamer, vermutlich ein warmes, gedrosseltes Handy.
+- **Ungeschnittenes 9-min-Video, ehrliche Erstmessung** (nur der neue Teil ab 76 s; Fassungen eingefroren, dann blind markiert, dann gemessen; Ballspur am PC gerechnet):
+
+  | Fassung | Aufschläge | Fehlalarme | Punktanfänge |
+  |---|---|---|---|
+  | v0.6.1 (`741a1fa`) | 16 von 17 | 3 | 13 von 15 |
+  | mit Netzaufschlag-Fix (`0618b4a`) | **17 von 17** | **3** | **14 von 15** |
+  | v0.6.2 (danach nachgebessert, optimistisch) | 17 von 17 | 1 | 14 von 15 |
+
+  Feldhälfte immer richtig, Zeitfehler im Mittel 0,03 s, in der 75 s langen Pause mit Seitenwechsel kein Fehlalarm.
+  - **Behoben:** 342,0 und 425,0 s waren Schläge über Kopf mitten im Ballwechsel. Der Lob davor sah wie ein langer Ballwurf aus und hob deshalb die Regel „Ballwechsel läuft noch“
+    auf. Jetzt gilt: Mehr als 2,5 m über dem Treffpunkt ist kein Ballwurf (echte Aufschläge in allen Prüfsätzen höchstens 1,2 m), und ohne Knick beim Treffen zählt der Wurf nicht als sicher.
+  - **Offen:** 507,4 s (Ball wird zwischen den Punkten übers Netz gespielt); er verschiebt auch den Anfang von Punkt 31 (523,3 s).
+    **Verworfen:** Bahnen ohne Knick 1,5-fach zu bewerten. Am PC-Video verschwindet damit auch dieser Fehlalarm, mit den Messdaten vom S23 gehen aber zwei echte Aufschläge verloren
+    (40,1 und 202,8 s; Kosten am Handy 7,8 und 7,7, am PC 1,4 und 5,3). **Änderungen also immer auch an den Handy-Messdaten prüfen.**
+  - **Mit v0.7.0 am S23** (Messdaten vom Handy, neuer Teil): 16 von 17 Aufschlägen (470,8 s fehlt), 1 Fehlalarm (507,1 s), 13 von 15 Punktanfängen. Auswertung 395,7 s für 573 s Video.
+- **App v0.5.4 am selben Video** (Bericht vom S23): nur 3 von 27 als Aufschlag beschriftet, 1 falsch; 26 waren als Schlag da, 18 davon zu früh (meist
+  am Ballwurf), deshalb auch das Tempo zu niedrig.
+- **In/Out beim Aufschlag:** Der Abstand gilt immer zur nächsten Linie des Feldes, in das der Ball muss. Ohne erkannten Aufschlag nimmt die App das ganze
+  Feld; darum galten zwei zu lange Aufschläge (138,2 und 202,8 s) als IN. Mit `serves.py` zählt nur das richtige Aufschlagfeld: Von 21 Aufschlägen
+  mit sichtbarem Aufsprung stimmen 17 mit dem Spielverlauf überein, 3 sind zu knapp oder unklar, einer (183,2 s) widerspricht. Er liegt im Bild knapp
+  hinter der Linie, es wurde aber weitergespielt.
+- Grenzen: 3 von 72 simulierten einzelnen Grundschlägen gelten als Aufschlag. Auf Sand fehlen Aufschläge, wenn die Ballspur um den Treffpunkt Lücken hat.
+- **Spielende ist aus der Aufschlagseite allein nur jedes zweite Mal zu sehen:** Nach ungeraden Spielen wechseln Seite *und* Aufschläger, der nächste
+  Aufschlag kommt also wieder vom selben Ende. Dafür braucht es den Punktgewinner, die lange Pause oder **wer** aufschlägt.
+  - **Idee des Nutzers, am 9-min-Video geprüft:** Wer hinten steht, ist an der Kleidung zu erkennen. Helligkeit des Oberteils (Median der Kastenmitte um den Aufschlag, LAB-L von 0 bis 255):
+    Spiel 3 117–140, Spiel 4 und 5 6–34, also an allen 16 messbaren Punkten eindeutig. Vorn war die einfache Messung unbrauchbar (Kasten zu ungenau, Drehung beim Aufschlag). Nur ein Video und
+    zwei sehr verschieden gekleidete Spieler. Seit v0.8.0 eingebaut, siehe nächster Absatz.
+
+**Spieler an der Kleidung** (`ballistic/players.py`, `Kleidung.kt`, seit v0.8.0): Farbe (Y, U, V) zwischen Schultern und Hüfte, nur an Pixeln, die vom leeren Platz abweichen; Median über die Bilder um den Aufschlag.
+Ein Seitenwechsel gilt, wenn hinten und vorn gegenläufig die Farbe tauschen und es zwei Messungen Unterschied erklärt, sonst „unklar“ (dann entscheidet wie bisher der Spielstand).
+- **Beide Hallenvideos genau richtig:** Wechsel vor Punkt 11 (5 min) und vor Punkt 7 (9 min), sonst keiner. Geprüft mit dem Kotlin-Code der App an Messdaten vom S23 und den echten Videobildern, das 9-min-Video auch am S23 selbst. (Helligkeiten vom S23 nutzen den vollen Bereich 0–255, ffmpeg am PC 16–235; dunkle Hemden sind dort daher etwa 14 Stufen dunkler.) Entwicklungsdaten, dieselben zwei Spieler (weiß und schwarz).
+- **Belastungsprobe** mit verfremdeten echten Farben (je 100 Fälle, Licht gleich, langsam dunkler, plötzlich dunkler, Farbunterschied bis 0,6-fach): mit Wechseln kein falscher und kein verschobener, höchstens einer verpasst, der Rest „unklar“; ohne Wechsel einer von 200 falsch, wenn das Licht plötzlich auf die Hälfte fällt.
+- **Grenzen:** Ähnliche Kleidung ist nicht an echten Videos geprüft. Zieht sich der hintere Spieler um, während der vordere nicht ganz im Bild ist, gilt das in 23 von 100 Proben als Seitenwechsel.
+- **Wirkung auf die Gewinner:** 5-min-Video weiter 17 von 17. Im 9-min-Video stimmen jetzt Zahl der Spiele und Endstand, die Gewinner aber nur bei 15 statt 16 von 17 (Punkt 13 und 15, beide als unsicher markiert).
+- **„Sicher“ neu:** Wahrscheinlichkeit des Gewinners über alle möglichen Spielstände ≥ 0,9 (`CERTAIN`). 15 von 15 und 9 von 9 richtig statt 10 von 10 und 9 von 10; optimistisch, weil an denselben Videos gewählt.
+
+**Vorhand und Rückhand** (Studie vom 24.12.2026, `ballistic/strokes.py`, in der App seit v0.12.0; nachmessen mit `prototyp/schlagart.py`): Es braucht **kein weiteres KI-Modell**. Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
+Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitte des Spielerkastens; unter 0,12 Körperhöhen, ohne Ball oder ohne Spieler bleibt die Schlagart offen.
+- **Prüfdaten:** 148 von der App gemeldete Schläge von Hand angesehen (`pruefdaten/halle_9min_schlagart.json` Entwicklung, `halle_5min_schlagart.json` Test, erst nach dem Festlegen der Regel markiert).
+- **Ergebnis mit den Messdaten vom S23 und dem Rechenkern der App** (am PC gerechnet; richtig / falsch / offen):
+
+  | | vorn | hinten | zusammen |
+  |---|---|---|---|
+  | 9 min (Entwicklung, optimistisch) | 14 / 1 / 3 | 21 / 0 / 3 | 35 / 1 / 6 |
+  | 5 min (**ehrlicher Test**) | 13 / 3 / 5 | 14 / 0 / 12 | **27 / 3 / 17** |
+
+  Wenn die Regel etwas sagt, stimmt es also bei 27 von 30; bei gut einem Drittel sagt sie nichts.
+  Bei gemeldeten Schlägen, die keine sind, schweigt sie fast immer (45 von 48). `schlagart.py` rechnet mit dem Python-Kern und kommt auf 35/0/7 und 26/2/19, dort 44 von 48.
+- **Fehler:** alle vorn und bei geschätzter Trefferzeit. Der Schlag ist dort schon vorbei, der gesehene Ball fliegt bereits weg. **Offen bleibt** es hinten meist, weil der vordere Spieler den hinteren verdeckt oder der Ball fehlt.
+- **Mit den Messdaten aus v0.11.0** (dasselbe 5-min-Video, neu ausgewertet; fertiger Kern): 26 / 1 / 19, ein Schlag wurde nicht gefunden. Der fertige Kern und `schlagart.py` stimmen überein (26 / 2 / 19 mit den Messdaten aus v0.6.2, 35 / 0 / 7 im 9-min-Video).
+- **Nächste Schritte:** Trefferzeit vorn verbessern, etwa mit dem Schlagton; fehlende Ballorte aus der berechneten Flugbahn nehmen. In den offenen Fällen des 9-min-Videos war der Ball vor dem Treffer meist gar nicht zu sehen. Ein Schlag
+  über Kopf zählt bisher als Vorhand oder Rückhand (am Netz dazu als Volley). Ein Linkshänder kam noch in keinem Video vor. Für einen neuen ehrlichen Test braucht es ein neues Video.
+- **Nebenbefund:** Rund ein Drittel der gemeldeten Schläge in Ballwechseln sind keine (48 von 148 „keiner“). Teils ist der Spieler beim Schlag nicht im Bild, teils schlägt wirklich niemand. Schlagzahlen in der Statistik sind darum mit Vorsicht zu lesen.
+
+**Volley** (24.12.2026, `strokes.is_volley`; nachmessen mit `prototyp/schlagart.py`): kein Aufsprung auf der eigenen Seite seit dem Schlag des Gegners, der Ball höchstens 2 s unterwegs, der Spieler höchstens 9,5 m vom Netz (Median der Füße über ±0,6 s, sonst
+Treffpunkt aus der Flugbahn), nur im laufenden Ballwechsel, nie der Return. **Entwicklungsdaten, also optimistisch:** 10 von 11 echten Volleys in beiden Hallenvideos, eine Falschmeldung. Mit den Messdaten aus v0.11.0 sind es im 5-min-Video 7 statt 8 von 9.
+- Der Netzabstand ist nötig: An der Grundlinie wird fast jeder zweite Aufsprung übersehen. Volleyspieler standen bis 8,7 m vom Netz, alle anderen ab 10,4 m. Wird der Aufsprung eines kurzen Balls übersehen, hält die Regel den Schlag für einen Volley.
+- Schmetterbälle zählen mit. Der Ball war bei beiden gesehenen rund 0,3 Körperhöhen über dem Kopf, bei allen anderen höchstens 0,1; für eine eigene Regel sind zwei zu wenig.
+
+**Drall** (24.12.2026): Schlägerbewegung an 52 Schlägen angesehen (`schwung` in `halle_*_schlagart.json`), bevor das Urteil der App bekannt war.
+
+  | Schwung im Bild | App: Topspin | flach | Slice | nichts |
+  |---|---|---|---|---|
+  | aufwärts (32) | 20 | 5 | 6 | 1 |
+  | abwärts (5) | 0 | 0 | 4 | 1 |
+  | nicht erkennbar (15) | 3 | 7 | 5 | 0 |
+
+- „Topspin“ war also in allen 20 beurteilbaren Fällen richtig, „Slice“ nur in 4 von 10. Eine Grenze hilft nicht: Falsche und richtige Slices liegen beide am Anschlag (−0,25). Zwischen zwei Auswertungen desselben Videos bleibt das Urteil bei 120 von 127 Schlägen gleich,
+  der Fehler ist also systematisch: Die Flugbahn ist bei geschätzten Schlägen zu ungenau.
+- **Slice** ginge wohl nur über die Schlägerbewegung selbst; dafür müsste die App den Schläger erkennen.
 
 **Sand-Videos und Prüfdatensatz** (Prototyp, 30 fps):
 
@@ -220,8 +457,8 @@ geprüft.
   Tabelle in `python/tools/prototyp/README.md`): erklärt den ganzen Ballwechsel auf einmal, damit kein Punkt mehr
   leer bleibt. **Ehrliche Erstmessung** an Hartplatz 2, Teil 2 (vor dem Lauf markiert): Aufsprünge F1 **0,86**
   (alt 0,56), Schläge **0,83** (alt 0,27); kein Zeitversatz vorn. Restfehler dort meist vom Ballerkenner (folgt der
-  Schlaghand des Gegners bzw. einem rollenden Zweitball). **An den Sand-Daten noch nicht gemessen** – die lagen
-  nur auf dem Windows-PC, in der Cloud-Sitzung war kein PC verbunden.
+  Schlaghand des Gegners bzw. einem rollenden Zweitball). **Sand gemessen** (23.12.2026, ohne Nachbessern): Sand-Clip Aufsprünge
+  1,00 / Schläge 0,77 (alt 0,80 / 0,80), Teil A 0,78 / 1,00 (alt 0,53 / 0,78); Versatz nur noch −1 Bild statt rund 4. Teil B1 fehlt noch.
 
 ## Weg aufs Handy
 
@@ -265,7 +502,7 @@ zu lang geschätzt; und Bälle dicht am vorderen Spieler gingen verloren. Seit v
 
 Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Treffern und leichtem Zittern: im Mittel rund 71 von 74 Schlägen, Tempo gleich genau.
 Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
-ein Video mitten im Ballwechsel, gilt der erste Schlag als Aufschlag, sein Tempo ist dann bis etwa 15 % daneben.
+ein Video mitten im Ballwechsel, galt bis v0.5.5 der erste Schlag als Aufschlag; seit v0.6.0 entscheidet die Flugbahn.
 **Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus (kleine Rutscher gleicht sie aus).
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
@@ -275,26 +512,34 @@ kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
 
 Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 
+**Statistik und Schnitt an den echten Videos** (Messdaten vom S23):
+- **5 min:** Bei allen 15 Punkten der Punktliste des Spielers stimmt, ob es der 1. oder 2. Aufschlag war, dazu Doppelfehler, Punkte je Aufschlag, Breakball und Aufschlagspiele. Der abgeschnittene 18. Punkt am Videoende zählt mit, bis man
+  „zählt nicht“ wählt.
+- **9 min:** 1. oder 2. Aufschlag bei 15 von 17 richtig (ein übersehener Fehlaufschlag bei 470,8 s, ein Fehlalarm bei 507,1 s).
+- **Nicht geprüft:** Asse (in beiden Videos gibt es keins; falsch gemeldet wurde auch keins), Länge der Ballwechsel (nicht nachgezählt, etwa ±1), Tempo (keine Referenz), Aufschlagorte (Aufsprung bei 6 von 6, 15 von 21 und 12 von 15 zu sehen).
+- **Schnitt:** 9:34 min werden 3:54 min. Alle 17 Punkte sind vollständig drin (Enden an Einzelbildern geprüft). Das 5-min-Video hatte SwingVision schon geschnitten, dort bleiben 4:06 von 5:00.
+
 1. **Beide Ereigniserkennungen am selben Prüfdatensatz vergleichen** (`pruefdaten/`), die bessere bzw. eine Kombination in die App.
-2. **Neue Suche am Sand messen:** auf dem PC im Projektordner
+2. **Neue Suche an Sand Teil B1 messen:** Es fehlt nur `medenspiel_lang\wasb.npy` (ganzes Video); `tn.npy` von Teil A endet bei Bild 997. Auf dem PC:
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
-   (Sand-Clip, Teil A, Teil B1 = Entwicklungsdaten). Ohne PC genügen aus `medenspiel_lang` die `wasb.npy` und aus `medenspiel_lang_A`,
-   `medenspiel_lang_B` und `medenspiel_sand` jeweils, was da ist (`calib.json`, `camera.json`, `wasb.npy`).
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
-3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (Lupe, Anzeige, Bericht, v0.5.4 mit dem
-   5-min-Video). Danach: versetzte Kamera im selben Video neu einpassen lassen.
-4. **Tempo der Auswertung bei 120 fps**: Bewegungserkennung und Lesen beschleunigen, Pausen zwischen den Punkten überspringen.
+3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (neue Videos auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
+4. **Tempo der Auswertung:** Mit v0.11.0 braucht das S23 175 s fürs 5-min-Video. Jetzt bremst die Bewegungserkennung (16,7 ms je Bild auf einem Kern): auf zwei Kerne verteilen. Danach bei 120 fps messen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
-   Erster Test am 5-min-Video: Die Abschnitte von SwingVision sind keine einzelnen Punkte (bis 88 s lang). Drei im Bild sichtbare Aufschläge
-   von vorn (258,7 / 268,8 / 294,1 s) werden als Schlag gefunden, aber nicht als Aufschlag. Zuerst also Punktbeginn erkennen, dafür die Punkte
-   dieses Videos von Hand markieren. Volleys und Netzbälle fehlen. Auswertung als Hintergrunddienst.
-8. „Highlight speichern“: letzter Ballwechsel auf Knopfdruck; Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. Pose-Erkennung für Vorhand/Rückhand; Schlagton zur genauen Trefferzeit.
+   Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0.
+   **Als Nächstes:** v0.13.1 am S23 mit dem ganzen Match (rund 74 min, zwei Sätze) auswerten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung
+   (Messdaten teilen, `messdaten.py`).
+   **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
+8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
+9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.
 
 ## Umgebungshinweise für den nächsten Chat
+
+- **CI „Android-Apps“:** Die Oberflächentests der Zähl-App laden ein ganzes Android (Robolectric, 350 MB) nach. Maven Central drosselte die GitHub-Rechner mehrmals (alle Tests rot mit
+  `MavenArtifactFetcher`), darum kommt es jetzt von Googles Spiegel und wird zwischengespeichert.
 
 **Lokaler Windows-PC des Nutzers** (Claude-Desktop-App, Befehle laufen direkt auf dem PC):
 - i7-8700K, 16 GB RAM, **GTX 1080 (8 GB)**. Projekt-Umgebung `.venv` (Python 3.12, nicht im Repo) mit
@@ -317,4 +562,5 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 - Für den Prototyp nötig: `pip install opencv-python-headless onnx onnxruntime scipy matplotlib`.
 - TrackNet nur auf der CPU: ~1 s pro Bild (4 Kerne) → lange Videos im Hintergrund laufen lassen.
 - WASB auf der CPU in der Cloud: ~0,15 s pro Bild (4 Kerne) → Videos über 1 min im Hintergrund laufen lassen.
-- `cap.set(POS_FRAMES)` springt auf den Hartplatz-Videos 1 Bild daneben → zum Prüfen von vorn lesen.
+- `cap.set(POS_FRAMES)` springt auf den Hartplatz-Videos und zwischen Bild 485 und 4087 des 5-min-Hallenvideos 1 Bild daneben → immer von vorn lesen.
+- Fürs Bauen der Kamera-App braucht es seit v0.11.0 zusätzlich das NDK: `sdkmanager "ndk;27.2.12479018"`. `:kern:test` braucht `cc`.

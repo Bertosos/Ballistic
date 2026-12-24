@@ -11,6 +11,8 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schlagart
+import kotlin.math.abs
 
 /** Liegt im Player über dem Video und nimmt die Finger für die [Lupe] entgegen: zwei zoomen, einer schiebt, Doppeltippen schaltet um. */
 @SuppressLint("ViewConstructor")
@@ -26,6 +28,9 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
         beiLupe(lupe)
         invalidate()
     }
+
+    /** Wo im Video der gerade eingeblendete Aufsprung liegt; null: keiner. */
+    fun aufsprungOrt() = anzeige.aufsprungOrt(bild)
 
     private fun passung() = Einpassung(width, height, bildB, bildH, lupe)
 
@@ -60,18 +65,35 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
     }
 }
 
+/** Was die [Anzeige] aus der Punkteliste braucht; ändert sich mit jeder Angabe des Nutzers. */
+class Punktbild(
+    /** Von wann bis wann [s] jedes Spiel dauert: Die Karte zeigt nur die Aufsprünge des laufenden. Leer: die letzten fünf. */
+    val spiele: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    /** Beginn jedes Punkts [s] */ val punkte: List<Double> = emptyList(),
+    /** Zeit [s] jedes Aufschlags und ob es der zweite war; null: unbekannt */ val aufschlaege: List<Pair<Double, Boolean?>> = emptyList(),
+    val tafel: List<Tafelbild> = emptyList(),
+    /** Vorhand oder Rückhand zur Zeit [s] des Schlags, soweit erkannt */ val arten: Map<Double, Schlagart> = emptyMap(),
+)
+
 /**
  * Zeichnet Ballspur, Aufsprünge mit In/Out, Tempo und Platzkarte über ein Videobild. Alle Größen hängen an der Bildhöhe,
  * damit Player und exportiertes Video gleich aussehen. Nicht aus mehreren Threads zugleich benutzen.
  */
 class Anzeige(
-    private val erg: Ergebnis, var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true,
+    private val erg: Ergebnis, @Volatile var liste: Punktbild = Punktbild(),
+    var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true, var stand: Boolean = true,
+    /** Karte nur mit dem laufenden Ballwechsel statt mit dem ganzen Spiel */ var nurPunkt: Boolean = false,
 ) {
+    /** Zum Zeichnen in einem anderen Thread. */
+    fun kopie() = Anzeige(erg, liste, spur, karte, linien, inOut, stand, nurPunkt)
+
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
     private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(215, 220, 228) }
-    private val tafel = Color.argb(175, 18, 24, 32)
+    private val radar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true }
+    private val dunkel = Color.argb(175, 18, 24, 32)
+    private val anzeigetafel = Anzeigetafel()
     private var p = 1f // ein Prozent der Bildhöhe
     private var kamera = erg.kamera // beim gerade gezeichneten Bild
 
@@ -82,6 +104,7 @@ class Anzeige(
         p = Einpassung(breite, hoehe, erg.breite, erg.hoehe).rahmen.height() / 100
         gross.textSize = 2.5f * p
         klein.textSize = 1.9f * p
+        radar.textSize = 3.2f * p
         val jetzt = bild / erg.fps
         kamera = erg.kameraBei(bild)
         if (linien) {
@@ -91,25 +114,49 @@ class Anzeige(
         }
         if (spur) spur(c, e, bild, nah)
         // In der Lupe schon vor dem Aufsprung: So sieht man Bild für Bild, wie der Ball dorthin fliegt
-        if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + 1.5) aufsprung(c, e, m, breite, hoehe, nah)
+        if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + ZEIGEDAUER) aufsprung(c, e, m, breite, hoehe, nah)
         if (karte) karte(c, jetzt)
         erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.let { tempo(c, it) }
+        if (stand) liste.tafel.lastOrNull { it.ab <= jetzt }?.let { anzeigetafel.zeichne(c, RAND * p, hoehe - (3 + 2 * STAND_H) * p, STAND_H * p, it.zeilen) }
     }
 
-    /** Immer gleich groß an derselben Stelle, bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
+    fun aufsprungOrt(bild: Int): DoubleArray? {
+        val jetzt = bild / erg.fps
+        val m = erg.marken.lastOrNull { it.aufsprung && jetzt >= it.t && jetzt < it.t + ZEIGEDAUER } ?: return null
+        return erg.kameraBei(bild).projiziere(m.x, m.y).let { erg.linse.verzerre(it[0], it[1]) }
+    }
+
+    /** Tempo beim Abflug wie vom Radar am Platz, immer an derselben Stelle bis zum nächsten Schlag: Der Blick muss die Zahl nicht suchen. */
     private fun tempo(c: Canvas, m: Marke) {
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(RAND * p, RAND * p, (RAND + BREITE) * p, (RAND + TEMPO_H) * p, 1.2f * p, 1.2f * p, voll)
-        gross.color = Color.WHITE
         // Mit einer breiten Schriftart des Handys wird der Text schmaler statt die Tafel größer
-        fun zeile(text: String, y: Float, farbe: Paint) {
-            farbe.textScaleX = minOf(1f, (BREITE - 2.4f) * p / maxOf(1f, farbe.measureText(text)))
-            c.drawText(text, (RAND + 1.2f) * p, (RAND + y) * p, farbe)
+        fun zeile(text: String, y: Float, farbe: Paint, ab: Float = 1.2f) {
+            farbe.textScaleX = minOf(1f, (BREITE - 1.2f - ab) * p / maxOf(1f, farbe.measureText(text)))
+            c.drawText(text, (RAND + ab) * p, (RAND + y) * p, farbe)
             farbe.textScaleX = 1f
         }
-        zeile(m.titel, 3.2f, gross)
-        for ((i, z) in m.zusatz.split('\n').withIndex()) zeile(z, 5.9f + 2.4f * i, klein)
+        zeile(m.titel, 3.8f, radar)
+        val art = liste.arten[m.t]
+        if (art != null) { // Der Punkt erklärt zugleich die Farben der Karte
+            voll.color = farbeFuer(art)
+            c.drawCircle((RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.7f * p, voll)
+            return zeile(if (m.zusatz.isEmpty()) art.text else "${art.text} · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
+        }
+        val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
+        zeile(if (zweiter == null) m.zusatz else "${if (zweiter) 2 else 1}. Aufschlag", 6.6f, klein)
     }
+
+    /** Zu jedem Aufsprung der Schlag, aus dem er kam; fehlt, wenn dieser nicht erkannt wurde. */
+    private val schlagZu: Map<Marke, Marke> by lazy {
+        buildMap {
+            var schlag: Marke? = null
+            for (m in erg.marken) if (!m.aufsprung) schlag = m else schlag?.takeIf { it.seite != m.seite }?.let { put(m, it) }
+        }
+    }
+
+    /** Farbe des Schlags auf der Karte: Aufschläge weiß, sonst nach Vorhand und Rückhand. */
+    internal fun farbeVon(schlag: Marke?) = if (schlag?.aufschlag == true) Color.WHITE else farbeFuer(schlag?.let { liste.arten[it.t] })
 
     private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean) {
         val lang = (0.45 * erg.fps).toInt()
@@ -143,17 +190,17 @@ class Anzeige(
         val links = (x - b / 2).coerceIn(p, maxOf(p, breite - b - p))
         // Darunter, denn nach dem Aufsprung steigt der Ball und wäre sonst verdeckt
         val oben = if (y + ry + h + 3 * p < hoehe) y + ry + 1.8f * p else maxOf(p, y - ry - h - 1.8f * p)
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(links, oben, links + b, oben + h, 1.2f * p, 1.2f * p, voll)
         gross.color = farbe
         c.drawText(m.titel, links + 1.2f * p, oben + 2.9f * p, gross)
         c.drawText(m.zusatz, links + 1.2f * p, oben + 5.5f * p, klein)
     }
 
-    /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp. */
+    /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp; die Farbe zeigt den Schlag. */
     private fun karte(c: Canvas, jetzt: Double) {
         val k = RectF(RAND * p, KARTE_Y * p, (RAND + BREITE) * p, (KARTE_Y + KARTE_H) * p)
-        voll.color = tafel
+        voll.color = dunkel
         c.drawRoundRect(k, 1.2f * p, 1.2f * p, voll)
         val m = k.height() / 31f // Meter -> Pixel, rundum etwas Auslauf
         fun x(q: Double) = k.centerX() + (q.coerceIn(-7.6, 7.6) * m).toFloat()
@@ -163,11 +210,13 @@ class Anzeige(
         for (l in Platz.LINIEN) c.drawLine(x(l[0]), y(l[1]), x(l[2]), y(l[3]), strich)
         strich.color = Color.WHITE
         c.drawLine(x(-6.4), y(0.0), x(6.4), y(0.0), strich)
-        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt }
-        for (a in auf.takeLast(5)) {
-            val letzter = a === auf.last()
-            val farbe = farbeFuer(a.urteil)
-            voll.color = if (letzter) farbe else Color.argb(130, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
+        val ab = if (nurPunkt) liste.punkte.lastOrNull { jetzt >= it - 1 } else liste.spiele.lastOrNull { jetzt >= it.start - 1 }?.start
+        val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (ab == null || it.t >= ab - 1) }.let { if (ab == null) it.takeLast(5) else it }
+        for ((i, a) in auf.withIndex()) {
+            val letzter = i == auf.size - 1
+            val farbe = farbeVon(schlagZu[a])
+            // Die letzten fünf deutlich, ältere aus demselben Spiel blasser
+            voll.color = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 210 else 120, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
             strich.color = voll.color
             strich.strokeWidth = 0.4f * p
             val r = (if (letzter) 1.1f else 0.75f) * p
@@ -181,11 +230,11 @@ class Anzeige(
         val s = erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.takeIf { it.ortBekannt } ?: return
         val ziel = erg.marken.firstOrNull { it.t > s.t }?.takeIf { it.aufsprung && jetzt < it.t + 3 } ?: return
         val f = ((jetzt - s.t) / (ziel.t - s.t)).coerceIn(0.0, 1.0)
-        strich.color = Color.rgb(255, 225, 40)
+        strich.color = farbeVon(s)
         strich.strokeWidth = 0.35f * p
         c.drawLine(x(s.x), y(s.y), x(s.x + f * (ziel.x - s.x)), y(s.y + f * (ziel.y - s.y)), strich)
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 9.6f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
 }

@@ -1,0 +1,33 @@
+{
+ "video": "5-min-Hallenvideo (SwingVision-Export, 1080p30, Kamera 1,30 m)",
+ "hinweis": "Gewinner je Punkt (Nummern wie in halle_5min_aufschlaege.json). Punkt 1-15 nach der Liste eines Spielers, 16 und 17 im Bild geprüft, 18 bricht mit dem Video ab. gewinner = Spieler, seite = wo er bei diesem Punkt stand. ende beschreibt den letzten Schlag. Spiel 1 = Punkt 1-10 (A schlägt auf, verliert nach zweimal Einstand), Spiel 2 = Punkt 11-15 (B gewinnt 4:1).",
+ "spiele": [
+  [
+   1,
+   10
+  ],
+  [
+   11,
+   15
+  ]
+ ],
+ "punkte": [
+  {"punkt": 1, "gewinner": "B", "seite": "near", "ende": "fehler", "wie": ""},
+  {"punkt": 2, "gewinner": "B", "seite": "near", "ende": "fehler", "wie": "aus"},
+  {"punkt": 3, "gewinner": "A", "seite": "far", "ende": "winner", "wie": ""},
+  {"punkt": 4, "gewinner": "A", "seite": "far", "ende": "fehler", "wie": "Return zu lang"},
+  {"punkt": 5, "gewinner": "A", "seite": "far", "ende": "fehler", "wie": "zu lang"},
+  {"punkt": 6, "gewinner": "B", "seite": "near", "ende": "fehler", "wie": "Netz"},
+  {"punkt": 7, "gewinner": "A", "seite": "far", "ende": "fehler", "wie": "seitlich weit aus"},
+  {"punkt": 8, "gewinner": "B", "seite": "near", "ende": "fehler", "wie": "Netz, erzwungen"},
+  {"punkt": 9, "gewinner": "B", "seite": "near", "ende": "fehler", "wie": "seitlich aus"},
+  {"punkt": 10, "gewinner": "B", "seite": "near", "ende": "doppelfehler", "wie": ""},
+  {"punkt": 11, "gewinner": "B", "seite": "far", "ende": "fehler", "wie": "Return ins Netz"},
+  {"punkt": 12, "gewinner": "B", "seite": "far", "ende": "winner", "wie": "Rückhand"},
+  {"punkt": 13, "gewinner": "B", "seite": "far", "ende": "winner", "wie": "Rückhandvolley"},
+  {"punkt": 14, "gewinner": "A", "seite": "near", "ende": "fehler", "wie": "Rückhand knapp zu lang"},
+  {"punkt": 15, "gewinner": "B", "seite": "far", "ende": "fehler", "wie": "Volley zu kurz, springt vor dem Netz auf"},
+  {"punkt": 16, "gewinner": "B", "seite": "far", "ende": "fehler", "wie": "Netz"},
+  {"punkt": 17, "gewinner": "B", "seite": "far", "ende": "fehler", "wie": "Netz"}
+ ]
+}

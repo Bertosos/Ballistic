@@ -1,0 +1,199 @@
+package app.ballistic.kern
+
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Alles, was die Bildverarbeitung aus einem Video gemessen hat. [werteAus] macht daraus Ballspur, Schläge und Aufsprünge, ohne
+ * das Video noch einmal zu brauchen. [text] und [lies] schreiben und lesen es als Datei: So lässt sich am PC genau nachstellen,
+ * was am Handy herauskam. Bilder oder Ton sind nicht enthalten. Gerechnet wird schon am Handy mit den Werten, wie sie in der
+ * Datei stehen (auf 1/1000 Pixel gerundet); sonst könnte eine knappe Entscheidung beim Nachstellen anders ausgehen.
+ */
+class Messdaten(
+    val fps: Double, val w: Int, val h: Int, val kamera: Kamera, val linse: Linse, val doppel: Boolean,
+    netz: List<List<DoubleArray>>, bewegt: List<Bewegt>,
+    val schnitte: List<Int>, val vermutet: List<Int>,
+    lagen: List<DoubleArray>?,
+    /** Bild und Pixel */ val rucke: List<Pair<Int, Double>>,
+    /** Hier passen die Linien nicht zum Platz. */ val daneben: List<IntRange>,
+) {
+    /** je Bild: Bälle laut Netz */
+    val netz = netz.map { runde(it, 1000.0) }
+    val bewegt = bewegt.map { Bewegt(runde(it.baelle, 1000.0), it.spieler, runde(it.amSpieler, 1000.0)) }
+    /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
+    val lagen = lagen?.let { runde(it, 1e6) }
+
+    private fun runde(l: List<DoubleArray>, fein: Double) = l.map { p -> DoubleArray(p.size) { Math.round(p[it] * fein) / fein } }
+
+    fun werteAus(): Auswerter.Ergebnis {
+        val n = netz.size
+        val kand = List(n) { Verknuepfung.vereine(netz[it], bewegt[it].baelle, bewegt[it].spieler) }
+        val amSpieler = bewegt.map { it.amSpieler }
+        val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kamera), amSpieler)
+        Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
+        val zurueck = lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+        val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
+        for (i in 0 until n) if (gerade.da(i)) {
+            var p = linse.entzerre(gerade.u[i], gerade.v[i])
+            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h)
+            if (daneben.any { i in it }) p = doubleArrayOf(Double.NaN, Double.NaN)
+            gerade.u[i] = p[0]; gerade.v[i] = p[1]
+        }
+        val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
+        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet)
+        val spieler = HashMap<Int, Map<Seite, Kasten>>()
+        fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
+        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
+        fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
+        val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
+            daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
+        val punkte = Aufschlagsuche.punkte(a.aufschlaege)
+        val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte)
+        // Zwischen den Punkten spielen sie sich die Bälle am Netz zu, das sind keine Volleys
+        for ((k, e) in ereignisse.withIndex()) if (!e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }) {
+            val vor = (k - 1 downTo 0).firstOrNull { !ereignisse[it].aufsprung } ?: continue
+            val flug = if (ereignisse[vor].aufschlag || ereignisse[vor].seite == e.seite) null else e.t - ereignisse[vor].t
+            val aufsprung = (vor + 1 until k).any { ereignisse[it].seite == e.seite }
+            // Ist der Spieler nicht zu sehen, hilft der Treffpunkt aus der Flugbahn
+            val netzabstand = Schlagart.netzabstand({ i -> kasten(i, e.seite)?.let { fuesse(i, it, zurueck) } }, n, e.t, fps) ?: Math.abs(e.ort[1]).takeIf { it > 0 }
+            e.volley = Schlagart.volley(aufsprung, flug, netzabstand)
+        }
+        return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, this)
+    }
+
+    /** Abstand der Füße vom Netz [m] in Bild i. */
+    private fun fuesse(i: Int, k: Kasten, zurueck: List<DoubleArray>?): Double {
+        val p = linse.entzerre(k.x + k.b / 2, k.y + k.h).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
+        return Math.abs(kamera.aufHoehe(p[0], p[1], 0.0)[1])
+    }
+
+    /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
+    private fun spielerY(t: Double, seite: Seite, zurueck: List<DoubleArray>?): Double? {
+        val y = ArrayList<Double>()
+        for (i in max(0, rundeGanz((t - 0.2) * fps))..min(bewegt.size - 1, rundeGanz((t + 0.2) * fps))) for (k in bewegt[i].spieler) {
+            var p = linse.entzerre(k.x + k.b / 2, k.y + k.h)
+            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h)
+            val o = kamera.aufHoehe(p[0], p[1], 0.0)
+            if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]
+        }
+        return if (y.isEmpty()) null else median(y.toDoubleArray())
+    }
+
+    /** Kleinster Abstand Ball - Spieler in Körperhöhen und |y| seiner Füße um die Zeit t (siehe player_reach in pipeline.py). */
+    private fun spielerNah(t: Double, seite: Seite, ball: Spur, zurueck: List<DoubleArray>?): Pair<Double?, Double?> {
+        val weg = ArrayList<Double>(); val y = ArrayList<Double>()
+        for (i in max(0, ((t - 0.2) * fps).toInt()) until min(bewegt.size, ((t + 0.2) * fps).toInt() + 2)) for (k in bewegt[i].spieler) {
+            fun ecke(u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
+            val a = ecke(k.x, k.y); val b = ecke(k.x + k.b, k.y + k.h)
+            val fuss = kamera.aufHoehe((a[0] + b[0]) / 2, b[1], 0.0)
+            if (Math.abs(fuss[0]) >= 9 || Math.abs(fuss[1]) >= 19 || (fuss[1] > 0) != (seite == Seite.HINTEN)) continue
+            if (Math.abs(fuss[1]) > 3) y += Math.abs(fuss[1])
+            if (i < max(0, ((t - 0.13) * fps).toInt()) || i >= ((t + 0.13) * fps).toInt() + 2 || !ball.da(i)) continue
+            weg += hypot2(maxOf(a[0] - ball.u[i], 0.0, ball.u[i] - b[0]), maxOf(a[1] - ball.v[i], 0.0, ball.v[i] - b[1])) / (b[1] - a[1])
+        }
+        return weg.minOrNull() to (if (y.isEmpty()) null else median(y.toDoubleArray()))
+    }
+
+    /** Beide Spieler in Bild i, soweit sie ganz zu sehen sind. */
+    fun spieler(i: Int): Map<Seite, Kasten> {
+        val zurueck = lagen?.let { Drehung.matrix(Drehung.minus(it[i])) }
+        fun gerade(u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck, kamera.f, w, h) }
+        val aus = HashMap<Seite, Kasten>()
+        for (k in bewegt[i].spieler) {
+            val a = gerade(k.x, k.y); val b = gerade(k.x + k.b, k.y + k.h)
+            val o = kamera.aufHoehe((a[0] + b[0]) / 2, b[1], 0.0)
+            if (Math.abs(o[0]) > 9 || Math.abs(o[1]) <= 3 || Math.abs(o[1]) >= 19) continue
+            if (!Kleidung.ganzerMensch(k, b[1] - kamera.projiziere(o[0], o[1], 1.8)[1])) continue
+            val seite = if (o[1] > 0) Seite.HINTEN else Seite.VORN
+            if (k.h > (aus[seite]?.h ?: 0.0)) aus[seite] = k
+        }
+        return aus
+    }
+
+    /**
+     * In welchen Bildern um einen Aufschlag zur Zeit t sind die Spieler gut zu sehen? Je Seite höchstens [ANSICHTEN], gleichmäßig
+     * verteilt und nie über einen Schnitt hinweg: Davor steht vielleicht noch der andere dort.
+     */
+    fun ansichten(t: Double): Map<Seite, List<Pair<Int, Kasten>>> {
+        val auf = rundeGanz(t * fps)
+        val von = maxOf(0, ((t - 0.9) * fps).toInt(), schnitte.filter { it <= auf }.maxOrNull() ?: 0)
+        val bis = minOf(bewegt.size - 1, ((t + 1.2) * fps).toInt(), (schnitte.filter { it > auf }.minOrNull() ?: bewegt.size) - 1)
+        val alle = (von..bis).map { it to spieler(it) }
+        return Seite.entries.associateWith { s ->
+            val da = alle.mapNotNull { (i, k) -> k[s]?.let { i to it } }
+            if (da.size <= ANSICHTEN) da else List(ANSICHTEN) { da[it * (da.size - 1) / (ANSICHTEN - 1)] }
+        }
+    }
+
+    /** Kopfzeilen "Name Werte", nach der Zeile "bilder" je Bild: Netz;bewegte Bälle;am Spieler;Spieler x,y,b,h;Kameradrehung. */
+    fun text(): String = buildString { schreibe(this) }
+
+    /** Wie [text], aber gleich in eine Datei: Bei einem ganzen Match sind es über 30 MB. */
+    fun schreibe(aus: Appendable) = with(aus) {
+        fun zahlen(d: DoubleArray) = d.joinToString(" ")
+        append(KENNUNG).append('\n')
+        append("video $fps $w $h ${if (doppel) 1 else 0}\n")
+        append("kamera ${kamera.f} ${zahlen(kamera.r)} ${zahlen(kamera.t)}\n")
+        append("linse ${linse.k1} ${linse.k2}\n")
+        append("schnitte ${schnitte.joinToString(" ")}\n")
+        append("vermutet ${vermutet.joinToString(" ")}\n")
+        append("rucke ${rucke.joinToString(" ") { (i, px) -> "$i,$px" }}\n")
+        append("daneben ${daneben.joinToString(" ") { "${it.first},${it.last}" }}\n")
+        append("bilder ${netz.size}\n")
+        for (i in netz.indices) {
+            liste(netz[i], 1000.0); append(';')
+            liste(bewegt[i].baelle, 1000.0); append(';')
+            liste(bewegt[i].amSpieler, 1000.0); append(';')
+            liste(bewegt[i].spieler.map { doubleArrayOf(it.x, it.y, it.b, it.h) }, 1.0); append(';')
+            lagen?.let { liste(listOf(it[i]), 1e6) }
+            append('\n')
+        }
+        Unit
+    }
+
+    /** Punkte durch Leerzeichen, Zahlen durch Komma getrennt, ganze Zahlen in 1/fein: schnell und kurz. */
+    private fun Appendable.liste(l: List<DoubleArray>, fein: Double) {
+        for ((k, p) in l.withIndex()) {
+            if (k > 0) append(' ')
+            for (j in p.indices) { if (j > 0) append(','); append(Math.round(p[j] * fein).toString()) }
+        }
+    }
+
+    companion object {
+        const val ANSICHTEN = 8
+        const val KENNUNG = "ballistic-messdaten 1"
+
+        fun lies(zeilen: Sequence<String>): Messdaten {
+            val z = zeilen.iterator()
+            require(z.next() == KENNUNG) { "keine Messdaten dieser Fassung" }
+            fun kopf(name: String): List<String> {
+                val t = z.next().trim().split(" ")
+                require(t[0] == name) { "$name fehlt" }
+                return t.drop(1)
+            }
+            fun paare(name: String) = kopf(name).map { it.split(",") }
+            val (fps, w, h, doppel) = kopf("video")
+            val k = kopf("kamera").map { it.toDouble() }.toDoubleArray()
+            val (k1, k2) = kopf("linse")
+            val schnitte = kopf("schnitte").map { it.toInt() }
+            val vermutet = kopf("vermutet").map { it.toInt() }
+            val rucke = paare("rucke").map { (i, px) -> i.toInt() to px.toDouble() }
+            val daneben = paare("daneben").map { (a, b) -> a.toInt()..b.toInt() }
+            val n = kopf("bilder")[0].toInt()
+            fun liste(s: String, fein: Double) = if (s.isEmpty()) emptyList() else s.split(" ").map { p -> p.split(",").map { it.toLong() / fein }.toDoubleArray() }
+            val netz = ArrayList<List<DoubleArray>>(n); val bewegt = ArrayList<Bewegt>(n); val lagen = ArrayList<DoubleArray>()
+            repeat(n) {
+                val t = z.next().split(";")
+                netz += liste(t[0], 1000.0)
+                bewegt += Bewegt(liste(t[1], 1000.0), liste(t[3], 1.0).map { (x, y, b, hh) -> Kasten(x, y, b, hh) }, liste(t[2], 1000.0))
+                lagen += liste(t[4], 1e6)
+            }
+            return Messdaten(
+                fps.toDouble(), w.toInt(), h.toInt(), Kamera(k[0], k.copyOfRange(1, 10), k.copyOfRange(10, 13), w.toInt(), h.toInt()),
+                Linse(k1.toDouble(), k2.toDouble(), w.toInt(), h.toInt()), doppel == "1",
+                netz, bewegt, schnitte, vermutet, lagen.ifEmpty { null }, rucke, daneben,
+            )
+        }
+    }
+}

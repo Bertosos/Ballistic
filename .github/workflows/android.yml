@@ -25,6 +25,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false # auch auf Arbeitsbranches zwischenspeichern
+      - name: Android für die Oberflächentests zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/ballistic/build.gradle.kts') }}
+          restore-keys: robolectric-
       - name: Rechenkern, Zählung und Oberfläche testen
         run: ./gradlew --no-daemon :kern:test :core:test :ballistic:testDebugUnitTest
       - name: APKs bauen
@@ -36,7 +42,7 @@ jobs:
           "$aapt2" dump permissions "$apk" | tee rechte.txt
           unzip -l "$apk" | grep '\.so$' | tee libs.txt
           if grep -q INTERNET rechte.txt; then echo "Internet-Berechtigung gefunden"; exit 1; fi
-          for lib in libonnxruntime.so libQnnHtp.so libQnnHtpPrepare.so libQnnHtpV73Skel.so libQnnHtpV73Stub.so libQnnSystem.so libQnnGpu.so; do
+          for lib in libballistic.so libonnxruntime.so libQnnHtp.so libQnnHtpPrepare.so libQnnHtpV73Skel.so libQnnHtpV73Stub.so libQnnSystem.so libQnnGpu.so; do
             grep -q "/$lib" libs.txt || { echo "fehlt: $lib"; exit 1; }
           done
           mkdir entpackt && unzip -q "$apk" -d entpackt

@@ -1,21 +1,38 @@
 package app.ballistic.probe
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
+import android.util.Log
 import app.ballistic.kern.Auswerter
-import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Ballkontakt
+import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
+import app.ballistic.kern.Messdaten
+import app.ballistic.kern.Punktende
+import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Seite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import kotlin.math.abs
 
-/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild, zusatz kann mehrere Zeilen haben. */
+/** Was der Player anzeigt. Zeit = Sekunden ab dem ersten Bild. Beim Schlag ist titel das Tempo beim Abflug wie vom Radar am Platz, zusatz die Schlagart. */
 class Marke(
     val aufsprung: Boolean, val t: Double, val x: Double, val y: Double, val z: Double,
     val titel: String, val zusatz: String, val urteil: String, val fehlerPx: Double, // Aufsprung: Messgenauigkeit im Bild
+    /** Schlag: Seite des Schlägers; null in Auswertungen vor 0.9.0 */ val seite: Seite? = null,
+    val aufschlag: Boolean = false, /** Tempo gleich nach dem Schlag */ val kmh: Double? = null, val geschaetzt: Boolean = false,
+    /** Schlag im Ballwechsel: Ball rechts vom Körper, vom Spieler aus; null: nicht erkannt */ val rechts: Boolean? = null,
+    /** Schlag im Ballwechsel: vorn am Netz aus der Luft */ val volley: Boolean = false,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -27,7 +44,16 @@ class Ergebnis(
     val zeitenUs: LongArray, val u: DoubleArray, val v: DoubleArray,
     val kamera: Kamera, val linse: Linse, val marken: List<Marke>, val bericht: String,
     /** Kameradrehung je Bild; null, wenn die Kamera stillstand. */ val lagen: List<DoubleArray>? = null,
+    /** Erkannte Punkte mit dem Vorschlag, wer gewonnen hat; was der Nutzer dazu sagt, steht in [Wertung]. */ var punkte: List<Punktvorschlag> = emptyList(),
+    /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
+    /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ internal val messdaten: Messdaten? = null,
 ) {
+    /** Schläge und Aufsprünge für Statistik und Schnitt. */
+    val ball: List<Ballkontakt> by lazy {
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley) }
+    }
+    val dauer get() = zeitenUs.size / fps
+
     /** Kamera, wie sie bei diesem Bild stand. */
     fun kameraBei(bild: Int): Kamera = lagen?.let { kamera.gedreht(it[bild.coerceIn(0, it.size - 1)]) } ?: kamera
 
@@ -40,23 +66,114 @@ class Ergebnis(
             .put("marken", JSONArray(marken.map {
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
+                    .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts).put("volley", it.volley)
+            }))
+            .put("punkte", JSONArray(punkte.map {
+                JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
+                    .put("vorn", it.ende.vorn).put("ende", it.ende.t).put("grund", it.ende.grund).put("schlaege", it.ende.schlaege)
+                    .putOpt("hemdHinten", it.hemdHinten?.let(::zahlen)).putOpt("hemdVorn", it.hemdVorn?.let(::zahlen))
             }))
         lagen?.let { l -> j.put("lagen", JSONArray(l.flatMap { w -> w.map { Math.rint(it * 1e6) / 1e6 } })) }
         val ziel = datei(ctx, uri)
         val neu = File(ziel.path + ".neu")
         neu.writeText(j.toString())
         check(neu.renameTo(ziel)) { "Speichern fehlgeschlagen" }
+        speichereMessdaten(ctx)
+    }
+
+    /** Fehlen sie, etwa bei vollem Speicher, ist die Auswertung trotzdem vollständig. */
+    private fun speichereMessdaten(ctx: Context) {
+        val ziel = messdatei(ctx, uri)
+        ziel.delete()
+        val m = messdaten ?: return
+        runCatching {
+            ZipOutputStream(ziel.outputStream().buffered()).use { z ->
+                z.putNextEntry(ZipEntry("messdaten.txt"))
+                z.bufferedWriter().apply { m.schreibe(this); flush() } // schließen würde auch das ZIP schließen
+                z.closeEntry()
+                z.putNextEntry(ZipEntry("bericht.txt"))
+                z.write(bericht.toByteArray())
+                z.closeEntry()
+            }
+        }.onFailure { ziel.delete() }
     }
 
     companion object {
-        /** Erhöhen, wenn alte Auswertungen nicht mehr stimmen: Dann bittet die App beim Öffnen des Videos, es neu auszuwerten. */
-        private const val FORMAT = 2 // seit 0.5.1; davor war das Tempo der Schläge von vorn zu niedrig
+        /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
+        private const val FORMAT = 9 // seit 0.13.0: Volleys, nur noch Topspin
+
+        /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
+        private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
+            if (!titel.startsWith("Ø")) return titel to zusatz
+            val abflug = Regex("Abflug (.*)").find(zusatz)?.groupValues?.get(1) ?: return "–" to zusatz
+            return (if ('~' in titel) "~" else "") + abflug to zusatz.substringAfter('\n', "")
+        }
+
+        /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
+        private const val AELTESTES = 2
 
         private fun ordner(ctx: Context) = File(ctx.filesDir, "auswertungen").apply { mkdirs() }
 
-        private fun datei(ctx: Context, uri: Uri): File {
-            val h = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
-            return File(ordner(ctx), h.take(12).joinToString("") { "%02x".format(it) } + ".json")
+        fun kennung(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        private fun datei(ctx: Context, uri: Uri) = File(ordner(ctx), kennung(uri) + ".json")
+        private fun messdatei(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "messdaten").apply { mkdirs() }, kennung(uri) + ".zip")
+
+        fun hatMessdaten(ctx: Context, uri: Uri) = messdatei(ctx, uri).length() > 0
+
+        /**
+         * Auswertung einer älteren App-Fassung aus ihren Messdaten neu berechnen: dauert Sekunden statt Minuten und braucht keinen
+         * KI-Chip. Nur für den Vergleich der Spieler sieht sie noch einmal ins Video; ist es weg, geht es ohne.
+         */
+        fun frischeAuf(ctx: Context, alt: Ergebnis, abbruch: AtomicBoolean = AtomicBoolean(false), fortschritt: (String) -> Unit = {}): Ergebnis {
+            val m = ZipFile(messdatei(ctx, alt.uri)).use { z -> z.getInputStream(z.getEntry("messdaten.txt")).bufferedReader().useLines { Messdaten.lies(it) } }
+            val kopf = alt.bericht.substringBefore("\n\n").lines().filter { !it.startsWith(NACHGERECHNET) }.joinToString("\n") + "\n$NACHGERECHNET${fassung(ctx)}\n"
+            val neu = aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, m.werteAus(), kopf)
+            // Sind die Spieler schon verglichen, muss das Video dafür nicht noch einmal gelesen werden
+            val bekannt = neu.punkte.map { p -> alt.punkte.firstOrNull { abs(it.aufschlaege.last() - p.aufschlaege.last()) < 0.02 && it.seite == p.seite } }
+            if (bekannt.all { it != null } && bekannt.any { it!!.hemdHinten != null || it.hemdVorn != null }) {
+                neu.punkte = neu.punkte.zip(bekannt) { p, b -> p.mit(b!!.hemdHinten, b.hemdVorn) }
+                return neu
+            }
+            if (neu.punkte.isNotEmpty()) runCatching {
+                Dekoder(ctx, alt.uri, null).use { d ->
+                    val leer = VideoActivity.leererPlatz(d, abbruch) { p -> fortschritt("Spieler werden verglichen …\n$p %") }
+                    neu.punkte = Spielersuche.suche(ctx, alt.uri, d, alt.zeitenUs, m, neu.punkte, leer, m.doppel, abbruch, fortschritt)
+                }
+            }.onFailure { Log.w("Ergebnis", "Spieler nicht verglichen", it) }
+            return neu
+        }
+
+        private const val NACHGERECHNET = "Nachgerechnet mit App "
+        fun fassung(ctx: Context) = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+
+        fun uhr(t: Double) = String.format(Locale.GERMANY, "%d:%04.1f", (maxOf(0.0, t) / 60).toInt(), maxOf(0.0, t) % 60)
+
+        /** Messdaten mit der Punkteliste in den Ordner Download/Ballistic legen, damit man sie auch im Browser hochladen kann. */
+        fun messdatenAblegen(ctx: Context, uri: Uri, name: String, wertung: Wertung): Uri {
+            val cr = ctx.contentResolver
+            val ziel = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "Messdaten " + name.substringBeforeLast('.') + ".zip")
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, "Download/Ballistic")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }) ?: error("Datei konnte nicht angelegt werden")
+            try {
+                ZipFile(messdatei(ctx, uri)).use { z ->
+                    ZipOutputStream(cr.openOutputStream(ziel)!!.buffered()).use { aus ->
+                        aus.putNextEntry(ZipEntry("messdaten.txt"))
+                        z.getInputStream(z.getEntry("messdaten.txt")).use { it.copyTo(aus) }
+                        for ((n, text) in listOf("bericht.txt" to wertung.bericht(mitNamen = false), "punkte.csv" to wertung.alsDatei(), "spieler.csv" to wertung.farben())) {
+                            aus.putNextEntry(ZipEntry(n))
+                            aus.write(text.toByteArray())
+                        }
+                    }
+                }
+                cr.update(ziel, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (t: Throwable) {
+                cr.delete(ziel, null, null)
+                throw t
+            }
+            return ziel
         }
 
         private fun zahlen(d: DoubleArray) = JSONArray(d.map { if (it.isFinite()) it else JSONObject.NULL })
@@ -74,7 +191,8 @@ class Ergebnis(
 
         private fun lies(f: File): Ergebnis {
             val j = JSONObject(f.readText())
-            check(j.optInt("format") == FORMAT) { "ältere Auswertung" }
+            val format = j.optInt("format")
+            check(format in AELTESTES..FORMAT) { "ältere Auswertung" }
             val w = j.getInt("breite"); val h = j.getInt("hoehe")
             val z = j.getJSONArray("zeiten"); val m = j.getJSONArray("marken")
             return Ergebnis(
@@ -84,16 +202,29 @@ class Ergebnis(
                 Linse(j.getDouble("k1"), j.getDouble("k2"), w, h),
                 List(m.length()) { i ->
                     m.getJSONObject(i).run {
+                        val (titel, zusatz) = nurAbflug(getString("titel"), getString("zusatz"))
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
-                            getString("titel"), getString("zusatz"), getString("urteil"), getDouble("fehler"))
+                            titel, zusatz, getString("urteil"), getDouble("fehler"),
+                            optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
+                            if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null, optBoolean("volley"))
                     }
                 },
                 j.getString("bericht"),
                 j.optJSONArray("lagen")?.zahlen()?.let { l -> List(l.size / 3) { l.copyOfRange(3 * it, 3 * it + 3) } },
+                j.optJSONArray("punkte")?.let { l ->
+                    List(l.length()) { i ->
+                        l.getJSONObject(i).run {
+                            Punktvorschlag(getJSONArray("aufschlaege").zahlen().toList(), Seite.valueOf(getString("seite")), Haelfte.valueOf(getString("haelfte")),
+                                Punktende(getDouble("vorn"), getDouble("ende"), getString("grund"), optInt("schlaege")),
+                                optJSONArray("hemdHinten")?.zahlen(), optJSONArray("hemdVorn")?.zahlen())
+                        }
+                    }
+                }.orEmpty(),
+                format < FORMAT,
             )
         }
 
-        fun aus(uri: Uri, name: String, w: Int, h: Int, fps: Double, zeiten: LongArray, kal: Kalibrierung, e: Auswerter.Ergebnis, kopf: String): Ergebnis {
+        fun aus(uri: Uri, name: String, w: Int, h: Int, fps: Double, zeiten: LongArray, kamera: Kamera, linse: Linse, e: Auswerter.Ergebnis, kopf: String): Ergebnis {
             fun s(f: String, vararg a: Any?) = String.format(Locale.GERMANY, f, *a)
             val marken = e.ereignisse.map { q ->
                 val u = q.urteil
@@ -102,16 +233,20 @@ class Ergebnis(
                     val d = Math.abs(u.abstandM)
                     val weg = if (u.abstandM >= 0) "im Feld" else "im Aus"
                     val wie = if (maxOf(d, u.unsicherM) < 1) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
-                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx)
+                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
                 } else {
-                    val art = if (q.aufschlag) "Aufschlag" else m?.spinText ?: ""
-                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "Ø –" else s("Ø %s%.0f km/h", if (q.geschaetzt) "~" else "", m.mittelKmh),
-                        if (m == null) art else s("Abflug %.0f km/h\n%s", m.abflugKmh, art), "", 0.0)
+                    val art = if (q.aufschlag) "Aufschlag" else if (q.volley) "Volley" else m?.spinText ?: ""
+                    Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt, q.rechts, q.volley)
                 }
             }
-            val text = kopf + "\n" + e.protokoll.joinToString("\n") +
-                s("\n\nSchläge: %d, Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufsprung })
-            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kal.kamera, kal.linse, marken, text, e.lagen)
+            val punkte = e.punkte.withIndex().joinToString("") { (i, p) ->
+                s("\n%4d.  %s  %s, %s", i + 1, uhr(p.t), if (p.seite == Seite.VORN) "vorn" else "hinten", if (p.haelfte == Haelfte.EINSTAND) "Einstand" else "Vorteil") +
+                    p.aufschlaege.drop(1).joinToString("") { ", weiterer Aufschlag " + uhr(it.t) }
+            }
+            val text = kopf + (if (punkte.isEmpty()) "" else "\nPunktanfänge, am Aufschlag erkannt:$punkte\n") + "\n" + e.protokoll.joinToString("\n") +
+                s("\n\nSchläge: %d (davon Aufschläge: %d), Aufsprünge: %d", e.ereignisse.count { !it.aufsprung }, e.ereignisse.count { it.aufschlag },
+                    e.ereignisse.count { it.aufsprung })
+            return Ergebnis(uri, name, w, h, fps, zeiten, e.spur.u, e.spur.v, kamera, linse, marken, text, e.lagen, e.vorschlaege, messdaten = e.messdaten)
         }
     }
 }

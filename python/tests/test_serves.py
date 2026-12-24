@@ -1,0 +1,143 @@
+import numpy as np
+import pytest
+
+from ballistic.camera import Camera
+from ballistic.court import HALF_LENGTH, CourtHalf, Side
+from ballistic.serves import Serve, find_serves, group_points, half_of, suspected_cuts
+from ballistic.shots import analyze_segments
+from ballistic.synthetic import make_rally, observe
+
+LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
+HIGH = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
+FPS = 30.0
+# Aufschlag, dann Grundschläge hin und her
+FAR = ([-0.8, 11.6, 2.75], [((2.0, -5.0), 125, 0.0), ((-1.5, 8.0), 95, 0.15), ((1.5, -8.5), 90, 0.15), ((-1.0, 9.0), 90, 0.15)])
+NEAR = ([-1.0, -11.6, 2.75], [((2.2, 5.2), 120, 0.05), ((1.5, -8.0), 90, 0.15), ((-1.0, 8.5), 95, 0.15), ((1.0, -9.0), 90, 0.15)])
+
+
+def _track(cam, start, shots, pause=1.5, seed=0):
+    r = make_rally(start, shots, fps=FPS)
+    uv = np.vstack([np.full((int(pause * FPS), 2), np.nan), observe(cam, r, noise_px=0.8, seed=seed, outliers=0)])
+    return np.arange(len(uv)) / FPS, uv, r, pause
+
+
+def _hits(r, pause, start):
+    side = Side.FAR if start[1] > 0 else Side.NEAR
+    return [(s.hit_time + pause, side if k % 2 == 0 else side.other) for k, s in enumerate(r.shots)]
+
+
+@pytest.mark.parametrize("cam", [LOW, HIGH])
+@pytest.mark.parametrize("rally,side,half", [(FAR, Side.FAR, CourtHalf.DEUCE), (NEAR, Side.NEAR, CourtHalf.AD)])
+def test_only_the_serve_starts_a_point(cam, rally, side, half):
+    t, uv, r, pause = _track(cam, *rally)
+    s = find_serves(cam, t, uv, _hits(r, pause, rally[0]))
+    assert [(x.side, x.half) for x in s] == [(side, half)]
+    assert abs(s[0].t - pause) < 0.1
+    assert abs(s[0].landing[1] - rally[1][0][0][1]) < 1.5
+
+
+def test_groundstroke_alone_is_no_serve():
+    """Fängt das Video mitten im Ballwechsel an, ist der erste Schlag kein Aufschlag: Er startet zu tief."""
+    wrong = 0
+    for cam in (LOW, HIGH):
+        for d in (1, -1):
+            for z in (0.5, 0.9, 1.3):
+                for x, target in ((1.0, -1.5), (-2.5, 2.5), (3.0, 1.0)):
+                    t, uv, _, _ = _track(cam, [x, 11.7 * d, z], [((target, -8.0 * d), 90, 0.15)])
+                    wrong += len(find_serves(cam, t, uv))
+    assert wrong <= 1  # von 36; einzelne hoch getroffene, langsame Bälle bleiben verwechselbar
+
+
+def test_ball_into_the_net_is_still_a_serve():
+    t, uv, r, pause = _track(LOW, *FAR)
+    uv[t > pause + 0.42] = np.nan  # nach dem Netz ist der Ball weg
+    s = find_serves(LOW, t, uv)
+    assert len(s) == 1 and s[0].half is CourtHalf.DEUCE and abs(s[0].t - pause) < 0.1
+
+
+def test_ball_slowed_by_the_net_does_not_hide_the_serve():
+    """Das Netz bremst den Ball, ein paar Bilder ist er noch zu sehen: Dann passt nur das Stück bis zum Netz. Das längere passte
+    auch, aber schlecht, und verhinderte so den Aufschlag; an seiner Stelle erschien einer von der anderen Seite."""
+    t, uv, r, pause = _track(LOW, FAR[0], [((2.0, -3.6), 110, 0.0), *FAR[1][1:]])
+    k = int(np.argmax(r.t >= 0.36))
+    dt = np.arange(1, 5)[:, None] / FPS
+    slowed = r.pos[k] + 0.5 * (r.pos[k] - r.pos[k - 1]) * FPS * dt - [0, 0, 4.905] * dt**2
+    uv[t > pause + r.t[k]] = np.nan
+    first = int(np.argmax(t > pause + r.t[k]))
+    uv[first : first + 4] = LOW.project(slowed)
+    s = find_serves(LOW, t, uv)
+    assert [(x.side, x.half) for x in s] == [(Side.FAR, CourtHalf.DEUCE)] and abs(s[0].t - pause) < 0.1
+    assert s[0].at_net < 1.2
+
+
+@pytest.mark.parametrize("flight", [1.6, 2.0, 2.4])
+def test_smash_after_a_lob_is_no_serve(flight):
+    """Der Schmetterball startet so hoch wie ein Aufschlag. Davor kommt ein Lob herunter, der wie ein Ballwurf aussieht."""
+    t, uv, r, pause = _track(LOW, *FAR, pause=3.0)
+    start, k = np.array([0.5, -11.0, 1.0]), np.nonzero((t > pause - flight) & (t < pause - 0.01))[0]
+    x = (t[k] - pause + flight)[:, None]
+    lob = start + (r.pos[0] - start) * x / flight + [0, 0, 4.905] * x * (flight - x)
+    uv[k] = LOW.project(lob)
+    uv[k[(uv[k, 1] < 0)]] = np.nan  # über dem Bild
+    uv[: k[0] : 2] = LOW.project(np.array([[0.4, -11.2, 0.8]]))  # davor war der Ball schon zu sehen: Der Ballwechsel läuft
+    hits = [(pause - flight, Side.NEAR), *_hits(r, pause, FAR[0])]
+    assert not [s for s in find_serves(LOW, t, uv, hits) if abs(s.t - pause) < 0.5]
+
+
+def test_running_rally_rejects_only_doubtful_serves():
+    """Schlug der Gegner eben erst, muss der Aufschlag fast perfekt passen: Auch gemeldete Schläge können falsch sein."""
+    before = [(0.8, Side.NEAR)]
+    approach = np.column_stack([np.linspace(900, 700, 10), np.linspace(500, 650, 10)])  # der Ball fliegt nach vorn
+    t, uv, r, pause = _track(LOW, *FAR, pause=2.0)
+    uv[12:22] = approach
+    assert len(find_serves(LOW, t, uv, before)) == 1
+    t, uv, r, pause = _track(LOW, [-0.8, 11.6, 3.25], FAR[1], pause=2.0)  # ungewöhnlich hoch getroffen
+    assert len(find_serves(LOW, t, uv)) == 1
+    assert len(find_serves(LOW, t, uv, before)) == 1  # niemand hat den Ball kommen sehen: kein echter Schlag
+    uv[12:22] = approach
+    assert find_serves(LOW, t, uv, before) == []
+    assert len(find_serves(LOW, t, uv, before, cuts=[0.7])) == 1  # gleich nach dem Schnitt springt der Ball nur
+    assert len(find_serves(LOW, t, uv, before, suspected=[1.0])) == 1  # dazwischen fehlt eine Pause
+
+
+def test_halves_and_points():
+    assert half_of(1.0, Side.NEAR) is CourtHalf.DEUCE and half_of(1.0, Side.FAR) is CourtHalf.AD
+
+    def s(t, half, side=Side.FAR):
+        return Serve(t, side, half, np.zeros(3), np.zeros(2), t + 0.6, 120.0, 0.0)
+
+    D, A = CourtHalf.DEUCE, CourtHalf.AD
+    p = group_points([s(1, D), s(7, D), s(17, A), s(30, D), s(40, D, Side.NEAR)])
+    assert [len(x.serves) for x in p] == [2, 1, 1, 1]
+    assert [x.t for x in p] == [1, 17, 30, 40]
+
+
+def test_analysis_marks_serve_and_keeps_speed():
+    t, uv, r, pause = _track(HIGH, *FAR, seed=3)
+    res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
+    assert [h.serve for h in res.hits] == [True] + [False] * (len(res.hits) - 1) and len(res.hits) >= 3
+    assert len(res.points) == 1
+    assert res.hits[0].metrics.launch_kmh == pytest.approx(125, rel=0.12)
+    assert res.bounces[0].area == "Aufschlagfeld deuce" and res.bounces[0].call.is_in
+    assert all(b.area == "Feld" for b in res.bounces[1:])
+
+
+def test_long_serve_is_judged_by_the_service_box_even_if_the_hit_was_missed(monkeypatch):
+    from ballistic import shots
+
+    real = shots.find_hits
+    monkeypatch.setattr(shots, "find_hits", lambda *a, **k: [h for h in real(*a, **k) if h.side < 0])
+    t, uv, r, pause = _track(HIGH, FAR[0], [((2.0, -7.4), 125, 0.0), *FAR[1][1:]])  # 1 m hinter der Aufschlaglinie
+    res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
+    assert res.hits[0].serve and abs(res.hits[0].t - pause) < 0.1
+    b = res.bounces[0]
+    assert b.area == "Aufschlagfeld deuce" and b.call.distance_m == pytest.approx(-1.0, abs=0.3)
+
+
+def test_suspected_cut_is_a_single_frame_jump():
+    rng = np.random.default_rng(0)
+    d, local = 1.0 + 0.1 * rng.random(300), 8.0 + rng.random(300)
+    local[100] = 60.0  # nur die Spieler springen: ein Bild lang
+    local[180:190] = 60.0  # schnelle Bewegung über mehrere Bilder ist kein Schnitt
+    d[250] = local[250] = 80.0  # schon als sicherer Schnitt bekannt
+    assert suspected_cuts(d, local, [250]) == [100]

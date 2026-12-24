@@ -10,22 +10,33 @@ import kotlin.math.sqrt
 class Ereignis(
     val aufsprung: Boolean, val t: Double, val ort: DoubleArray, val kmh: Double,
     val seite: Seite, // Schlag: Seite des Schlägers, Aufsprung: Seite des Aufsprungs
-    val aufschlag: Boolean = false,
+    val haelfte: Haelfte? = null, // Aufschlag: Hälfte, von der aus aufgeschlagen wird; sonst null
     val geschaetzt: Boolean = false, // Schlag: Aufsprung nicht genau gesehen
-    val werte: Schlagwerte? = null, // Schlag: null, wenn das Tempo nicht messbar war; dann ist auch ort leer (0, 0, 0)
+    val werte: Schlagwerte? = null, // Schlag: null, wenn das Tempo nicht messbar war; dann ist meist auch ort leer (0, 0, 0)
     val urteil: Linienurteil? = null, val feld: String = "",
     val fehlerPx: Double = 0.0, // Aufsprung: Unsicherheit des Orts im Bild
-)
+) {
+    val aufschlag get() = haelfte != null
+
+    /** Schlag im Ballwechsel: War der Ball rechts vom Körper, vom Spieler aus? null: nicht zu sehen; siehe [Schlagart]. */
+    var rechts: Boolean? = null; internal set
+
+    /** Schlag im Ballwechsel: vorn am Netz aus der Luft getroffen, siehe [Schlagart]. */
+    var volley = false; internal set
+}
 
 /**
  * Ballspur -> Schläge und Aufsprünge mit In/Out (Port von shots.py). Schläge kommen aus der Flugrichtung ([Flugstuecke]), das
  * Tempo aus Treffpunkt, Aufsprung und Flugzeit. Der Aufsprung kommt, je nachdem was zu sehen war, aus zwei 3D-Bahnen
  * ([Flugsuche]), dem Knick der Bildspur oder der Flugbahn ab dem Spieler ([Bildknicke]; letzteres nur für das Tempo).
+ * Welche Schläge Aufschläge sind, sagt [Aufschlagsuche].
  */
 class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = false, private val spielerY: (Double, Seite) -> Double? = { _, _ -> null }) {
     val protokoll = ArrayList<String>()
+    var aufschlaege: List<Aufschlag> = emptyList(); private set
     private val zentrum = kam.zentrum
     private val bild = Bildknicke(kam)
+    private val px = kam.hoehe / 720.0
 
     /** Unsicherheit des Abstands zur nächsten Linie [m]: Fehler im Bild plus halbe Kontaktfläche. */
     private fun unsicherheit(x: Double, y: Double, f: Rechteck, fehlerPx: Double): Double {
@@ -106,25 +117,6 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return tempo(a) > 0 && tempo(b) > 0.5 * tempo(a)
     }
 
-    /** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). */
-    private fun verfolge(s: Reihe, start: Double, d: Int): Double {
-        val r = s.nur { true }
-        val k = r.t.indices.minBy { abs(r.t[it] - start) }
-        val weg = arrayListOf(k - 3 * d, k).filterTo(ArrayList()) { it in r.t.indices }
-        while (weg.size > 1) {
-            val b = weg.last()
-            val vor = weg[weg.size - 2]
-            val c = if (b - vor != d || weg.size < 3) vor else weg[weg.size - 3]
-            val vu = (r.u[b] - r.u[c]) / (r.t[b] - r.t[c]); val vv = (r.v[b] - r.v[c]) / (r.t[b] - r.t[c])
-            weg += (1..2).map { b + it * d }.firstOrNull { m ->
-                if (m !in r.t.indices) return@firstOrNull false
-                val dt = r.t[m] - r.t[b]
-                abs(dt) < 0.08 && hypot2(r.u[m] - r.u[b] - vu * dt, r.v[m] - r.v[b] - vv * dt) < 3 * kam.hoehe / 720.0 + 0.3 * hypot2(vu, vv) * abs(dt)
-            } ?: break
-        }
-        return r.t[weg.last()]
-    }
-
     /** Kennzahlen aus Treffpunkt, Ziel und Flugzeit allein. */
     private fun ballistisch(t: Double, p: DoubleArray, ziel: Ziel, spin: Double): Schlagwerte? {
         val dauer = ziel.t - t
@@ -135,7 +127,25 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return schlagwerte(Flugbahn(t, p, v0, spin, t, ziel.t, leer), t, ziel.t)
     }
 
-    fun werteAus(s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList()): List<Ereignis> {
+    /**
+     * Aufschläge mit den Schlägen aus der Flugrichtung zusammenführen: Der nächstliegende Schlag desselben Spielers bekommt die
+     * genaue Zeit, weitere kurz davor waren Ballwurf oder Auftippen und fallen weg.
+     */
+    private fun ordneZu(treffer: MutableList<Richtungsschlag>): Map<Richtungsschlag, Aufschlag> {
+        val aus = HashMap<Richtungsschlag, Aufschlag>() // Richtungsschlag hat kein equals: jeder Schlag für sich
+        for (a in aufschlaege) {
+            val nah = treffer.filter { (it.seite > 0) == (a.seite == Seite.HINTEN) && it.t > a.t - AUFSCHLAG_DAVOR && it.t < a.t + AUFSCHLAG_DANACH && it !in aus }
+            val h = nah.minByOrNull { abs(it.t - a.t) } ?: continue
+            h.t = a.t
+            aus[h] = a
+            treffer.removeAll { it !== h && it in nah }
+        }
+        treffer.sortBy { it.t }
+        return aus
+    }
+
+    /** vermutet: mögliche Schnitte, siehe [Aufschlagsuche.vermuteteSchnitte]. */
+    fun werteAus(s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList(), vermutet: List<Int> = emptyList()): List<Ereignis> {
         val t = DoubleArray(s.u.size) { it / fps }
         val u = DoubleArray(t.size) { Double.NaN }
         val v = DoubleArray(t.size) { Double.NaN }
@@ -158,18 +168,21 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val sauber = Reihe(t, u, v)
         fun tiefe(q: Double, seite: Int) = spielerY(q, if (seite > 0) Seite.HINTEN else Seite.VORN)?.let { abs(it) }
 
-        val treffer = Flugstuecke(kam, ::tiefe).schlaege(sauber, schnitte.map { it / fps })
+        val treffer = Flugstuecke(kam, ::tiefe).schlaege(sauber, schnitte.map { it / fps }).toMutableList()
         for (h in treffer) genau.filter { abs(it.t - h.t) < 0.35 && it.ort[1] * h.seite > 0 && it.ort[2] in 0.2..3.6 }
             .minByOrNull { abs(it.t - h.t) }?.let { h.t = it.t }
-        fun beginnt(k: Int) = k == 0 || treffer[k].t - treffer[k - 1].t > PAUSE
 
         for ((k, h) in treffer.withIndex()) {
-            if (beginnt(k)) { nachBallwurf(h); spaeterBeginn(sauber, h) }
+            if (k == 0 || h.t - treffer[k - 1].t > PAUSE) { nachBallwurf(h); spaeterBeginn(sauber, h) }
             val luecke = h.davor == null || h.stueck.von - h.davor.bis > 0.35
             // Schläger nicht gesehen: gleich vor dem ersten Ballbild
-            if (luecke && h.seite < 0 && h.stueck === h.danach.firstOrNull()) h.t = min(h.t, verfolge(sauber, h.stueck.von, -1) - 0.5 / fps)
+            if (luecke && h.seite < 0 && h.stueck === h.danach.firstOrNull()) h.t = min(h.t, sauber.verfolge(h.stueck.von, -1, px) - 0.5 / fps)
             if (!luecke) bild.schlag(sauber, h.t, h.seite)?.let { h.t = it }
         }
+
+        aufschlaege = Aufschlagsuche(kam).finde(sauber, treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN },
+            schnitte.map { it / fps }, vermutet.map { it / fps })
+        val zugeordnet = ordneZu(treffer)
 
         val aus = ArrayList<Ereignis>()
         val boden = spruenge.mapTo(ArrayList()) { Boden(it.t, it.ort, kmh(it), 1.5) }
@@ -178,6 +191,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             val tNaechster = folgt?.t ?: Double.POSITIVE_INFINITY
             val b = spruenge.firstOrNull { it.t > h.t + 0.1 && it.t < tNaechster && it.ort[1] * h.seite < 0 }
             val tiefe = tiefe(h.t, h.seite)
+            val aufschlag = zugeordnet[h]
             var start = h.stueck.ort(h.t)
             var spin = h.stueck.q[6].coerceIn(-0.25, 0.25)
             var ziel: Ziel? = null
@@ -194,9 +208,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 gesehen = bild.aufsprung(sauber, h.t + 0.15, tNaechster - 0.05, -h.seite)
                 ziel = gesehen
                 val (ende0, wieder) = ersterFlug(h.danach)
-                val ende = min(verfolge(sauber, ende0, 1), wieder)
-                val f = bild.flugAbSpieler(sauber, h.t, h.seite, tiefe ?: SCHLAGTIEFE,
-                    beginnt(k) && (tiefe == null || tiefe > Platz.HALBE_LAENGE - 2), ziel?.t ?: ende, ziel)
+                val ende = min(sauber.verfolge(ende0, 1, px), wieder)
+                val f = bild.flugAbSpieler(sauber, h.t, h.seite, tiefe ?: SCHLAGTIEFE, aufschlag != null, ziel?.t ?: ende, ziel)
                 if (f != null) {
                     start = f.p0
                     spin = f.spin.coerceIn(-0.25, 0.25)
@@ -215,16 +228,11 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                     ziel = Ziel(tNaechster, letztes.ort(tNaechster))
                 }
             }
-            var aufschlag = false
             var werte: Schlagwerte? = null
             var ort = DoubleArray(3)
             if (ziel != null && h.danach.isNotEmpty() && ziel.t - h.t > 0.15 && Bildknicke.aufPlatz(ziel.ort, -h.seite)) {
-                var p = treffpunkt(start, h.seite, false, tiefe)
-                if (beginnt(k) && (tiefe == null || tiefe > Platz.HALBE_LAENGE - 2)) {
-                    val g = treffpunkt(start, h.seite, true, null)
-                    if (sqrt((0..2).sumOf { (ziel.ort[it] - g[it]) * (ziel.ort[it] - g[it]) }) / (ziel.t - h.t) * 3.6 >= 70) { p = g; aufschlag = true }
-                }
-                werte = ballistisch(h.t, p, ziel, spin)?.takeIf { it.mittelKmh >= 25 }
+                val p = treffpunkt(start, h.seite, aufschlag != null, tiefe)
+                werte = ballistisch(h.t, p, ziel, spin)?.takeIf { it.mittelKmh >= MIN_SCHLAG }
                 if (werte != null) {
                     ort = p
                     // Ungenauer als eine 3D-Bahn, das sagt die Unsicherheit. Direkt am Netz bleibt die Seite offen.
@@ -232,18 +240,24 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 }
             }
             aus += Ereignis(false, h.t, ort, werte?.abflugKmh ?: 0.0, if (h.seite > 0) Seite.HINTEN else Seite.VORN,
-                aufschlag, h.erschlossen || b == null, werte)
+                aufschlag?.haelfte, h.erschlossen || b == null, werte)
+        }
+        for (a in aufschlaege) if (a !in zugeordnet.values) { // zu denen die Flugrichtung keinen Schlag ergab
+            val q = if (a.seite == Seite.HINTEN) 1 else -1
+            val ziel = boden.filter { it.t > a.t + 0.15 && it.t < a.t + 1.3 && it.ort[1] * q < 0 }.minByOrNull { it.t }
+            val werte = ziel?.let { ballistisch(a.t, treffpunkt(a.ort, q, true, null), Ziel(it.t, it.ort), 0.0) }?.takeIf { it.mittelKmh >= MIN_SCHLAG }
+            aus += Ereignis(false, a.t, a.ort, werte?.abflugKmh ?: 0.0, a.seite, a.haelfte, true, werte)
         }
 
-        val schlaege = aus.toList()
+        val schlaege = aus.sortedBy { it.t }
         for (b in boden) {
             val x = b.ort[0]; val y = b.ort[1]
             val seite = if (y < 0) Seite.VORN else Seite.HINTEN
             var feld = halbfeld(seite, doppel)
             var name = "Feld"
             val letzter = schlaege.lastOrNull { it.t < b.t }
-            if (letzter != null && letzter.aufschlag && letzter.seite != seite && boden.none { it.t > letzter.t && it.t < b.t }) {
-                val h = if ((letzter.ort[0] > 0) == (letzter.seite == Seite.VORN)) Haelfte.EINSTAND else Haelfte.VORTEIL
+            val h = letzter?.haelfte
+            if (h != null && letzter.seite != seite && boden.none { it.t > letzter.t && it.t < b.t }) {
                 feld = aufschlagfeld(seite, h)
                 name = if (h == Haelfte.EINSTAND) "Aufschlagfeld Einstand" else "Aufschlagfeld Vorteil"
             }
@@ -260,12 +274,34 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     /** Aufsprung für In/Out. fehlerPx: Unsicherheit des Orts im Bild. */
     private class Boden(val t: Double, val ort: DoubleArray, val kmh: Double, val fehlerPx: Double)
 
-    private companion object {
-        const val MAX_SCHLAG = 260.0
-        const val PAUSE = 3.0 // s ohne Schlag davor: Aufschlag
+    internal companion object {
+        private const val MAX_SCHLAG = 260.0
+        private const val MIN_SCHLAG = 25.0
+        private const val PAUSE = 3.0 // s ohne Schlag davor: Der Ballwurf kann als Flugstück erscheinen
+        private const val AUFSCHLAG_DAVOR = 1.0 // s; Schläge desselben Spielers so kurz vor …
+        private const val AUFSCHLAG_DANACH = 0.45 // … und nach dem Aufschlag sind Wurf oder Aufschlag selbst
         const val SCHLAGTIEFE = 11.5 // m; Standort des Spielers, wenn er nicht zu sehen ist
-        const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
+        private const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
     }
+}
+
+/** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). px: Bildhöhe / 720. */
+internal fun Reihe.verfolge(start: Double, d: Int, px: Double): Double {
+    val r = nur { true }
+    val k = r.t.indices.minBy { abs(r.t[it] - start) }
+    val weg = arrayListOf(k - 3 * d, k).filterTo(ArrayList()) { it in r.t.indices }
+    while (weg.size > 1) {
+        val b = weg.last()
+        val vor = weg[weg.size - 2]
+        val c = if (b - vor != d || weg.size < 3) vor else weg[weg.size - 3]
+        val vu = (r.u[b] - r.u[c]) / (r.t[b] - r.t[c]); val vv = (r.v[b] - r.v[c]) / (r.t[b] - r.t[c])
+        weg += (1..2).map { b + it * d }.firstOrNull { m ->
+            if (m !in r.t.indices) return@firstOrNull false
+            val dt = r.t[m] - r.t[b]
+            abs(dt) < 0.08 && hypot2(r.u[m] - r.u[b] - vu * dt, r.v[m] - r.v[b] - vv * dt) < 3 * px + 0.3 * hypot2(vu, vv) * abs(dt)
+        } ?: break
+    }
+    return r.t[weg.last()]
 }
 
 internal fun String.de(vararg a: Any?) = String.format(Locale.GERMANY, this, *a)
@@ -277,6 +313,7 @@ fun beschreibe(e: Ereignis): String {
     }
     val art = (if (e.aufschlag) "Aufschlag" else "Schlag") + " " + wo
     val m = e.werte ?: return "%.2f s  %s: Tempo nicht messbar".de(e.t, art)
-    return "%.2f s  %s%s: Ø %.0f km/h, Abflug %.0f km/h, Treffpunkt %.1f m hoch, %s".de(
-        e.t, art, if (e.geschaetzt) " (geschätzt)" else "", m.mittelKmh, m.abflugKmh, m.treffhoehe, m.spinText)
+    return "%.2f s  %s%s: Ø %.0f km/h, Abflug %.0f km/h, Treffpunkt %.1f m hoch".de(
+        e.t, art, if (e.geschaetzt) " (geschätzt)" else "", m.mittelKmh, m.abflugKmh, m.treffhoehe) +
+        (if (e.volley) ", Volley" else "") + if (m.spinText.isEmpty()) "" else ", ${m.spinText}"
 }

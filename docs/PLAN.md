@@ -62,21 +62,21 @@ Linie liegt (richtig: 0,61–0,94, falsch: höchstens 0,44 auf neun Videos).
 | Ausrichthilfe für die Kamera | Kalibrierung aus groben Linienpunkten, Genauigkeitsrechnung | Live-Bild mit Platzschablone und Ampel | 1 |
 | Aufnahme mit Ton | 120 fps, Ton, nummerierte Teile (v0.4.0) | Dauertest auf dem S23 | 1 |
 | „Wo beginnt das Match?“ (Einspielen weglassen) | – | Auswahl im Video | 2 |
-| Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe (v0.5.1) | Wischen | 2 |
-| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0) | einzelne Punkte als Clip | 2 |
-| Punktliste mit Sprung ins Video | `PointRecord` mit Start- und Endzeit | Oberfläche | 2 |
-| Automatischer Schnitt bis kurz vor den Aufschlag | Ballspur, Schnitterkennung | Ballwechsel- und Aufschlagerkennung | 3 |
-| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0) | Tempo der Auswertung, Aufschlag | 4 |
+| Zeitlupe | Player mit 0,05× bis 2×, Einzelbild (v0.4.0) und Lupe auf das gezeigte Bild (v0.8.0) | Wischen | 2 |
+| Fertiges Video speichern und teilen | Export mit Einblendungen und Ton (v0.5.0), ohne Pausen oder ein Punkt als Clip (v0.9.0), Punkt für Punkt, Schlag für Schlag oder nur Highlights (v0.10.0) | am S23 prüfen | 2 |
+| Punktliste mit Sprung ins Video | Punkteliste neben dem Video, bestätigen und berichtigen (v0.7.0), Punkt als Clip (v0.9.0), Highlights (v0.10.0) | – | 2 |
+| Automatischer Schnitt bis kurz vor den Aufschlag | „Nur die Punkte, ohne Pausen“ beim Export (v0.9.0) | an einem ganzen Match prüfen; Pausen in der Originaldatei löschen | 3 |
+| Minikarte, Tempo je Schlag | Auswertung am Handy (v0.4.0), schneller und im Hintergrund (v0.11.0, 5 min Video in 175 s) | Dauer bei 120 fps | 4 |
 | In/Out mit Einzelbild | IN/OUT/ZU KNAPP im Player (v0.4.0), Lupe auf den Aufsprung (v0.5.1) | mit eigenen 120-fps-Videos prüfen | 4 |
-| Spieler zuordnen | Seitenwechsel aus der Zählung | Bilderauswahl zur Bestätigung | 5 |
-| Automatischer Spielstand | Zählung, Ballwechsel-Deutung (Vorschlag) | Volley, Netzball, Abgleich über mehrere Punkte | 5 |
-| Statistik je Spieler | fast alles in `stats.py` | Oberfläche; Schläge In %, Schläge pro Stunde | 6 |
-| Karte der Aufschlag-Platzierung | Zonen außen/Körper/T, Zählung je Seite | Zeichnung | 6 |
-| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Aufsprungorte, Minikarte | Zeichnung, Filter | 6 |
+| Spieler zuordnen | Namen, „Wer ist wer?“ mit Bildern, Seitenwechsel an der Kleidung (v0.8.0) | Test mit ähnlicher Kleidung, Doppel | 5 |
+| Automatischer Spielstand | Zählung, Gewinner je Punkt mit Abgleich über mehrere Punkte, Vorschlag in der App (v0.7.0), Anzeigetafel im Video wie bei der ATP (v0.8.0) | ehrlicher Test an neuem Video; Tiebreak (v0.13.0) an echtem Video prüfen, Match-Tiebreak | 5 |
+| Statistik je Spieler | Vergleich beider Spieler in der Kamera-App (v0.9.0), je Satz (v0.13.0) | Winner und Fehler, Schläge In %, Schläge pro Stunde | 6 |
+| Karte der Aufschlag-Platzierung | Karte mit Anteil und gewonnenen Punkten je Zone, 1./2. Aufschlag, Antippen spielt ihn ab (v0.9.0) | Tempo je Zone | 6 |
+| Karte der Schlag-Platzierung (gefüllt = IN, Ring = OUT, Anteile je Drittel und kurz/lang) | Karten „Platzierung“ und „Position“ je Spieler (v0.10.0), Farbe und Filter für Vorhand/Rückhand (v0.12.0) | weitere Filter | 6 |
 | Vergleich mit dem Gegner und mit den eigenen letzten Matches | Statistik je Match | Speicher über Matches, Balken, Verlauf | 6 |
-| Filter („Punkte, die ich gewonnen habe“) | Daten vorhanden | Oberfläche | 6 |
-| Vorhand/Rückhand/Volley | – | Körperhaltung (Pose) | 7 |
-| Topspin/flach/Slice | aus der Flugkurve | Prüfung an echten Schlägen | 7 |
+| Filter („Punkte, die ich gewonnen habe“) | beim Speichern: Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt, Aufschlag, Länge, Schlagart (v0.13.0) | auch in der Punkteliste | 6 |
+| Vorhand/Rückhand/Volley | Studie: Ballseite zum Körper, ehrlich 27 von 30 richtig, bei 17 von 47 keine Aussage; in der App mit Linkshänder-Angabe (v0.12.0), Volley 10 von 11 mit einer Falschmeldung (v0.13.0, Entwicklungsdaten) | weniger offene Schläge, Schlag über Kopf | 7 |
+| Topspin/flach/Slice | nur Topspin ist verlässlich (20 von 20), Slice nicht (4 von 10) und wird nicht mehr angezeigt (v0.13.0) | Slice an der Schlägerbewegung | 7 |
 | Automatische Highlights | – | Auswahlregel (Länge, Tempo, Gewinnschlag) | 7 |
 
 **Reihenfolge:** Gespielt wird hauptsächlich Einzel. Doppel bleibt deshalb in Phase 7.
@@ -113,7 +113,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 
 ### Phase 3 – Automatischer Schnitt
 - Grobsuche über das ganze Video mit wenigen Bildern pro Sekunde: Ballbewegung, Spielerpositionen, Schlaggeräusche.
-- Aufschlag erkennen (Spieler hinter der Grundlinie, Ballwurf, Knall), Schnitt kurz davor, Ende nach dem letzten Ball.
+- Aufschlag erkennen (fertig, in der App seit v0.6.0), Schnitt kurz davor, Ende nach dem letzten Ball (fertig als Export, v0.9.0; im 9-min-Video alle 17 Punkte vollständig).
 - Im Zweifel länger lassen: Ein verlorener Punkt ist schlimmer als ein paar Sekunden zu viel.
 
 *Fertig, wenn* in einem ganzen Match mindestens 95 % der Punkte vollständig im Schnitt sind.
@@ -137,11 +137,13 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 - Übersicht je Spieler, Aufschlag nach Einstand/Vorteil, Return, Grundschläge, Ballwechsellängen, Tempoverlauf.
 - **Karte der Aufschlag-Platzierung:** Punkte im Aufschlagfeld, getrennt nach 1./2. Aufschlag und Einstand/Vorteil, je Zone
   Anteil, Tempo und gewonnene Punkte. Antippen spielt den Aufschlag ab.
-- Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand.
+- Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand (beim Speichern fertig, v0.13.0).
+- **Minikarte im Player:** nur die Aufsprünge des laufenden Spiels (fertig, v0.7.0), Vorhand und Rückhand
+  farblich getrennt wie bei SwingVision (fertig, v0.12.0).
 
 ### Phase 7 – Feinheiten
-Vorhand/Rückhand/Volley über die Körperhaltung (vorn zuerst, hinten ist der Spieler sehr klein), Drall prüfen, automatische
-Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller und Volleys, später Live-In/Out.
+Vorhand/Rückhand daran, auf welcher Körperseite der Ball beim Treffen ist (kein Pose-Modell nötig, siehe Übergabe), Slice, automatische
+Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller, später Live-In/Out.
 
 ### Idee für später – Garmin-Uhr (Ziel: fēnix 7S Pro, Connect IQ API 5.2)
 Spielstand am Handgelenk zählen und die Aufnahme steuern. Ein Datenfeld in der normalen Tennis-Aktivität reicht

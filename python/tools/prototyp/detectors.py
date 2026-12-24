@@ -103,12 +103,24 @@ NEAR_BOX = 200  # px; ab dieser Höhe ist es der Spieler vor der Kamera
 class MotionDetector:
     """Bewegte ballfarbene Flecken; Spieler (große Flecken gegen den Hintergrund) werden ausgespart.
 
+    Was sich STILL_S lang nicht ändert, wird zum Hintergrund: Sackt das Handy nur 1-2 px nach, galten sonst alle harten
+    Kanten (Fenster, Netz, Pfosten) dauerhaft als Spieler und verdeckten echte Bälle. Ausgenommen sind große Kästen, in
+    denen sich noch etwas bewegt: Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke.
+
     near: Flecken im Kasten eines nahen Spielers. Der Kasten reicht samt Schläger weit über ihn hinaus, der Ball fliegt
     oft mittendurch. Es sind viele falsche dabei, deshalb nur zum Verlängern einer Spur geeignet."""
 
-    def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5):
+    STILL_S, STILL_DIFF, ALIVE_PX = 3.0, 12, 150
+    STEP_PX = 10  # so weit kommt ein Fuß des nahen Spielers je Bild; die Kästen sind bis zu 3 Bilder alt
+
+    def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5, fps: float = 30.0):
         self.sc, self.overlay, self.every = scale, overlay, player_every
-        self.bg = self.bg0 = self._small(background)
+        self.bg0 = self._small(background)
+        self.bg = self.bg0.copy()
+        self.still = np.zeros(self.bg.shape[:2], np.int32)  # so viele Prüfungen lang unverändert
+        self.learn = max(2, round(self.STILL_S * fps / player_every))
+        self.last = None
+        self.boxes_at = 0
         self.valid = None  # Bildteile, die das gedrehte Hintergrundbild abdeckt
         self.prev: list = []
         self.hits: dict[int, list] = {}
@@ -132,6 +144,23 @@ class MotionDetector:
         H = K @ R @ np.linalg.inv(K)
         self.bg = cv2.warpPerspective(self.bg0, H, (b, h), flags=cv2.INTER_LINEAR)
         self.valid = cv2.warpPerspective(np.full((h, b), 255, np.uint8), H, (b, h), flags=cv2.INTER_NEAREST)
+        self.still[:] = 0
+
+    def _learn(self, m) -> None:
+        if self.last is not None:
+            moved = self._diff(m, self.last, self.STILL_DIFF) > 0
+            self.still += 1
+            self.still[moved] = 0
+            for x, y, w, h in self._boxes:
+                if h >= NEAR_BOX:
+                    part = np.s_[int(y * self.sc) : int((y + h) * self.sc), int(x * self.sc) : int((x + w) * self.sc)]
+                    if np.count_nonzero(moved[part]) > self.ALIVE_PX:
+                        self.still[part] = 0
+            old = self.still >= self.learn
+            self.bg[old] = m[old]
+            if self.valid is not None:
+                self.valid[old] = 255
+        self.last = m
 
     @staticmethod
     def _diff(a, b, thr):
@@ -153,16 +182,19 @@ class MotionDetector:
             fg = cv2.morphologyEx(other, cv2.MORPH_CLOSE, self.K)
             n, _, st, _ = cv2.connectedComponentsWithStats(fg)
             self._boxes = [[v / self.sc for v in st[k, :4]] for k in range(1, n) if st[k, 4] > 150 and st[k, 3] > 15]
+            self._learn(m)
+            self.boxes_at = t
         self.players[t] = self._boxes
         mask = cv2.bitwise_and(cv2.bitwise_and(self._diff(m, a, 22), self._diff(m, c, 22)), _ball_colour(m))
         n, _, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((3, 3), np.uint8)))
         out, near = [], []
+        pad = [6 + (self.STEP_PX * (t - self.boxes_at) if b[3] >= NEAR_BOX else 0) for b in self._boxes]
         for k in range(1, n):
             w, h, area = st[k, 2], st[k, 3], st[k, 4]
             if area < 12 or w > 22 or h > 22 or max(w, h) > 3 * min(w, h):
                 continue
             u, v = (cen[k] + 0.5) / self.sc - 0.5
-            inside = [bh for x, y, bw, bh in self._boxes if x - 6 <= u <= x + bw + 6 and y - 6 <= v <= y + bh + 6]
+            inside = [bh for (x, y, bw, bh), p in zip(self._boxes, pad) if x - p <= u <= x + bw + p and y - p <= v <= y + bh + p]
             if not inside:
                 out.append((float(u), float(v)))
             elif min(inside) >= NEAR_BOX:

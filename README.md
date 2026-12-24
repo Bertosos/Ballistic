@@ -5,7 +5,7 @@ In/Out, Platzierung und Schlagart misst, automatisch mitzählt (inkl. 1./2. Aufs
 ATP-ähnliche Statistik führt und den letzten Ballwechsel auf Knopfdruck als
 Highlight speichert.
 
-**Stand (23.12.2026):** Es gibt zwei Apps fürs S23. **Ballistic** zählt von Hand (Tipp oder Fernauslöser) und führt die
+**Stand (24.12.2026):** Es gibt zwei Apps fürs S23. **Ballistic** zählt von Hand (Tipp oder Fernauslöser) und führt die
 Statistik. Die **Kamera-App** nimmt mit 120 fps auf, wertet Videos direkt auf dem Handy aus (Tempo, Aufsprünge, IN/OUT) und
 zeigt sie in Zeitlupe. Die Kamera-Frage ist entschieden: **1080p mit 120 fps, −2 EV, aufnehmen und nach dem Match auswerten**.
 Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
@@ -23,6 +23,13 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Kamera-Modell, Kalibrierung aus 4+ Linienkreuzungen, 3D-Rückprojektion | `python/ballistic/camera.py`, `io.py` | ✅ getestet |
 | Ballflug mit Luftwiderstand + Spin, Speed-Schätzung | `python/ballistic/physics.py` | ✅ getestet |
 | Aufsprung/Schlag-Erkennung aus 2D-Ballspur (3D-Fit, Aufsprung als Anker) | `python/ballistic/trajectory.py` | ✅ synthetisch getestet |
+| Aufschläge und Punktanfänge aus der Ballspur | `python/ballistic/serves.py` | ✅ an Halle und Hartplatz gut, auf Sand lückenhaft; in der App ab v0.6.0 |
+| Gewinner je Punkt mit Spielstand, als Vorschlag zum Bestätigen | `python/ballistic/points.py`, `Gewinner.kt` | 🔧 in der App ab v0.7.0; ehrlicher Test an einem neuen Video 10 von 15, seither verbessert |
+| Spieler an der Kleidung unterscheiden, Seitenwechsel, Namen, Anzeigetafel im Video | `python/ballistic/players.py`, `Kleidung.kt`, `Anzeigetafel.kt` | 🔧 in der App ab v0.8.0; an zwei Hallenvideos richtig, ähnliche Kleidung ungeprüft |
+| Statistik je Spieler mit Aufschlagkarte, Schnitt ohne Pausen, Clip je Punkt | `Statistik.kt`, `Schnitt.kt`, `Statistikfenster.kt`, `Export.kt` | 🔧 in der App ab v0.9.0; Zahlen an der Punktliste eines Spielers geprüft |
+| Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; 5-min-Video am S23 in 175 s |
+| Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
+| Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
 | Ballwechsel → Fehlaufschlag / Punkt / Ass / Aus | `python/ballistic/rally.py` | ✅ synthetisch getestet |
 | Zählung (Tiebreak, Match-Tiebreak, No-Ad, Seitenwechsel, Undo) | `python/ballistic/scoring.py` | ✅ getestet |
 | ATP-Statistik (1st Serve %, Breakbälle, Rally-Längen, Tempo …) | `python/ballistic/stats.py` | ✅ getestet |
@@ -45,7 +52,7 @@ wird gegen Vergleichswerte daraus getestet (`python/tools/kern_referenz.py`, `./
 ```bash
 cd python
 pip install numpy pytest opencv-python
-python -m pytest -q                       # 75 Tests
+python -m pytest -q                       # rund 120 Tests
 python tools/demo_synthetic.py            # komplette Kette auf simulierten Ballwechseln
 python tools/setup_check.py --compare     # Wie genau ist welche Kamera-Aufstellung?
 python tools/setup_check.py --height 3 --behind 7 --png karte.png
@@ -99,9 +106,11 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 2. **„▶ Video auswerten“**, Video wählen. Die vier Kreise mit ihrer Mitte auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
    Die App sagt, wenn die Linien nicht zum Platz passen.
 3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
-4. Im Player: Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
+4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
-5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“).
+5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel.
+
+Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 
 ## Was der Kamera-Test entscheidet
 

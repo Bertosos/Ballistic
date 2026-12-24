@@ -351,11 +351,8 @@ class ShotMetrics:
 
     @property
     def spin_label(self) -> str:
-        if self.spin_cl > 0.06:
-            return "Topspin"
-        if self.spin_cl < -0.06:
-            return "Slice"
-        return "flach"
+        """Nur Topspin ist verlässlich zu erkennen (siehe docs/UEBERGABE.md), alles andere bleibt leer."""
+        return "Topspin" if self.spin_cl > 0.06 else ""
 
 
 def net_height_at(x: float) -> float:

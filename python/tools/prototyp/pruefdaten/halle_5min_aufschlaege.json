@@ -1,0 +1,43 @@
+{
+ "video": "5-min-Hallenvideo (SwingVision-Export, 1080p30, Kamera 1,30 m)",
+ "fps": 29.99966778,
+ "frames": 9000,
+ "hinweis": "Alle Aufschläge des Videos, im Bild geprüft, lückenlos in 0,25-s-Schritten (frame = Treffpunkt, +-2 Bilder). punkt = laufende Nummer; 2. Aufschläge und Wiederholungen zählen zum selben Punkt. half = Seite, von der aufgeschlagen wird. ergebnis fehler = der nächste Aufschlag kam von derselben Seite; Punkt 10: Der 2. Aufschlag war zu lang, nach Sonderregel (ein Doppelfehler frei) ging es mit einem 1. Aufschlag weiter; am Ende Doppelfehler. Spiel 1 = Punkt 1-10 (A hinten), Seitenwechsel, Spiel 2 = Punkt 11-15 (B hinten), Spiel 3 ab Punkt 16 (A vorn). Punkt 18: Der 2. Aufschlag folgt erst nach dem Ende dieses Videos, siehe halle_9min_aufschlaege.json. SwingVision hat Pausen herausgeschnitten, 'cuts' sind nur die groben Schnitte des Szenenwechsels.",
+ "entwicklung": [
+  0,
+  5700
+ ],
+ "test": [
+  5700,
+  9000
+ ],
+ "serves": [
+  {"frame": 31, "server": "A", "player": "far", "half": "deuce", "punkt": 1, "ergebnis": "fehler"},
+  {"frame": 200, "server": "A", "player": "far", "half": "deuce", "punkt": 1, "ergebnis": "im_spiel"},
+  {"frame": 513, "server": "A", "player": "far", "half": "ad", "punkt": 2, "ergebnis": "fehler"},
+  {"frame": 684, "server": "A", "player": "far", "half": "ad", "punkt": 2, "ergebnis": "im_spiel"},
+  {"frame": 971, "server": "A", "player": "far", "half": "deuce", "punkt": 3, "ergebnis": "fehler"},
+  {"frame": 1203, "server": "A", "player": "far", "half": "deuce", "punkt": 3, "ergebnis": "im_spiel"},
+  {"frame": 1603, "server": "A", "player": "far", "half": "ad", "punkt": 4, "ergebnis": "im_spiel"},
+  {"frame": 1762, "server": "A", "player": "far", "half": "deuce", "punkt": 5, "ergebnis": "im_spiel"},
+  {"frame": 2070, "server": "A", "player": "far", "half": "ad", "punkt": 6, "ergebnis": "fehler"},
+  {"frame": 2388, "server": "A", "player": "far", "half": "ad", "punkt": 6, "ergebnis": "im_spiel"},
+  {"frame": 2586, "server": "A", "player": "far", "half": "deuce", "punkt": 7, "ergebnis": "im_spiel"},
+  {"frame": 3096, "server": "A", "player": "far", "half": "ad", "punkt": 8, "ergebnis": "im_spiel"},
+  {"frame": 3333, "server": "A", "player": "far", "half": "deuce", "punkt": 9, "ergebnis": "im_spiel"},
+  {"frame": 4146, "server": "A", "player": "far", "half": "ad", "punkt": 10, "ergebnis": "fehler"},
+  {"frame": 4472, "server": "A", "player": "far", "half": "ad", "punkt": 10, "ergebnis": "fehler"},
+  {"frame": 5242, "server": "A", "player": "far", "half": "ad", "punkt": 10, "ergebnis": "fehler"},
+  {"frame": 5496, "server": "A", "player": "far", "half": "ad", "punkt": 10, "ergebnis": "fehler"},
+  {"frame": 5737, "server": "B", "player": "far", "half": "deuce", "punkt": 11, "ergebnis": "im_spiel"},
+  {"frame": 5880, "server": "B", "player": "far", "half": "ad", "punkt": 12, "ergebnis": "im_spiel"},
+  {"frame": 6084, "server": "B", "player": "far", "half": "deuce", "punkt": 13, "ergebnis": "fehler"},
+  {"frame": 6363, "server": "B", "player": "far", "half": "deuce", "punkt": 13, "ergebnis": "im_spiel"},
+  {"frame": 6981, "server": "B", "player": "far", "half": "ad", "punkt": 14, "ergebnis": "im_spiel"},
+  {"frame": 7468, "server": "B", "player": "far", "half": "deuce", "punkt": 15, "ergebnis": "im_spiel"},
+  {"frame": 7760, "server": "A", "player": "near", "half": "deuce", "punkt": 16, "ergebnis": "im_spiel"},
+  {"frame": 8060, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "fehler"},
+  {"frame": 8389, "server": "A", "player": "near", "half": "ad", "punkt": 17, "ergebnis": "im_spiel"},
+  {"frame": 8823, "server": "A", "player": "near", "half": "deuce", "punkt": 18, "ergebnis": "fehler"}
+ ]
+}

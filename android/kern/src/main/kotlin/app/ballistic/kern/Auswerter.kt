@@ -1,7 +1,6 @@
 package app.ballistic.kern
 
 import java.io.Closeable
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -17,9 +16,18 @@ fun interface Ballnetz {
     fun rechne(eingabe: ByteArray): ByteArray
 }
 
+/** Wie oft das Netz jedes Bild sieht. */
+enum class Durchlaeufe {
+    EINMAL,
+    /** Einmal; Bilder ohne Ball noch bis zu zweimal in anderer Gesellschaft, wenn der Ball kurz davor oder danach zu sehen ist. */
+    LUECKEN,
+    DREIMAL,
+}
+
 /**
- * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Netz und
- * Bewegungserkennung laufen auf eigenen Threads neben dem Lesen des Videos; danach [close] aufrufen.
+ * Bild für Bild füttern, am Ende die Spur und alle Ereignisse abholen (Port von pipeline.py). Verkleinern, Netz,
+ * Bewegungserkennung und Schnittsuche laufen auf eigenen Threads neben dem Lesen des Videos, damit der KI-Chip nie auf den
+ * Prozessor wartet; danach [close] aufrufen.
  */
 class Auswerter(
     private val fps: Double,
@@ -27,13 +35,18 @@ class Auswerter(
     private val kal: Kalibrierung,
     private val netz: Ballnetz,
     ausblenden: IntArray? = null,
-    private val jedesBildDreimal: Boolean = false,
+    private val durchlaeufe: Durchlaeufe = Durchlaeufe.EINMAL,
     private val doppel: Boolean = false,
 ) : Closeable {
     class Ergebnis(
         val spur: Spur, val ereignisse: List<Ereignis>, val protokoll: List<String>, val schnitte: List<Int>,
         /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
         val lagen: List<DoubleArray>? = null,
+        val punkte: List<Punktbeginn> = emptyList(),
+        /** Zu jedem Punkt, wer ihn nach der Ballbahn gewonnen hat. */
+        val vorschlaege: List<Punktvorschlag> = emptyList(),
+        /** Woraus alles berechnet wurde; damit lässt sich die Auswertung ohne Video wiederholen. */
+        val messdaten: Messdaten? = null,
     )
 
     private val w = hintergrund.w
@@ -43,28 +56,36 @@ class Auswerter(
     private val versatzX = B / 2.0 - massstab * w / 2
     private val versatzY = H / 2.0 - massstab * h / 2
 
-    /** Ein Bild unterwegs; frei, sobald Netz und Bewegungserkennung fertig sind. */
+    /** Ein Bild unterwegs; frei, sobald Netz, Bewegungserkennung und Schnittsuche fertig sind. */
     private inner class Unterwegs(val bild: YuvBild) {
-        private var offen = 2
+        private var offen = 3
         fun fertig() {
             val frei = synchronized(this) { --offen == 0 }
             if (frei) { synchronized(freieBilder) { freieBilder += bild }; platz.release() }
         }
     }
 
-    private val platz = Semaphore(3 * abstand + 8) // so viele Bilder höchstens gleichzeitig im Speicher
+    private val weit = if (durchlaeufe == Durchlaeufe.LUECKEN) rundeGanz(LUECKE_S * fps) else 0
+    private val platz = Semaphore(5 * abstand + weit + 8) // so viele Bilder höchstens gleichzeitig im Speicher
     private val freieBilder = ArrayList<YuvBild>()
+    private val kleinfaden = Executors.newSingleThreadExecutor() // reicht jedes Bild verkleinert an den Netz-Thread weiter
     private val netzfaden = Executors.newSingleThreadExecutor()
     private val bewegungsfaden = Executors.newSingleThreadExecutor()
+    private val schnittfaden = Executors.newSingleThreadExecutor()
+    private val helfer = Zeilenhelfer(3)
     @Volatile private var fehler: Throwable? = null
     private var n = 0
+
+    private val freieEingaben = ArrayList<ByteArray>() // gemeinsam, nur unter Sperre
 
     // nur im Netz-Thread
     private val eingaben = HashMap<Int, ByteArray>()
     private val halten = HashMap<Int, Unterwegs>()
-    private val freieEingaben = ArrayList<ByteArray>()
     private val treffer = HashMap<Int, ArrayList<DoubleArray>>()
     private val kandidaten = ArrayList<List<DoubleArray>>()
+    private var einmal = 0 // so viele Bilder hat das Netz schon einmal gesehen
+    private var geprueft = 0 // Fenster, die mit einem früheren Bild beginnen, sind gerechnet oder unnötig
+    private var frei = 0
     private val fenster = ByteArray(9 * B * H)
     private val maske = ByteArray(B * H)
     private val stapel = IntArray(B * H)
@@ -75,15 +96,19 @@ class Auswerter(
     @Volatile var bewegungNs = 0L; private set
 
     // nur im Bewegungs-Thread
-    private val bewegung = Bewegung(hintergrund, ausblenden)
+    private val bewegung = Bewegung(hintergrund, ausblenden, fps, helfer)
     private val bewegt = ArrayList<Bewegt>()
-    private val unterschied = ArrayList<Double>()
-    private val stark = ArrayList<Double>()
     private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
     private val linien = Linienkontrolle(fps)
     private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
+
+    // nur im Schnitt-Thread
+    private val unterschied = ArrayList<Double>()
+    private val stark = ArrayList<Double>()
+    private val block = ArrayList<Double>()
     private var klein: IntArray? = null
     private var klein2: IntArray? = null
+    private val bloecke = DoubleArray((BLOCK_X + 1) * (BLOCK_Y + 1)) // je ein Rand für die Rundung
 
     /** Leeres Bild zum Befüllen holen (Speicher wird wiederverwendet); wartet, wenn die Auswertung nicht nachkommt. */
     fun leeresBild(): YuvBild {
@@ -103,13 +128,18 @@ class Auswerter(
         pruefe()
         val i = n++
         val u = Unterwegs(b)
-        auf(netzfaden) { netzschritt(i, u) }
+        auf(kleinfaden) {
+            val t = System.nanoTime()
+            val e = netzeingabe(b, synchronized(freieEingaben) { freieEingaben.removeLastOrNull() } ?: ByteArray(3 * B * H))
+            verkleinernNs += System.nanoTime() - t
+            auf(netzfaden) { netzschritt(i, u, e) }
+        }
+        auf(schnittfaden) { miss(b); u.fertig() }
         auf(bewegungsfaden) {
             val t = System.nanoTime()
             folge(i, b)
             val r = bewegung.bild(b)
             if (r != null) bewegt += r else if (i == 0) bewegt += Bewegt.NICHTS
-            miss(b)
             bewegungNs += System.nanoTime() - t
             u.fertig()
         }
@@ -127,73 +157,71 @@ class Auswerter(
         if (i % (10 * verfolger.takt) == 0) linien.messung(i, kal.deckungIn(b.grau(), kal.kamera.gedreht(w1)))
     }
 
-    private fun netzschritt(i: Int, u: Unterwegs) {
+    private fun netzschritt(i: Int, u: Unterwegs, eingabe: ByteArray) {
         halten[i] = u
-        val t = System.nanoTime()
-        eingaben[i] = netzeingabe(u.bild, freieEingaben.removeLastOrNull() ?: ByteArray(3 * B * H))
-        verkleinernNs += System.nanoTime() - t
-        if (jedesBildDreimal) {
-            if (i >= 2 * abstand) {
-                rechne(listOf(i - 2 * abstand, i - abstand, i))
-                freieEingaben += eingaben.remove(i - 2 * abstand)!!
-            }
-        } else if (eingaben.size == 3 * abstand) {
-            val erst = i - 3 * abstand + 1
-            for (o in 0 until abstand) rechne(List(3) { erst + o + it * abstand })
-            leere()
+        eingaben[i] = eingabe
+        if (durchlaeufe == Durchlaeufe.DREIMAL) {
+            if (i >= 2 * abstand) rechne(List(3) { i - (2 - it) * abstand })
+            geprueft = i - 2 * abstand + 1
+        } else if (i + 1 - einmal == 3 * abstand) {
+            for (o in 0 until abstand) rechne(List(3) { einmal + o + it * abstand })
+            einmal = i + 1
+            if (durchlaeufe == Durchlaeufe.EINMAL) geprueft = einmal
+            else while (geprueft + 2 * abstand + weit < einmal) fuelle(geprueft++)
         }
-        abschliessen(i - 3 * abstand - 1)
+        raeume()
+    }
+
+    /** Das Fenster ab Bild a noch rechnen, wenn es eine kurze Lücke der Ballspur füllen könnte. */
+    private fun fuelle(a: Int) {
+        if (a % (3 * abstand) < abstand) return // schon gerechnet
+        fun ball(i: Int) = if (i < kandidaten.size) kandidaten[i].isNotEmpty() else i in treffer
+        val ids = List(3) { a + it * abstand }
+        if (ids.any { i -> !ball(i) && (max(0, i - weit)..min(einmal - 1, i + weit)).any(::ball) }) rechne(ids)
+    }
+
+    /** Alles freigeben, was kein Fenster mehr braucht. */
+    private fun raeume() {
+        while (frei < geprueft) eingaben.remove(frei++)?.let { synchronized(freieEingaben) { freieEingaben += it } }
+        abschliessen(geprueft - 1)
     }
 
     fun fertig(): Ergebnis {
+        kleinfaden.submit { }.get() // danach liegt alles beim Netz-Thread
         auf(netzfaden) {
-            if (!jedesBildDreimal && eingaben.size >= 3) {
-                val ids = eingaben.keys.sorted()
-                for (k in 0..ids.size - 3 step 3) rechne(ids.subList(k, k + 3))
-                if (ids.size % 3 != 0) rechne(ids.takeLast(3))
+            if (durchlaeufe != Durchlaeufe.DREIMAL) {
+                val rest = (einmal until n).toList()
+                for (k in 0..rest.size - 3 step 3) rechne(rest.subList(k, k + 3))
+                if (rest.size % 3 != 0) eingaben.keys.sorted().takeLast(3).let { if (it.size == 3) rechne(it) }
+                einmal = n
+                if (durchlaeufe == Durchlaeufe.LUECKEN) while (geprueft + 2 * abstand < n) fuelle(geprueft++)
             }
-            leere()
-            abschliessen(n - 1)
+            geprueft = n
+            raeume()
         }.get()
         bewegungsfaden.submit { }.get()
+        schnittfaden.submit { }.get()
         pruefe()
         while (bewegt.size < n) bewegt += Bewegt.NICHTS
 
         val schnitte = schnitte()
-        val kand = List(n) { Verknuepfung.vereine(kandidaten[it], bewegt[it].baelle, bewegt[it].spieler) }
-        val amSpieler = bewegt.map { it.amSpieler }
-        val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kal.kamera), amSpieler)
-        Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
         val lagen = verfolger.jeBild(n)
-        val zurueck = lagen?.map { Drehung.matrix(Drehung.minus(it)) }
-        val daneben = linien.daneben(n)
-        val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
-        for (i in 0 until n) if (gerade.da(i)) {
-            var p = kal.linse.entzerre(gerade.u[i], gerade.v[i])
-            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kal.kamera.f, w, h)
-            if (daneben.any { i in it }) p = doubleArrayOf(Double.NaN, Double.NaN)
-            gerade.u[i] = p[0]; gerade.v[i] = p[1]
-        }
-        val a = Schlagauswertung(kal.kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
-        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte)
-        fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
-        val hinweise = lagen?.let { l -> verfolger.rucke(l).map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } }.orEmpty() +
-            daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
-        return Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen)
+        val m = Messdaten(
+            fps, w, h, kal.kamera, kal.linse, doppel, kandidaten, bewegt, schnitte,
+            Aufschlagsuche.vermuteteSchnitte(unterschied.toDoubleArray(), block.toDoubleArray(), schnitte),
+            lagen, lagen?.let { verfolger.rucke(it) }.orEmpty(), linien.daneben(n),
+        )
+        return m.werteAus()
     }
 
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
     override fun close() {
         if (fehler == null) fehler = IllegalStateException("beendet")
-        netzfaden.shutdown()
-        bewegungsfaden.shutdown()
-        netzfaden.awaitTermination(1, TimeUnit.MINUTES)
-        bewegungsfaden.awaitTermination(1, TimeUnit.MINUTES)
-    }
-
-    private fun leere() {
-        freieEingaben += eingaben.values
-        eingaben.clear()
+        for (f in listOf(kleinfaden, netzfaden, bewegungsfaden, schnittfaden)) { // der Reihe nach: Der erste füttert den zweiten
+            f.shutdown()
+            f.awaitTermination(1, TimeUnit.MINUTES)
+        }
+        helfer.close()
     }
 
     /** Je Zielpixel die beiden Nachbarn im Vollbild und das Gewicht des zweiten (0..256); -1 = außerhalb. */
@@ -213,6 +241,10 @@ class Auswerter(
     /** Auf 512 x 288 verkleinern (bilinear, wie im Trainingsmaterial). Gemittelt wird vor der Farbumrechnung. */
     private fun netzeingabe(b: YuvBild, z: ByteArray): ByteArray {
         val n = B * H
+        if (Nativ.an && w <= Nativ.BREIT) {
+            Nativ.netzeingabe(b.y, b.u, b.v, w, h, spalten.a, spalten.b, spalten.g, zeilen.a, zeilen.b, zeilen.g, B, H, z)
+            return z
+        }
         val wc = w / 2
         val cMax = wc - 1; val czMax = h / 2 - 1
         for (y in 0 until H) {
@@ -243,12 +275,15 @@ class Auswerter(
         fensterzahl++
         for ((k, i) in ids.withIndex()) {
             val ab = k * B * H
-            for (s in maske.indices) maske[s] = if (heat[ab + s] < 0) 1 else 0 // Byte < 0 heißt >= 128, also über 0,5
-            for (s in maske.indices) {
-                if (maske[s] == 0.toByte()) continue
+            maske.fill(0) // 1: schon gezählt
+            var s = -1
+            while (true) {
+                s = Nativ.suche(heat, ab + s + 1, ab + B * H, 128) - ab // oberstes Bit gesetzt heißt >= 128, also über 0,5
+                if (s == B * H) break
+                if (maske[s] != 0.toByte()) continue
                 var tiefe = 0
                 stapel[tiefe++] = s
-                maske[s] = 0
+                maske[s] = 1
                 var g = 0.0; var gu = 0.0; var gv = 0.0
                 while (tiefe > 0) {
                     val p = stapel[--tiefe]
@@ -256,7 +291,8 @@ class Auswerter(
                     val f = (heat[ab + p].toInt() and 255) / 255.0
                     g += f; gu += f * x; gv += f * y
                     for (q in max(0, y - 1)..min(H - 1, y + 1)) for (r in max(0, x - 1)..min(B - 1, x + 1)) {
-                        if (maske[q * B + r] != 0.toByte()) { maske[q * B + r] = 0; stapel[tiefe++] = q * B + r }
+                        val o = q * B + r
+                        if (heat[ab + o] < 0 && maske[o] == 0.toByte()) { maske[o] = 1; stapel[tiefe++] = o }
                     }
                 }
                 treffer.getOrPut(i) { ArrayList() } += doubleArrayOf((gu / g - versatzX) / massstab, (gv / g - versatzY) / massstab, g)
@@ -280,12 +316,13 @@ class Auswerter(
         }
     }
 
-    /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel und Anteil stark geänderter Felder. */
+    /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel, Anteil stark geänderter Felder und am stärksten geänderter Block. */
     private fun miss(b: YuvBild) {
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
         val z = klein2 ?: IntArray(bz * hz)
-        for (r in 0 until hz) for (c in 0 until bz) {
+        if (Nativ.an && w <= Nativ.BREIT) Nativ.felder(b.y, w, s, z, bz, hz)
+        else for (r in 0 until hz) for (c in 0 until bz) {
             var g = 0
             for (y in r * s until (r + 1) * s step 2) for (x in c * s until (c + 1) * s step 2) g += b.y[y * w + x].toInt() and 255
             z[r * bz + c] = g
@@ -293,9 +330,26 @@ class Auswerter(
         val f = 255.0 / 219 / (((s + 1) / 2) * ((s + 1) / 2)) // Helligkeit auf 0..255 gestreckt
         var summe = 0L
         var viele = 0
-        klein?.let { k -> for (i in z.indices) { val d = Math.abs(z[i] - k[i]); summe += d; if (d * f > 25) viele++ } }
+        bloecke.fill(0.0)
+        klein?.let { k ->
+            for (r in 0 until hz) {
+                val y = r * BLOCK_Y / hz.toDouble()
+                val oben = y.toInt(); val gy = min(1.0, (oben + 1 - y) * hz / BLOCK_Y) // so viel der Zeile liegt noch im oberen Block
+                for (c in 0 until bz) {
+                    val d = Math.abs(z[r * bz + c] - k[r * bz + c])
+                    summe += d
+                    if (d * f > 25) viele++
+                    val x = c * BLOCK_X / bz.toDouble()
+                    val links = x.toInt(); val gx = min(1.0, (links + 1 - x) * bz / BLOCK_X)
+                    val i = oben * (BLOCK_X + 1) + links
+                    bloecke[i] += gy * gx * d; bloecke[i + 1] += gy * (1 - gx) * d
+                    bloecke[i + BLOCK_X + 1] += (1 - gy) * gx * d; bloecke[i + BLOCK_X + 2] += (1 - gy) * (1 - gx) * d
+                }
+            }
+        }
         unterschied += summe * f / z.size
         stark += viele.toDouble() / z.size
+        block += bloecke.max() * f * BLOCK_X * BLOCK_Y / z.size
         klein2 = klein
         klein = z
     }
@@ -310,20 +364,11 @@ class Auswerter(
         }
     }
 
-    /** Längsposition des Spielers aus dem Fußpunkt seines Kastens, Median über 0,4 s. */
-    private fun spielerY(t: Double, seite: Seite, zurueck: List<DoubleArray>?): Double? {
-        val y = ArrayList<Double>()
-        for (i in max(0, rundeGanz((t - 0.2) * fps))..min(bewegt.size - 1, rundeGanz((t + 0.2) * fps))) for (k in bewegt[i].spieler) {
-            var p = kal.linse.entzerre(k.x + k.b / 2, k.y + k.h)
-            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kal.kamera.f, w, h)
-            val o = kal.kamera.aufHoehe(p[0], p[1], 0.0)
-            if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]
-        }
-        return if (y.isEmpty()) null else median(y.toDoubleArray())
-    }
-
     companion object {
         const val B = 512
         const val H = 288
+        private const val LUECKE_S = 0.33 // so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
+        private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
+        private const val BLOCK_Y = 26
     }
 }

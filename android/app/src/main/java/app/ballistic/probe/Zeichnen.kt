@@ -8,12 +8,20 @@ import android.graphics.RectF
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Platz
+import app.ballistic.kern.Schlagart
 import app.ballistic.kern.YuvBild
 
 fun farbeFuer(urteil: String) = when (urteil) {
     "IN" -> Color.rgb(90, 210, 110)
     "OUT" -> Color.rgb(255, 95, 80)
     else -> Color.rgb(255, 200, 60)
+}
+
+/** Gold und Violett sind auch bei Farbschwäche zu unterscheiden und stehen sonst für nichts. null: nicht erkannt. */
+fun farbeFuer(art: Schlagart?) = when (art) {
+    Schlagart.VORHAND -> Color.rgb(201, 147, 0)
+    Schlagart.RUECKHAND -> Color.rgb(160, 139, 240)
+    null -> Bausteine.GRAU
 }
 
 fun bitmap(b: YuvBild): Bitmap {
