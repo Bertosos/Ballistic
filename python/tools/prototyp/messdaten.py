@@ -111,6 +111,8 @@ def parse(text: str) -> Measurements:
             heard = [(int(a) / 1e4, int(b) / 1e4) for a, b in (x.split(",") for x in rest)]
             key, *rest = next(lines).split()
         sound = Sound(claps[:, 0] / 1e4, claps[:, 1] / 10, least, heard)
+    if key == "haltung":  # Körperhaltung bei Schlägen, deren Ball nichts verrät; hier nicht gebraucht
+        key, *rest = next(lines).split()
     if key != "bilder":
         raise ValueError("bilder fehlt")
     n = int(rest[0])

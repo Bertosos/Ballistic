@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from ballistic.court import Side
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley, stroke
+from ballistic.strokes import ball_on_right, body_offset, feet_depth, hand_offset, is_volley, stroke, stroke_by_hands
 
 FPS = 30.0
 HIT = 20 / FPS
@@ -51,3 +51,11 @@ def test_single_wrong_box_does_not_move_the_player():
     feet = {15: 13.0, 18: 13.2, 20: 4.0, 23: 13.1, 39: 5.0}
     assert feet_depth(feet.get, 40, HIT, FPS) == pytest.approx(13.05)  # Bild 39 liegt außerhalb des Zeitfensters
     assert feet_depth(lambda i: None, 40, HIT, FPS) is None
+
+
+def test_hands_decide_where_the_ball_tells_nothing():
+    assert hand_offset([0.2, None, -0.9, 0.22, None], Side.NEAR) == 0.2  # ein Ausreißer zählt nicht
+    assert hand_offset([0.2, None, -0.9, 0.22, None], Side.FAR) == -0.2  # er schaut zur Kamera
+    assert hand_offset([None, 0.2, None], Side.NEAR) is None
+    assert [stroke_by_hands(r, 0.0) for r in (0.2, 0.07, 0.0, -0.1, None)] == ["vorhand", None, None, "rueckhand", None]
+    assert [stroke_by_hands(0.0, l, left_handed=True) for l in (-0.2, 0.0, 0.2, None)] == ["vorhand", None, "rueckhand", None]

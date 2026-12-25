@@ -1106,8 +1106,8 @@ class KernTest {
 
     @Test
     fun `Vorhand und Rückhand je Spieler, auch nach dem Seitenwechsel und für Linkshänder`() {
-        assertEquals(listOf(Schlagart.VORHAND, Schlagart.RUECKHAND, Schlagart.RUECKHAND, Schlagart.VORHAND), listOf(true to false, true to true, false to false, false to true).map { (r, l) -> Schlagart.aus(r, l) })
-        assertEquals(null, Schlagart.aus(null, true))
+        assertEquals(listOf(Schlagart.VORHAND, Schlagart.RUECKHAND, Schlagart.RUECKHAND, Schlagart.VORHAND), listOf(true to false, true to true, false to false, false to true).map { (r, l) -> Schlagart.aus(r, null, l) })
+        assertEquals(null, Schlagart.aus(null, null, true))
         fun s(t: Double, wo: Seite, rechts: Boolean?, kmh: Double) = Ballkontakt(false, t, wo, 1.0, if (wo == Seite.VORN) -12.0 else 12.0, kmh = kmh, rechts = rechts)
         val punkte = listOf(bis(14.0, E, 0.02, 10.0), bis(34.0, V, 0.02, 30.0))
         val ball = listOf(aufschlag(10.0, Seite.HINTEN, 150.0), s(11.0, Seite.VORN, true, 80.0), s(12.0, Seite.HINTEN, true, 90.0), s(13.0, Seite.VORN, false, 60.0), s(14.0, Seite.HINTEN, null, 70.0),
@@ -1772,7 +1772,7 @@ class KernTest {
             Knalle(doubleArrayOf(1.23456789, 2.5), doubleArrayOf(12.345, 30.0)),
         )
         val datei = m.text()
-        val gehoert = Messdaten.lies(m.mitTon(Knalle(doubleArrayOf(7.0), doubleArrayOf(9.6), 9.0, listOf(1.0..3.00004, 6.5..8.5))).text().lineSequence()).knalle!!
+        val gehoert = Messdaten.lies(m.mit(Knalle(doubleArrayOf(7.0), doubleArrayOf(9.6), 9.0, listOf(1.0..3.00004, 6.5..8.5)), emptyList()).text().lineSequence()).knalle!!
         assertEquals(listOf(1.0..3.0, 6.5..8.5), gehoert.gehoert)
         assertTrue(gehoert.t.toList() == listOf(7.0) && gehoert.anstieg.toList() == listOf(9.6) && gehoert.ab == 9.0)
         // 0.21.0 merkte sich nur die lauten Knalle und schrieb das nicht dazu
@@ -1780,8 +1780,8 @@ class KernTest {
         // Messdaten von früher haben keine Zeile mit Knallen, ein stilles Video hat eine leere
         val zeile = datei.lineSequence().filter { !it.startsWith("knalle") }.joinToString("\n")
         assertNull(Messdaten.lies(zeile.lineSequence()).knalle)
-        assertEquals(zeile, m.mitTon(null).text())
-        assertEquals(0, Messdaten.lies(m.mitTon(Knalle(DoubleArray(0), DoubleArray(0))).text().lineSequence()).knalle!!.t.size)
+        assertEquals(zeile, m.mit(null, emptyList()).text())
+        assertEquals(0, Messdaten.lies(m.mit(Knalle(DoubleArray(0), DoubleArray(0)), emptyList()).text().lineSequence()).knalle!!.t.size)
         val g = Messdaten.lies(datei.lineSequence())
         assertEquals(datei, g.text())
         val a = m.werteAus(); val b = g.werteAus()
@@ -1792,6 +1792,73 @@ class KernTest {
         assertEquals(a.punkte.size, a.vorschlaege.size)
         assertEquals(a.ereignisse.map { it.rechts }, b.ereignisse.map { it.rechts })
         assertEquals(a.vorschlaege.map { it.ende.vorn to it.ende.grund }, b.vorschlaege.map { it.ende.vorn to it.ende.grund })
+    }
+
+    @Test
+    fun `Vorhand und Rückhand an der Körperhaltung`() {
+        fun h(r: Double, l: Double) = Haltung(1.0, Seite.VORN, r, l)
+        // Rechtshänder: rechte Hand; Linkshänder: linke Hand, gespiegelt. Nah an der Mitte bleibt es offen, der Ball geht immer vor
+        for ((q, rechts, links) in listOf(
+            Triple(h(0.2, 0.0), Schlagart.VORHAND, null), Triple(h(-0.1, -0.2), Schlagart.RUECKHAND, Schlagart.VORHAND), Triple(h(0.03, 0.2), null, Schlagart.RUECKHAND),
+            Triple(h(0.07, -0.07), null, null), Triple(h(Double.NaN, Double.NaN), null, null),
+        )) assertEquals("${q.rechteHand} ${q.linkeHand}", listOf(rechts, links), listOf(false, true).map { Schlagart.aus(null, q, it) })
+        assertEquals(Schlagart.RUECKHAND, Schlagart.aus(false, h(0.3, 0.3), false))
+
+        // 2 bis 6 Bilder vor dem Treffer bei 30 Bildern je Sekunde, bei 60 dieselben Zeiten; fehlt der Kasten, gilt der nächste
+        val k = Kasten(100.0, 50.0, 40.0, 100.0)
+        assertEquals(listOf(54, 55, 56, 57, 58), Koerper.blick(2.0, Seite.VORN, 30.0, 500) { k }!!.bilder.map { it.first })
+        assertEquals(listOf(108, 110, 112, 114, 116), Koerper.blick(2.0, Seite.VORN, 60.0, 500) { k }!!.bilder.map { it.first })
+        Koerper.blick(2.0, Seite.VORN, 30.0, 500) { i -> Kasten(i.toDouble(), 0.0, 1.0, 1.0).takeIf { i % 20 == 10 } }!!.bilder.let { assertEquals(listOf(50.0, 50.0, 50.0, 50.0, 50.0), it.map { (_, q) -> q.x }) }
+        assertNull(Koerper.blick(2.0, Seite.VORN, 30.0, 500) { i -> k.takeIf { i > 80 } })
+        assertNull(Koerper.blick(0.07, Seite.VORN, 30.0, 500) { k }) // nur ein Bild davor
+
+        // Ein Ausreißer zählt nicht, ein einzelnes Bild genügt nicht; hinten schaut der Spieler zur Kamera
+        val je = listOf(doubleArrayOf(0.2, 0.1), null, doubleArrayOf(-0.9, 0.1), doubleArrayOf(0.22, 0.12), null)
+        for ((s, z) in listOf(Seite.VORN to 1, Seite.HINTEN to -1)) Blick(1.0, s, List(5) { it to k }).haltung(je).let { assertEquals(0.2 * z, it.rechteHand, 1e-9); assertEquals(0.1 * z, it.linkeHand, 1e-9) }
+        assertTrue(Blick(1.0, Seite.VORN, List(5) { it to k }).haltung(listOf(null, doubleArrayOf(0.2, 0.2), null, null, null)).rechteHand.isNaN())
+
+        // Der Ausschnitt ist ein Quadrat von anderthalb Kastenhöhen um den Spieler, neben dem Bild schwarz, vergrößert wie verkleinert
+        for (hoehe in listOf(60.0, 400.0)) {
+            val b = YuvBild(W, H); b.y.fill(126); b.u.fill(-128); b.v.fill(-128)
+            val m = Kasten(W - 0.35 * hoehe, 100.0, 0.4 * hoehe, hoehe) // Mitte 0,15 Höhen vor dem rechten Rand
+            fun fleck(u: Double, v: Double) { for (y in (v - 0.03 * hoehe).toInt()..(v + 0.03 * hoehe).toInt()) for (x in (u - 0.03 * hoehe).toInt()..(u + 0.03 * hoehe).toInt()) { b.y[y * W + x] = 81; b.u[y / 2 * W / 2 + x / 2] = 90; b.v[y / 2 * W / 2 + x / 2] = -16 } }
+            fleck(m.x + m.b / 2 - 0.3 * hoehe, m.y + m.h / 2 + 0.2 * hoehe) // rot, links unter der Mitte
+            val e = java.nio.FloatBuffer.allocate(3 * Koerper.KANTE * Koerper.KANTE)
+            Koerper.ausschnitt(b, m, e)
+            fun farbe(x: Double, y: Double) = (128 + (x / 1.5 * 256)).toInt().let { u -> (128 + (y / 1.5 * 256)).toInt().let { v -> List(3) { c -> e.get(3 * (v * 256 + u) + c) } } }
+            for ((o, soll) in listOf((-0.3 to 0.2) to listOf(1f, 0f, 0f), (-0.3 to -0.2) to List(3) { 0.5f }, (0.1 to 0.2) to List(3) { 0.5f }, (0.2 to 0.2) to List(3) { 0f }))
+                farbe(o.first, o.second).zip(soll).forEach { (ist, s) -> assertEquals("$hoehe $o", s, ist, 0.03f) }
+        }
+        val netz = FloatArray(Koerper.WERTE); for ((p, x) in listOf(11 to 100f, 12 to 120f, 23 to 105f, 24 to 115f, 16 to 144.6f, 15 to 84.4f)) netz[5 * p] = x // Mitte 110
+        Koerper.haende(netz).let { assertEquals(0.2027, it[0], 1e-3); assertEquals(-0.15, it[1], 1e-3) }
+    }
+
+    /** Angesehen wird nur, was im Ballwechsel offen blieb, und nur einmal: Das Ergebnis steht danach in den Messdaten. */
+    @Test
+    fun `Nur offene Schläge werden angesehen, und nur einmal`() {
+        val s = szenen().first { it.aufschlaege.size >= 3 } // mehrere Punkte mit Ballwechsel
+        val n = s.spur.size
+        fun mensch(x: Double, y: Double) = s.kamera.projiziere(x, y, 0.0).let { f -> val h = f[1] - s.kamera.projiziere(x, y, 1.8)[1]; Kasten(f[0] - 0.2 * h, f[1] - h, 0.4 * h, h) }
+        fun messdaten(leute: List<Bewegt>) = Messdaten(s.fps, 1920, 1080, s.kamera, Linse(0.0, 0.0, 1920, 1080), false, List(n) { i -> listOfNotNull(s.spur[i].takeIf { !it[0].isNaN() }) }, leute, s.schnitte, s.vermutet, null, emptyList(), emptyList())
+        // Zu sehen sind die Spieler erst kurz nach jedem Schlag: Für die Seite des Balls davor ist das zu spät, für die Haltung gilt der nächste Kasten
+        val treffer = messdaten(List(n) { Bewegt.NICHTS }).werteAus().ereignisse.filter { !it.aufsprung }.map { rundeGanz(it.t * s.fps) }
+        val leute = Bewegt(emptyList(), listOf(mensch(0.5, -12.5), mensch(-0.5, 12.5)), emptyList())
+        val m = messdaten(List(n) { i -> if (treffer.any { i in it + rundeGanz(0.27 * s.fps)..it + rundeGanz(0.35 * s.fps) }) leute else Bewegt.NICHTS })
+        val ohne = m.werteAus()
+        var gefragt = emptyList<Blick>()
+        val r = m.werteAus(sieh = { b -> gefragt = b; b.mapIndexed { i, q -> q.haltung(List(q.bilder.size) { if (i == 1) null else doubleArrayOf(0.2, -0.123456) }) } })
+        val offen = r.ereignisse.filter { e -> !e.aufsprung && !e.aufschlag && e.rechts == null && r.vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 } }
+        assertTrue("${gefragt.size} angesehen, ${r.ereignisse.count { it.rechts != null }} am Ball erkannt", gefragt.size >= 2)
+        assertEquals(offen.map { it.t to it.seite }, gefragt.map { it.t to it.seite })
+        for (b in gefragt) assertTrue(b.bilder.all { (i, k) -> k === leute.spieler[if (b.seite == Seite.VORN) 0 else 1] && i < b.t * s.fps })
+        assertEquals(offen.indices.map { if (it == 1) null else if (offen[it].seite == Seite.VORN) Schlagart.VORHAND else Schlagart.RUECKHAND }, offen.map { Schlagart.aus(it.rechts, it.haltung, false) })
+        assertTrue(r.ereignisse.filter { it !in offen }.all { it.haltung == null })
+        assertEquals(ohne.ereignisse.map { listOf(it.t, it.seite, it.rechts, it.volley) }, r.ereignisse.map { listOf(it.t, it.seite, it.rechts, it.volley) }) // sonst ändert sich nichts
+        val g = Messdaten.lies(r.messdaten!!.text().lineSequence())
+        assertEquals(r.messdaten!!.text(), g.text())
+        val w = g.werteAus(sieh = { error("${it.size} noch einmal angesehen") })
+        assertEquals(r.ereignisse.map { it.haltung?.run { listOf(rechteHand, linkeHand) } }, w.ereignisse.map { it.haltung?.run { listOf(rechteHand, linkeHand) } })
+        assertEquals(m.text(), ohne.messdaten!!.text()) // ging es nicht, bleibt alles, wie es war, und beim nächsten Mal wird wieder gefragt
     }
 
     @Test

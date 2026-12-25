@@ -106,7 +106,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         for (m in erg.marken) {
             val s = m.seite ?: continue
             val z = zeilen.lastOrNull { it.punkt.t <= m.t } ?: zeilen.firstOrNull()
-            Schlagart.aus(m.rechts, links[z?.spieler(s) ?: 0])?.let { put(m.t, it) }
+            Schlagart.aus(m.rechts, m.haltung, links[z?.spieler(s) ?: 0])?.let { put(m.t, it) }
         }
     }
 

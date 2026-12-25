@@ -50,7 +50,7 @@ object Spielersuche {
             val bilder = ansichten.values.flatten().map { it.first }.distinct().sorted().filter { it < zeiten.size }
             if (bilder.isNotEmpty()) d.springe(zeiten[bilder[0]])
             for (i in bilder) {
-                if (!lies(d, zeiten[i], bild)) break
+                if (!d.lies(zeiten[i], bild)) break
                 for ((s, l) in ansichten) for ((j, k) in l) if (i == j) {
                     Kleidung.farbe(bild, leer, k, m.lagen?.get(i), m.kamera.f)?.let { farben.getValue(s) += it }
                     // Am besten aufrecht und mit angelegten Armen: Dann ist der Kasten gut zweieinhalbmal so hoch wie breit
@@ -60,16 +60,6 @@ object Spielersuche {
             }
             for ((s, b) in bestes) File(ziel, name(t, s) + ".jpg").outputStream().use { b.second.compress(Bitmap.CompressFormat.JPEG, 88, it) }
             if (doppel) p else p.mit(Kleidung.mitte(farben.getValue(Seite.HINTEN)), Kleidung.mitte(farben.getValue(Seite.VORN)))
-        }
-    }
-
-    /** Vorwärts bis zum Bild mit dieser Zeit. */
-    private fun lies(d: Dekoder, us: Long, bild: YuvBild): Boolean {
-        while (true) {
-            val o = d.naechstes()
-            if (o < 0) return false
-            if (d.zeitUs >= us) { d.kopiere(o, bild); return true }
-            d.zeige(o, false)
         }
     }
 

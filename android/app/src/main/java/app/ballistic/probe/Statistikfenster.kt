@@ -215,7 +215,7 @@ object Statistikfenster {
     internal const val HINWEIS = "Die Länge eines Ballwechsels zählt alle Schläge mit dem Aufschlag und ist ungefähr. " +
         "Ein Ass zählt erst, wenn du den Punkt in der Punkteliste als Winner angibst, denn meist ging nur der Return daneben. Tempo heißt: gleich nach dem Schlag, wie vom Radar am Platz; Aufschlagfehler zählen dabei nicht. " +
         "~ heißt, dass es meist nur geschätzt ist. Schläge, deren Tempo nicht glaubwürdig zu messen war, fehlen dabei. Beim Ø ist der höhere Wert nur hervorgehoben, wenn der Unterschied kein Zufall sein dürfte. " +
-        "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist. Sind Ball oder Spieler gerade nicht zu sehen, bleibt es offen; diese Schläge zählen nur unter „Schläge im Ballwechsel“ und „Übrige“. " +
+        "Vorhand oder Rückhand erkennt die App daran, auf welcher Körperseite der Ball beim Treffen ist, und sonst an der Körperhaltung beim Ausholen; das ist unsicherer. Ist auch die nicht eindeutig, bleibt es offen; diese Schläge zählen nur unter „Schläge im Ballwechsel“ und „Übrige“. " +
         "Volley heißt: vorn am Netz aus der Luft getroffen, auch als Schmetterball. " +
         "Einen wiederholten Aufschlag (Netzroller) hält die App für einen Fehler."
 

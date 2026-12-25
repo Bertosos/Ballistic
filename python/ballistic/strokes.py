@@ -3,7 +3,8 @@
 Der vordere Spieler ist von hinten zu sehen: Beim Rechtshänder liegt der Ball bei der Vorhand rechts vom Körper. Der hintere schaut
 zur Kamera, dort ist es umgekehrt. Gemessen wird der Abstand Ball - Mitte des Spielerkastens in Körperhöhen an den letzten zwei
 Bildern mit Ball vor dem Treffer. Nach dem Treffer zählt nichts mehr, da ist der Ball schon unterwegs. Ist der Abstand zu klein oder
-fehlt Ball oder Spieler, bleibt die Schlagart offen (None). Ergebnisse an echten Videos: docs/UEBERGABE.md.
+fehlt der Ball, entscheidet die Körperhaltung: Holt die Schlaghand auf ihrer Seite aus oder vor dem Körper auf der anderen? Fehlt der
+Spieler oder ist auch sie nicht eindeutig, bleibt die Schlagart offen (None). Ergebnisse an echten Videos: docs/UEBERGABE.md.
 
 Volley (auch ein Schmetterball): Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht nah
 am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
@@ -20,6 +21,9 @@ BEFORE = 10 / 30  # s vor dem Treffer, in denen der Ball gesucht wird
 BOX_GAP = 6 / 30  # s, so weit darf der nächste Spielerkasten vom Ballbild entfernt sein
 LAST = 2  # so viele Ballorte vor dem Treffer
 MIN_OFFSET = 0.12  # Körperhöhen
+
+HANDS_BEFORE = range(2, 7)  # Bilder vor dem Treffer bei 30 Bildern je Sekunde, in denen die Hände zählen
+HAND_LIMIT, HAND_DOUBT = 0.03, 0.05  # Körperhöhen, an 89 von Hand bestimmten Schlägen gewählt
 
 FEET_GAP = 0.6  # s um den Treffer, in denen die Füße gesucht werden; am Netz verdeckt der vordere Spieler oft den hinteren
 VOLLEY_DEPTH = 9.5  # m vom Netz; in den Prüfvideos standen Volleyspieler bis 8,7 m, alle anderen ab 10,4 m
@@ -57,6 +61,19 @@ def ball_on_right(offset: Optional[float], side: Side) -> Optional[bool]:
 def stroke(right: Optional[bool], left_handed: bool = False) -> Optional[str]:
     """Aus der Körperseite des Balls wird erst mit der Schlaghand Vorhand oder Rückhand."""
     return None if right is None else FOREHAND if right != left_handed else BACKHAND
+
+
+def hand_offset(offsets: list[Optional[float]], side: Side) -> Optional[float]:
+    """Waagrechter Abstand einer Hand von der Mitte aus Schultern und Hüfte in Körperhöhen, positiv = rechts, vom Spieler aus.
+    offsets: je Bild aus HANDS_BEFORE, positiv = rechts im Bild, None = nicht erkannt. Einzelne Bilder liegen daneben, daher der Median."""
+    seen = [o for o in offsets if o is not None]
+    return float(np.median(seen)) * (1 if side is Side.NEAR else -1) if len(seen) >= 2 else None
+
+
+def stroke_by_hands(right_hand: Optional[float], left_hand: Optional[float], left_handed: bool = False) -> Optional[str]:
+    """Vorhand oder Rückhand an der Schlaghand kurz vor dem Treffer, nur für Schläge, bei denen `stroke` nichts sagt."""
+    hand = right_hand if not left_handed else None if left_hand is None else -left_hand
+    return None if hand is None or abs(hand - HAND_LIMIT) < HAND_DOUBT else FOREHAND if hand > HAND_LIMIT else BACKHAND
 
 
 def feet_depth(depth: Callable[[int], Optional[float]], n: int, t: float, fps: float) -> Optional[float]:

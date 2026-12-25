@@ -48,13 +48,23 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.23.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.24.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.24.0** (am S23 noch nicht gelaufen): **Vorhand und Rückhand auch an der Körperhaltung.**
+  - **Wann:** nur bei Schlägen in Ballwechseln, bei denen der Ball nichts verrät (zu nah am Körper oder nicht gesehen). Nach der Auswertung liest `Haltungssuche` je Schlag fünf Bilder kurz vor dem Treffer noch einmal aus dem Video.
+  - **Wie:** Das Gelenknetz aus MediaPipe Pose Landmarker „full“ (`Gelenknetz`, LiteRT 1.4.0 auf dem Prozessor) findet Schultern, Hüfte und Hände im Spielerkasten; eine eigene Menschensuche braucht es nicht. Liegt die Schlaghand im Median mehr als 0,08 Körperhöhen rechts der Körpermitte, ist es
+    beim Rechtshänder die Vorhand, unter -0,02 die Rückhand, dazwischen bleibt es offen (`Koerper.art`, Python `stroke_by_hands`). Der Ball geht immer vor.
+  - **Ergebnis** an den 89 von Hand bestimmten Schlägen, ganze Kette mit den Messdaten vom S23, am PC gerechnet (richtig / falsch / offen): 60 / 3 / 26 → **74 / 4 / 11** (5 min 26 / 2 / 19 → 33 / 3 / 11, 9 min 34 / 1 / 7 → 41 / 1 / 0).
+    **Optimistisch:** Grenze und Zweifelzone sind an denselben Schlägen gewählt. Ein ehrlicher Test braucht ein neues Video. Steht der Spieler nicht im Bild, hilft auch das nicht.
+  - **Anzeige:** „Vorhand?“ und „Rückhand?“ mit Fragezeichen, wenn nur die Haltung dafür spricht. In Karte, Filtern und Statistik zählen sie mit.
+  - **Ohne neue Auswertung:** Format 19; beim Öffnen sieht die App die offenen Schläge einmal an und merkt sich das in den Messdaten (Zeile `haltung`). Fehlt das Video, bleiben sie offen. Der Bericht nennt Zahl und Rechenzeit („Körperhaltung: …“); **am S23 noch zu messen.**
+  - **Netz und Lizenz:** `gelenke.tflite` (6,4 MB, Apache 2.0, Hinweis in `assets/LIZENZ_KOERPERHALTUNG.txt`) liegt nicht im Repo. Der Task `HoleGelenknetz` lädt es beim ersten Bauen von Google und prüft die Prüfsumme. Die App selbst hat weiter kein Internet-Recht.
+  - **Test ohne echte Menschen:** `Figur.kt` zeichnet einen Spieler, den das Netz in drei Größen erkennt; der Gerätetest vergleicht seine Hände mit den am PC gerechneten.
 - **v0.23.0** (am S23 noch nicht gelaufen): **Schneller auswerten.**
   - **Kameralage nur bei Bedarf** (`Ruheprobe`, Python `StillCheck`): Zehnmal je Sekunde werden nur noch die rund 2000 Vergleichspunkte der feinsten Stufe nachgesehen, je 4 × 4 Pixel. Voll gemessen wird, wenn sich etwas bewegt hat, und sonst einmal je Sekunde.
     Solange die Kamera steht, zählt der Median aller guten Messungen der letzten 10 s. Einzelne Messungen lagen bis zu 10 Pixel daneben, wenn jemand dicht vor der Kamera vorbeiging, obwohl sich nichts bewegt hatte.
@@ -542,7 +552,7 @@ Ein Seitenwechsel gilt, wenn hinten und vorn gegenläufig die Farbe tauschen und
 - **Wirkung auf die Gewinner:** 5-min-Video weiter 17 von 17. Im 9-min-Video stimmen jetzt Zahl der Spiele und Endstand, die Gewinner aber nur bei 15 statt 16 von 17 (Punkt 13 und 15, beide als unsicher markiert).
 - **„Sicher“ neu:** Wahrscheinlichkeit des Gewinners über alle möglichen Spielstände ≥ 0,9 (`CERTAIN`). 15 von 15 und 9 von 9 richtig statt 10 von 10 und 9 von 10; optimistisch, weil an denselben Videos gewählt.
 
-**Vorhand und Rückhand** (Studie vom 24.12.2026, `ballistic/strokes.py`, in der App seit v0.12.0; nachmessen mit `prototyp/schlagart.py`): Es braucht **kein weiteres KI-Modell**. Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
+**Vorhand und Rückhand** (Studie vom 24.12.2026, `ballistic/strokes.py`, in der App seit v0.12.0; nachmessen mit `prototyp/schlagart.py`): Der Ball entscheidet, **ohne weiteres KI-Modell**; wo er nichts verrät, seit v0.24.0 die Körperhaltung (siehe dort, die Zahlen hier sind ohne sie). Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
 Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitte des Spielerkastens; unter 0,12 Körperhöhen, ohne Ball oder ohne Spieler bleibt die Schlagart offen.
 - **Prüfdaten:** 148 von der App gemeldete Schläge von Hand angesehen (`pruefdaten/halle_9min_schlagart.json` Entwicklung, `halle_5min_schlagart.json` Test, erst nach dem Festlegen der Regel markiert).
 - **Ergebnis mit den Messdaten vom S23 und dem Rechenkern der App** (am PC gerechnet; richtig / falsch / offen):
@@ -699,8 +709,8 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - Aufschläge 151: Tempo gezeigt bei 101. Von vorn 42 von 74, denn nur bei 27 ist der Aufsprung drüben zu sehen; von hinten 59 von 77 (Aufsprung bei 63).
    - Schläge im Ballwechsel 804: Tempo gezeigt bei 418, Vorhand oder Rückhand offen bei 417 (vorn 210 von 378, hinten 207 von 426).
    - Aufsprünge 402: 33 unklar (29 davon hinten), 15 zu knapp. Hinten begrenzt die Kamerahöhe von 1,3 m, nicht das Programm.
-   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter (fertig, v0.22.0), Pose für Vorhand/Rückhand, Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
-11. **Geprüft am 25.12.2026, nur gemessen, nichts davon in der App** (vier Hallenausschnitte desselben Matches mit Ton, Körperpunkte an den 89 von Hand markierten Vor- und Rückhänden):
+   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter (fertig, v0.22.0), Pose für Vorhand/Rückhand (fertig, v0.24.0), Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
+11. **Geprüft am 25.12.2026** (umgesetzt davon: Kameralage in v0.23.0, Körperhaltung in v0.24.0; vier Hallenausschnitte desselben Matches mit Ton, Körperpunkte an den 89 von Hand markierten Vor- und Rückhänden):
    - **Ton am Ende des Ballwechsels hilft nicht (verworfen).** Idee: Kein Knall beim letzten gemeldeten Schlag, also war der Punkt vorher zu Ende; Knall danach, also kam der Ball zurück. Gewinner allein aus dem Ball: ohne Ton 56 von 69, mit Ton 56 bis 57 (je drei Ausschnitte gelernt, am vierten geprüft), das Fehlermaß wird nicht besser.
      Absichtlich verschobener Ton ist genauso gut, und selbst an denselben Punkten gelernt und geprüft bleibt es bei 56 bis 57. Grund: Nach dem Punkt wird vorn oft weitergeschlagen, Aufsprünge knallen auch, und hinten sind nur 59 % der echten Schläge ab 8 dB zu hören.
    - **Ton als Zeitsparer hilft nicht (verworfen).** Nur auswerten, wo es ab 12 dB knallt (3 s davor bis 5 s danach): 80 bis 86 % des Videos blieben nötig, und 3 von 35 Punkten wären nicht mehr ganz dabei. Die Ballwechsel selbst sind nur 25 % des Matches.
@@ -710,7 +720,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
      Nur ein einzelnes Bild zu nehmen, sah am Lernvideo perfekt aus und fiel im Test durch. Braucht einen zweiten Durchgang nur rund um die Schläge; Rechenzeit am S23 nicht gemessen (am PC 85 ms je Ausschnitt auf dem Prozessor).
    - **Rechenzeit am S23 (v0.22.0):** 15,9 ms je Bild, davon Netz nur 8,0, der KI-Chip wartet also die halbe Zeit auf den Prozessor (37,5 ms Arbeit je Bild auf meist drei Kernen). Hier stand, die Kameralage werde in jedem Bild gerechnet und jedes 5. reiche. **Das war falsch:** Sie wurde schon nur in jedem 3. Bild gemessen, teuer war die einzelne Messung (rund 30 ms). Gelöst in v0.23.0 mit der `Ruheprobe`.
      Mit offener App und allen acht Kernen wäre im besten Fall fast die Hälfte drin (Grenze ist dann der KI-Chip), gemessen ist das nicht.
-   - **Empfohlene Reihenfolge:** Kameralage nur bei Bedarf und Auswerten mit dunklem Bildschirm (beides v0.23.0, am S23 zu messen), dann Pose als Lückenfüller mit Kennzeichnung „unsicher“. Beim nächsten Video Kamera weiter hinten.
+   - **Empfohlene Reihenfolge:** Kameralage nur bei Bedarf und Auswerten mit dunklem Bildschirm (beides v0.23.0, am S23 zu messen), dann Pose als Lückenfüller mit Kennzeichnung „unsicher“ (v0.24.0, am S23 zu messen). Beim nächsten Video Kamera weiter hinten.
 
 ## Umgebungshinweise für den nächsten Chat
 

@@ -7,7 +7,8 @@ import kotlin.math.min
 /**
  * Vorhand oder Rückhand (Port von strokes.py): Auf welcher Körperseite ist der Ball kurz vor dem Treffer? Der vordere Spieler ist
  * von hinten zu sehen, der hintere schaut zur Kamera. Gemessen wird der Abstand zur Mitte des Spielerkastens an den letzten zwei
- * Bildern mit Ball. Ist er zu klein oder fehlt Ball oder Spieler, bleibt die Schlagart offen.
+ * Bildern mit Ball. Ist er zu klein oder fehlt der Ball, entscheidet die Körperhaltung (siehe [Koerper]);
+ * fehlt der Spieler oder ist auch sie nicht eindeutig, bleibt die Schlagart offen.
  *
  * Volley, auch ein Schmetterball: Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht
  * nah am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
@@ -24,8 +25,9 @@ enum class Schlagart(val text: String) {
         private const val VOLLEY_NETZ = 9.5 // m; in den Prüfvideos standen Volleyspieler bis 8,7 m, alle anderen ab 10,4 m
         private const val VOLLEY_FLUG = 2.0 // s seit dem Schlag des Gegners; länger bleibt kaum ein Ball in der Luft
 
-        /** rechts: siehe [ballRechts]. Erst mit der Schlaghand wird daraus Vorhand oder Rückhand. */
-        fun aus(rechts: Boolean?, linkshaender: Boolean): Schlagart? = rechts?.let { if (it != linkshaender) VORHAND else RUECKHAND }
+        /** rechts: siehe [ballRechts]; fehlt es, zählt die Körperhaltung. Erst mit der Schlaghand wird daraus Vorhand oder Rückhand. */
+        fun aus(rechts: Boolean?, haltung: Haltung?, linkshaender: Boolean): Schlagart? =
+            if (rechts != null) (if (rechts != linkshaender) VORHAND else RUECKHAND) else haltung?.let { Koerper.art(it, linkshaender) }
 
         /**
          * Abstand des Balls von der Körpermitte in Körperhöhen, positiv = rechts im Bild; null: nicht zu sehen. ball: Spur im

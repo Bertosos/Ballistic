@@ -23,6 +23,8 @@ class Ereignis(
 
     /** Schlag im Ballwechsel: War der Ball rechts vom Körper, vom Spieler aus? null: nicht zu sehen; siehe [Schlagart]. */
     var rechts: Boolean? = null; internal set
+    /** Schlag im Ballwechsel, wenn [rechts] offen ist und das Gelenknetz hingesehen hat. */
+    var haltung: Haltung? = null; internal set
 
     /** Schlag im Ballwechsel: vorn am Netz aus der Luft getroffen, siehe [Schlagart]. */
     var volley = false; internal set

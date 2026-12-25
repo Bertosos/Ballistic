@@ -84,7 +84,7 @@ object Schnitt {
                 if (b.t < auf.last() - GLEICH && !(fehler && auf.any { abs(it - b.t) < GLEICH })) continue
                 val wer = z.spieler(b.seite)
                 if (spieler != null && wer != spieler) continue
-                val art = Schlagart.aus(b.rechts, linkshaender[wer])
+                val art = b.art(linkshaender[wer])
                 if (when (welche) {
                         Schlaege.ALLE -> true
                         Schlaege.AUFSCHLAG -> b.aufschlag

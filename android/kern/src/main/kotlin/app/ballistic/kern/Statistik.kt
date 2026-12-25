@@ -12,9 +12,11 @@ class Ballkontakt(
     /** Aufsprung: neben dem Feld */ val aus: Boolean = false, /** Schlag: siehe [Ereignis.rechts] */ val rechts: Boolean? = null,
     /** Schlag: siehe [Ereignis.volley] */ val volley: Boolean = false, /** Schlag: Höhe des Treffpunkts [m] */ val hoehe: Double = 0.0,
     /** Schlag: Das gemessene Tempo war unglaubwürdig, deshalb fehlt es, siehe [Ereignis.tempoGilt] */ val verworfen: Boolean = false,
+    /** Schlag: siehe [Ereignis.haltung] */ val haltung: Haltung? = null,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
+    fun art(linkshaender: Boolean) = Schlagart.aus(rechts, haltung, linkshaender)
 }
 
 /** Wie oft von wie vielen Malen. */
@@ -83,7 +85,7 @@ class Spielerwerte {
     val tempoSchlaege = Tempo()
     val tempoVorhand = Tempo()
     val tempoRueckhand = Tempo()
-    /** Weder als Vorhand noch als Rückhand erkannt; im ganzen Match war das jeder zweite Schlag. */
+    /** Weder als Vorhand noch als Rückhand erkannt; im ganzen Match war das vor der Körperhaltung (0.24.0) jeder zweite Schlag. */
     val tempoOffen = Tempo()
     /** Einzelne Werte liegen weit daneben, das Mittel nicht: siehe [Schnellste]. */
     var schnellste: Map<Schnitt.Schlaege, Schnellschlag> = emptyMap(); internal set
@@ -269,7 +271,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 for (i in schlagfolge) {
                     val b = ball[i]
                     val wer = z.spieler(b.seite)
-                    val art = Schlagart.aus(b.rechts, linkshaender[wer])
+                    val art = b.art(linkshaender[wer])
                     w[wer].tempoSchlaege += b
                     if (art == null) w[wer].tempoOffen += b else {
                         w[wer].vorhand += art == Schlagart.VORHAND

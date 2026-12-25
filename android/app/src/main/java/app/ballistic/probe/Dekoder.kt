@@ -150,6 +150,16 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
 
     private var zeile = ByteArray(0)
 
+    /** Vorwärts bis zum Bild mit dieser Zeit; false: Das Video ist vorher zu Ende. */
+    fun lies(us: Long, ziel: YuvBild): Boolean {
+        while (true) {
+            val o = naechstes()
+            if (o < 0) return false
+            if (zeitUs >= us) { kopiere(o, ziel); return true }
+            zeige(o, false)
+        }
+    }
+
     private fun ebene(b: Image, nr: Int, ziel: ByteArray, w: Int, h: Int) {
         val p = b.planes[nr]
         val f = if (nr == 0) 1 else 2 // Farbe liegt in halber Auflösung vor

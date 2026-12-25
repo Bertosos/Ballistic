@@ -70,7 +70,7 @@ class VideoActivity : Activity() {
         val fertig = Ergebnis.lade(this, uri)
         if (fertig != null) {
             if (fertig.veraltet && Ergebnis.hatMessdaten(this, uri)) return frischeAuf(fertig)
-            if (fertig.veraltet) Toast.makeText(this, "Neu: Vorhand und Rückhand. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+            if (fertig.veraltet) Toast.makeText(this, "Die Auswertung wurde verbessert. Dafür: Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
             zeigePlayer(fertig)
             laeuft?.let(::zeigeSpeichern)
             return
@@ -722,6 +722,7 @@ class VideoActivity : Activity() {
             val bremsen = Bremsen(ctx)
             var n = 0 // in diesem Anlauf
             val ton = Tonspur(ctx, uri, zeiten, fps, abbruch) { p -> fortschritt("Der Ton wird angehört …\n$p %", 98) }
+            val haltung = Haltungssuche(ctx, uri, zeiten, abbruch, d) { fortschritt(it, 98) }
             val r = a.use {
                 if (ab > 0) d.springe(a.weiterZeit)
                 while (true) {
@@ -748,7 +749,7 @@ class VideoActivity : Activity() {
                     }
                 }
                 fortschritt("Flugbahnen werden berechnet …", 98)
-                a.fertig(ton::hoere)
+                a.fertig(ton::hoere, haltung::sieh)
             }
             val alle = ab + n
             if (alle < zeiten.size) Log.w("VideoActivity", "$alle von ${zeiten.size} Bildern gelesen")
@@ -764,7 +765,7 @@ class VideoActivity : Activity() {
                 a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n, a.lageNs / 1e6 / n,
                 (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
                     (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +
-                    bremsen.text() + (if (ton.bericht.isEmpty()) "" else "\n" + ton.bericht) +
+                    bremsen.text() + listOf(ton.bericht, haltung.bericht).filter { it.isNotEmpty() }.joinToString("") { "\n" + it } +
                     (hintergrundMs() / 1000).let { if (it > 0) "\ndavon $it s im Hintergrund" + bremsen.vergleich() else "" },
             )
             return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf)

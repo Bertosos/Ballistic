@@ -280,7 +280,7 @@ class Auswerter(
     }
 
     /** hoere: siehe [Messdaten.werteAus]; aus dem Ton kommt die genaue Trefferzeit der Aufschläge. */
-    fun fertig(hoere: (List<Stueck>) -> Knalle? = { null }): Ergebnis {
+    fun fertig(hoere: (List<Stueck>) -> Knalle? = { null }, sieh: (List<Blick>) -> List<Haltung> = { emptyList() }): Ergebnis {
         sichereDanach()
         kleinfaden.submit { }.get() // danach liegt alles beim Netz-Thread
         auf(netzfaden) {
@@ -306,7 +306,7 @@ class Auswerter(
             Aufschlagsuche.vermuteteSchnitte(unterschied.toDoubleArray(), block.toDoubleArray(), schnitte),
             lagen, lagen?.let { verfolger.rucke(it) }.orEmpty(), linien.daneben(n),
         )
-        return m.werteAus(hoere)
+        return m.werteAus(hoere, sieh)
     }
 
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */

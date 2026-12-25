@@ -38,10 +38,15 @@ import android.widget.TextView
 import app.ballistic.kern.Abschluss
 import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Ballnetz
+import app.ballistic.kern.Blick
+import app.ballistic.kern.Figur
 import app.ballistic.kern.Haelfte
+import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Knalle
+import app.ballistic.kern.Kasten
 import app.ballistic.kern.Lage
+import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Nativ
 import app.ballistic.kern.Platz
@@ -98,6 +103,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
+        pruefe("Vorhand und Rückhand an der Körperhaltung", ::haltung)
         pruefe("Zwei Sätze in 74 Minuten: Statistik je Satz und Filter", ::ganzesMatch)
         pruefe("Vorschau vor dem Speichern", ::vorschau)
         pruefe("Export mit Einblendung und Ton", ::export)
@@ -1017,6 +1023,59 @@ class Geraetetest : Instrumentation() {
         }
     }
 
+    /** Gezeichnete Figuren, die nach rechts und links ausholen, durch das echte Gelenknetz und die Regel; dann noch einmal aus einem Video gelesen. */
+    private fun haltung() {
+        Gelenknetz(ctx).use { netz ->
+            for (h in listOf(90.0, 260.0, 600.0)) for (hand in listOf(-0.3, 0.3)) {
+                val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H))
+                val q = netz.haende(b, Figur.zeichne(b, W / 2.0, 60 + h, h, hand)) ?: error("Figur mit $h Pixeln nicht erkannt")
+                melde("  %.0f Pixel hoch, Hände bei %+.1f: rechts %+.2f, links %+.2f".format(h, hand, q[0], q[1]))
+                // Am PC gerechnet: rechts -0,15 bis -0,06 und +0,24 bis +0,29, links -0,24 bis -0,20 und +0,11 bis +0,13
+                check(if (hand < 0) q[0] in -0.20..-0.03 && q[1] in -0.29..-0.15 else q[0] in 0.19..0.34 && q[1] in 0.06..0.18) { "Hände falsch: ${q.toList()}" }
+            }
+            check(netz.haende(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
+            melde("  Ausschnitt %.1f ms, Netz %.1f ms je Bild".format(netz.ausschnittNs / 1e6 / netz.laeufe, netz.netzNs / 1e6 / netz.laeufe))
+        }
+        // Im Testvideo stehen keine deutlichen Menschen: Es geht um den Weg vom Schlag zum Bild. Der Bericht sagt, was angesehen wurde
+        val v = ergebnis ?: error("keine Auswertung")
+        val k = Kasten(500.0, 100.0, 100.0, 260.0)
+        val s = Haltungssuche(ctx, video, v.zeitenUs, AtomicBoolean(false)) { }
+        val aus = s.sieh(listOf(Blick(1.0, Seite.VORN, (24..28).map { it to k }), Blick(0.5, Seite.HINTEN, (9..13).map { it to k }), Blick(0.6, Seite.VORN, (12..16).map { it to k })))
+        melde("  " + s.bericht)
+        check(aus.map { it.t to it.seite } == listOf(1.0 to Seite.VORN, 0.5 to Seite.HINTEN, 0.6 to Seite.VORN) && "3 Schläge angesehen" in s.bericht && "; 15 Bilder" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
+        // Ist das Video weg, bleiben die Schläge offen, und es wird später wieder versucht
+        val weg = Haltungssuche(ctx, Uri.parse("content://weg/1"), v.zeitenUs, AtomicBoolean(false)) { }
+        check(weg.sieh(listOf(Blick(1.0, Seite.VORN, listOf(24 to k, 25 to k)))).isEmpty() && "nicht angesehen" in weg.bericht) { "Ohne Video: ${weg.bericht}" }
+
+        // Gespeichert und wieder gelesen; auf der Karte die Farbe der Vorhand, in der Tafel mit Fragezeichen dahinter
+        val uri = Uri.parse("test://haltung")
+        fun bild(rechts: Boolean?, q: Haltung?): Bitmap {
+            val marken = listOf(
+                Marke(false, 1.0, 1.0, 12.3, 2.7, "150 km/h", "Aufschlag", "", 0.0, Seite.HINTEN, true, 150.0),
+                Marke(false, 2.2, 2.5, -12.3, 1.0, "87 km/h", "Topspin", "", 0.0, Seite.VORN, false, 87.0, false, rechts, haltung = q),
+                Marke(true, 3.2, -2.0, 8.5, 0.0, "IN", "", "IN", 1.0, Seite.HINTEN),
+            )
+            val punkt = Punktvorschlag(listOf(1.0), Seite.HINTEN, Haelfte.EINSTAND, Punktende(0.97, 2.2, "Fehler hinten: aus", 2))
+            Ergebnis(uri, "Haltung", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n", punkte = listOf(punkt)).speichere(ctx)
+            val e = Ergebnis.lade(ctx, uri)!!
+            check(e.marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } } == marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } }) { "Haltung nicht gespeichert" }
+            return Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { b ->
+                b.eraseColor(Color.rgb(60, 90, 130))
+                Anzeige(e, Wertung(ctx, e).punktbild(), spur = false).zeichne(Canvas(b), b.width, b.height, (3.3 * e.fps).roundToInt())
+            }
+        }
+        try {
+            val sicher = bild(true, null); val unsicher = bild(null, Haltung(2.2, Seite.VORN, 0.21, Double.NaN)); val offen = bild(null, Haltung(2.2, Seite.VORN, 0.04, 0.0))
+            foto("haltung", unsicher)
+            val p = 7.2; val m = 32 * p / 31
+            val karte = listOf(sicher, unsicher, offen).map { it.getPixel((11 * p - 2.0 * m).roundToInt(), (27 * p - 8.5 * m).roundToInt()) }
+            check(karte[0] == karte[1] && karte[1] != karte[2]) { "Farben auf der Karte: ${karte.map { "%08x".format(it) }}" }
+            check(!sicher.sameAs(unsicher)) { "Unsichere Schlagart sieht aus wie eine sichere" }
+        } finally {
+            for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
+        }
+    }
+
     /** 6:4 und 3:6 aus lauter Spielen zu 15, jeder dritte Ballwechsel ist lang; jeder Punkt hat einen Fehlaufschlag, wenn seine Nummer durch 4 teilbar ist. */
     private fun ganzesMatch() {
         val v = ergebnis ?: error("keine Auswertung")
@@ -1474,7 +1533,7 @@ class Geraetetest : Instrumentation() {
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         warte("Fortschritt") { suche<TextView>(a) { it.text.startsWith("Bild ") && it.isShown } }
         foto("auswerten")
-        Thread.sleep(6000) // erst ab 5 s vorn und im Hintergrund vergleicht der Bericht das Tempo
+        Thread.sleep(10_000) // erst ab 5 s vorn und im Hintergrund vergleicht der Bericht das Tempo, und er zählt in Blöcken zu 10 Bildern, hier gut 4 s
         val melder = ctx.getSystemService(NotificationManager::class.java)
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         warte("App verdeckt") { if (!auftrag.sichtbar) true else null }
