@@ -664,6 +664,11 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - Aufschläge ohne Tempo: Es fehlt fast immer der Aufsprung, nicht der Treffer. Dort ansetzen.
    - „Kein Knall, kein Aufschlag“ als Fehlalarm-Filter: bisher 6 von 8 Fehlalarmen (bei den übrigen zwei liegt er rund 0,2 s daneben) und 0 von 48 markierten echten; auch die übrigen 25 Meldungen im Ausschnitt 61:51 bis 73:31 haben einen Knall (nicht einzeln am Bild geprüft). Vorher an mehr Fehlalarmen und draußen prüfen.
    - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
+10. **Wo am ganzen Match noch etwas fehlt** (Messdaten vom S23 aus App 0.19.0, gerechnet mit dem Kern von v0.21.0 ohne Ton, 25.12.2026; Zahlen je gemeldetem Ereignis, Fehlalarme eingeschlossen):
+   - Aufschläge 151: Tempo gezeigt bei 101. Von vorn 42 von 74, denn nur bei 27 ist der Aufsprung drüben zu sehen; von hinten 59 von 77 (Aufsprung bei 63).
+   - Schläge im Ballwechsel 804: Tempo gezeigt bei 418, Vorhand oder Rückhand offen bei 417 (vorn 210 von 378, hinten 207 von 426).
+   - Aufsprünge 402: 33 unklar (29 davon hinten), 15 zu knapp. Hinten begrenzt die Kamerahöhe von 1,3 m, nicht das Programm.
+   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter, Pose für Vorhand/Rückhand, Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
 
 ## Umgebungshinweise für den nächsten Chat
 
