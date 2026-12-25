@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.21.0** (am S23 noch nicht gelaufen; Gerätetest: siehe CI): **Trefferzeit der Aufschläge aus dem Schlagton.**
+- **v0.21.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Trefferzeit der Aufschläge aus dem Schlagton.**
   - `Tonspur` liest neben der Auswertung die Tonspur (`MediaExtractor`/`MediaCodec`), `Tonhoerer` merkt sich nur Zeit und Stärke der Knalle, `Schlagton` findet den Versatz zum Bild und die Trefferzeit (Port von `sound.py`).
     Im Bericht steht dann „Ton: +130 ms neben dem Bild (15 von 27 Aufschlägen, …)“ oder dass er nicht passt. Ohne Ton oder bei einem Lesefehler rechnet die App wie bisher.
   - **An den Messdaten vom S23 gemessen:** Tempofehler der Aufschläge hinten im Median 6 → 3 km/h, vorn 8 → 1 km/h (34 Aufschläge, gegen die eigene genaue Trefferzeit, kein Radar). Mehr Aufschläge mit Tempo gibt es dadurch nicht. Einzelheiten: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“.
