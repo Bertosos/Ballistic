@@ -55,7 +55,19 @@ class Kamera(val f: Double, val r: DoubleArray, val t: DoubleArray, val breite: 
         return DoubleArray(2) { hypot2(ux[it] - u0[it], vx[it] - v0[it]) }
     }
 
+    /** Kann der Kasten ein Mensch samt Schläger sein, der auf dem Boden steht? Seine Füße sagen, wie weit weg er ist und wie groß er dort höchstens wäre. */
+    fun menschMoeglich(k: Kasten): Boolean {
+        val u = k.x + k.b / 2; val v = k.y + k.h
+        if (v >= hoehe - 6) return k.b < 0.45 * breite // Füße nicht im Bild
+        if (strahl(u, v)[2] > -1e-3) return false // Füße über dem Horizont
+        val (x, y) = aufHoehe(u, v, 0.0)
+        val hoechstens = v - projiziere(x, y, GROESSTER)[1]
+        return k.h <= hoechstens && k.b <= 0.9 * hoechstens
+    }
+
     companion object {
+        private const val GROESSTER = 3.0 // m; mit hochgestrecktem Schläger
+
         fun blickAuf(pos: DoubleArray, ziel: DoubleArray, bildwinkel: Double, w: Int, h: Int): Kamera {
             fun kreuz(a: DoubleArray, b: DoubleArray) =
                 doubleArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])

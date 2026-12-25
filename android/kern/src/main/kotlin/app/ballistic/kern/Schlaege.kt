@@ -113,8 +113,9 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     }
 
     /** Fällt der Ball im Bild nach tb einfach weiter? Dann war dort kein Aufsprung. */
-    private fun faelltWeiter(t: DoubleArray, u: DoubleArray, v: DoubleArray, tb: Double): Boolean {
-        val da = t.indices.filter { !u[it].isNaN() && t[it] > tb - 0.12 && t[it] < tb + 0.15 }
+    private fun faelltWeiter(s: Reihe, tb: Double): Boolean {
+        val t = s.t; val v = s.v
+        val da = s.zwischen(tb - 0.12, tb + 0.15).filter { !s.u[it].isNaN() && t[it] > tb - 0.12 && t[it] < tb + 0.15 }
         val (a, b) = da.partition { t[it] <= tb }
         if (a.size < 2 || b.size < 2) return false
         fun tempo(k: List<Int>) = (v[k.last()] - v[k.first()]) / (t[k.last()] - t[k.first()])
@@ -158,21 +159,20 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val v = DoubleArray(t.size) { Double.NaN }
         val spruenge = ArrayList<AufsprungTest>()
         val genau = ArrayList<Rohereignis>()
+        val sauber = Reihe(t, u, v)
         val suche = Flugsuche(kam)
-        for (a in abschnitte) {
-            val r = Reihe(t.copyOfRange(a.first, a.last + 1), s.u.copyOfRange(a.first, a.last + 1), s.v.copyOfRange(a.first, a.last + 1))
-            protokoll += "Abschnitt %.1f–%.1f s (%d Ballbilder)".de(a.first / fps, (a.last + 1) / fps, r.u.count { !it.isNaN() })
-            val erg = suche.werteAus(r)
+        val funde = nebeneinander(abschnitte) { a -> suche.werteAus(Reihe(t.copyOfRange(a.first, a.last + 1), s.u.copyOfRange(a.first, a.last + 1), s.v.copyOfRange(a.first, a.last + 1))) }
+        for ((a, erg) in abschnitte.zip(funde)) {
+            protokoll += "Abschnitt %.1f–%.1f s (%d Ballbilder)".de(a.first / fps, (a.last + 1) / fps, a.count { !s.u[it].isNaN() })
             erg.bereinigt.u.copyInto(u, a.first); erg.bereinigt.v.copyInto(v, a.first)
             genau += erg.ereignisse.filter { it.zwischen }
             for (b in erg.tests) if (b.ok) {
                 val kmh = kmh(b)
-                if (b.ab == null && faelltWeiter(t, u, v, b.t)) protokoll += "   %.2f s (Aufsprung verworfen: Ball fällt danach weiter)".de(b.t)
+                if (b.ab == null && faelltWeiter(sauber, b.t)) protokoll += "   %.2f s (Aufsprung verworfen: Ball fällt danach weiter)".de(b.t)
                 else if (kmh in 35.0..160.0) spruenge += b
                 else protokoll += "   %.2f s (Aufsprung verworfen: %.0f km/h, %s)".de(b.t, kmh, if (kmh < 35) "aufgetippt" else "eher Schlag")
             }
         }
-        val sauber = Reihe(t, u, v)
         fun tiefe(q: Double, seite: Int) = spielerY(q, if (seite > 0) Seite.HINTEN else Seite.VORN)?.let { abs(it) }
 
         val treffer = Flugstuecke(kam, ::tiefe).schlaege(sauber, schnitte.map { it / fps }).toMutableList()
@@ -191,9 +191,10 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             schnitte.map { it / fps }, vermutet.map { it / fps })
         val zugeordnet = ordneZu(treffer)
 
-        val aus = ArrayList<Ereignis>()
-        val boden = spruenge.mapTo(ArrayList()) { Boden(it.t, it.ort, kmh(it), 1.5) }
-        for ((k, h) in treffer.withIndex()) {
+        /** Schlag k mit Tempo und, falls nur im Bild gesehen, seinem Aufsprung. */
+        fun schlag(k: Int): Pair<Ereignis, Boden?> {
+            val h = treffer[k]
+            var dazu: Boden? = null
             val folgt = treffer.getOrNull(k + 1)
             val tNaechster = folgt?.t ?: Double.POSITIVE_INFINITY
             val b = spruenge.firstOrNull { it.t > h.t + 0.1 && it.t < tNaechster && it.ort[1] * h.seite < 0 }
@@ -204,7 +205,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             var ziel: Ziel? = null
             var gesehen: Ziel? = null // Aufsprung nur im Bild gesehen
             if (b != null) {
-                val sicht = sauber.nur { t[it] > h.t && t[it] < b.t }
+                val sicht = sauber.nur(sauber.zwischen(h.t, b.t)) { t[it] > h.t && t[it] < b.t }
                 val f = (if (sicht.t.size >= 6) suche.passeAn(sicht, b.t, b.ort, b.an) else null)
                     ?.takeIf { it.fehlerPx <= max(1.5 * b.an.fehlerPx, b.an.fehlerPx + 0.5) } ?: b.an
                 f.zustand(h.t).copyOf(3).let { p -> if (p.all { it.isFinite() }) start = p }
@@ -249,12 +250,15 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                         gegenprobe.passt(werte.abflugKmh, b != null, gegenprobe.tempo(sauber, h.t, h.seite, tiefe, p, ziel, fest))
                     }
                     // Ungenauer als eine 3D-Bahn, das sagt die Unsicherheit. Direkt am Netz bleibt die Seite offen.
-                    gesehen?.takeIf { -h.seite * it.ort[1] > 0 }?.let { boden += Boden(it.t, it.ort, werte.landungKmh, it.fehlerPx) }
+                    gesehen?.takeIf { -h.seite * it.ort[1] > 0 }?.let { dazu = Boden(it.t, it.ort, werte.landungKmh, it.fehlerPx) }
                 }
             }
-            aus += Ereignis(false, h.t, ort, werte?.abflugKmh ?: 0.0, if (h.seite > 0) Seite.HINTEN else Seite.VORN,
-                aufschlag?.haelfte, h.erschlossen || b == null, werte).also { it.tempoGilt = gilt }
+            return Ereignis(false, h.t, ort, werte?.abflugKmh ?: 0.0, if (h.seite > 0) Seite.HINTEN else Seite.VORN,
+                aufschlag?.haelfte, h.erschlossen || b == null, werte).also { it.tempoGilt = gilt } to dazu
         }
+        val aus = ArrayList<Ereignis>()
+        val boden = spruenge.mapTo(ArrayList()) { Boden(it.t, it.ort, kmh(it), 1.5) }
+        for ((e, b) in nebeneinander(treffer.indices.toList(), ::schlag)) { aus += e; if (b != null) boden += b }
         for (a in aufschlaege) if (a !in zugeordnet.values) { // zu denen die Flugrichtung keinen Schlag ergab
             val q = if (a.seite == Seite.HINTEN) 1 else -1
             val ziel = boden.filter { it.t > a.t + 0.15 && it.t < a.t + 1.3 && it.ort[1] * q < 0 }.minByOrNull { it.t }
@@ -301,8 +305,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
 
 /** Zeit des letzten Punkts, der von `start` aus ohne Lücke und Knick erreichbar ist (ein Ausreißer wird übersprungen). px: Bildhöhe / 720. */
 internal fun Reihe.verfolge(start: Double, d: Int, px: Double): Double {
-    val r = nur { true }
-    val k = r.t.indices.minBy { abs(r.t[it] - start) }
+    val r = gesehen
+    val k = r.erste { it >= start }.let { if (it > 0 && (it == r.t.size || start - r.t[it - 1] <= r.t[it] - start)) it - 1 else it } // der nächste
     val weg = arrayListOf(k - 3 * d, k).filterTo(ArrayList()) { it in r.t.indices }
     while (weg.size > 1) {
         val b = weg.last()

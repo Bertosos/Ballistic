@@ -103,7 +103,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 13 // seit 0.18.1: Tempo nur noch, wenn es glaubwürdig ist
+        private const val FORMAT = 14 // seit 0.19.3: Aufschläge mit sehr hohem Ballwurf
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

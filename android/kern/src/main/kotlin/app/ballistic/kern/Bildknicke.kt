@@ -47,7 +47,7 @@ class Bildknicke(private val kam: Kamera) {
 
     /** Schnitt zweier kurzer Kurven davor und danach, auch über kleine Lücken. seite: ungefähre Entfernung (+1 hinten). */
     fun knicke(spur: Reihe, von: Double, bis: Double, seite: Int): List<Knick> {
-        val r = spur.nur { spur.t[it] > von && spur.t[it] < bis }
+        val r = spur.nur(spur.zwischen(von, bis)) { spur.t[it] > von && spur.t[it] < bis }
         val n = r.t.size
         if (n < 7) return emptyList()
         val dt = (1 until n).minOf { r.t[it] - r.t[it - 1] }
@@ -125,7 +125,7 @@ class Bildknicke(private val kam: Kamera) {
      * besser fest als die Krümmung eines kurzen Bahnstücks. boden: gesehener Aufsprung.
      */
     fun flugAbSpieler(spur: Reihe, tSchlag: Double, seite: Int, tiefe: Double, aufschlag: Boolean, bis: Double, boden: Ziel?): Flugbahn? {
-        val r = spur.nur { spur.t[it] > tSchlag + 1e-6 && spur.t[it] <= bis }
+        val r = spur.nur(spur.zwischen(tSchlag, bis)) { spur.t[it] > tSchlag + 1e-6 }
         val n = r.t.size
         if (n < 5) return null
         val y = seite * if (aufschlag) Platz.HALBE_LAENGE + 0.3 else tiefe - 0.6

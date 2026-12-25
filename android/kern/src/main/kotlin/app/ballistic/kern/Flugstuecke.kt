@@ -45,7 +45,7 @@ class Flugstuecke(private val kam: Kamera, private val spielerTiefe: (Double, In
         for (i in 0 until n) { val d = kam.strahl(s.u[i], s.v[i]); u[i] = d[0] / d[1]; w[i] = d[2] / d[1] }
         val teile = teile(s.t, u, w, kam.f / rauschen, schnitte)
         if (teile.isEmpty()) return emptyList()
-        val stuecke = besteRichtungen(teile.map { (i, j) ->
+        val stuecke = besteRichtungen(nebeneinander(teile) { (i, j) ->
             val t = s.t.copyOfRange(i, j); val uu = u.copyOfRange(i, j); val ww = w.copyOfRange(i, j)
             RICHTUNGEN.map { passe(t, uu, ww, it) }
         })

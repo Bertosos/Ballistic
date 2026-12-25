@@ -46,6 +46,10 @@ RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf di
 SIDESTEP = 4.0  # s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
 APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
 SURE_TOSS = 8  # Bilder
+HIGH_TOSS = 1.7  # s; länger ist kein Ballwurf in der Luft
+MIN_HIGH_TOSS = 0.7  # s; nur so lange Würfe verraten sich durch Steigen und Fallen
+TOSS_RMS = 0.1  # m neben der Wurfparabel
+TOSS_MISS = 0.8  # m; so weit über oder unter dem Treffpunkt darf sie enden
 SMOOTH_PX = 2.6  # bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
 SMOOTH_COST = 4.0  # je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
 MAX_COST = 11.0
@@ -67,6 +71,7 @@ class Serve:
     toss: int = 0  # Bilder, in denen der Ballwurf zu sehen ist
     incoming: int = 0  # Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
+    high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
     at_net: float = np.nan  # m; Höhe der Bahn am Netz
 
 
@@ -163,6 +168,29 @@ def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple
     return int((toss & late).sum()), len(other)
 
 
+def _high_toss(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> bool:
+    """Steigt und fällt der Ball vor dem Treffen an derselben Stelle, und zwar mit der Erdbeschleunigung? Dann hat ihn der
+    Aufschläger hochgeworfen, auch wenn er zwischendurch oben aus dem Bild fliegt. Bei hohen Würfen vergehen bis zum Treffen
+    fast 1,5 s; das Hochwerfen selbst sieht dann wie ein Schlag aus. Die Bahn muss auch beim Treffpunkt ankommen, sonst war es
+    ein hoher Ball im Ballwechsel."""
+    cut = max((x for x in cuts if x <= c.t), default=-np.inf)
+    k = np.nonzero((t > max(c.t - HIGH_TOSS, cut)) & (t < c.t - 0.02) & ~np.isnan(uv[:, 0]))[0]
+    metre = cam.focal_px / abs(c.pos[1] - cam.center[1])
+    d = (uv[k] - cam.project(c.pos[None])[0]) / metre  # Meter neben / unter dem Treffpunkt
+    for m in range(len(k) - SURE_TOSS + 1):  # davor kann er den Ball noch aufgetippt haben
+        x = t[k[m:]] - t[k[m]]
+        if c.t - t[k[m]] < MIN_HIGH_TOSS:
+            return False
+        if np.any(np.abs(d[m:, 0]) > TOSS_SIDE):
+            continue
+        f = np.polyfit(x, -d[m:, 1], 2)
+        if f[1] < 1 or not 0.8 <= -2 * f[0] / G <= 1.2:  # steigt anfangs, fällt wie ein Ball in dieser Entfernung
+            continue
+        if abs(np.polyval(f, c.t - t[k[m]])) <= TOSS_MISS and np.sqrt(((np.polyval(f, x) + d[m:, 1]) ** 2).mean()) < TOSS_RMS:
+            return True
+    return False
+
+
 def _smooth(cam: Camera, t: np.ndarray, uv: np.ndarray, t0: float) -> bool:
     """Läuft die Spur ohne Knick durch t0? Ein von unten kommender Grundschlag kreuzt irgendwann die Aufschlaghöhe und
     sieht ab dort wie ein Aufschlag aus; getroffen wurde er aber schon vorher."""
@@ -228,6 +256,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
             f = min(same, key=lambda g: g.t, default=f)
             f.toss, f.incoming = _before(cam, t, uv, f, cuts)
             f.smooth = _smooth(cam, t, uv, f.t)
+            f.high_toss = not f.smooth and _high_toss(cam, t, uv, f, cuts)  # glatt: Lobs steigen und fallen genauso
             out.append(f)
     return sorted(out, key=lambda f: f.t)
 
@@ -253,7 +282,8 @@ def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), su
     out: list[Serve] = []
     for c in serve_candidates(cam, t, uv, cuts):
         cut = max((b for b in breaks if b <= c.t), default=-np.inf)
-        running = any(_running(t, seen, c, h, side, cut) for h, side in hits)
+        # Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
+        running = not c.high_toss and any(_running(t, seen, c, h, side, cut) for h, side in hits)
         running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
         last = out[-1] if out else None
         if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, max((b for b in cuts if b <= c.t), default=-np.inf)):

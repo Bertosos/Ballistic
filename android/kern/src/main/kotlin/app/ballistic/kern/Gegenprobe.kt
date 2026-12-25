@@ -31,7 +31,7 @@ class Gegenprobe(private val kam: Kamera) {
      * boden: gut gesehener Aufsprung. null: zu wenig zu sehen.
      */
     fun tempo(spur: Reihe, t: Double, seite: Int, tiefe: Double?, start: DoubleArray, ziel: Ziel, boden: Ziel?): Tempo? {
-        val r = spur.nur { spur.t[it] > t - ANFLUG && spur.t[it] < ziel.t - 0.01 }
+        val r = spur.nur(spur.zwischen(t - ANFLUG, ziel.t)) { spur.t[it] > t - ANFLUG && spur.t[it] < ziel.t - 0.01 }
         if (r.t.size < MIN_BILDER) return null
         val dt = (1 until r.t.size).minOf { r.t[it] - r.t[it - 1] }
         val dauer = ziel.t - t

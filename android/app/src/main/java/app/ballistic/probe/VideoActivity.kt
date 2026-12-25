@@ -14,7 +14,6 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
@@ -692,6 +691,7 @@ class VideoActivity : Activity() {
             }
             val ab = a.weiterAb
             val start = SystemClock.elapsedRealtime()
+            val bremsen = Bremsen(ctx)
             var n = 0 // in diesem Anlauf
             val r = a.use {
                 if (ab > 0) d.springe(a.weiterZeit)
@@ -709,10 +709,12 @@ class VideoActivity : Activity() {
                     a.bild(b, d.zeitUs)
                     n++
                     if (n % 10 == 0) {
+                        bremsen.probe()
                         val s = (SystemClock.elapsedRealtime() - start) / 1000.0
                         val rest = (zeiten.size - ab - n) * s / n
                         fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %s", ab + n, zeiten.size, chip, n / s,
-                            if (rest > 100) "${(rest / 60).roundToInt()} min" else "${rest.roundToInt()} s"), (98L * (ab + n) / zeiten.size).toInt())
+                            if (rest > 100) "${(rest / 60).roundToInt()} min" else "${rest.roundToInt()} s") +
+                            if (bremsen.spart) "\nDer Energiesparmodus bremst" else "", (98L * (ab + n) / zeiten.size).toInt())
                     }
                 }
                 fortschritt("Flugbahnen werden berechnet …", 98)
@@ -732,7 +734,7 @@ class VideoActivity : Activity() {
                 a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n, a.lageNs / 1e6 / n,
                 (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
                     (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +
-                    (if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "\nEnergiesparmodus war an: ohne ihn geht es schneller" else "") +
+                    bremsen.text() +
                     hintergrundS().let { if (it > 0) "\ndavon $it s im Hintergrund" else "" },
             )
             return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf).also { it.punkte = punkte }

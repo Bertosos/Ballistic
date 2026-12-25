@@ -118,7 +118,7 @@ class Auswerter(
     private val linien = Linienkontrolle(fps)
 
     // nur im Bewegungs-Thread
-    private val bewegung = Bewegung(hintergrund, ausblenden, fps, helfer)
+    private val bewegung = Bewegung(hintergrund, ausblenden, fps, helfer, kal.kamera)
     private val bewegt = ArrayList<Bewegt>()
     private var gedreht = DoubleArray(3) // Stellung, für die der Hintergrund gerade gilt
 
@@ -140,7 +140,7 @@ class Auswerter(
     })
     private val bewegungsgedaechtnis = Gedaechtnis(
         listOf(Verlauf(bewegt, { punkte(it.baelle); kaesten(it.spieler); punkte(it.amSpieler) }, { Bewegt(punkte(), kaesten(), punkte()) })),
-        { it.punkt(gedreht); bewegung.sichere(it) }, { gedreht = it.punkt(); bewegung.stelleHer(it) },
+        { it.punkt(gedreht); bewegung.sichere(it) }, { gedreht = it.punkt(); bewegung.stelleHer(it, gedreht) },
     )
     private val schnittgedaechtnis = Gedaechtnis(
         listOf(unterschied, stark, block).map { l -> Verlauf(l, { writeDouble(it) }, { readDouble() }) },

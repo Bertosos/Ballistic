@@ -22,10 +22,7 @@ class YuvBild(val w: Int, val h: Int) {
     val v = ByteArray((w / 2) * (h / 2))
 
     /** Helligkeit auf 0..255 gestreckt, für die Kalibrierung. */
-    fun grau(): Graubild {
-        val lut = ByteArray(256) { ((it - 16) * 255 / 219).coerceIn(0, 255).toByte() }
-        return Graubild(w, h, ByteArray(w * h) { lut[y[it].toInt() and 255] })
-    }
+    fun grau() = Graubild(w, h, y)
 
     /** Rot, Grün, Blau eines Pixels als 0xRRGGBB. */
     fun rgb(x: Int, z: Int): Int {
@@ -96,9 +93,17 @@ class Bewegt(val baelle: List<DoubleArray>, val spieler: List<Kasten>, val amSpi
  * Ballfarbene, bewegte Flecken und Spieler finden; arbeitet in halber Auflösung (Port von MotionDetector). Was sich 3 s lang
  * nicht ändert, wird zum Hintergrund: Sackt das Handy nur 1-2 Pixel nach, galten sonst alle harten Kanten (Fenster, Netz,
  * Pfosten) dauerhaft als Spieler und verdeckten echte Bälle. Ausgenommen sind große Kästen, in denen sich noch etwas bewegt:
- * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke.
+ * Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke. Das gilt nur, wenn der Kasten ein Mensch sein kann
+ * (dafür die Kamera, siehe [Kamera.menschMoeglich]). Ändert sich das Licht oder steht die Kamera anders, wird sonst eine riesige
+ * Fläche zum Kasten, der nie verschwindet, solange sich ein Spieler darin bewegt oder das Fenster flimmert.
+ * Auch ein falsch gelernter Hintergrund kann so groß sein wie ein Mensch, etwa wo eben noch jemand dicht vor der Kamera stand. Weicht
+ * eine Stelle 10 s lang ununterbrochen ab und ist gerade 3 s still, gilt der Schutz deshalb nicht mehr.
  */
-class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null) {
+class Bewegung(
+    hintergrund: YuvBild, private val ausblenden: IntArray? = null, fps: Double = 30.0, private val helfer: Zeilenhelfer? = null,
+    private val kamera: Kamera? = null,
+) {
+    private var jetzt = kamera // in ihrer gegenwärtigen Stellung
     private val w = hintergrund.w / 2
     private val h = hintergrund.h / 2
     /** Bild in halber Auflösung: Helligkeit gemittelt, Farbe wie im Vollbild. */
@@ -108,7 +113,10 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
     private val bg = Halb().also { nimm(leer, it) }
     private val unbekannt = BooleanArray(w * h) // hier zeigt die gedrehte Kamera, was der Hintergrund nicht kennt
     private val still = ShortArray(w * h) // so viele Prüfungen lang unverändert
+    private val ruhig = ShortArray(w * h) // dasselbe, aber ohne den Schutz großer Kästen
+    private val fremd = ShortArray(w * h) // so viele Prüfungen lang ununterbrochen anders als der Hintergrund
     private val lerneNach = max(2, rundeGanz(STILL_S * fps / JEDES))
+    private val loeseNach = max(lerneNach, rundeGanz(FREMD_S * fps / JEDES))
     private var zuletzt: Halb? = null // Bild bei der letzten Prüfung
     private var vor2: Halb? = null
     private var vor1: Halb? = null
@@ -125,16 +133,18 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         fun halb(z: Halb?) { d.writeBoolean(z != null); if (z != null) for (e in listOf(z.y, z.u, z.v)) d.write(e) }
         halb(bg); halb(zuletzt); halb(vor2); halb(vor1)
         d.write(ByteArray(w * h) { if (unbekannt[it]) 1 else 0 })
-        d.write(ByteBuffer.allocate(2 * w * h).also { it.asShortBuffer().put(still) }.array())
+        for (e in listOf(still, ruhig, fremd)) d.write(ByteBuffer.allocate(2 * w * h).also { it.asShortBuffer().put(e) }.array())
         d.kaesten(kaesten); d.writeInt(kaestenVon); d.writeInt(bild)
     }
 
-    internal fun stelleHer(d: DataInputStream) {
+    /** lage: Stellung der Kamera beim letzten [drehe]. */
+    internal fun stelleHer(d: DataInputStream, lage: DoubleArray) {
+        jetzt = kamera?.gedreht(lage)
         fun halb(z: Halb = Halb()) = if (d.readBoolean()) z.also { for (e in listOf(it.y, it.u, it.v)) d.readFully(e) } else null
         halb(bg); zuletzt = halb(); vor2 = halb(); vor1 = halb(); frei = null
         val b = ByteArray(w * h).also(d::readFully)
         for (i in b.indices) unbekannt[i] = b[i] != 0.toByte()
-        ByteBuffer.wrap(ByteArray(2 * w * h).also(d::readFully)).asShortBuffer().get(still)
+        for (e in listOf(still, ruhig, fremd)) ByteBuffer.wrap(ByteArray(2 * w * h).also(d::readFully)).asShortBuffer().get(e)
         kaesten = d.kaesten(); kaestenVon = d.readInt(); bild = d.readInt()
     }
 
@@ -165,6 +175,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
 
     /** Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild, f: Brennweite im Vollbild). */
     fun drehe(d: DoubleArray, f: Double) {
+        jetzt = kamera?.gedreht(d)
         val r = Drehung.matrix(Drehung.minus(d))
         val g = f / 2
         for (y in 0 until h) for (x in 0 until w) {
@@ -176,7 +187,7 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
             unbekannt[i] = u !in 0 until w || v !in 0 until h
             if (!unbekannt[i]) { val k = v * w + u; bg.y[i] = leer.y[k]; bg.u[i] = leer.u[k]; bg.v[i] = leer.v[k] }
         }
-        still.fill(0)
+        for (e in listOf(still, ruhig, fremd)) e.fill(0)
     }
 
     private fun lerne(m: Halb) {
@@ -184,11 +195,15 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         if (z != null) {
             if (Nativ.an) Nativ.zaehleStill(m.y, m.u, m.v, z.y, z.u, z.v, w * h, 4, 3, 4, STILL_GRENZE, still)
             else zeilen { von, bis -> for (i in von * w until bis * w) if (anders(m, z, i, 4, 3, 4, STILL_GRENZE)) still[i] = 0 else still[i]++ }
+            if (Nativ.an) Nativ.zaehleRuhig(still, ruhig, w * h)
+            else for (i in still.indices) ruhig[i] = if (still[i] == 0.toShort()) 0 else min(ruhig[i] + 1, 30000).toShort()
             fun zeilen(k: Kasten) = (k.y / 2).toInt() until ((k.y + k.h) / 2).toInt()
             fun spalten(k: Kasten) = (k.x / 2).toInt() until ((k.x + k.b) / 2).toInt()
             kaesten.filter { k -> // erst alle zählen, dann ändern: Kästen überlappen sich
-                k.h >= Kasten.NAH && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
+                k.h >= Kasten.NAH && jetzt?.menschMoeglich(k) != false && zeilen(k).sumOf { y -> spalten(k).count { still[y * w + it] == 0.toShort() } } > LEBT
             }.forEach { k -> for (y in zeilen(k)) for (x in spalten(k)) still[y * w + x] = 0 }
+            if (Nativ.an) Nativ.loese(fremd, ruhig, still, w * h, loeseNach, lerneNach)
+            else for (i in still.indices) if (fremd[i] >= loeseNach && ruhig[i] >= lerneNach && still[i] < lerneNach) still[i] = lerneNach.toShort()
             val b = bg
             if (Nativ.an) Nativ.uebernimm(m.y, m.u, m.v, b.y, b.u, b.v, unbekannt, still, w * h, lerneNach)
             else zeilen { von, bis ->
@@ -244,6 +259,8 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
                 maske.fill(0)
                 zeilen { von, bis -> for (i in von * w until bis * w) if (!unbekannt[i] && anders(m, b, i, 16, 10, 13, 40)) maske[i] = 1 }
             }
+            if (Nativ.an) Nativ.zaehleFremd(maske, fremd, w * h)
+            else for (i in fremd.indices) fremd[i] = if (maske[i] == 0.toByte()) 0 else min(fremd[i] + 1, 30000).toShort()
             if (Nativ.an) Nativ.schliesse(maske, dick, w, h) else schliesse()
             kaesten = flecken(maske, w, h, stapel).filter { it.flaeche > 150 && it.h > 15 }
                 .map { Kasten(2.0 * it.x, 2.0 * it.y, 2.0 * it.b, 2.0 * it.h) }
@@ -313,14 +330,24 @@ class Bewegung(hintergrund: YuvBild, private val ausblenden: IntArray? = null, f
         private const val GRAU: Byte = -128 // Farbwert 128: keine Farbe
         private const val JEDES = 4 // Bilder zwischen zwei Prüfungen auf Spieler
         private const val STILL_S = 3.0
+        private const val FREMD_S = 10.0 // so lange steht kein Spieler so, dass dieselbe Stelle immer verdeckt und dabei 3 s ganz still ist
         private const val STILL_GRENZE = 12
         private const val SCHRITT = 10 // px; so weit kommt ein Fuß des nahen Spielers je Bild, die Kästen sind bis zu 3 Bilder alt
         private const val LEBT = 150 // so viele bewegte Punkte (halbe Auflösung) hat ein Spieler, der fast still steht
         private val BREITE = intArrayOf(0, 2, 3, 3, 3, 2, 0)
+        private const val PLATZ = 256 // so viele Flecken holt ein Aufruf aus C
 
         /** Alle Flecken einer Maske; die Maske ist danach leer. */
         fun flecken(m: ByteArray, w: Int, h: Int, stapel: IntArray = IntArray(w * h)): List<Fleck> {
             val aus = ArrayList<Fleck>()
+            if (Nativ.an) {
+                val z = IntArray(5 * PLATZ + 1); val s = LongArray(2 * PLATZ)
+                do {
+                    val n = Nativ.flecken(m, w, h, stapel, z[5 * PLATZ], PLATZ, z, s)
+                    for (k in 0 until n) { val fl = z[5 * k + 4]; aus += Fleck(z[5 * k], z[5 * k + 1], z[5 * k + 2], z[5 * k + 3], fl, s[2 * k].toDouble() / fl, s[2 * k + 1].toDouble() / fl) }
+                } while (z[5 * PLATZ] < w * h)
+                return aus
+            }
             var start = -1
             while (true) {
                 start = Nativ.suche(m, start + 1, m.size, 255)

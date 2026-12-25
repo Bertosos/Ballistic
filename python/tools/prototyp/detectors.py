@@ -10,6 +10,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from ballistic.camera_motion import rotated
+
 IW, IH = 512, 288
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
@@ -100,25 +102,49 @@ def _ball_colour(bgr):
 NEAR_BOX = 200  # px; ab dieser Höhe ist es der Spieler vor der Kamera
 
 
+def could_be_human(cam, box, tallest: float = 3.0) -> bool:
+    """Kann der Kasten ein Mensch samt Schläger sein, der auf dem Boden steht? Seine Füße sagen, wie weit weg er ist und wie
+    groß er dort höchstens wäre (tallest [m]: mit hochgestrecktem Schläger)."""
+    x, y, w, h = box
+    u, v = x + w / 2, y + h
+    if v >= cam.height - 6:
+        return w < 0.45 * cam.width  # Füße nicht im Bild
+    ray = cam.R.T @ np.linalg.solve(cam.K, [u, v, 1.0])
+    ray /= np.linalg.norm(ray)
+    if ray[2] > -1e-3:
+        return False  # Füße über dem Horizont
+    foot = cam.center - ray * cam.center[2] / ray[2]
+    most = v - cam.project([[foot[0], foot[1], tallest]])[0][1]
+    return h <= most and w <= 0.9 * most
+
+
 class MotionDetector:
     """Bewegte ballfarbene Flecken; Spieler (große Flecken gegen den Hintergrund) werden ausgespart.
 
     Was sich STILL_S lang nicht ändert, wird zum Hintergrund: Sackt das Handy nur 1-2 px nach, galten sonst alle harten
     Kanten (Fenster, Netz, Pfosten) dauerhaft als Spieler und verdeckten echte Bälle. Ausgenommen sind große Kästen, in
-    denen sich noch etwas bewegt: Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke.
+    denen sich noch etwas bewegt: Ein wartender Spieler hält Teile des Körpers still und zerfiele sonst in Stücke. Das gilt nur,
+    wenn der Kasten ein Mensch sein kann (camera, siehe could_be_human). Ändert sich das Licht oder steht die Kamera anders, wird
+    sonst eine riesige Fläche zum Kasten, der nie verschwindet, solange sich ein Spieler darin bewegt oder das Fenster flimmert.
+    Auch ein falsch gelernter Hintergrund kann so groß sein wie ein Mensch, etwa wo eben noch jemand dicht vor der Kamera stand.
+    Weicht eine Stelle WRONG_S lang ununterbrochen ab und ist gerade STILL_S still, gilt der Schutz deshalb nicht mehr.
 
     near: Flecken im Kasten eines nahen Spielers. Der Kasten reicht samt Schläger weit über ihn hinaus, der Ball fliegt
     oft mittendurch. Es sind viele falsche dabei, deshalb nur zum Verlängern einer Spur geeignet."""
 
-    STILL_S, STILL_DIFF, ALIVE_PX = 3.0, 12, 150
+    STILL_S, STILL_DIFF, ALIVE_PX, WRONG_S = 3.0, 12, 150, 10.0
     STEP_PX = 10  # so weit kommt ein Fuß des nahen Spielers je Bild; die Kästen sind bis zu 3 Bilder alt
 
-    def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5, fps: float = 30.0):
+    def __init__(self, background, overlay=None, player_every: int = 4, scale: float = 0.5, fps: float = 30.0, camera=None):
+        self.camera = self.now = camera  # now: in ihrer gegenwärtigen Stellung
         self.sc, self.overlay, self.every = scale, overlay, player_every
         self.bg0 = self._small(background)
         self.bg = self.bg0.copy()
         self.still = np.zeros(self.bg.shape[:2], np.int32)  # so viele Prüfungen lang unverändert
+        self.quiet = self.still.copy()  # dasselbe, aber ohne den Schutz großer Kästen
+        self.wrong = self.still.copy()  # so viele Prüfungen lang ununterbrochen anders als der Hintergrund
         self.learn = max(2, round(self.STILL_S * fps / player_every))
+        self.release = max(self.learn, round(self.WRONG_S * fps / player_every))
         self.last = None
         self.boxes_at = 0
         self.valid = None  # Bildteile, die das gedrehte Hintergrundbild abdeckt
@@ -138,25 +164,29 @@ class MotionDetector:
 
     def turn(self, w, focal: float) -> None:
         """Hintergrund an die gedrehte Kamera anpassen (w: Hintergrund -> jetziges Bild)."""
+        if self.camera is not None:
+            self.now = rotated(self.camera, w)
         R, _ = cv2.Rodrigues(np.asarray(w, float))
         h, b = self.bg0.shape[:2]
         K = np.array([[focal * self.sc, 0, b / 2], [0, focal * self.sc, h / 2], [0, 0, 1.0]])
         H = K @ R @ np.linalg.inv(K)
         self.bg = cv2.warpPerspective(self.bg0, H, (b, h), flags=cv2.INTER_LINEAR)
         self.valid = cv2.warpPerspective(np.full((h, b), 255, np.uint8), H, (b, h), flags=cv2.INTER_NEAREST)
-        self.still[:] = 0
+        self.still[:] = self.quiet[:] = self.wrong[:] = 0
 
-    def _learn(self, m) -> None:
+    def _learn(self, m, other) -> None:
+        self.wrong = np.where(other > 0, self.wrong + 1, 0)
         if self.last is not None:
             moved = self._diff(m, self.last, self.STILL_DIFF) > 0
             self.still += 1
             self.still[moved] = 0
+            self.quiet = np.where(moved, 0, self.quiet + 1)
             for x, y, w, h in self._boxes:
-                if h >= NEAR_BOX:
+                if h >= NEAR_BOX and (self.now is None or could_be_human(self.now, (x, y, w, h))):
                     part = np.s_[int(y * self.sc) : int((y + h) * self.sc), int(x * self.sc) : int((x + w) * self.sc)]
                     if np.count_nonzero(moved[part]) > self.ALIVE_PX:
                         self.still[part] = 0
-            old = self.still >= self.learn
+            old = (self.still >= self.learn) | (self.wrong >= self.release) & (self.quiet >= self.learn)
             self.bg[old] = m[old]
             if self.valid is not None:
                 self.valid[old] = 255
@@ -182,7 +212,7 @@ class MotionDetector:
             fg = cv2.morphologyEx(other, cv2.MORPH_CLOSE, self.K)
             n, _, st, _ = cv2.connectedComponentsWithStats(fg)
             self._boxes = [[v / self.sc for v in st[k, :4]] for k in range(1, n) if st[k, 4] > 150 and st[k, 3] > 15]
-            self._learn(m)
+            self._learn(m, other)
             self.boxes_at = t
         self.players[t] = self._boxes
         mask = cv2.bitwise_and(cv2.bitwise_and(self._diff(m, a, 22), self._diff(m, c, 22)), _ball_colour(m))

@@ -1,5 +1,6 @@
 package app.ballistic.kern
 
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -13,6 +14,13 @@ fun median(werte: DoubleArray): Double {
     val s = werte.sortedArray()
     val m = s.size / 2
     return if (s.size % 2 == 1) s[m] else 0.5 * (s[m - 1] + s[m])
+}
+
+/** Alle Teile auf die Prozessorkerne verteilt rechnen, Ergebnisse in ihrer Reihenfolge. Die Teile dürfen nichts Gemeinsames ändern. */
+internal fun <A, B> nebeneinander(teile: List<A>, tu: (A) -> B): List<B> {
+    val aus = arrayOfNulls<Any?>(teile.size)
+    IntStream.range(0, teile.size).parallel().forEach { aus[it] = tu(teile[it]) }
+    @Suppress("UNCHECKED_CAST") return aus.map { it as B }
 }
 
 fun hypot2(a: Double, b: Double): Double = sqrt(a * a + b * b)

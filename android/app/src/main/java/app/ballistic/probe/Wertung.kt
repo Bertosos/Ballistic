@@ -48,7 +48,8 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     val offen get() = zeilen.count { !it.sicher }
 
     init {
-        runCatching { if (datei.exists()) lies(JSONObject(datei.readText())) }
+        runCatching { if (datei.exists()) lies(JSONObject(datei.readText()))
+            angaben = Punktetafel.rette(angaben, erg.punkte) }
         rechne()
     }
 

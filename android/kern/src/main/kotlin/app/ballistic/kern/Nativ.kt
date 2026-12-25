@@ -11,6 +11,7 @@ object Nativ {
     @Volatile var an = runCatching { System.loadLibrary("ballistic") }.isSuccess
 
     const val BREIT = 8192 // so breite Bilder verträgt der Zeilenspeicher in C
+    const val PUNKTE = 4096 // so viele Vergleichspunkte verträgt [passe]
 
     external fun halb(q: ByteArray, bw: Int, z: ByteArray, w: Int, h: Int)
     external fun vordergrund(
@@ -21,6 +22,9 @@ object Nativ {
         y1: ByteArray, u1: ByteArray, v1: ByteArray, y2: ByteArray, u2: ByteArray, v2: ByteArray, n: Int,
         dy: Int, du: Int, dv: Int, s: Int, still: ShortArray,
     )
+    external fun zaehleFremd(maske: ByteArray, fremd: ShortArray, n: Int)
+    external fun zaehleRuhig(still: ShortArray, ruhig: ShortArray, n: Int)
+    external fun loese(fremd: ShortArray, ruhig: ShortArray, still: ShortArray, n: Int, lange: Int, ab: Int)
     external fun uebernimm(
         y1: ByteArray, u1: ByteArray, v1: ByteArray, y2: ByteArray, u2: ByteArray, v2: ByteArray, unbekannt: BooleanArray, still: ShortArray, n: Int, ab: Int,
     )
@@ -29,12 +33,17 @@ object Nativ {
         w: Int, h: Int, dy: Int, du: Int, dv: Int, s: Int, maske: ByteArray,
     )
     external fun schliesse(maske: ByteArray, dick: ByteArray, w: Int, h: Int)
+    external fun flecken(maske: ByteArray, w: Int, h: Int, stapel: IntArray, von: Int, platz: Int, zahlen: IntArray, summen: LongArray): Int
     external fun netzeingabe(
         y: ByteArray, u: ByteArray, v: ByteArray, w: Int, h: Int, sa: IntArray, sb: IntArray, sg: IntArray, za: IntArray, zb: IntArray, zg: IntArray,
         bz: Int, hz: Int, z: ByteArray,
     )
     external fun felder(q: ByteArray, w: Int, s: Int, z: IntArray, bz: Int, hz: Int)
     external fun verkleinere(q: ByteArray, bw: Int, s: Float, z: FloatArray, w: Int, h: Int)
+    external fun ohneMittel(a: FloatArray, z: FloatArray, aus: FloatArray, w: Int, h: Int)
+    external fun passe(
+        wert: FloatArray, x: DoubleArray, y: DoubleArray, n: Int, d: FloatArray, w: Int, h: Int, masse: DoubleArray, m: DoubleArray, schritt: Boolean, aus: DoubleArray,
+    ): Int
     private external fun naechstes(m: ByteArray, von: Int, bis: Int, bits: Int): Int
     private external fun ebene(puffer: ByteBuffer, ab: Int, zeile: Int, quer: Int, z: ByteArray, w: Int, h: Int)
 

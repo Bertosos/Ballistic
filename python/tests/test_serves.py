@@ -109,6 +109,36 @@ def test_running_rally_rejects_only_doubtful_serves():
     assert len(find_serves(LOW, t, uv, before, suspected=[1.0])) == 1  # dazwischen fehlt eine Pause
 
 
+def _toss(t, pos, contact, flight, end=0.0):
+    """Ballwurf, der `flight` Sekunden vor dem Treffen die Hand (1,6 m hoch) verlässt und `end` m unter dem Treffpunkt ankäme."""
+    x, up = t - contact + flight, (pos[2] - end - 1.6) / flight + 4.905 * flight
+    return np.column_stack([np.full(len(t), pos[0] - 0.2) + 0.2 * x / flight, np.full(len(t), pos[1]), 1.6 + up * x - 4.905 * x**2])
+
+
+@pytest.mark.parametrize("cam", [LOW, HIGH])
+def test_high_toss_is_no_running_rally(cam, monkeypatch):
+    """Im ganzen Match flog der Ballwurf oben aus dem Bild, 1,4 s bis zum Treffen. Das Hochwerfen wurde als Schlag gezählt,
+    und damit galt der Aufschlag als Schlag im laufenden Ballwechsel."""
+    t, uv, r, pause = _track(cam, [-1.0, -11.6, 3.2], NEAR[1], pause=3.0)  # hoch getroffen: Die Bahn passt nur mäßig
+
+    def serves(flight, **toss):
+        w = uv.copy()
+        w[30:40] = np.column_stack([np.linspace(900, 930, 10), np.linspace(500, 540, 10)])  # der Ball wird aufgetippt
+        k = np.nonzero((t > pause - flight) & (t < pause - 0.01))[0]
+        w[k] = cam.project(_toss(t[k], r.pos[0], pause, flight, **toss)) + np.random.default_rng(1).normal(0, 0.8, (len(k), 2))
+        w[k[w[k, 1] < 0]] = np.nan  # über dem Bild
+        found = find_serves(cam, t, w, [(pause - flight - 0.2, Side.FAR), (pause - flight + 0.1, Side.NEAR)])
+        return [s for s in found if abs(s.t - pause) < 0.1], w[k]
+
+    found, seen = serves(1.4)
+    assert len(found) == 1 and found[0].high_toss
+    assert not serves(1.4, end=1.8)[0]  # Dieser Ball käme viel tiefer an: ein hoher Ball im Ballwechsel
+    if cam is LOW:  # wie im Match: Der Ball ist eine Weile nicht zu sehen, und nur der erkannte Ballwurf rettet den Aufschlag
+        assert np.isnan(seen[:, 0]).sum() >= 5
+        monkeypatch.setattr("ballistic.serves._high_toss", lambda *a: False)
+        assert not serves(1.4)[0]
+
+
 def test_nobody_serves_again_from_the_other_half_within_seconds():
     """Ein hoher Ball im Ballwechsel sah im ganzen Match aus wie ein zweiter Aufschlag, 3,5 s nach dem ersten und von der anderen Hälfte."""
     first = _track(LOW, FAR[0], FAR[1][:1], pause=1.0)[1]

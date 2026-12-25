@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 class KernTest {
@@ -56,7 +57,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(15, alle.size)
+        assertEquals(16, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -322,6 +323,30 @@ class KernTest {
         assertEquals(listOf(Seite.VORN, Seite.HINTEN), z.take(2).map { it.gewertet!!.gewinner })
         assertEquals(listOf("0:15", "15:15"), z.take(2).map { it.stand })
         assertEquals("15:0", z[4].stand) // neuer Aufschläger, also wieder bei null
+    }
+
+    /** Im ganzen Match erkannte eine neue Auswertung zwei Aufschläge nicht mehr: Beide Punkte fehlten, und mit ihnen ein ganzes Spiel. */
+    @Test
+    fun `Angaben überstehen eine neue Auswertung, die den Aufschlag nicht mehr erkennt`() {
+        val angaben = zweiSpiele.map { Angabe(it.t, it.seite, it.haelfte, Seite.VORN) } + Angabe(35.0, Seite.VORN, E, zaehlt = false)
+        val vorher = Punktetafel.zeilen(zweiSpiele, angaben)
+        val neu = zweiSpiele.filterIndexed { i, _ -> i != 1 } // der 2. Punkt fehlt
+        assertEquals(5, Punktetafel.zeilen(neu, angaben).size)
+        val gerettet = Punktetafel.rette(angaben, neu)
+        val nachher = Punktetafel.zeilen(neu, gerettet)
+        assertEquals(vorher.map { it.stand }, nachher.map { it.stand })
+        assertEquals(vorher.map { it.punkt.t }, nachher.map { it.punkt.t })
+        assertEquals(listOf(1), nachher.indices.filter { nachher[it].eigen })
+        // Was schon passt, bleibt dasselbe Objekt, und ein Fehlalarm, den es nicht mehr gibt, kommt nicht wieder
+        assertTrue(gerettet.zip(angaben).filterIndexed { i, _ -> i != 1 }.all { (a, b) -> a === b })
+        // Nur der 1. Aufschlag ist weg, der 2. kurz danach noch da: derselbe Punkt, nicht zwei
+        val spaeter = zweiSpiele.mapIndexed { i, p -> if (i == 1) vorschlag(p.t + 5, p.haelfte, 0.5, p.seite) else p }
+        val eins = Punktetafel.zeilen(spaeter, Punktetafel.rette(angaben, spaeter))
+        assertEquals(6, eins.size)
+        assertTrue(eins[1].bestaetigt && !eins[1].eigen)
+        // Findet die nächste Auswertung ihn wieder, ist alles wie vorher
+        assertEquals(vorher.map { it.stand }, Punktetafel.zeilen(zweiSpiele, Punktetafel.rette(gerettet, zweiSpiele)).map { it.stand })
+        assertEquals(angaben, Punktetafel.rette(angaben, emptyList()))
     }
 
     @Test
@@ -894,7 +919,7 @@ class KernTest {
                 faelle++; if (soll.size < s.aufschlaege.size) verdraengt++
             }
         }
-        assertTrue("$verdraengt von $faelle", faelle == 75 && verdraengt in 5..70)
+        assertTrue("$verdraengt von $faelle", faelle == 100 && verdraengt in 5..70)
     }
 
     @Test
@@ -1070,6 +1095,83 @@ class KernTest {
         assertTrue(letztes.spieler.any { it.h > 280 && it.y + it.h > 490 })
     }
 
+    /** Kasten eines Menschen, der bei (x, y) auf dem Boden steht. */
+    private fun mensch(x: Double, y: Double, groesse: Double): Kasten {
+        val f = kamera.projiziere(x, y, 0.0); val k = kamera.projiziere(x, y, groesse)
+        val h = f[1] - k[1]
+        return Kasten(f[0] - 0.2 * h, k[1], 0.4 * h, h)
+    }
+
+    @Test
+    fun `Ob ein Kasten ein Mensch sein kann, sagen seine Füße`() {
+        for (x in listOf(-4.0, 0.0, 4.0)) for (y in listOf(-9.0, -5.0, 6.0, 12.0)) {
+            assertTrue("Spieler bei $x, $y", kamera.menschMoeglich(mensch(x, y, 1.9)))
+            assertTrue("Aufschläger bei $x, $y", kamera.menschMoeglich(mensch(x, y, 2.8)))
+            assertTrue("zu groß bei $x, $y", !kamera.menschMoeglich(mensch(x, y, 4.0)))
+        }
+        val breit = mensch(0.0, -9.0, 1.9)
+        assertTrue("zu breit", !kamera.menschMoeglich(Kasten(breit.x - breit.h, breit.y, 2.5 * breit.h, breit.h)))
+        assertTrue("Fenster über dem Horizont", !kamera.menschMoeglich(Kasten(100.0, 0.0, 200.0, 40.0)))
+        assertTrue("Füße nicht im Bild", kamera.menschMoeglich(Kasten(300.0, 200.0, 200.0, H - 200.0)))
+        assertTrue("breit wie das halbe Bild", !kamera.menschMoeglich(Kasten(100.0, 200.0, 0.5 * W, H - 200.0)))
+    }
+
+    /** Die Sonne kommt heraus: Der Platz bleibt heller, und mitten darin läuft jemand. Sonst bliebe alles zusammen ein einziger Kasten. */
+    @Test
+    fun `Nach einem Lichtwechsel ist nur noch der Spieler ein Spieler`() {
+        val z = Random(7)
+        val dunkel = List(5) { leer(z) }
+        val hell = List(5) { leer(z).also { b -> for (y in 100 until 640) for (x in 150 until 1130) b.y[y * W + x] = (150 + z.nextInt(-3, 4)).toByte() } }
+        fun laeuft(i: Int) = mensch(-1.0 + 1.5 * sin(i / 60.0), -11.7, 1.9)
+        fun nachher(kam: Kamera?): List<Kasten> {
+            val bew = Bewegung(dunkel[0], fps = 30.0, kamera = kam)
+            var letztes = Bewegt.NICHTS
+            for (i in 0..300) { // vor Ablauf von 10 s, danach löst sich die Fläche auch ohne Kamera auf
+                val q = (if (i < 20) dunkel else hell)[i % 5]
+                val b = YuvBild(W, H).also { q.y.copyInto(it.y); q.u.copyInto(it.u); q.v.copyInto(it.v) }
+                val k = laeuft(i)
+                for (y in k.y.toInt() until (k.y + k.h).toInt()) for (x in k.x.toInt() until (k.x + k.b).toInt()) b.y[y * W + x] = 30
+                bew.bild(b)?.let { letztes = it }
+            }
+            return letztes.spieler.filter { it.h >= 100 }
+        }
+        val soll = laeuft(298) // die Kästen sind bis zu drei Bilder alt
+        assertTrue("ohne Kamera bliebe die Fläche", nachher(null).any { it.b > 900 })
+        val alle = nachher(kamera)
+        assertEquals(alle.joinToString { "%.0f,%.0f %.0fx%.0f".format(it.x, it.y, it.b, it.h) }, 1, alle.size)
+        val k = alle.single()
+        for ((s, e) in listOf(soll.x to k.x, soll.y to k.y, soll.b to k.b, soll.h to k.h)) assertEquals(s, e, 20.0)
+    }
+
+    /**
+     * Jemand steht dicht vor der Kamera und wird zum Hintergrund. Danach weicht der leere Platz dort ab, so groß wie ein Mensch, und weil
+     * immer ein Spieler durchläuft, war er geschützt. Im Match verschwand der hintere Spieler so 94 s lang darin.
+     */
+    @Test
+    fun `Falsch gelernter Hintergrund löst sich auf, obwohl ein Spieler darin läuft`() {
+        val z = Random(7)
+        val bilder = List(5) { leer(z) }
+        val dicht = mensch(0.0, -12.0, 2.6).let { Kasten(it.x - 0.1 * it.h, it.y, it.b + 0.2 * it.h, it.h) }
+        fun laeuft(i: Int) = mensch(1.8 * (1 - abs(i / 90.0 % 4 - 2)), -9.0, 1.7) // hin und her quer durch die Fläche, nie länger als 3 s draußen
+        val bew = Bewegung(bilder[0], fps = 30.0, kamera = kamera)
+        val weg = 150
+        fun flaeche(b: Bewegt) = b.spieler.any { it.h > 0.9 * dicht.h && it.b > 0.9 * dicht.b }
+        val steht = ArrayList<Int>()
+        var letztes = Bewegt.NICHTS
+        for (i in 0..weg + 600) {
+            val b = YuvBild(W, H).also { val q = bilder[i % 5]; q.y.copyInto(it.y); q.u.copyInto(it.u); q.v.copyInto(it.v) }
+            val (k, wert) = if (i < weg) dicht to 200 else laeuft(i) to 30
+            if (i >= 10) for (y in k.y.toInt() until (k.y + k.h).toInt()) for (x in k.x.toInt() until (k.x + k.b).toInt()) b.y[y * W + x] = wert.toByte()
+            bew.bild(b)?.let { letztes = it; if (i > weg + 4 && flaeche(it)) steht += i - weg }
+        }
+        assertTrue("$steht", steht.contains(240)) // nach 8 s steht sie noch, sonst prüft das hier nichts
+        assertTrue("$steht", steht.last() in 290..400)
+        val soll = laeuft(weg + 598); val alle = letztes.spieler.filter { it.h >= 60 }
+        assertEquals(alle.joinToString { "%.0f,%.0f %.0fx%.0f".format(it.x, it.y, it.b, it.h) }, 1, alle.size)
+        val k = alle.single()
+        for ((s, e) in listOf(soll.x to k.x, soll.y to k.y, soll.b to k.b, soll.h to k.h)) assertEquals(s, e, 20.0)
+    }
+
     /** Die Spielerkästen gelten vier Bilder lang; ein Fuß kommt in der Zeit seitlich heraus. */
     @Test
     fun `Ausfallschritt des nahen Spielers ist kein Ball`() {
@@ -1195,7 +1297,7 @@ class KernTest {
         val gerade = Szene(W, H, menschen = true); val schief = Szene(W, H, VERRUTSCHT, menschen = true)
         fun messdaten(): String {
             val z = Random(8)
-            val a = Auswerter(fps, gerade.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), Durchlaeufe.LUECKEN)
+            val a = Auswerter(fps, gerade.leer, Kalibrierung(kamera, Linse(-0.01, 0.002, W, H), 0.5, 100, 1.0), Szene.GELB_NETZ, intArrayOf(1101, 0, W, 301), Durchlaeufe.LUECKEN)
             return a.use {
                 for (i in 0 until 130) a.bild(a.leeresBild().also { b ->
                     (if (i < 40) gerade else schief).zeichne(b, i % 40 / fps)

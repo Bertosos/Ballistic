@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 120 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 135 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -47,14 +47,54 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.18.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.19.3, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.18.1** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Kein unglaubwürdiges Tempo mehr, verständliche Durchschnitte, Zeit in Minuten, Clips schneller gespeichert** (Rückmeldung des Nutzers).
+- **v0.19.3** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Aufschläge mit sehr hohem Ballwurf.**
+  - **Anlass:** Die im ganzen Match verpassten Aufschläge bei 67:10 und 69:08, geprüft am Originalausschnitt 61:51 bis 73:31 (Matchbild = Ausschnittbild + 111352, bei 73 min um 1 verschoben).
+    Die Suche fand beide und bewertete sie gut (Kosten 3,7 und 3,1 von erlaubten 11). Verworfen wurden sie, weil weniger als 3 s davor ein Schlag gemeldet war: Der Ball ist dort 1,4 s in der Luft und fliegt 0,5 s lang über dem Bild. Das Hochwerfen selbst zählte als Schlag, der Ballwechsel schien also noch zu laufen.
+    Ob das passiert, hing an Kleinigkeiten in der Spur; v0.18.1 hatte Glück.
+  - **Neue Regel** (`Aufschlagsuche.hochwurf`, Vorlage `_high_toss`): Steigt und fällt der Ball vor dem Treffen mit der Erdbeschleunigung an derselben Stelle und endet die Bahn am Treffpunkt (± 0,8 m), war es der Ballwurf. Schläge davor zählen dann nicht.
+  - **Gemessen** (Entwicklungsdaten): In den Messdaten des ganzen Matches kommen genau drei Aufschläge dazu, alle echt (67:10, 69:08 und ein zweiter Aufschlag bei 61:17, den auch v0.18.1 übersah). Alle 115 Angaben des Nutzers finden ihren Aufschlag direkt, 6:2, 3:6.
+    Gewinner ohne Angaben 96 von 106 statt 94 von 104, „sicher“ 53 von 58 statt 52 von 57. In den Messdaten der beiden anderen Hallenvideos ändert sich nichts.
+  - **Verworfen:** die Regel auch bei Bahnen ohne Knick am Treffpunkt. Dann gehen Lobs als Ballwurf durch (2 falsche Aufschläge je Video). Hinten ist der Knick manchmal zu klein, dort kann ein hoher Wurf weiter durchrutschen.
+  - **Ohne neue Auswertung:** Format 14, die App rechnet vorhandene Messdaten beim Öffnen neu.
+  - **Spieler nach dem Lichtwechsel** am selben Ausschnitt gegen YOLOX (vorn 395, hinten 547 Bilder): v0.18.1 40 / 45 %, v0.19.0 86 / 92 % (beide vom S23), v0.19.2 am PC nachgerechnet 92 / 97 %. Die Nachrechnung lernt den Hintergrund aus dem Ausschnitt statt aus dem ganzen Match, der letzte Schritt ist also nicht allein der neuen Fassung zuzuschreiben: Die 10-s-Regel ändert hier nur 4 Bilder.
+  - **Offen:** Bei 60:49 fehlt seit v0.19.0 ein Aufschlag hinten (kein Ballwurf zu sehen, Kosten 8,2, davor gemeldete Schläge). Daraus wird bei 61:04 ein zusätzlicher Punkt, den die Zählung selbst als „wohl kein Punkt“ einstuft. Bei 64:04 stehen beide nur herum, die Suche meldet dort trotzdem einen Aufschlag.
+- **v0.19.2** (Gerätetest grün; am S23 noch nicht gelaufen): **Falsch gelernter Hintergrund löst sich nach 10 s auf.**
+  - **Anlass:** Die Fläche von 25:49 bis 28:24 im ganzen Match. Der Nutzer lud dazu einen Export der App hoch (25:00 bis 35:18 ohne Pausen, mit Einblendung). Die Matchzeit jedes Bilds ergibt sich aus der eingeblendeten Ballspur.
+    Dort steht niemand: Der Hintergrund war falsch gelernt, vermutlich weil in der Pause davor (25:40 bis 25:55, im Export nicht enthalten) jemand dicht vor der Kamera stand. Die Fläche ist so groß wie ein Mensch und blieb geschützt, weil immer ein Spieler durchlief.
+    Gegen YOLOX war v0.19.0 dort **schlechter** als v0.18.1: vorn 48 statt 86 %, hinten 25 statt 87 % (je 114 Bilder). Nach dem Kippen der Kamera (28:29) war sie besser: 29:00 bis 31:42 vorn 62 statt 53 %, hinten 52 statt 25 %.
+  - **Neue Regel** (`Bewegung.FREMD_S`, Vorlage `WRONG_S`): Weicht eine Stelle 10 s lang ununterbrochen vom Hintergrund ab und ist gerade 3 s still, wird sie trotz Schutz übernommen.
+  - **Gemessen** mit nachgestelltem falschem Hintergrund am selben Ausschnitt: Die Fläche ist nach 10 s weg statt nie. Danach vorn 87 bis 95 %, hinten 86 bis 87 %, wie ohne die Störung. An fünf Abschnitten der beiden anderen Hallenvideos (je 100 s) ändert sich nichts, nach dem Kippen der Kamera fast nichts (vorn 27 → 34 % kurz danach, 67 Bilder).
+  - **Auch der Versuch in v0.19.1 war falsch angelegt** (die nachgestellte Fläche blieb dort gar nicht hängen). „5 s Stillstand“ hätte hier ebenfalls geholfen, erkennt wartende Spieler aber schlechter.
+  - **Bericht:** dazu Akkustand, Akkutemperatur und ob geladen wurde.
+- **v0.19.1** (Gerätetest grün; am S23 noch nicht gelaufen): **Angaben überstehen eine neue Auswertung, Bericht zeigt, was das Handy bremst.**
+  - **Fehler behoben:** Erkannte eine neue Auswertung einen Aufschlag nicht mehr, verschwand die Angabe des Nutzers zu diesem Punkt aus der Liste (gespeichert blieb sie). Im ganzen Match waren das mit v0.19.0 zwei von 107 (67:10 und 69:08), und damit fehlte ein ganzes Spiel (3:6 → 2:6).
+    `Punktetafel.rette` ordnet sie jetzt dem anderen Versuch desselben Punkts zu oder behält sie als hinzugefügten Punkt. An den Messdaten geprüft: wieder 107 Angaben und 6:2, 3:6. Wirkt beim Öffnen, ohne neue Auswertung.
+  - **Kameralage billiger, gleiches Ergebnis:** Bildstufen werden wiederverwendet statt je Messung neu angelegt (2 MB), die Objektivkorrektur rechnet in Vektorbefehlen, `Graubild` kopiert nicht mehr. Am PC 2,3 → 1,9 ms je Messung; am S23 nicht gemessen.
+  - **Bericht:** neue Zeile „Handy: Kerne …; Wärme: …“ (`Bremsen`, Probe alle 5 s) und der Energiesparmodus über die ganze Zeit, nicht nur am Ende.
+  - **Verworfen:** Auch in geschützten Kästen übernehmen, was 5, 10 oder 20 s stillsteht (gegen die Fläche bei 25:49 bis 28:24, siehe v0.19.0). An einer nachgestellten Fläche half es nicht, mit 5 s wurden die Spieler schlechter erkannt (vorn 67 → 59 %).
+- **v0.19.0** (Gerätetest grün; am S23 mit dem ganzen Match gelaufen): **Spieler auch nach einem Lichtwechsel, schneller auswerten** (Wünsche des Nutzers).
+  - **Ursache:** Nicht nur das Licht. Wo sich in einem großen Kasten noch etwas bewegt, lernt der Hintergrund nicht dazu, damit ein wartender Spieler nicht zerfällt. Das galt aber auch für riesige Flächen: Fenster, der Platz nach einem Lichtwechsel, alles nach einem Kippen der Kamera.
+    Solange ein Spieler darin läuft oder das Fenster flimmert, blieben sie für immer. Im ganzen Match war in den meisten Minuten über 90 % der Bilder ein solcher Kasten da, ab 64:39 fast die ganze obere Bildhälfte (dort 0 bis 3 % der Bilder mit hinterem Spieler).
+    Bei 28:30 bis 34:41 war dazu die Kamera um über 200 Pixel gekippt (hinten 0 bis 37 %).
+  - **Neue Regel** (`Kamera.menschMoeglich`, Vorlage `could_be_human`): Geschützt ist nur, was ein Mensch sein kann. Die Füße sagen, wie weit weg er steht; höher als 3 m (mit Schläger) oder viel zu breit ist keiner. Alles andere wird nach 3 s zum Hintergrund.
+  - **Gemessen** an beiden Hallenvideos gegen einen unabhängigen Personenerkenner (YOLOX, nur zum Prüfen): Bilder mit riesiger Fläche 28 → 8 % (5 min) und 45 → 11 % (9 min), passender Kasten vorn 80 → 84 % und 80 → 83 %, hinten 85 → 86 % und 86 → 90 %.
+    Mit nachgestelltem Lichtwechsel danach vorn 56 → 81 %, hinten 66 → 85 % (nur 16 bzw. 47 Prüfbilder). Aufschläge und Gewinner bleiben gleich (27 von 27, 20 von 21; 17 von 17, 15 von 17), je ein Punkt weniger gilt als „sicher“.
+    Es muss am Handy neu ausgewertet werden, Auffrischen genügt nicht.
+  - **Am S23 mit dem ganzen Match** (nur Messdaten, dort keine Bilder zum Vergleich): hinterer Spieler ab Minute 66 in 68 bis 85 % der Bilder statt 0 bis 2 %, vorderer meist 54 bis 77 % statt 0 bis 28 % (Minute 69 nur 16 %). Große Flächen, die mindestens 20 s stehen: 2755 → 310 s.
+    Für Minute 11 bis 21 gibt es Bilder: vorn 74 bis 78 → 84 bis 88 %, hinten gleich gut. Gewinner ohne Angaben 94 von 104 statt 95 von 106, „sicher“ 52 von 57 statt 50 von 53: **unterm Strich nicht besser.** Zwei Aufschläge (67:10, 69:08) erkennt sie nicht mehr.
+    Von 25:49 bis 28:24 steht eine Fläche, die der Größe nach ein naher Mensch sein könnte; der hintere Spieler verschwindet darin (Minute 28: 31 → 1 %). Behoben in v0.19.2.
+  - **Grenze:** Läuft jemand gleich nach dem Lichtwechsel ohne Pause über dieselbe Stelle, bleibt dort eine Fläche, bis sie einmal 3 s frei ist.
+  - **Schneller, gleiches Ergebnis:** Flecken suchen, Lücken schließen und Kameralage rechnen jetzt in C (`pixel.c`), an echten Bildern Bit für Bit wie Kotlin. Am PC Bewegung 3,2 → 2,4 ms und Kameralage 3,0 → 2,1 ms je Bild. Die Schlussrechnung sucht nur noch in der Umgebung statt in der ganzen Spur
+    und verteilt sich auf alle Kerne (`nebeneinander`): ganzes Match 27 → 14 s am PC (vier Kerne), Ergebnis Byte für Byte gleich. Das hilft auch beim Auffrischen. **Am S23 nur 9 % schneller** (2585 statt 2833 s): Dort liefen auch unveränderte Schritte rund 1,8-mal so lang wie bei der Auswertung davor, das Handy war also insgesamt langsamer. Warum, sagte der Bericht nicht (seit v0.19.1 steht es darin). Längster Schritt war die Kameralage mit 17 ms je Bild.
+  - **Verworfen:** Das Ballnetz auslassen, wo sich nichts Ballfarbenes bewegt: spart ein Viertel bis ein Drittel der Durchläufe, verliert aber 5 bis 23 % der Ballbilder.
+- **v0.18.1** (Gerätetest grün; am S23 noch nicht bestätigt): **Kein unglaubwürdiges Tempo mehr, verständliche Durchschnitte, Zeit in Minuten, Clips schneller gespeichert** (Rückmeldung des Nutzers).
   - **Anlass:** Im Ballwechsel lag der eine Spieler vorn (81 gegen 80 km/h), bei Vorhand (82 gegen 79) und Rückhand (79 gegen 79) aber der andere. Richtig gerechnet: Bei 215 von 410 gemessenen Schlägen ist die Art nicht erkannt, und dort lag der erste vorn (82 gegen 80).
     Neue Zeilen „Übrige Ø (Art nicht erkannt)“ und „Art nicht erkannt“ machen das sichtbar.
   - **Hervorgehoben wird nur noch ein klarer Unterschied:** bei Mittelwerten mehr als das Doppelte des Standardfehlers (`Tempo.zufall`), sonst nie bei gleich angezeigten Werten. In diesem Match war keiner der drei Unterschiede größer als sein Standardfehler (2 bis 4 km/h).
@@ -581,14 +621,15 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    `.venv\Scripts\python python\tools\prototyp\messen.py "D:\Eigene Dateien\Ballistic-Daten\auswertung" --verbose`
    Danach ehrlich an Teil B2 (Bild 2026–3091) bzw. `medenspiel_lang2` – erst dann markieren (dafür auch die Videos).
 3. **Am S23 ausprobieren:** Zähl-App (Fernauslöser, Ansage, Lesbarkeit in der Sonne), Kamera-App (neue Videos auswerten, **Punkteliste berichtigen, Messdaten teilen**; Ton, Lupe, Anzeige). Danach: versetzte Kamera im selben Video neu einpassen lassen.
-4. **Tempo der Auswertung:** Mit v0.12.0 brauchte das S23 305 s für 573 s Video (56 Bilder/s), mit v0.14.0 fürs ganze Match 2833 s für 4461 s (47 Bilder/s, Bewegung 19,1 ms je Bild). Seit v0.15.0 läuft die Bewegungserkennung auf zwei Kernen: im nächsten Bericht nachsehen, was es bringt. Danach bei 120 fps messen.
+4. **Tempo der Auswertung:** Mit v0.12.0 brauchte das S23 305 s für 573 s Video (56 Bilder/s), mit v0.14.0 fürs ganze Match 2833 s für 4461 s (47 Bilder/s, Bewegung 19,1 ms je Bild). Seit v0.15.0 läuft die Bewegungserkennung auf zwei Kernen, seit v0.19.0 rechnet sie mehr in C: 2585 s (52 Bilder/s, fast ganz im Hintergrund). Im nächsten Bericht (ab v0.19.1) nachsehen, ob Kerne, Wärme, Laden oder Energiesparmodus gebremst haben (der Akku war zu Beginn fast leer, dann lud das Handy während der Auswertung), und einmal mit der App im Vordergrund vergleichen. Danach bei 120 fps messen.
+   **Idee des Nutzers für später (noch nicht umsetzen): schon während der Aufnahme auswerten.** Bei 120 fps nicht in vollem Umfang: Die High-Speed-Aufnahme gibt keine Bilder her (kein `ImageReader`), man müsste die fertigen Teile (`Teilschreiber`, alle 5 min) wieder lesen, und 120 Bilder/s schafft das S23 nicht.
+   Denkbar: nur jedes vierte Bild (30 fps) für einen vorläufigen Spielstand, genaues Tempo und In/Out danach. `Zwischenstand` kann schon fortsetzen. Zuerst Wärme, Akku und Aussetzer am S23 messen.
 5. **Eigene Videos** (S23, 120 fps, −2 EV, Kamera ≥ 3 m), möglichst mit Radar/Referenz fürs Tempo. Aufschlagtempo ist noch nicht
    unabhängig nachgemessen.
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
    Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0, die schnellsten Schläge seit v0.17.0, Statistik als Bild seit v0.18.0.
-   **Als Nächstes: Spieler nach einem Lichtwechsel.** Im ganzen Match fehlen ab Minute 65 fast alle Spieler. Die Fläche der Fenster (rechts oben) gilt dauerhaft als „bewegt“, ab Minute 65 fast die ganze obere Bildhälfte: Das Licht hat sich geändert, und der gelernte
-   Hintergrund (`Bewegung` in `Bild.kt`) übernimmt nur, was 3 s lang unverändert ist. Prüfen lässt sich das am 9-min-Video, dort flackert die Fensterfläche auch. Danach muss das Match neu ausgewertet werden.
+   **Originalausschnitte des Matches:** 61:51 bis 73:31 ist ausgewertet (siehe v0.19.3). 25:00 bis 35:18 liegt nur als Export mit Einblendung vor, für die Spieler genügte das. Eine neue Auswertung des Matches ist für die Aufschläge nicht nötig; sie zeigt, ob v0.19.2 die Fläche bei 25:49 am S23 auflöst und was das Handy bremst (voller Akku).
    **Ganzes Match** (74 min): Der Nutzer hat die Punkteliste fertig, Ergebnis 6:2, 3:6 (siehe v0.18.0). 53:42 hat er am Video bestätigt: Punkt vorn, der Return ging knapp übers Netz und kam nicht zurück. Zwischen 55:28 und 57:00 fehlt wohl noch ein Punkt für hinten, dort ist kein Ball zu sehen.
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
