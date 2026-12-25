@@ -114,7 +114,7 @@ class Auswerter(
     @Volatile var bewegungNs = 0L; private set
 
     // nur im Lage-Thread
-    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps)
+    private val verfolger = Kameraverfolger(Bezugsbild(hintergrund, kal.kamera.f, kal.linse), fps, linien = kal::passtIn)
     private val linien = Linienkontrolle(fps)
 
     // nur im Bewegungs-Thread

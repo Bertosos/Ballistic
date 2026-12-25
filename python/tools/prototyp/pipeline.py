@@ -31,7 +31,7 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(_h, "..", ".."), _h]
 
 from ballistic.autocalib import calibrate_from_lines  # noqa: E402
-from ballistic.camera_motion import MotionReference, MotionTracker, jumps, line_coverage, line_mismatch, relative, rotate_points, shift_px, stabilize, still_image  # noqa: E402
+from ballistic.camera_motion import MotionReference, MotionTracker, jumps, line_coverage, line_mismatch, lines_fit, relative, rotate_points, shift_px, stabilize, still_image  # noqa: E402
 from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
@@ -109,7 +109,8 @@ def background(keep: list) -> np.ndarray:
 def detect(video: str, bg, args, overlay, w: int, h: int, cam, lens: Lens, fps: float):
     net = WasbDetector(args.wasb, w, h, step=args.step, stride=args.stride, threads=args.threads)
     mot = MotionDetector(bg, overlay, fps=fps, camera=cam)
-    turn = MotionTracker(MotionReference(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), cam.focal_px, lens), fps)
+    still = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY)
+    turn = MotionTracker(MotionReference(still, cam.focal_px, lens), fps, lines=lines_fit(cam, lens, line_coverage(still, cam, lens)))
     bg_w, lines = np.zeros(3), []
     cap = cv2.VideoCapture(video)
     keep: dict[int, np.ndarray] = {}

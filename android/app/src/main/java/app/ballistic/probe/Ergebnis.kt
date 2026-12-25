@@ -109,7 +109,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 19 // seit 0.24.0: Vorhand und Rückhand auch an der Körperhaltung
+        private const val FORMAT = 20 // seit 0.24.1: Aufschläge bei 60 und 120 Bildern/s und nach Schnitten
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

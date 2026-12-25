@@ -380,13 +380,33 @@ def high_toss(name: str, fps: float, seed: int, flight: float) -> list[str]:
     return scene(name, fps, seed, np.vstack(parts), suspected=[int(0.3 * fps)])
 
 
+def edited(name: str, fps: float, seed: int) -> list[str]:
+    """Geschnittenes Video: Jeder Punkt beginnt 1,4 s vor dem Aufschlag. Die Hand hebt den Ball und wirft ihn schnell hoch (flight),
+    das sieht aus wie ein Ball, der von unten angeflogen kommt. Der letzte Schnitt ist nur vermutet."""
+    cam, parts, cuts = CAMS[name], [], []
+    for start, target, flight in (([-0.8, 11.6, 2.75], (3.6, -5.8), 0.55), ([0.8, 11.6, 2.75], (-3.4, -5.6), 0.35), ([-0.8, 11.6, 2.75], (3.4, -5.6), 0.35),
+                                  ([0.8, 11.6, 2.75], (-3.6, -5.8), 0.55)):
+        r = make_rally(start, [(target, 165, 0.0)], fps=fps)
+        x = np.arange(0, int(flight * fps))[:, None] / fps
+        up = (start[2] - 1.6) / flight + 4.905 * flight
+        toss = np.hstack([np.full_like(x, start[0] - 0.2), np.full_like(x, start[1]), 1.6 + up * x - 4.905 * x**2])
+        n = int(0.25 * fps)
+        hand = np.column_stack([np.full(n, start[0] - 0.2), np.full(n, start[1]), np.linspace(0.9, 1.6, n)])
+        ball = np.vstack([hand, toss, r.pos])
+        uv = cam.project(ball) + np.random.default_rng(seed + len(parts)).normal(0, 0.6, (len(ball), 2))
+        uv[~cam.is_visible(ball)] = np.nan
+        parts.append(np.vstack([np.full((int(1.4 * fps) - n - len(x), 2), np.nan), uv]))
+        cuts.append(sum(map(len, parts)))
+    return scene(name, fps, seed, np.vstack(parts), cuts[:2], cuts[2:3])
+
+
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     jobs = [(rally_only, "hoch", 60.0, 1), (rally_only, "hoch", 120.0, 2), (rally_only, "tief", 30.0, 3), (rally_only, "tief", 30.0, 4, 0.12),
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
-            (high_toss, "tief", 30.0, 1, 1.4),
+            (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
             (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]

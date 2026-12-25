@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 147 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 166 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -48,25 +48,35 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.24.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.24.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.24.0** (am S23 noch nicht gelaufen): **Vorhand und Rückhand auch an der Körperhaltung.**
+- **v0.24.1** (am S23 noch nicht gelaufen): **Fremde, geschnittene Videos mit 60 Bildern/s.** Anlass: ein Ausschnitt aus einem fremden Video (392 s, 60 fps, draußen, hart geschnitten), bei dem erst ab 3:05 etwas erkannt wurde.
+  - **Drei Minuten fehlten**, weil Licht und Kamera wechselten: Bei 3:13 kippte die Kamera um 37 Pixel, zugleich kam das Flutlicht. Das Standbild stammt aus der Zeit danach; davor war das Bild ihm zu unähnlich (0,39 bis 0,50, Schwelle 0,45), die Stellung galt als unbekannt, und die Linien passten nicht.
+    Jetzt entscheiden bei Zweifeln (ab 0,25) die Platzlinien (`Kalibrierung.passtIn`, Python `lines_fit`): Deckung mindestens 0,4 und 60 % der Deckung bei der Kalibrierung. Gemessen: richtig 0,44 bis 0,64, 15 Pixel daneben höchstens 0,35, fremder Platz höchstens 0,16 (Ähnlichkeit dort auch höchstens 0,16).
+  - **Aufschläge von hinten fehlten**, weil zwei Regeln Bilder statt Zeit zählten (`Aufschlagsuche.jeBild`, Python `_per_frame`): Der Ballwurf wog bei 60 Bildern/s doppelt so viel, und der Knick beim Treffen wurde im halben Zeitfenster gesucht. **Wichtig für die Aufnahmen mit 120 Bildern/s**, dort wäre es das Vierfache gewesen.
+  - **Nach einem Schnitt** ist der erste Schlag meist der Aufschlag: Solange der Gegner seither nicht geschlagen hat, zählt ein „Anflug“ nur noch 30 %. Schläge in den ersten 0,4 s nach einem Schnitt beweisen keinen laufenden Ballwechsel. Der Wechsel der Hälfte darf auch auf einen vermuteten Schnitt folgen.
+  - **Geprüft an der eingeblendeten Punktetafel** (36 Punkte; alles am PC mit den Messdaten vom S23 gerechnet): Punkte 18 → **34**, Gewinner richtig 12 → **26**, als sicher gemeldet 10 (6 richtig) → 21 (16 richtig), kein Punkt zu viel. Die Regeln sind an diesem Video entstanden, also **kein ehrlicher Test**.
+    Gegenprobe an vier Messdaten mit 30 Bildern/s (5 min, 9 min, ganzes Match, ein zweites Fremdvideo): keine Zeile der Punktanfänge und Gewinner anders. Es fehlen noch 2:37 (Bahn läuft glatt durch den Treffpunkt) und 5:35 (Spur folgt nach dem Treffen dem Schläger).
+  - **Linien und Verzerrung geprüft, nichts geändert:** Das Video ist kaum verzerrt. Mit und ohne Verzerrung liegt die Kalibrierung gleich gut (Median 1,05 und 1,09 Pixel). Die App rechnet eine kleine hinzu (k1 -0,075, k2 +0,12), dadurch biegt sich die Grundlinie ganz am Bildrand.
+  - **Ton geprüft, nichts geändert:** Er kommt hier rund 0,2 s nach dem Bild, die Schläge heben sich aber nur um 9 bis 13 dB ab (Halle 13 bis 28), deshalb bleibt er außen vor. Lässt man leisere Knalle gelten, findet die Suche einen falschen Versatz (0,34 s).
+  - Format 20: Vorhandene Auswertungen rechnen beim Öffnen neu. Wo ein Abschnitt als „passen die Linien nicht zum Platz“ ausgelassen wurde, hilft nur **neu auswerten**.
+- **v0.24.0** (am S23 gelaufen, 25.12.2026: Fremdvideo mit 10 angesehenen Schlägen, 4 davon entschieden, 43 Bilder in 3 s, je Bild Ausschnitt 12,1 und Netz 31,3 ms): **Vorhand und Rückhand auch an der Körperhaltung.**
   - **Wann:** nur bei Schlägen in Ballwechseln, bei denen der Ball nichts verrät (zu nah am Körper oder nicht gesehen). Nach der Auswertung liest `Haltungssuche` je Schlag fünf Bilder kurz vor dem Treffer noch einmal aus dem Video.
   - **Wie:** Das Gelenknetz aus MediaPipe Pose Landmarker „full“ (`Gelenknetz`, LiteRT 1.4.0 auf dem Prozessor) findet Schultern, Hüfte und Hände im Spielerkasten; eine eigene Menschensuche braucht es nicht. Liegt die Schlaghand im Median mehr als 0,08 Körperhöhen rechts der Körpermitte, ist es
     beim Rechtshänder die Vorhand, unter -0,02 die Rückhand, dazwischen bleibt es offen (`Koerper.art`, Python `stroke_by_hands`). Der Ball geht immer vor.
   - **Ergebnis** an den 89 von Hand bestimmten Schlägen, ganze Kette mit den Messdaten vom S23, am PC gerechnet (richtig / falsch / offen): 60 / 3 / 26 → **74 / 4 / 11** (5 min 26 / 2 / 19 → 33 / 3 / 11, 9 min 34 / 1 / 7 → 41 / 1 / 0).
     **Optimistisch:** Grenze und Zweifelzone sind an denselben Schlägen gewählt. Ein ehrlicher Test braucht ein neues Video. Steht der Spieler nicht im Bild, hilft auch das nicht.
   - **Anzeige:** „Vorhand?“ und „Rückhand?“ mit Fragezeichen, wenn nur die Haltung dafür spricht. In Karte, Filtern und Statistik zählen sie mit.
-  - **Ohne neue Auswertung:** Format 19; beim Öffnen sieht die App die offenen Schläge einmal an und merkt sich das in den Messdaten (Zeile `haltung`). Fehlt das Video, bleiben sie offen. Der Bericht nennt Zahl und Rechenzeit („Körperhaltung: …“); **am S23 noch zu messen.**
+  - **Ohne neue Auswertung:** Format 19; beim Öffnen sieht die App die offenen Schläge einmal an und merkt sich das in den Messdaten (Zeile `haltung`). Fehlt das Video, bleiben sie offen. Der Bericht nennt Zahl und Rechenzeit („Körperhaltung: …“).
     Umfang beim ganzen Hallenmatch (Messdaten aus 0.22.2, am PC gezählt): 467 Schläge in Ballwechseln, 201 offen, davon 139 mit sichtbarem Spieler; das sind 672 Bilder an 138 Stellen.
   - **Netz und Lizenz:** `gelenke.tflite` (6,4 MB, Apache 2.0, Hinweis in `assets/LIZENZ_KOERPERHALTUNG.txt`) liegt nicht im Repo. Der Task `HoleGelenknetz` lädt es beim ersten Bauen von Google und prüft die Prüfsumme. Die App selbst hat weiter kein Internet-Recht.
   - **Test ohne echte Menschen:** `Figur.kt` zeichnet einen Spieler, den das Netz in drei Größen erkennt; der Gerätetest vergleicht seine Hände mit den am PC gerechneten.
-- **v0.23.0** (am S23 noch nicht gelaufen): **Schneller auswerten.**
+- **v0.23.0** (am S23 bestätigt, 25.12.2026: 392 s Video mit 60 fps in 231 s, **102 Bilder/s** auf allen acht Kernen; je Bild Lesen 2,7, Verkleinern 2,3, Bewegung 3,7, Kamera 1,8 ms, Netz 13,8 ms je Durchlauf; höchstens 39 °C): **Schneller auswerten.**
   - **Kameralage nur bei Bedarf** (`Ruheprobe`, Python `StillCheck`): Zehnmal je Sekunde werden nur noch die rund 2000 Vergleichspunkte der feinsten Stufe nachgesehen, je 4 × 4 Pixel. Voll gemessen wird, wenn sich etwas bewegt hat, und sonst einmal je Sekunde.
     Solange die Kamera steht, zählt der Median aller guten Messungen der letzten 10 s. Einzelne Messungen lagen bis zu 10 Pixel daneben, wenn jemand dicht vor der Kamera vorbeiging, obwohl sich nichts bewegt hatte.
     Drei ganze Videos (26 min) gegen „immer voll“: 1838 statt 15 734 volle Messungen, am PC 2,5 → 0,9 ms je Messung, dieselben Rucke, Lage je Bild in der Mitte 0,05 bis 0,11 Pixel anders. Punkte und Gewinner gleich, 630 Ereignisse gleich bis auf eines.

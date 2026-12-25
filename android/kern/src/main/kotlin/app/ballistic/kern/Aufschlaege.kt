@@ -26,8 +26,8 @@ class Aufschlag(
         gehoert = true
     }
 
-    var wurf = 0 // Bilder, in denen der Ballwurf zu sehen ist
-    var anflug = 0 // Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
+    var wurf = 0 // Bilder (gerechnet mit 30 je Sekunde), in denen der Ballwurf zu sehen ist
+    var anflug = 0 // Bilder (ebenso), in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     var unterwegs = false // … und zwar ganz glatt: Wann er getroffen wurde, ist nicht zu sehen
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
@@ -57,8 +57,9 @@ class Aufschlagsuche(private val kam: Kamera) {
     /** Beginnt an idx[m] ein neues Flugstück? Falsch, wenn die Punkte davor auf derselben glatten Bahn liegen. */
     private fun beginnt(s: Reihe, idx: IntArray, m: Int): Boolean {
         val t0 = s.t[idx[m]]
-        val a = (max(0, m - 4) until m).map { idx[it] }.filter { s.t[it] > t0 - 0.15 }
-        val b = (m until min(idx.size, m + 7)).map { idx[it] }
+        val r = jeBild(s)
+        val a = (max(0, m - 4 * r) until m).map { idx[it] }.filter { s.t[it] > t0 - 0.15 }
+        val b = (m until min(idx.size, m + 7 * r)).map { idx[it] }
         if (a.size < 2 || b.size < 5) return true
         val tb = DoubleArray(b.size) { s.t[b[it]] }
         val cu = ausgleich(tb, DoubleArray(b.size) { s.u[b[it]] }, t0, 2)
@@ -137,6 +138,9 @@ class Aufschlagsuche(private val kam: Kamera) {
         return beste
     }
 
+    /** So viele Bilder der Spur zählen wie eines bei 30 Bildern/s: Sonst sähe derselbe Ballwurf bei 60 Bildern/s doppelt so lang aus. */
+    private fun jeBild(s: Reihe) = if (s.t.size < 2) 1 else max(1, Math.round((s.t.size - 1) / (s.t.last() - s.t[0]) / 30).toInt())
+
     /**
      * Was tat der Ball vor dem Treffen? Beim Aufschlag ist er in der letzten halben Sekunde über dem Treffpunkt (Wurf), beim
      * Grundschlag kommt er angeflogen: von der Seite, von unten oder als Lob von weit oben.
@@ -155,9 +159,10 @@ class Aufschlagsuche(private val kam: Kamera) {
             return max(um.maxOf { dx[it] } - um.minOf { dx[it] }, um.maxOf { dy[it] } - um.minOf { dy[it] }) > 0.15
         }
         val andere = k.indices.filter { !wurf(it) && bewegt(it) }
-        a.wurf = k.indices.count { wurf(it) && kurz(it) }
+        val r = jeBild(s)
+        a.wurf = k.indices.count { wurf(it) && kurz(it) } / r
         // Der Ball muss es bis zum Schläger schaffen; sonst folgte die Spur einem anderen
-        a.anflug = andere.lastOrNull()?.takeIf { hypot2(dx[it], dy[it]) <= 45 * (a.t - s.t[k[it]]) + 0.5 }?.let { andere.size } ?: 0
+        a.anflug = andere.lastOrNull()?.takeIf { hypot2(dx[it], dy[it]) <= 45 * (a.t - s.t[k[it]]) + 0.5 }?.let { (andere.size + r - 1) / r } ?: 0
     }
 
     /**
@@ -171,7 +176,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         val k = s.zwischen(ab, a.t).filter { s.t[it] > ab && s.t[it] < a.t - 0.02 && !s.u[it].isNaN() }
         val meter = kam.f / abs(a.ort[1] - c[1])
         val p = kam.projiziere(a.ort[0], a.ort[1], a.ort[2])
-        for (von in 0..k.size - SICHERER_WURF) { // Davor kann er den Ball noch aufgetippt haben
+        for (von in 0..k.size - SICHERER_WURF * jeBild(s)) { // Davor kann er den Ball noch aufgetippt haben
             val q = k.subList(von, k.size)
             val t0 = s.t[q[0]]
             if (a.t - t0 < MIN_HOCHWURF) return false
@@ -280,7 +285,7 @@ class Aufschlagsuche(private val kam: Kamera) {
      * Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. schnitt: letzter Schnitt vor a.
      */
     private fun laeuft(s: Reihe, a: Aufschlag, t: Double, seite: Seite, schnitt: Double): Boolean {
-        if (t <= max(a.t - LAEUFT, schnitt)) return false
+        if (t <= max(a.t - LAEUFT, schnitt + ANLAUF)) return false
         // derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
         if (t >= a.t - if (seite == a.seite) 1.0 else 0.5) return false
         // Im Ballwechsel kam der Ball vor dem Schlag angeflogen; gleich nach einem Schnitt springt er nur
@@ -308,10 +313,13 @@ class Aufschlagsuche(private val kam: Kamera) {
             // Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
             val laeuft = !a.hochwurf && schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
             val davor = aus.lastOrNull()
-            if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)) continue
+            if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitt)) continue
             // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
             val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 && !a.glatt
-            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
+            // Kurz nach einem Schnitt kann noch kein Ball angeflogen kommen, wenn der Gegner seither keinen geschlagen hat: Das ist der Ballwurf
+            val hart = schnitte.filter { it <= a.t }.maxOrNull()
+            val beginn = hart != null && a.t - hart < NACH_SCHNITT && schlaege.none { (t, seite) -> seite != a.seite && t > hart && t < a.t }
+            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) * (if (beginn) ANFANG else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
             if (kosten <= MAX_KOSTEN && gilt(a)) aus += a
         }
         return aus
@@ -350,10 +358,13 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val LAEUFT = 3.0 // s seit dem letzten Schlag
         private const val LAEUFT_KOSTEN = 10.0 // Aufschlag auf die Kosten, wenn der Ballwechsel läuft
         private const val HAELFTENWECHSEL = 4.0 // s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
-        private const val SICHERER_WURF = 8 // Bilder
+        private const val SICHERER_WURF = 8 // Bilder, gerechnet mit 30 je Sekunde
         private const val GLATT_PX = 2.6 // bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
         private const val UNTERWEGS_PX = 1.0 // ebenso; höchstens das Rauschen der Spur
         private const val GLATT_KOSTEN = 4.0 // je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
+        private const val ANLAUF = 0.4 // s; so kurz nach einem Schnitt kann noch kein Ball angeflogen und zurückgeschlagen sein
+        private const val NACH_SCHNITT = 2.5 // s; so kurz nach einem Schnitt ist der erste Schlag meist der Aufschlag
+        private const val ANFANG = 0.3 // so viel zählt ein Anflug dann noch
         private const val MAX_KOSTEN = 11.0
         private const val GLEICHE_LANDUNG = 0.1215 // s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
         private const val K = Flug.K_LUFT * Flug.CD

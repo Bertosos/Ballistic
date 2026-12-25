@@ -45,7 +45,9 @@ TOSS_HIGH = 2.5  # m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein
 RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
 SIDESTEP = 4.0  # s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
 APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
-SURE_TOSS = 8  # Bilder
+SURE_TOSS = 8  # Bilder, gerechnet mit 30 je Sekunde
+RUN_UP = 0.4  # s; so kurz nach einem Schnitt kann noch kein Ball angeflogen und zurückgeschlagen sein
+AFTER_CUT, OPENING = 2.5, 0.3  # s nach einem Schnitt ist der erste Schlag meist der Aufschlag; so viel zählt ein Anflug dann noch
 HIGH_TOSS = 1.7  # s; länger ist kein Ballwurf in der Luft
 MIN_HIGH_TOSS = 0.7  # s; nur so lange Würfe verraten sich durch Steigen und Fallen
 TOSS_RMS = 0.1  # m neben der Wurfparabel
@@ -68,7 +70,7 @@ class Serve:
     t_landing: float
     speed_kmh: float  # Abflug
     cost: float  # kleiner = passt besser
-    toss: int = 0  # Bilder, in denen der Ballwurf zu sehen ist
+    toss: int = 0  # Bilder (gerechnet mit 30 je Sekunde), in denen der Ballwurf zu sehen ist
     incoming: int = 0  # Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
@@ -82,9 +84,15 @@ def half_of(x: float, side: Side) -> CourtHalf:
     return CourtHalf.DEUCE if right else CourtHalf.AD
 
 
+def _per_frame(t: np.ndarray) -> int:
+    """So viele Bilder der Spur zählen wie eines bei 30 Bildern/s: Sonst sähe derselbe Ballwurf bei 60 Bildern/s doppelt so lang aus."""
+    return 1 if len(t) < 2 else max(1, int((len(t) - 1) / (t[-1] - t[0]) / 30 + 0.5))
+
+
 def _start(t: np.ndarray, uv: np.ndarray, idx: np.ndarray, m: int, px: float) -> bool:
     """Beginnt an idx[m] ein neues Flugstück? Falsch, wenn die Punkte davor auf derselben glatten Bahn liegen."""
-    a, b = idx[max(0, m - 4) : m], idx[m : m + 7]
+    r = _per_frame(t)
+    a, b = idx[max(0, m - 4 * r) : m], idx[m : m + 7 * r]
     a = a[t[a] > t[idx[m]] - 0.15]
     if len(a) < 2 or len(b) < 5:
         return True
@@ -181,7 +189,8 @@ def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple
         last = np.nonzero(k == other[-1])[0][0]
         if np.hypot(*d[last]) > 45.0 * (c.t - t[other[-1]]) + 0.5:
             other = other[:0]
-    return int((toss & late).sum()), len(other)
+    r = _per_frame(t)
+    return int((toss & late).sum()) // r, (len(other) + r - 1) // r
 
 
 def _high_toss(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> bool:
@@ -193,7 +202,7 @@ def _high_toss(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> bo
     k = np.nonzero((t > max(c.t - HIGH_TOSS, cut)) & (t < c.t - 0.02) & ~np.isnan(uv[:, 0]))[0]
     metre = cam.focal_px / abs(c.pos[1] - cam.center[1])
     d = (uv[k] - cam.project(c.pos[None])[0]) / metre  # Meter neben / unter dem Treffpunkt
-    for m in range(len(k) - SURE_TOSS + 1):  # davor kann er den Ball noch aufgetippt haben
+    for m in range(len(k) - SURE_TOSS * _per_frame(t) + 1):  # davor kann er den Ball noch aufgetippt haben
         x = t[k[m:]] - t[k[m]]
         if c.t - t[k[m]] < MIN_HIGH_TOSS:
             return False
@@ -281,7 +290,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
 def _running(t: np.ndarray, seen: np.ndarray, serve: Serve, hit: float, side: Side, cut: float) -> bool:
     """Beweist ein Schlag zur Zeit hit, dass der Ballwechsel beim Aufschlag noch läuft? Zwischen den Punkten entstehen
     Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. cut: letzter Schnitt vor dem Aufschlag."""
-    if hit <= max(serve.t - RUNNING, cut):
+    if hit <= max(serve.t - RUNNING, cut + RUN_UP):
         return False
     # derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
     if hit >= serve.t - (1.0 if side is serve.side else 0.5):
@@ -310,11 +319,14 @@ def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(
         running = not c.high_toss and any(_running(t, seen, c, h, side, cut) for h, side in hits)
         running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
         last = out[-1] if out else None
-        if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, max((b for b in cuts if b <= c.t), default=-np.inf)):
+        if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, cut):
             continue
         # Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
         sure = c.toss >= SURE_TOSS and not c.incoming and not c.smooth
-        flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
+        # Kurz nach einem Schnitt kann noch kein Ball angeflogen kommen, wenn der Gegner seither keinen geschlagen hat: Das ist der Ballwurf
+        hard = max((b for b in cuts if b <= c.t), default=-np.inf)
+        opening = c.t - hard < AFTER_CUT and not any(side is not c.side and hard < h < c.t for h, side in hits)
+        flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0) * (OPENING if opening else 1.0)
         if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST and accept(c):
             out.append(c)
     return out

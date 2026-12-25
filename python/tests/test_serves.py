@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.serves import Serve, find_serves, group_points, half_of, suspected_cuts
+from ballistic.serves import Serve, choose_serves, find_serves, group_points, half_of, suspected_cuts
 from ballistic.shots import analyze_segments
 from ballistic.synthetic import make_rally, observe, slice_serve
 
@@ -137,6 +137,50 @@ def test_high_toss_is_no_running_rally(cam, monkeypatch):
         assert np.isnan(seen[:, 0]).sum() >= 5
         monkeypatch.setattr("ballistic.serves._high_toss", lambda *a: False)
         assert not serves(1.4)[0]
+
+
+@pytest.mark.parametrize("fps", [30.0, 60.0, 120.0])
+def test_frame_rate_does_not_matter(fps, monkeypatch):
+    """Ein schneller, tiefer Ballwurf: Die Hand hebt den Ball, das sieht aus wie ein Ball von unten. In einem Video mit 60 Bildern/s
+    zählte das doppelt so viel wie bei 30, und fast alle Aufschläge von hinten fehlten."""
+    n = int(2 * fps)
+    r = make_rally(FAR[0], [((3.6, -5.8), 170, 0.0)], fps=fps)
+    t = np.arange(n + len(r.t)) / fps
+    lift = np.nonzero((t > 1.2) & (t < 1.45))[0]
+    k = np.nonzero((t >= 1.45) & (t < 1.99))[0]
+    hand = np.column_stack([np.full(len(lift), r.pos[0, 0] - 0.2), np.full(len(lift), r.pos[0, 1]), np.interp(t[lift], [1.2, 1.45], [0.9, 1.6])])
+    uv = np.vstack([np.full((n, 2), np.nan), LOW.project(r.pos)])
+    uv[lift], uv[k] = LOW.project(hand), LOW.project(_toss(t[k], r.pos[0], 2.0, 0.55))
+    uv += np.random.default_rng(4).normal(0, 0.6, uv.shape)
+    s = find_serves(LOW, t, uv)
+    assert len(s) == 1 and abs(s[0].t - 2.0) < 0.08
+    assert 5 <= s[0].incoming <= 9, s[0].incoming
+    monkeypatch.setattr("ballistic.serves._per_frame", lambda t: 1)
+    assert len(find_serves(LOW, t, uv)) == (fps == 30.0)
+
+
+def test_first_shot_after_a_cut_is_the_serve():
+    """In geschnittenen Videos beginnt jeder Punkt kurz vor dem Aufschlag. Was dort beim Aufschläger zu sehen ist, ist der Ballwurf:
+    Angeflogen sein kann der Ball nicht, solange der Gegner seit dem Schnitt keinen geschlagen hat."""
+    t = np.arange(0, 20, 1 / 30)
+    uv = np.full((len(t), 2), 500.0)
+
+    def kept(hits=(), cuts=(), suspected=(), **k):
+        c = [Serve(x, Side.FAR, half, np.zeros(3), np.zeros(2), x + 0.6, 120.0, 0.5, **k) for x, half in at]
+        return [s.t for s in choose_serves(c, t, uv, hits, cuts, suspected)]
+
+    at = [(10.0, CourtHalf.DEUCE)]
+    assert kept(incoming=15) == [] and kept(cuts=[8.5], incoming=15) == [10.0]
+    assert kept(cuts=[6.0], incoming=15) == []  # zu lange her
+    assert kept(suspected=[8.5], incoming=15) == []  # in ungeschnittenen Videos gibt es Hunderte davon
+    assert kept([(9.0, Side.NEAR)], [8.5], incoming=15) == []  # der Gegner hat geschlagen, der Ball kann angeflogen sein
+    # Ein Schlag gleich nach einem Schnitt ist keiner: Niemand hat den Ball kommen sehen
+    at = [(10.0, CourtHalf.DEUCE)]
+    assert kept([(8.8, Side.NEAR)], suspected=[8.5], incoming=3) == [10.0]
+    assert kept([(9.2, Side.NEAR)], suspected=[8.5], incoming=3) == []
+    # Der nächste Punkt beginnt auf der anderen Hälfte, auch wenn der Schnitt nur vermutet ist
+    at = [(10.0, CourtHalf.DEUCE), (13.7, CourtHalf.AD)]
+    assert kept() == [10.0] and kept(suspected=[12.0]) == [10.0, 13.7]
 
 
 def test_nobody_serves_again_from_the_other_half_within_seconds():

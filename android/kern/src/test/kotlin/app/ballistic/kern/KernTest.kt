@@ -67,7 +67,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(16, alle.size)
+        assertEquals(18, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -121,7 +121,7 @@ class KernTest {
     @Test
     fun `Schlagton rechnet wie in Python und verwirft, was nicht knallt`() {
         val alle = szenen().flatMap { s -> s.toene.map { s to it } }
-        assertEquals(5, alle.size)
+        assertEquals(6, alle.size)
         assertTrue(alle.any { it.second.versatz != "-" })
         var verworfen = 0
         for ((s, t) in alle) {
@@ -1208,7 +1208,7 @@ class KernTest {
                 faelle++; if (soll.size < s.aufschlaege.size) verdraengt++
             }
         }
-        assertTrue("$verdraengt von $faelle", faelle == 100 && verdraengt in 5..70)
+        assertTrue("$verdraengt von $faelle", faelle == 150 && verdraengt in 5..100)
     }
 
     @Test
@@ -1643,6 +1643,38 @@ class KernTest {
         assertTrue("${daneben(l)} statt $soll Pixel daneben", daneben(l) < soll + 0.1 && soll < 2)
     }
 
+    /**
+     * In einem Video gingen nach drei Minuten Flutlichter an, und die Kamera kippte. Davor war das Bild dem Standbild so unähnlich,
+     * dass die Stellung als unbekannt galt und nichts ausgewertet wurde.
+     */
+    @Test
+    fun `In anderem Licht entscheiden die Platzlinien, wohin die Kamera zeigt`() {
+        val f = kamera.f
+        val kal = Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 0.9)
+        /** Flecken wie Schatten und Lichter, in Kacheln von s Pixeln. */
+        fun flecken(samen: Int, s: Int): IntArray { val z = Random(samen); val k = IntArray((W / s + 1) * (H / s + 1)) { z.nextInt(-45, 46) }; return IntArray(W * H) { k[it / W / s * (W / s + 1) + it % W / s] } }
+        fun bild(anteil: Double, samen: Int, mitLinien: Boolean = true): YuvBild {
+            val a = flecken(1, 12); val b = flecken(samen, 12)
+            val aus = YuvBild(W, H); szene.leer.u.copyInto(aus.u); szene.leer.v.copyInto(aus.v)
+            for (i in aus.y.indices) {
+                val l = szene.leer.y[i].toInt() and 255
+                aus.y[i] = (if (mitLinien && l > 180) l else (90 + anteil * a[i] + (1 - anteil) * b[i]).toInt()).coerceIn(0, 255).toByte()
+            }
+            return aus
+        }
+        val bezug = Bezugsbild(bild(1.0, 1), f)
+        val abend = Drehung.zurueck(bild(ABENDLICHT, 2), DoubleArray(3) { -VERRUTSCHT[it] }, f)
+        val fremd = bild(0.0, 3, mitLinien = false)
+        val fund = bezug.finde(abend)
+        assertTrue("Ähnlichkeit ${fund.aehnlich}", fund.aehnlich in 0.25..0.45 && !fund.gefunden)
+        assertTrue(kal.passtIn(abend, VERRUTSCHT) && !kal.passtIn(abend, DoubleArray(3) { VERRUTSCHT[it] + if (it == 0) 15 / f else 0.0 }) && !kal.passtIn(fremd, DoubleArray(3)))
+        fun lagen(b: YuvBild, linien: ((YuvBild, DoubleArray) -> Boolean)?) = Kameraverfolger(bezug, 10.0, linien = linien).also { v -> for (i in 0 until 12) v.bild(i, b) }.jeBild(12)
+        assertEquals(null, lagen(abend, null))
+        val w = lagen(abend, kal::passtIn)!!.last()
+        assertTrue("${Drehung.weite(Drehung.relativ(VERRUTSCHT, w), f, W, H)} Pixel daneben", Drehung.weite(Drehung.relativ(VERRUTSCHT, w), f, W, H) < 2.5)
+        assertEquals(null, lagen(fremd, kal::passtIn))
+    }
+
     /** Abgebrochen wird mitten im Ballwechsel, beim Verrutschen der Kamera und kurz vor Schluss, auch hart ohne Vorwarnung. */
     @Test
     fun `Nach einem Abbruch geht es weiter, als wäre nichts gewesen`() {
@@ -1872,6 +1904,7 @@ class KernTest {
         const val W = 1280
         const val H = 720
         val VERRUTSCHT = doubleArrayOf(0.035, -0.008, 0.03)
+        const val ABENDLICHT = 0.27 // so viel bleibt von den Schatten und Lichtern übrig
         val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
     }
 }

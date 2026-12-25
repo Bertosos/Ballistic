@@ -22,6 +22,7 @@ LEVELS = (16, 8, 4)  # Verkleinerungen, grob nach fein
 CELLS = (24, 14)  # Raster, damit die Vergleichspunkte über das ganze Bild verteilt sind
 PER_CELL = 6
 MATCH = 0.45  # Ähnlichkeit der Vergleichspunkte: richtig ausgerichtet 0,55-0,95, falsch höchstens 0,36
+DOUBT = 0.25  # darunter ist es ein anderer Platz (höchstens 0,16); in anderem Licht hat derselbe Platz 0,39 bis 0,50
 TYPICAL_HFOV = 74.0  # Grad; Hauptkamera des S23 im Video, solange noch nicht kalibriert ist
 
 
@@ -249,6 +250,12 @@ def line_coverage(gray, cam: Camera, lens: Lens, w=None, band: int = 4) -> float
     return good / max(1, total)
 
 
+def lines_fit(cam: Camera, lens: Lens, coverage: float):
+    """Für `MotionTracker`: Liegen die Platzlinien auch in diesem Bild richtig? coverage: Anteil bei der Kalibrierung.
+    15 Pixel daneben sind es höchstens 0,35, an einem fremden Platz 0,16."""
+    return lambda gray, w: line_coverage(gray, cam, lens, w) >= max(0.4, 0.6 * coverage)
+
+
 class StillCheck:
     """Steht die Kamera noch wie bei der letzten Messung? Dafür genügen die Vergleichspunkte der feinsten Stufe, je 4 x 4 Pixel.
 
@@ -307,8 +314,10 @@ class MotionTracker:
     WORSE = 0.05  # Ähnlichkeit; wer mehr unter der besten liegt, hatte etwas vor der Kamera
     AGREE_PX = 0.5
 
-    def __init__(self, reference: MotionReference, fps: float, always_full: bool = False):
-        self.ref, self.fps, self.always_full = reference, fps, always_full
+    def __init__(self, reference: MotionReference, fps: float, always_full: bool = False, lines=None):
+        """lines(gray, w) -> bool: Liegen bei dieser Drehung die Platzlinien richtig? Damit findet er den Platz auch wieder, wenn sich
+        das Licht stark geändert hat; siehe `lines_fit`."""
+        self.ref, self.fps, self.always_full, self.lines = reference, fps, always_full, lines
         self.every = max(1, round(fps / 10))
         self.w = np.zeros(3)
         self.measured: list[tuple[int, np.ndarray]] = []
@@ -329,9 +338,11 @@ class MotionTracker:
         self.full += 1
         gray = np.asarray(gray, float)
         w, s = self.ref.refine(gray, self.w, LEVELS[1:] if not self._lost else LEVELS)
-        if s < MATCH and self._lost % 5 == 0:  # Ruck: überall suchen, aber höchstens zweimal je Sekunde
+        found = self._found(gray, w, s)
+        if not found and self._lost % 5 == 0:  # Ruck: überall suchen, aber höchstens zweimal je Sekunde
             w, s = self.ref.locate(gray, self.w)
-        if s < MATCH:
+            found = self._found(gray, w, s)
+        if not found:
             self._lost += 1
             return self.w
         self._lost = 0
@@ -344,6 +355,9 @@ class MotionTracker:
         if not self.always_full:
             self._check.remember(gray, self.w)
         return self.w
+
+    def _found(self, gray, w, s) -> bool:
+        return s >= MATCH or (s >= DOUBT and self.lines is not None and bool(self.lines(gray, w)))
 
     def per_frame(self, n: int) -> Optional[np.ndarray]:
         """Geglättete Drehung je Bild (n x 3); None, wenn die Kamera stillstand. Der Median erhält Rucke als Stufe."""

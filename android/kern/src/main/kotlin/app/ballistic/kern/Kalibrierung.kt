@@ -35,6 +35,9 @@ class Kalibrierung(
     /** Anteil der sichtbaren Platzlinien, unter denen in diesem Bild eine helle Linie liegt. */
     fun deckungIn(g: Graubild, kam: Kamera = kamera) = deckung(g, kam, linse)
 
+    /** Liegen die Linien auch in diesem Bild richtig, wenn sich die Kamera um w gedreht hat? 15 Pixel daneben sind es höchstens 0,35, am fremden Platz 0,16. */
+    fun passtIn(b: YuvBild, w: DoubleArray) = deckungIn(b.grau(), kamera.gedreht(w)) >= max(0.4, 0.6 * deckung)
+
     companion object {
         /** Anteil der sichtbaren Linienstücke mit heller Linie darunter: richtig 0,61-0,94, falsch höchstens 0,44. */
         const val MIN_DECKUNG = 0.55

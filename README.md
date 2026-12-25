@@ -118,6 +118,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
 Schneller geht es ab v0.23.0 mit offener App: Der Bildschirm wird dann von selbst dunkel.
 Ab v0.24.0 erkennt die App Vorhand und Rückhand auch an der Körperhaltung, wenn der Ball es nicht verrät. Dann steht ein Fragezeichen dahinter, denn das ist unsicherer.
+Ab v0.24.1 kommt die App auch mit fremden, geschnittenen Videos besser zurecht (60 Bilder/s, wechselndes Licht). Meldet der Bericht, dass die Linien in einem Abschnitt nicht zum Platz passen, das Video bitte neu auswerten.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

@@ -166,7 +166,8 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
     val w = b.w
     val h = b.h
 
-    class Fund(val w: DoubleArray, val aehnlich: Double) { val gefunden get() = aehnlich >= GEFUNDEN }
+    /** linien: Das Bild ist sich nicht ähnlich genug, aber die Platzlinien liegen in dieser Stellung richtig. */
+    class Fund(val w: DoubleArray, val aehnlich: Double, private val linien: Boolean = false) { val gefunden get() = aehnlich >= GEFUNDEN || linien }
 
     /** Kräftige Bildstellen, gleichmäßig verteilt: Helligkeit und Blickrichtung. */
     internal class Punkte(val wert: FloatArray, val x: DoubleArray, val y: DoubleArray)
@@ -323,17 +324,21 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
     /** Erst nahe [start] suchen (genau, aber nur für kleine Bewegungen), sonst überall. */
     fun finde(b: YuvBild, start: DoubleArray = DoubleArray(3), ab: Int = 0, ueberall: Boolean = true) = finde(b, start, ab, ueberall, Stufe.Speicher())
 
-    internal fun finde(b: YuvBild, start: DoubleArray, ab: Int, ueberall: Boolean, speicher: Stufe.Speicher): Fund {
+    /** linien: Liegen in dieser Stellung die Platzlinien richtig? Wird nur gefragt, wenn der Vergleich der Bilder zweifelt. */
+    internal fun finde(b: YuvBild, start: DoubleArray, ab: Int, ueberall: Boolean, speicher: Stufe.Speicher, linien: ((DoubleArray) -> Boolean)? = null): Fund {
         val s = Stufe.alle(b, speicher)
-        val nah = fein(s, start, ab)
+        fun pruefe(x: Fund) = if (!x.gefunden && x.aehnlich >= ZWEIFEL && linien?.invoke(x.w) == true) Fund(x.w, x.aehnlich, true) else x
+        val nah = pruefe(fein(s, start, ab))
         if (nah.gefunden || !ueberall) return nah
-        val weit = fein(s, grob(s[0]), 0)
-        return if (weit.aehnlich > nah.aehnlich) weit else nah
+        val weit = pruefe(fein(s, grob(s[0]), 0))
+        return if (weit.gefunden || weit.aehnlich > nah.aehnlich) weit else nah
     }
 
     companion object {
         /** Ähnlichkeit der Vergleichspunkte: richtig ausgerichtet 0,55-0,95, falsch höchstens 0,36. */
         const val GEFUNDEN = 0.45
+        /** Darunter ist es ein anderer Platz (höchstens 0,16). In anderem Licht hat derselbe Platz 0,39 bis 0,50. */
+        const val ZWEIFEL = 0.25
         private const val SPALTEN = 24
         private const val ZEILEN = 14
         private const val JE_FELD = 6
@@ -490,8 +495,9 @@ internal class Ruheprobe(private val bezug: Bezugsbild) {
  * Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde. Voll gemessen wird nur, wenn sich etwas bewegt hat, und sonst einmal
  * je Sekunde; dazwischen genügt die [Ruheprobe]. Solange die Kamera steht, zählen alle Messungen dieser Zeit gemeinsam: Läuft jemand
  * dicht vor der Kamera vorbei, liegt eine einzelne bis zu 10 Pixel daneben und passt dann auch schlechter zum Bezugsbild.
+ * linien: Liegen bei dieser Drehung die Platzlinien richtig? Damit findet er den Platz auch wieder, wenn sich das Licht stark geändert hat.
  */
-class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double, private val immerVoll: Boolean = false) {
+class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double, private val immerVoll: Boolean = false, private val linien: ((YuvBild, DoubleArray) -> Boolean)? = null) {
     val takt = max(1, rundeGanz(fps / 10))
     var jetzt = DoubleArray(3); private set
     private val wann = ArrayList<Int>()
@@ -527,7 +533,7 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double, pr
         if (still && einig && ruhig.size >= REIF && i - ruhig.last().i < fps) { wann += i; lage += jetzt; return }
         volle++
         // Ruck: überall suchen, aber höchstens zweimal je Sekunde
-        val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0, speicher)
+        val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0, speicher, linien?.let { l -> { w -> l(b, w) } })
         if (!r.gefunden) { verloren++; return }
         verloren = 0
         if (!still) ruhig.clear()
