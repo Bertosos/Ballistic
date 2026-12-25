@@ -1,4 +1,4 @@
-# Übergabe – Stand 24.12.2026
+# Übergabe – Stand 25.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 135 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 147 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -36,7 +36,8 @@ Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung i
 `arcs.py` (freie Flugstücke, Flugrichtung → Schläge), `shots.py` (Tempo je Schlag, geprüfte Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR; Aufsprung und Schlag auch
 aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
 `serves.py` (Aufschläge und Punktanfänge, seit v0.6.0 auch in der App), `points.py` (Punktende, Gewinner, Abgleich mit dem Spielstand; seit v0.7.0 auch in der App),
-`players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App).
+`players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App),
+`sound.py` (Trefferzeit der Aufschläge aus dem Schlagton; seit v0.21.0 auch in der App).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -47,14 +48,36 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.19.3, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.21.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.19.3** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Aufschläge mit sehr hohem Ballwurf.**
+- **v0.21.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Trefferzeit der Aufschläge aus dem Schlagton.**
+  - `Tonspur` liest neben der Auswertung die Tonspur (`MediaExtractor`/`MediaCodec`), `Tonhoerer` merkt sich nur Zeit und Stärke der Knalle, `Schlagton` findet den Versatz zum Bild und die Trefferzeit (Port von `sound.py`).
+    Im Bericht steht dann „Ton: +130 ms neben dem Bild (15 von 27 Aufschlägen, …)“ oder dass er nicht passt. Ohne Ton oder bei einem Lesefehler rechnet die App wie bisher.
+  - **An den Messdaten vom S23 gemessen:** Tempofehler der Aufschläge hinten im Median 6 → 3 km/h, vorn 8 → 1 km/h (34 Aufschläge, gegen die eigene genaue Trefferzeit, kein Radar). Mehr Aufschläge mit Tempo gibt es dadurch nicht. Einzelheiten: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“.
+  - Messdaten: neue Kopfzeile `knalle` (Zeit in 0,1 ms, Anstieg in 0,1 dB) vor `bilder`; ältere Dateien bleiben lesbar. Ältere Auswertungen rechnet die App beim Öffnen neu und hört dafür einmal das Video ab (Format 15).
+    (mit Fortschritt in Prozent). Weil sich Aufschläge dabei verschieben, erkennt `Ergebnis.frischeAuf` denselben Punkt jetzt bis 0,4 s daneben wieder (vorher 0,02 s), sonst müssten die Spieler neu verglichen werden.
+  - **Vor dem Zusammenführen nachgemessen** am Originalausschnitt 61:51 bis 73:31 des ganzen Matches (HEVC mit AAC, S23), den die Tonerkennung vorher nicht kannte: Versatz +132 ms, 18 von 29 Aufschlägen belegen ihn, um 37 bis 401 s verschobener Ton wird abgelehnt (4 von 4).
+    Gewinner: mit Spielstand weiter 18 von 18, aus dem Ball allein 16 → 17, sicher 8 (alle richtig). Größte Tempoänderung 161 → 140 km/h.
+  - **Dabei gefundener Fehler:** Bei 73:16 stand ein falscher Schlag des Rückschlägers 50 ms vor dem Aufschlag im Bild. Der gehörte Aufschlag rutschte davor, der falsche Schlag galt als Return, der Punkt ging an den Falschen.
+    Was der Aufschlag beim Verschieben überholt, fällt jetzt weg (`Aufschlag.verschiebe`, `shots._hear_serves`).
+  - „Kein Knall, kein Aufschlag“ passt auch hier: Von den 29 gemeldeten sind 64:04 und 72:08 ohne Knall (bei 72:08 ist auf den Bildern kein Aufschlag zu sehen), bei 64:24 und 72:21 liegt er rund 0,2 s daneben (dort wird nur ein Ball zurückgespielt). Noch nicht eingebaut.
+  - Anzeigetafel: Spalte eines Match-Tiebreaks breiter. Gerätetest „Player trifft jedes Bild“: Beim Ton zählt jedes gezeigte Bild einmal, vorher zählte ein hängendes Bild bis zu zehnmal (Lauf zu v0.20.0 dadurch rot, 93 ms; je gezeigtem Bild sind es 4 ms).
+- **v0.20.0** (nur zusammen mit v0.21.0 ausgeliefert; Gerätetest: siehe dort): **Satz und Tiebreak von Hand, Punkte im Player durchgehen** (Wünsche des Nutzers).
+  - **Von Hand:** Punkt antippen, „⋮ → Neuer Satz oder Tiebreak ab Punkt N“: neuer Satz, Tiebreak bis 7 (entscheidet den laufenden Satz, die Spiele davor gelten als ausgeglichen), Match-Tiebreak bis 10 (eigener Satz, steht mit seinen Punkten auf der Tafel, etwa 10:8),
+    oder „es geht normal weiter“, wo die App von selbst einen Satz oder Tiebreak beginnen ließe (Satz ohne Tiebreak, oder sie hat sich verzählt). Im Kern `Satzbeginn` in `Angabe.beginn`, gezählt von `Punktetafel.Satzzaehler`; dort fängt `Spielstand.passe` neu bei 0:0 an.
+  - **Ergebnis des Satzes davor:** Wird nach einem neuen Satz gefragt und lässt sich berichtigen (`Satzbeginn.davor`), denn meist hat sich die App dort verzählt. Hat sie den Satz davor schon kurz vorher beendet (niemand hat danach 4 Spiele), fragt sie, ob die Punkte dazwischen noch dazugehören.
+  - Zählt der markierte Punkt nicht, gilt die Angabe für den nächsten. Neue Spalten in `punkte.csv`: `beginn_angabe`, `satz_davor_angabe`. In der Punkteliste steht über jedem Satz sein Ergebnis.
+  - **Seitenwechsel im Tiebreak:** Endete er kurz nach einem Wechsel (7:0, 10:3), hielt die Kleidungserkennung die ein bis drei Punkte danach für Ausreißer und gab sie dem Falschen. Jetzt zählt die Aufschlagfolge: Zweimal nacheinander wechselt die Aufschlagseite nur um einen Seitenwechsel herum
+    (`Punktetafel.werVorn`). Geprüft an durchgespielten Matches mit allen Ergebnissen bis 10:8, noch an keinem Video.
+  - **Filter in der Punkteliste** (`Filterwahl.kt`, dieselben Knöpfe wie im Speichern-Fenster, dazu Highlights): Die Liste zeigt nur, was passt, und der Player spielt nur diese Punkte, einen nach dem anderen, mit Vor- und Nachlauf wie zuletzt beim Speichern (`Abspieler.beschraenke`).
+    ◂ ▸ springen zwischen den Punkten, ✕ schaltet den Filter aus. Ein gerade geöffneter Punkt bleibt stehen, auch wenn er nach einer Änderung nicht mehr passt.
+  - Das ganze Match des Nutzers ergibt mit seinen 115 Angaben weiter 6:2, 3:6.
+- **v0.19.3** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Aufschläge mit sehr hohem Ballwurf.**
   - **Anlass:** Die im ganzen Match verpassten Aufschläge bei 67:10 und 69:08, geprüft am Originalausschnitt 61:51 bis 73:31 (Matchbild = Ausschnittbild + 111352, bei 73 min um 1 verschoben).
     Die Suche fand beide und bewertete sie gut (Kosten 3,7 und 3,1 von erlaubten 11). Verworfen wurden sie, weil weniger als 3 s davor ein Schlag gemeldet war: Der Ball ist dort 1,4 s in der Luft und fliegt 0,5 s lang über dem Bild. Das Hochwerfen selbst zählte als Schlag, der Ballwechsel schien also noch zu laufen.
     Ob das passiert, hing an Kleinigkeiten in der Spur; v0.18.1 hatte Glück.
@@ -153,7 +176,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   - **Volley** (`Schlagart.volley`, Vorlage `strokes.py`, 200 Vergleichswerte `volley` in `referenz.txt`): steht in der Tempo-Tafel, in Bericht, Statistik (Zahl, Punkte mit Volley gewonnen) und als Filter auf den Karten. Regel und Messwerte unten.
   - **Drall:** Die App nennt nur noch **Topspin**; „Slice“ und „flach“ stimmten zu selten (Messwerte unten). `spinText` ist sonst leer.
   - **Tiebreak** (`Punktetafel.Zaehlung`): Steht es 6:6, gehören die nächsten Punkte dazu, bis einer 7 mit zwei Vorsprung hat. Wer aufschlägt, steht dort nach der Nummer des Punkts fest; daraus folgt, wer wo steht, auch ohne Kleidung. Immer bei 6:6, auch
-    im letzten Satz; ein Match-Tiebreak bis 10 fehlt noch. Geprüft an durchgespielten Matches, noch an keinem Video.
+    im letzten Satz; einen Match-Tiebreak bis 10 legt man seit v0.20.0 von Hand fest. Geprüft an durchgespielten Matches, noch an keinem Video.
   - **Statistik je Satz:** Auswahl „Ganzes Match / Satz 1 / Satz 2“, sobald das Video mehr als einen Satz enthält. Der Bericht nennt alle Sätze.
   - **Filter** (`Punktfilter`, im Speichern-Fenster unter „Filter“): Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt (0:30, 15:30, 30:30, Einstand, Breakball, Tiebreak), 1. Aufschlag drin, 2. Aufschlag, Ass, Doppelfehler, ab 5 oder
     9 Schlägen, die 1, 5 oder 10 längsten. Alles kombinierbar. Bei „Schlag für Schlag“ dazu Aufschlag, Return, Vorhand, Rückhand, Volley. Grundlage ist die Punkteliste: Stimmt dort der Spielstand nicht, stimmen auch die Filter nicht.
@@ -244,7 +267,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Im Gerätetest griff das bei 12 schnellen Tippfolgen und den Schritten davor 19-mal; auf dem trägen Emulator sind darunter auch nur verspätete Meldungen.
 - **v0.5.5** (Gerätetest auf dem Emulator bestanden, auf dem S23 noch nicht gelaufen): **Ton im Player.** Bis dahin war der Player immer stumm, weil er nur Bilder dekodiert; Export und
   Aufnahme hatten Ton. `Begleitton` ist ein MediaPlayer ohne Bildfläche. Bei 1× stellt er das Bild sanft nach, bremst es aber nie (läuft er
-  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät.
+  mehr als 0,25 s davon, setzt er neu an oder bleibt aus); bei anderem Tempo, Pause und Sprung ist er still. Gerätetest bestanden, im Mittel 2 ms Versatz. SwingVision-Exporte haben selbst einen wachsenden Versatz: Im 5-min-Video kommt der Ton anfangs 0,2 s, am Ende rund 0,9 s zu spät. (**Nachgemessen am 24.12.2026** an allen 27 Aufschlägen, Ton mit ffmpeg ausgelesen: nur 0,12 bis 0,25 s. Gegen die genaue Trefferzeit ist der Versatz sogar fest, rund 0,12 s; der scheinbare Anstieg kam von der Handmarkierung.)
 - **v0.5.4** (Auswertung des 5-min-Videos auf dem S23 gelaufen: 222 s für 300 s Video, 40 Bilder/s, KI-Chip 16 Bit): **verrutschtes Handy wird ausgeglichen** (`Kamerabewegung.kt`, Port von `camera_motion.py`,
   auf 31 echten Bildern höchstens 0,06 px Unterschied zu Python). Anlass: Im 5-min-Hallenvideo steht das Handy nach 15 s um 50 px verdreht. Im
   Median der 31 Standbilder verschmierten dadurch die Linien, die Deckung lag bei 0,35 (nötig 0,55) und „Auswerten“ blieb trotz richtiger Punkte
@@ -321,7 +344,8 @@ ergänzt um eine klassische Erkennung für große, nahe Bälle. TrackNet wird ni
 - `prototyp/rally_search.py` (globale Suche, nur Python): gegen bildgenau markierte Ereignisse geprüft (`pruefdaten/`, `messen.py`).
 
 **Recherche Open Source** ([RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md)): keine fertige App zum
-Übernehmen; WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
+WASB und TrackNetV4 als sauber lizenzierte Ballmodelle, Teniq-1 (Apache-2.0) als Code-Spender.
+**Nachtrag vom 24.12.2026** dort am Ende: TennisTracker bringt kaum etwas, zacks-court (MIT, iPhone) ist das nächste Vorbild. Gemessen: Schlagton als Trefferzeit und Pose (`studie_ton.py`, `studie_pose.py`), dazu eine Empfehlung mit Reihenfolge.
 Unser jetziges TrackNet (yastrebksv) hat **keine Lizenz** → vor einer Veröffentlichung ersetzen.
 
 ## Testdaten (nicht im Repo)
@@ -409,7 +433,7 @@ geprüft, nur die Aufschläge.
   - Mit den Handy-Messdaten des 5-min-Videos bleibt es bei 17 von 17. Der nächste ehrliche Wert braucht wieder ein neues Video.
 - **Landevorhersage** gegen gesehene Aufsprünge: quer im Mittel etwa 0,2 m daneben, längs 1,5 m (Schläge von hinten) bis 3 m (von vorn). Knapp zu lange Bälle hinten sind
   bei 1,30 m Kamerahöhe so nicht zu erkennen (Punkt 4).
-- **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein No-Ad, kein Match-Tiebreak bis 10. Erzwungene und unerzwungene Fehler werden nicht unterschieden.
+- **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein No-Ad; ein Match-Tiebreak bis 10 nur auf Ansage. Erzwungene und unerzwungene Fehler werden nicht unterschieden.
   Der Grund im Bericht ist unsicherer als der Gewinner (Punkt 7: Gewinner richtig, falscher Schlag genannt).
 - **Winner oder Fehler** (`was_winner` in `points.py`, `Punktzeile.abschluss`; 32 Punkte aus beiden Hallenvideos: 28 Fehler, 3 Winner, 1 Doppelfehler; **Entwicklungsdaten**, beim 9-min-Video an Einzelbildern beurteilt, nicht vom Spieler):
   25 von 28 Fehlern richtig, 3 bleiben offen, keiner fälschlich als Winner gezählt. Von den 3 Winnern (alle vom hinteren Spieler) wird 1 erkannt, 2 zählen als Fehler. **Die Zahl der Winner ist also eher zu niedrig**, bis der Nutzer sie antippt.
@@ -634,7 +658,17 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. Schlagton zur genauen Trefferzeit; das würde auch bei **Vorhand und Rückhand** helfen, die in gut einem Drittel der Schläge offen bleiben.
+9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in der App (v0.21.0, 25.12.2026), in Python `sound.py`; `pipeline.py --no-sound` zum Vergleich, `messdaten.py <Messdaten.zip> --video <Video>` zeigt die Änderung je Aufschlag. Ergebnisse: Nachtrag in
+   [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“. **Als Nächstes:**
+   - **Am S23 ausprobieren:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeile „Ton: …“ ansehen. Dauer bei einem ganzen Match messen.
+   - Aufschläge ohne Tempo: Es fehlt fast immer der Aufsprung, nicht der Treffer. Dort ansetzen.
+   - „Kein Knall, kein Aufschlag“ als Fehlalarm-Filter: bisher 6 von 8 Fehlalarmen (bei den übrigen zwei liegt er rund 0,2 s daneben) und 0 von 48 markierten echten; auch die übrigen 25 Meldungen im Ausschnitt 61:51 bis 73:31 haben einen Knall (nicht einzeln am Bild geprüft). Vorher an mehr Fehlalarmen und draußen prüfen.
+   - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
+10. **Wo am ganzen Match noch etwas fehlt** (Messdaten vom S23 aus App 0.19.0, gerechnet mit dem Kern von v0.21.0 ohne Ton, 25.12.2026; Zahlen je gemeldetem Ereignis, Fehlalarme eingeschlossen):
+   - Aufschläge 151: Tempo gezeigt bei 101. Von vorn 42 von 74, denn nur bei 27 ist der Aufsprung drüben zu sehen; von hinten 59 von 77 (Aufsprung bei 63).
+   - Schläge im Ballwechsel 804: Tempo gezeigt bei 418, Vorhand oder Rückhand offen bei 417 (vorn 210 von 378, hinten 207 von 426).
+   - Aufsprünge 402: 33 unklar (29 davon hinten), 15 zu knapp. Hinten begrenzt die Kamerahöhe von 1,3 m, nicht das Programm.
+   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter, Pose für Vorhand/Rückhand, Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
 
 ## Umgebungshinweise für den nächsten Chat
 

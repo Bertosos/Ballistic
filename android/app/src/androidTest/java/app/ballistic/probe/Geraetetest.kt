@@ -19,6 +19,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -46,6 +47,7 @@ import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Satzbeginn
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittfolge
@@ -92,11 +94,13 @@ class Geraetetest : Instrumentation() {
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
+        pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
         pruefe("Zwei Sätze in 74 Minuten: Statistik je Satz und Filter", ::ganzesMatch)
         pruefe("Vorschau vor dem Speichern", ::vorschau)
         pruefe("Export mit Einblendung und Ton", ::export)
+        pruefe("Knalle in der Tonspur", ::knalle)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
         pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
@@ -230,6 +234,7 @@ class Geraetetest : Instrumentation() {
         } finally { Nativ.an = true }
         melde("  nur Kotlin: " + ohneC.bericht.lines().first { "Bilder je Sekunde" in it })
         gemessen = e.messdaten!!.text()
+        check(e.messdaten!!.knalle != null) { "Die Tonspur wurde nicht gehört" }
         check(ohneC.messdaten!!.text() == gemessen) { "C und Kotlin rechnen verschieden" }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
@@ -277,6 +282,56 @@ class Geraetetest : Instrumentation() {
         }
         check(halb[0].run { hemdHinten == null && hemdVorn!!.toList() == listOf(1.0, 2.0, 3.0) } && halb[1].hemdVorn.contentEquals(p.hemdVorn) && fragen().size == 2) { "Nachmessen einzelner Punkte" }
         ergebnis = g
+    }
+
+    /** Rauschen mit drei Schlägen als AAC, wie ihn die Aufnahme schreibt. */
+    private fun knalle() {
+        val rate = 48_000
+        val schlaege = doubleArrayOf(1.0, 2.5, 3.1)
+        val zufall = java.util.Random(3)
+        val pcm = ShortArray(4 * rate) { i ->
+            val t = i / rate.toDouble()
+            val laut = 0.003 + schlaege.sumOf { if (t >= it) 0.7 * Math.exp((it - t) / 0.015) else 0.0 }
+            (32000 * laut * (zufall.nextDouble() * 2 - 1)).toInt().toShort()
+        }
+        val datei = File(ctx.cacheDir, "knalle.m4a")
+        val mux = MediaMuxer(datei.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        var i = 0; var zu = false; var spur = -1
+        while (true) {
+            val e = if (zu) -1 else codec.dequeueInputBuffer(10_000)
+            if (e >= 0) {
+                val b = codec.getInputBuffer(e)!!.order(java.nio.ByteOrder.nativeOrder())
+                val n = minOf(1024, pcm.size - i)
+                b.asShortBuffer().put(pcm, i, n)
+                zu = i + n == pcm.size
+                codec.queueInputBuffer(e, 0, 2 * n, i * 1_000_000L / rate, if (zu) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                i += n
+            }
+            val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { spur = mux.addTrack(codec.outputFormat); mux.start() }
+            if (o < 0) continue
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) mux.writeSampleData(spur, codec.getOutputBuffer(o)!!, info)
+            codec.releaseOutputBuffer(o, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        codec.release(); mux.stop(); mux.release()
+        try {
+            val start = System.nanoTime()
+            val bilder = LongArray(121) { it * 1_000_000L / 30 }
+            val k = Tonspur(ctx, Uri.fromFile(datei), bilder, 30.0, AtomicBoolean(false)).use { it.knalle() } ?: error("Nichts gehört")
+            melde("  Knalle bei ${k.t.joinToString { "%.3f".format(it) }} s nach ${(System.nanoTime() - start) / 1_000_000} ms")
+            // Der Encoder darf alles um dieselbe kurze Zeit verschieben, das gleicht der Versatz aus
+            // Ganz am Anfang geht die Stille, die er davorsetzt, in Rauschen über; das zählt auch als Knall
+            val t = k.t.filter { it > 0.1 }
+            check(t.size == 3 && t.zip(schlaege.toList()).all { (ist, soll) -> kotlin.math.abs(ist - soll) < 0.08 && kotlin.math.abs(ist - soll - t[0] + schlaege[0]) < 0.005 }) { "Knalle an der falschen Stelle" }
+        } finally { datei.delete() }
     }
 
     private fun oeffne(klasse: Class<*>, uri: Uri?): Activity {
@@ -522,25 +577,30 @@ class Geraetetest : Instrumentation() {
     /** Bei 1× läuft der Ton mit und passt zum Bild; bei Pause und in Zeitlupe ist er still. */
     private fun ton(a: VideoActivity, bilder: Int) {
         val s = warte("Abspieler") { a.spieler }
-        // Das Video ist kurz: Ist es auf einem trägen Gerät mitten in der Messung zu Ende, gilt sie nicht und beginnt von vorn
-        var versatz = emptyList<Double>()
-        for (versuch in 1..5) {
+        // Jedes gezeigte Bild zählt einmal: Hängt ein träges Gerät, überspringt der Player Bilder, und die sieht niemand.
+        // Das Video ist kurz, deshalb kommen die Werte aus mehreren Durchläufen zusammen
+        val alle = ArrayList<Double>()
+        for (versuch in 1..8) {
             warte("Stille nach dem Ende") { if (!s.tonLaeuft && !s.spielt) true else null }
             tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
             val los = warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt in 6..bilder - 20) true else if (!s.spielt) false else null }
-            val werte = ArrayList<Double>(); val verlauf = StringBuilder(); var an = true
-            while (los && werte.size < 12) {
-                Thread.sleep(50)
+            val verlauf = StringBuilder(); var an = true; var letztes = -1
+            while (los && alle.size < 12) {
+                Thread.sleep(20)
                 val laeuft = s.tonLaeuft; val voraus = s.tonVoraus; val bild = s.gezeigt
                 if (!s.spielt || bild >= bilder - 8) break
-                an = laeuft; werte += voraus
+                an = laeuft
+                if (bild == letztes) continue
+                letztes = bild
+                if (laeuft) alle += voraus
                 verlauf.append(" %d%s".format(bild, if (laeuft) "♪%+.0f".format(voraus) else ""))
             }
             melde("  Ton, Versuch $versuch (Bild, ♪ = Ton voraus in ms):$verlauf")
             check(an) { "Ton setzt aus:$verlauf" }
-            if (werte.size >= 6) { versatz = werte.sorted(); break }
+            if (alle.size >= 12) break
         }
-        check(versatz.isNotEmpty()) { "Video war jedes Mal zu Ende, bevor der Ton gemessen war" }
+        check(alle.size >= 6) { "Video war jedes Mal zu Ende, bevor der Ton gemessen war" }
+        val versatz = alle.sorted()
         val mitte = versatz[versatz.size / 2]
         melde("  Ton dem Bild voraus: Mitte %.0f ms, zwischen %.0f und %.0f ms".format(mitte, versatz.first(), versatz.last()))
         check(kotlin.math.abs(mitte) < 80) { "Ton passt nicht zum Bild: $versatz ms" }
@@ -677,7 +737,7 @@ class Geraetetest : Instrumentation() {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0;0.00;0;0")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0;0.00;0;0;;")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
@@ -686,6 +746,122 @@ class Geraetetest : Instrumentation() {
             check(Wertung(ctx, e).zeilen.single().let { !it.bestaetigt && it.stand == "15:0" && it.favorit }) { "Verwerfen wirkt nicht" }
         } finally {
             runOnMainSync { b.finish() }
+        }
+    }
+
+    /** Fünf Punkte im echten Player: Der Filter geht nur die beiden Breakbälle durch. Danach Satz und Tiebreak über das Menü. */
+    private fun durchgehen() {
+        val v = ergebnis ?: error("keine Auswertung")
+        // Ein Punkt braucht mindestens eine Sekunde: Mit 4 statt 60 Bildern je Sekunde passen fünf ins Testvideo
+        val fps = 4.0
+        val zeiten = listOf(1.0, 4.0, 7.0, 10.0, 13.0)
+        val uri = video.buildUpon().fragment("durchgehen").build()
+        Ergebnis(uri, "Durchgehen", v.breite, v.hoehe, fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, zeiten.map { Marke(false, it, 1.0, -12.0, 2.7, "150 km/h", "Aufschlag", "", 0.0, Seite.VORN, true, 150.0) }, "Test\n\n",
+            // 0:15, 0:30, 0:40, 15:40, 30:40
+            punkte = zeiten.mapIndexed { i, t -> Punktvorschlag(listOf(t), Seite.VORN, if (i % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(if (i < 3) 0.03 else 0.97, t, "Test", 4)) }).speichere(ctx)
+        val merker = ctx.getSharedPreferences("export", Context.MODE_PRIVATE)
+        merker.edit().putInt("vorlauf", 0).putInt("nachlauf", 0).commit()
+        val a = oeffne(VideoActivity::class.java, uri) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            val s = a.spieler!!
+            check(l.wertung.zeilen.map { it.stand } == listOf("0:15", "0:30", "0:40", "15:40", "30:40")) { "Stände: ${l.wertung.zeilen.map { it.stand }}" }
+            fun zeilen() = alle(l).mapNotNull { it.contentDescription?.toString()?.takeIf { d -> d.matches(Regex("Punkt \\d+")) } }.toList()
+            fun steht(text: String) = warte(text) { alle(l).filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.toString() == text } }
+            fun knopf(beschreibung: String) = mitte(a, warte(beschreibung) { alle(l).firstOrNull { it is Button && it.isShown && it.width > 0 && it.contentDescription == beschreibung } }, beschreibung)
+            fun bilder(nr: Int) = zeiten[nr - 1].let { (it * fps).roundToInt()..((it + 1) * fps).roundToInt() }
+            /** Welche Bilder sind zu sehen, bis es anhält? */
+            fun gesehen(tu: () -> Unit): List<Int> {
+                val aus = ArrayList<Int>()
+                val fertig = AtomicBoolean(false)
+                val vorher = s.gezeigt
+                val mitlesen = Thread { while (!fertig.get()) { s.gezeigt.let { if (aus.lastOrNull() != it) aus += it }; Thread.sleep(1) } }.apply { start() }
+                try {
+                    tu()
+                    warte("Bild wechselt") { if (s.gezeigt != vorher) true else null }
+                    warte("Schluss") { if (!s.spielt) true else null }
+                    Thread.sleep(200)
+                } finally { fertig.set(true); mitlesen.join() }
+                return aus.dropWhile { it == vorher }
+            }
+            fun pruefe(was: String, g: List<Int>, vararg punkte: Int) {
+                melde("  $was: Bilder $g")
+                val soll = punkte.map(::bilder)
+                check(g.all { i -> soll.any { i in it } }) { "$was: Bilder außerhalb: $g statt $soll" }
+                check(g == g.sorted() && g.first() == soll.first().first && g.last() == soll.last().last && soll.all { t -> g.any { it in t } }) { "$was: $g statt $soll" }
+            }
+
+            mitte(a, "Filter")
+            tippe(a, "Filter")
+            klicke("Breakball")
+            warte("Zahl der Breakbälle") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 5 Punkten")?.firstOrNull() }
+            Thread.sleep(300)
+            foto("filter")
+            pruefe("Breakbälle", gesehen { klicke("▶ Durchgehen") }, 4, 5)
+            check(zeilen() == listOf("Punkt 4", "Punkt 5")) { "In der Liste stehen ${zeilen()}" }
+            steht("2 von 2\nBreakball")
+            foto("filter_liste")
+            // Zurück zum ersten, der zweite kommt von selbst; vom Ende aus beginnt ▶ wieder vorn
+            pruefe("Voriger", gesehen { tippe(knopf("Voriger passender Punkt")) }, 4, 5)
+            pruefe("▶ am Ende", gesehen { tippe(a, "▶") }, 4, 5)
+            // Umentschieden: Endet das Spiel schon mit dem vierten Punkt, ist der fünfte kein Breakball mehr. Was offen ist, bleibt stehen
+            gesehen { runOnMainSync { l.waehle(4) } }
+            gesehen { runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], Seite.HINTEN); l.waehle(4); l.waehle(4) } }
+            check(l.passend == listOf(3) && zeilen() == listOf("Punkt 4", "Punkt 5")) { "Es passen ${l.passend}, da stehen ${zeilen()}" }
+            tippe(knopf("Filter aus"))
+            check(zeilen().size == 5 && l.filter == null) { "Ohne Filter stehen ${zeilen()} da" }
+            runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], null) }
+            s.springe(bilder(4).last)
+            warte("Sprung") { if (s.gezeigt == bilder(4).last) true else null }
+            val frei = gesehen { tippe(a, "▶") }
+            check(frei.any { it in bilder(4).last + 1 until bilder(5).first } && frei.last() == v.zeitenUs.size - 1) { "Ohne Filter fehlt etwas: $frei" }
+
+            // Tiebreak und neuer Satz ab Punkt 3
+            fun beginne(was: String) {
+                tippe(a, "⋮")
+                klicke("Neuer Satz oder Tiebreak ab Punkt 3")
+                warte("Auswahl") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Was beginnt mit Punkt 3?")?.firstOrNull() }
+                Thread.sleep(300)
+                foto("satz_waehlen")
+                klicke(was)
+            }
+            fun wieder() = warte("Dialog zu") { if (a.hasWindowFocus()) true else null }
+            gesehen { runOnMainSync { l.waehle(2) } }
+            beginne("Match-Tiebreak bis 10, statt eines ganzen Satzes")
+            klicke("OK") // Der abgebrochene Satz davor steht 0:1
+            wieder()
+            check(l.wertung.zeilen[2].gewertet!!.vorher.matchTiebreak && l.wertung.satzstaende.size == 2) { "Kein Match-Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
+            steht("✓ Match-Tiebreak bis 10, von dir angegeben")
+            beginne("Tiebreak bis 7, entscheidet den laufenden Satz")
+            wieder()
+            check(l.wertung.zeilen.map { it.stand }.takeLast(3).all { it.startsWith("TB ") } && l.wertung.satzstaende.size == 1) { "Kein Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
+            beginne("Neuer Satz")
+            warte("Frage nach dem Ergebnis") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("So ging Satz 1 aus")?.firstOrNull() }
+            fun felder(n: AccessibilityNodeInfo): List<AccessibilityNodeInfo> = if (n.isEditable) listOf(n) else (0 until n.childCount).flatMap { k -> n.getChild(k)?.let(::felder).orEmpty() }
+            val felder = warte("Zwei Zahlen") { uiAutomation.rootInActiveWindow?.let(::felder)?.takeIf { it.size == 2 } }
+            for ((feld, zahl) in felder zip listOf("3", "6")) { // zuerst, wer am Anfang vorn stand
+                feld.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                check(feld.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, zahl) })) { "Zahl $zahl lässt sich nicht eingeben" }
+            }
+            Thread.sleep(300)
+            foto("satz_ergebnis")
+            klicke("OK")
+            wieder()
+            steht("Satz 1 · 3:6"); steht("Satz 2 · 0:0")
+            Thread.sleep(300)
+            foto("satz_liste")
+            // Beim nächsten Öffnen gilt es noch
+            Wertung(ctx, Ergebnis.lade(ctx, uri)!!).let { w ->
+                check(w.satzstaende == listOf(listOf(3, 6), listOf(0, 0)) && w.saetze == listOf(0, 0, 1, 1, 1) && w.zeilen[2].beginn == Satzbeginn(Satzbeginn.Art.SATZ, listOf(3, 6))) { "Vergessen: ${w.satzstaende}, ${w.zeilen[2].beginn}" }
+                check("Neuer Satz, von dir angegeben" in w.bericht()) { "Satz fehlt im Bericht" }
+            }
+            beginne("Wie die App es zählt")
+            wieder()
+            check(l.wertung.satzstaende.size == 1 && l.wertung.zeilen[2].stand == "0:40") { "Satz nicht zurückgenommen" }
+        } finally {
+            runOnMainSync { a.finish() }
+            merker.edit().clear().commit()
+            for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
         }
     }
 
@@ -923,6 +1099,24 @@ class Geraetetest : Instrumentation() {
             melde("  Bild vom ganzen Match: ${ganz.width} × ${ganz.height} Pixel in ${ms()} ms")
             for ((i, y) in (0 until ganz.height step 1800).withIndex()) foto("statistik_bild$i", Bitmap.createBitmap(ganz, 0, y, ganz.width, minOf(1800, ganz.height - y)))
             runOnMainSync { d.dismiss() }
+
+            // Die Punkteliste mit Filter; ein Match-Tiebreak auf der Anzeigetafel
+            fun bild(b: Int, h: Int, zeichne: (Canvas) -> Unit) = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888).also { zeichne(Canvas(it)) }
+            val dp = ctx.resources.displayMetrics.density
+            runOnMainSync {
+                val l = Punkteliste(a, w, { }, { 0.0 }, { }, { }) { }
+                for ((name, f) in listOf("liste_ganz" to null, "liste_breakball" to Punktfilter(lagen = setOf(Lage.BREAKBALL)))) {
+                    l.filtere(f)
+                    l.measure(View.MeasureSpec.makeMeasureSpec((270 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((700 * dp).toInt(), View.MeasureSpec.EXACTLY))
+                    l.layout(0, 0, l.measuredWidth, l.measuredHeight)
+                    foto(name, bild(l.width, l.height) { l.draw(it) })
+                }
+                check(l.passend == w.finde(Punktfilter(lagen = setOf(Lage.BREAKBALL))) && l.passend.size > 3) { "Breakbälle in der Liste: ${l.passend}" }
+                foto("tafel_match_tiebreak", bild(700, 160) { c ->
+                    c.drawColor(Color.rgb(90, 110, 90))
+                    Anzeigetafel().zeichne(c, 20f, 20f, 60f, listOf(Tafelzeile("Anna", listOf(6, 3, 10), 0, "0", true), Tafelzeile("Ben", listOf(4, 6, 12), 0, "0", false)))
+                })
+            }
 
             var wahl: Exportfenster.Wahl? = null
             runOnMainSync { d = Exportfenster.zeige(a, e, w, Anzeige(e, w.punktbild()), -1) { wahl = it } }

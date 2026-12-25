@@ -2,24 +2,40 @@ package app.ballistic.kern
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Von Hand festgelegt: Was mit einem Punkt beginnt. davor: So endete der Satz davor, Spiele je Spieler (siehe [Punktzeile.werVorn]);
+ * null: wie gezählt.
+ */
+data class Satzbeginn(val art: Art, val davor: List<Int>? = null) {
+    enum class Art(val text: String, /** Punkte bis zum Sieg im Tiebreak */ internal val ziel: Int? = null) {
+        SATZ("Neuer Satz"),
+        /** Entscheidet den laufenden Satz, auch wenn es nach der Zählung nicht 6:6 steht. */ TIEBREAK("Tiebreak bis 7", 7),
+        /** Ein eigener Satz */ MATCH_TIEBREAK("Match-Tiebreak bis 10", 10),
+        /** Hier beginnt weder ein Satz noch ein Tiebreak, obwohl es nach der Zählung so weit wäre. Beides kommt dann erst wieder auf Ansage. */
+        WEITER("Satz geht normal weiter"),
+    }
+}
 
 /**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
  * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert. winner:
  * Endete der Punkt mit einem unerreichbaren Ball des Gewinners und nicht mit einem Fehler des anderen? null: wie erkannt. aVorn:
- * Auf einem Bild von diesem Punkt hat er gezeigt, ob der erste der beiden Namen vorn steht.
+ * Auf einem Bild von diesem Punkt hat er gezeigt, ob der erste der beiden Namen vorn steht. beginn: Mit diesem Punkt beginnt ein
+ * Satz oder ein Tiebreak; null: wie gezählt.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
     val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
-    val winner: Boolean? = null, val aVorn: Boolean? = null,
+    val winner: Boolean? = null, val aVorn: Boolean? = null, val beginn: Satzbeginn? = null,
 ) {
     /** Was er über den Punkt sagt, setzt voraus, dass es einer war. Ein Highlight oder ein Bild geht auch ohne. */
-    val istPunkt get() = gewinner != null || eigen || wechsel != null || zweiter != null || winner != null
+    val istPunkt get() = gewinner != null || eigen || wechsel != null || zweiter != null || winner != null || beginn != null
 
     /** Sagt sie überhaupt etwas? */
-    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null && aVorn == null
+    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null && aVorn == null && beginn == null
 }
 
 /** Womit ein Punkt endete. Ob ein Fehler erzwungen war, ist nicht zu erkennen. */
@@ -32,6 +48,7 @@ class Punktzeile(
     /** So viele Punkte fehlen wohl direkt davor. */ val fehltDavor: Int = 0,
     /** Welcher der beiden Spieler vorn steht: 0 ist der, der beim ersten Punkt vorn war. */ val werVorn: Int = 0,
     /** Vor diesem Punkt wurden die Seiten gewechselt. */ val wechsel: Boolean = false,
+    /** Das beginnt hier von Hand; sagt es der Nutzer zu einem Punkt, der nicht zählt, gilt es für den nächsten. */ val beginn: Satzbeginn? = null,
 ) {
     val bestaetigt get() = angabe?.gewinner != null
     val eigen get() = angabe?.eigen == true
@@ -135,6 +152,8 @@ class Tafelstand(
     val saetze: List<List<Int>>, // beendete Sätze
     val spiele: List<Int>,
     val punkte: List<String>?, // null: unbekannt
+    val matchTiebreak: Boolean = false,
+    val aufAnsage: Boolean = false, // der Satz endet erst, wo der Nutzer es sagt
 )
 
 object Punktetafel {
@@ -160,7 +179,7 @@ object Punktetafel {
         }
     }
 
-    /** anfang: Spielstand beim ersten Punkt des Videos; null, wenn unbekannt. spiele: gewonnene Spiele davor; bei 6:6 kommt ein Tiebreak. */
+    /** anfang: Spielstand beim ersten Punkt des Videos; null, wenn unbekannt. spiele: gewonnene Spiele davor; bei 6:6 kommt ein Tiebreak. Was der Nutzer als [Satzbeginn] angibt, geht vor. */
     fun zeilen(vorschlaege: List<Punktvorschlag>, angaben: List<Angabe>, anfang: Stand? = Stand(0, 0), spiele: List<Int> = listOf(0, 0)): List<Punktzeile> {
         val punkte = vorschlaege.toMutableList()
         // Ein eigener Punkt zwischen zwei Aufschlägen trennt sie: Der spätere gehört dann zum übernächsten Punkt
@@ -184,11 +203,13 @@ object Punktetafel {
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
         val kleidung = Kleidung.seiten(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, zaehlen.map { punkte[it].haelfte == Haelfte.EINSTAND }, zaehlen.map { sagt[it]?.aVorn })
         val gesagt = zaehlen.map { sagt[it]?.wechsel }
+        val beginn = arrayOfNulls<Satzbeginn>(zaehlen.size)
+        for (i in punkte.indices) sagt[i]?.beginn?.let { b -> val k = zaehlen.indexOfFirst { it >= i }; if (k >= 0) beginn[k] = b }
         val stand = Zaehlung(
             zaehlen.map { punkte[it].seite to punkte[it].haelfte },
             zaehlen.map { i -> when (sagt[i]?.gewinner) { Seite.VORN -> 1.0; Seite.HINTEN -> 0.0; null -> punkte[i].ende.vorn.coerceIn(1e-3, 1 - 1e-3) } },
             kleidung.gewechselt.mapIndexed { k, w -> gesagt[k + 1] ?: w }, gesagt, kleidung.vorn,
-            zaehlen.map { i -> if (sagt[i]?.istPunkt == true) 0.0 else Spielstand.verdacht(punkte[i]) },
+            zaehlen.map { i -> if (sagt[i]?.istPunkt == true) 0.0 else Spielstand.verdacht(punkte[i]) }, beginn.asList(),
         ).zaehle(anfang, spiele)
         val vorn = werVorn(stand, gesagt, kleidung.vorn)
         var k = -1 // zuletzt gezählter Punkt; wer nicht zählt, steht wie dabei
@@ -196,71 +217,135 @@ object Punktetafel {
             val zaehlt = sagt[i]?.zaehlt != false
             if (zaehlt) k++
             val g = if (zaehlt) stand[k] else null
-            Punktzeile(punkte[i], sagt[i], g?.takeIf { it.zaehlt }, g?.fehlalarm ?: 0.0, g?.fehlt ?: 0, vorn.getOrElse(max(k, 0)) { 0 }, zaehlt && k > 0 && vorn[k] != vorn[k - 1])
+            Punktzeile(punkte[i], sagt[i], g?.takeIf { it.zaehlt }, g?.fehlalarm ?: 0.0, g?.fehlt ?: 0, vorn.getOrElse(max(k, 0)) { 0 }, zaehlt && k > 0 && vorn[k] != vorn[k - 1], if (zaehlt) beginn[k] else null)
         }
     }
 
     /**
      * Zählt die Punkte und erkennt dabei Tiebreaks: Steht es 6:6, gehören die nächsten Punkte dazu, bis er gewonnen ist. Dort
      * wechselt der Aufschlag nach dem ersten und dann nach jedem zweiten Punkt; [Spielstand] hält das für lauter neue Spiele.
+     * Wo der Nutzer einen Satz oder Tiebreak beginnen lässt (beginn, je Punkt), fängt die Zählung neu an.
      * auf, vorn, gewechselt, verdacht: siehe [Spielstand.passe]; gesagt, kleidung: siehe [werVorn].
      */
     private class Zaehlung(
         private val auf: List<Pair<Seite, Haelfte>>, private val vorn: List<Double>, private val gewechselt: List<Boolean?>,
         private val gesagt: List<Boolean?>, private val kleidung: List<Int?>, private val verdacht: List<Double>,
+        private val beginn: List<Satzbeginn?>,
     ) {
         private val n = auf.size
         private val fest = gesagt.drop(1).map { it != null }
 
         fun zaehle(anfang: Stand?, spiele: List<Int>): List<Gewertet> {
-            var stand = Spielstand.passe(auf, vorn, anfang, gewechselt, verdacht, fest)
-            while (true) stand = mitTiebreak(stand, beginn(stand, spiele) ?: return stand)
+            val neu = beginn.indices.filter { beginn[it] != null && beginn[it]!!.art != Satzbeginn.Art.WEITER }
+            var stand = emptyList<Gewertet>()
+            for ((k, bis) in (listOf(0) + neu + n).distinct().zipWithNext()) {
+                val ziel = beginn[k]?.art?.ziel
+                stand = if (ziel != null) mitTiebreak(stand, k, bis, ziel) else stand + spiele(k, bis, if (k in neu) Stand(0, 0) else anfang, neuesSpiel(stand))
+                while (true) stand = mitTiebreak(stand, tiebreak(stand, spiele) ?: break, bis, Stand(0, 0, true).ziel)
+            }
+            return stand
         }
 
+        /** Lauter gewöhnliche Spiele. spiel: Nummer des ersten. */
+        private fun spiele(k: Int, bis: Int, anfang: Stand?, spiel: Int) = if (k == bis) emptyList() else
+            Spielstand.passe(auf.subList(k, bis), vorn.subList(k, bis), anfang, gewechselt.subList(k, bis - 1), verdacht.subList(k, bis), fest.subList(k, bis - 1)).map { it.abSpiel(spiel) }
+
+        private fun neuesSpiel(davor: List<Gewertet>) = (davor.lastOrNull { it.zaehlt }?.spiel ?: -1) + 1
+
         /** Bei welchem Punkt steht es 6:6, ohne dass er schon als Tiebreak zählt? */
-        private fun beginn(stand: List<Gewertet>, anfang: List<Int>): Int? {
+        private fun tiebreak(stand: List<Gewertet>, anfang: List<Int>): Int? {
             val wer = werVorn(stand, gesagt, kleidung)
-            var spiele = anfang
-            var davor = -1
-            for ((k, g) in stand.withIndex()) if (g.zaehlt) {
-                if (davor >= 0) spielsieger(stand[davor], wer[davor], g)?.let { spiele = nachSpiel(spiele, it) ?: listOf(0, 0) }
+            val zaehlen = stand.indices.filter { stand[it].zaehlt }
+            val saetze = Satzzaehler(anfang, zaehlen.firstOrNull()?.let { beginn[it] })
+            for ((i, k) in zaehlen.withIndex()) {
                 // Was gleich danach kommt, gehört schon dazu: Ständig andere Aufschläger sehen sonst wie Fehlalarme aus
-                if (spiele == listOf(6, 6) && !g.vorher.tiebreak) return davor + 1
-                davor = k
+                if (saetze.spiele == listOf(6, 6) && !saetze.aufAnsage && !stand[k].vorher.tiebreak) return if (i == 0) 0 else zaehlen[i - 1] + 1
+                val naechster = zaehlen.getOrNull(i + 1)
+                saetze.nach(stand[k], wer[k], naechster?.let { stand[it] }, naechster?.let { beginn[it] })
             }
             return null
         }
 
-        private fun mitTiebreak(stand: List<Gewertet>, k: Int): List<Gewertet> {
+        /** Von Punkt k an ein Tiebreak bis ziel, danach wieder Spiele. */
+        private fun mitTiebreak(stand: List<Gewertet>, k: Int, bis: Int, ziel: Int): List<Gewertet> {
             val davor = stand.subList(0, k)
-            val spiel = (davor.lastOrNull { it.zaehlt }?.spiel ?: -1) + 1
+            val spiel = neuesSpiel(davor)
             // Wer wo steht, hängt nur davon ab, der wievielte Punkt es ist; wie lange der Tiebreak dauert, zeigt sich erst danach
-            val wer = werVorn(davor + (k until n).map { Gewertet(auf[it].first, true, spiel, Stand(it - k, 0, true), true, 1.0) }, gesagt, kleidung)
+            val wer = werVorn(davor + (k until bis).map { Gewertet(auf[it].first, true, spiel, Stand(it - k, 0, true), true, 1.0) }, gesagt, kleidung)
             val aus = ArrayList(davor)
             val punkte = intArrayOf(0, 0)
-            for (i in k until n) {
+            for (i in k until bis) {
                 val seite = auf[i].first
                 val a = if (seite == Seite.VORN) wer[i] else 1 - wer[i]
                 val p = if (seite == Seite.VORN) vorn[i] else 1 - vorn[i]
                 val falsch = verdacht[i] > 0.1 && (auf[i].second == Haelfte.EINSTAND) != (punkte.sum() % 2 == 0) // einzelner Aufschlag von der falschen Hälfte
-                aus += Gewertet(seite, p >= 0.5, spiel, Stand(punkte[a], punkte[1 - a], true), true, max(p, 1 - p), !falsch, if (falsch) 0.9 else 0.0)
+                aus += Gewertet(seite, p >= 0.5, spiel, Stand(punkte[a], punkte[1 - a], true, ziel), true, max(p, 1 - p), !falsch, if (falsch) 0.9 else 0.0)
                 if (falsch) continue
                 punkte[if (p >= 0.5) a else 1 - a]++
                 if (aus.last().nachher.vorbei) break
             }
-            val m = aus.size
-            if (m == n) return aus
-            return aus + Spielstand.passe(auf.subList(m, n), vorn.subList(m, n), Stand(0, 0), gewechselt.subList(m, n - 1), verdacht.subList(m, n), fest.subList(m, n - 1)).map { it.abSpiel(spiel + 1) }
+            return aus + spiele(aus.size, bis, Stand(0, 0), spiel + 1)
+        }
+    }
+
+    /** Zählt Spiele und Sätze mit, einen gezählten Punkt nach dem anderen. anfang: gewonnene Spiele vor dem ersten, beginn: was mit ihm beginnt. */
+    private class Satzzaehler(anfang: List<Int>, beginn: Satzbeginn?) {
+        var spiele = anfang; private set
+        /** Beendete Sätze; ein Match-Tiebreak steht mit seinen Punkten da. */
+        val saetze = ArrayList<List<Int>>()
+        /** Satzende und Tiebreak kommen erst, wo der Nutzer es sagt. */
+        var aufAnsage = false; private set
+        private var leer = anfang.all { it == 0 } // noch nichts gespielt in diesem Satz
+
+        init { beginne(beginn, false) }
+
+        /**
+         * vorn: Spieler, der bei g vorn steht. naechster, beginn: der nächste gezählte Punkt und was der Nutzer mit ihm beginnen lässt.
+         * Kommt dann ein neues Spiel?
+         */
+        fun nach(g: Gewertet, vorn: Int, naechster: Gewertet?, beginn: Satzbeginn?): Boolean {
+            val n = g.nachher
+            leer = false
+            // Lässt der Nutzer den Tiebreak erst später beginnen, war das bisher keiner
+            val sieger = if (beginn?.art == Satzbeginn.Art.TIEBREAK && n.tiebreak && !n.vorbei) null else spielsieger(g, vorn, naechster)
+            if (sieger != null) {
+                val neu = mehr(spiele, sieger)
+                if (n.matchTiebreak) beende(listOf(n.auf, n.rueck).let { if ((g.seite == Seite.VORN) == (vorn == 0)) it else it.reversed() })
+                else if (n.tiebreak || !aufAnsage && satzende(neu)) beende(neu)
+                else spiele = neu
+            }
+            beginne(beginn, n.matchTiebreak)
+            return sieger != null || beginn != null && beginn.art != Satzbeginn.Art.WEITER
+        }
+
+        private fun beende(ergebnis: List<Int>) { saetze += ergebnis; spiele = listOf(0, 0); leer = true; aufAnsage = false }
+
+        private fun beginne(b: Satzbeginn?, nachMatchTiebreak: Boolean) {
+            when (b?.art) {
+                null -> Unit
+                Satzbeginn.Art.SATZ, Satzbeginn.Art.MATCH_TIEBREAK -> {
+                    if (!leer) beende(spiele)
+                    if (b.davor != null && saetze.isNotEmpty()) saetze[saetze.size - 1] = b.davor
+                }
+                // Dazu steht es immer gleich; mehr als 6:6 heißt, dass Spiele zu viel gezählt wurden
+                Satzbeginn.Art.TIEBREAK -> spiele = max(spiele[0], spiele[1]).let { m -> List(2) { min(m, 6) } }
+                Satzbeginn.Art.WEITER -> {
+                    if (leer && saetze.isNotEmpty() && !nachMatchTiebreak) { spiele = saetze.removeAt(saetze.size - 1); leer = false; aufAnsage = true }
+                    else if (spiele == listOf(6, 6)) aufAnsage = true
+                }
+            }
         }
     }
 
     /** Wechselt der Aufschlag vor dem i-ten Punkt eines Tiebreaks (ab 0)? */
     private fun andererAufschlaeger(i: Int) = i % 2 == 1
 
-    /** Spiele nach einem weiteren Spiel für diesen Spieler; null: Damit ist der Satz zu Ende. */
-    internal fun nachSpiel(spiele: List<Int>, sieger: Int): List<Int>? {
-        val neu = mehr(spiele, sieger)
-        return if (max(neu[0], neu[1]) >= 6 && abs(neu[0] - neu[1]) >= 2 || max(neu[0], neu[1]) == 7) null else neu
+    private fun satzende(spiele: List<Int>) = max(spiele[0], spiele[1]).let { it >= 6 && abs(spiele[0] - spiele[1]) >= 2 || it == 7 }
+
+    /** Gewinnt dieser Spieler mit dem laufenden Spiel den Satz? Endet er nur auf Ansage, gilt: mit zwei Spielen Vorsprung. */
+    internal fun satzgewinn(t: Tafelstand, sieger: Int, tiebreak: Boolean): Boolean {
+        val neu = mehr(t.spiele, sieger)
+        return tiebreak || if (t.aufAnsage) max(neu[0], neu[1]) >= 6 && neu[sieger] - neu[1 - sieger] >= 2 else satzende(neu)
     }
 
     private fun mehr(spiele: List<Int>, sieger: Int) = spiele.mapIndexed { s, x -> if (s == sieger) x + 1 else x }
@@ -268,14 +353,18 @@ object Punktetafel {
     /**
      * Je gezähltem Punkt, welcher Spieler vorn steht. Zuerst gilt, was der Nutzer sagt, dann die Kleidung; ist sie nicht zu
      * unterscheiden, der Spielstand: Ein neues Spiel mit Aufschlag von derselben Seite heißt Seitenwechsel. Im Tiebreak steht fest,
-     * wer aufschlägt; daraus folgt ebenso, wo er steht.
+     * wer aufschlägt; daraus folgt ebenso, wo er steht. Folgen dort nach einem Wechsel nur noch wenige Punkte, etwa bei 7:0 oder 10:3,
+     * hält die Kleidung sie für Ausreißer. Zweimal nacheinander kommt der Aufschlag aber nur um einen Wechsel herum von der anderen Seite.
      */
     private fun werVorn(stand: List<Gewertet>, gesagt: List<Boolean?>, kleidung: List<Int?>): List<Int> {
         var jetzt = 0
         var bezug: Int? = null // so übersetzt sich die Zählung der Kleidung in unsere
         var letzter = 0 // gezählter Punkt; Fehlalarme sagen nichts über den Spielstand
         var schon = false // hat der Nutzer seitdem etwas zum Wechsel gesagt?
-        return stand.indices.map { k ->
+        var vorletzter = -1
+        var trotzdem = false // im Tiebreak gewechselt, obwohl die Kleidung nichts davon zeigt; gilt bis zum nächsten Wechsel
+        val aus = ArrayList<Int>()
+        for (k in stand.indices) {
             val g = gesagt[k]; val h = kleidung[k]; val b = bezug
             if (k > 0) {
                 val v = stand[k].vorher; val davor = stand[letzter].vorher
@@ -283,14 +372,19 @@ object Punktetafel {
                 // Den nächsten Satz beginnt, wer im Tiebreak nicht als Erster aufgeschlagen hat
                 val anderer = if (neues) !davor.tiebreak || (davor.auf + davor.rueck + 1) / 2 % 2 == 0 else andererAufschlaeger(v.auf + v.rueck)
                 val gewechselt = (neues || v.tiebreak) && anderer == (stand[k].seite == stand[letzter].seite)
-                if (g != null) { if (g) jetzt = 1 - jetzt; bezug = null; schon = true }
-                else if (h != null && b != null) jetzt = h xor b
+                val nummer = v.auf + v.rueck
+                if (!v.tiebreak || nummer % 6 == 0) trotzdem = false
+                val versteckt = v.tiebreak && nummer % 6 == 0 && vorletzter >= 0 && stand[k].zaehlt && stand[vorletzter].spiel == stand[k].spiel &&
+                    stand[k].seite != stand[letzter].seite && stand[letzter].seite != stand[vorletzter].seite && aus[letzter] == aus[vorletzter]
+                if (g != null) { if (g) jetzt = 1 - jetzt; bezug = null; schon = true; trotzdem = false }
+                else if (h != null && b != null && !trotzdem) { if (versteckt && h xor b == jetzt) { trotzdem = true; jetzt = 1 - jetzt } else jetzt = h xor b }
                 else if (gewechselt && !schon) jetzt = 1 - jetzt
             }
-            if (stand[k].zaehlt) { letzter = k; schon = false }
+            if (stand[k].zaehlt) { if (k > letzter) vorletzter = letzter; letzter = k; schon = false }
             if (h != null && bezug == null) bezug = h xor jetzt
-            jetzt
+            aus += jetzt
         }
+        return aus
     }
 
     private fun offen(t: Double) = Punktende(0.5, t, Punktvorschlag.OFFEN)
@@ -313,25 +407,20 @@ object Punktetafel {
     fun tafel(zeilen: List<Punktzeile>, anfang: List<Int> = listOf(0, 0)): List<Tafelstand> {
         val aus = ArrayList<Tafelstand>()
         val zaehlen = zeilen.indices.filter { zeilen[it].gewertet != null }
-        val saetze = ArrayList<List<Int>>()
-        var spiele = anfang
+        val zaehler = Satzzaehler(anfang, zaehlen.firstOrNull()?.let { zeilen[it].beginn })
         fun punkte(s: Stand, auf: Int) = listOf(s.auf, s.rueck).map { if (s.tiebreak) "$it" else if (it == 4) "AD" else Punktzeile.ZAHL[it] }.let { if (auf == 0) it else it.reversed() }
         for ((k, i) in zaehlen.withIndex()) {
             val z = zeilen[i]; val g = z.gewertet!!; val auf = z.spieler(g.seite)
             val start = if (k == 0) 0.0 else max(aus.last().ab, z.punkt.t - 2)
-            aus += Tafelstand(start, i, false, z.werVorn, auf, saetze.toList(), spiele, if (g.bekannt) punkte(g.vorher, auf) else null)
+            aus += Tafelstand(start, i, false, z.werVorn, auf, zaehler.saetze.toList(), zaehler.spiele, if (g.bekannt) punkte(g.vorher, auf) else null, g.vorher.matchTiebreak, zaehler.aufAnsage)
 
             val naechste = zaehlen.getOrNull(k + 1)?.let { zeilen[it] }
-            val sieger = spielsieger(z, naechste)
-            val spielEnde = sieger != null
-            if (spielEnde) {
-                spiele = nachSpiel(spiele, sieger!!) ?: listOf(0, 0).also { saetze += mehr(spiele, sieger) }
-            }
+            val spielEnde = zaehler.nach(g, z.werVorn, naechste?.gewertet, naechste?.beginn)
             val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.ausgang.t + 1.5
             val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: g.nachher.run { if (spielEnde || tiebreak && andererAufschlaeger(this.auf + rueck)) 1 - auf else auf }
             aus += Tafelstand(
-                max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, saetze.toList(), spiele,
-                if (spielEnde) listOf("0", "0") else if (g.bekannt) punkte(g.nachher, auf) else null,
+                max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, zaehler.saetze.toList(), zaehler.spiele,
+                if (spielEnde) listOf("0", "0") else if (g.bekannt) punkte(g.nachher, auf) else null, !spielEnde && g.nachher.matchTiebreak, zaehler.aufAnsage,
             )
         }
         return aus
@@ -355,11 +444,11 @@ object Punktetafel {
 
     /**
      * Eine Zeile je Punkt für die Messdaten-Datei: Vorschläge und Angaben, damit sich die Erkennung am PC messen lässt.
-     * vorher: Stand vor dem Punkt als Zahl der Punkte, Aufschläger zuerst; leer, wenn unbekannt.
+     * vorher: Stand vor dem Punkt als Zahl der Punkte, Aufschläger zuerst; leer, wenn unbekannt. satz_davor: Spiele je Spieler wie bei spieler_vorn.
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe;beginn_angabe;satz_davor_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
@@ -368,7 +457,8 @@ object Punktetafel {
                 if (z.angabe?.zaehlt == false) "zählt nicht" else s(z.angabe?.gewinner), if (z.eigen) 1 else 0, z.werVorn, z.angabe?.wechsel?.let { if (it) 1 else 0 } ?: "",
                 p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0,
                 z.abschluss?.text?.lowercase() ?: "", z.angabe?.winner?.let { if (it) 1 else 0 } ?: "",
-                "%.2f".format(java.util.Locale.US, z.fehlalarm), z.fehltDavor, z.angabe?.aVorn?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
+                "%.2f".format(java.util.Locale.US, z.fehlalarm), z.fehltDavor, z.angabe?.aVorn?.let { if (it) 1 else 0 } ?: "",
+                z.angabe?.beginn?.art?.name?.lowercase() ?: "", z.angabe?.beginn?.davor?.joinToString(":") ?: "").joinToString(";")).append('\n')
         }
     }
 

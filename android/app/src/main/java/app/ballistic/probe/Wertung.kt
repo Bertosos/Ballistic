@@ -8,6 +8,7 @@ import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Schlagart
+import app.ballistic.kern.Satzbeginn
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Stand
 import app.ballistic.kern.Statistik
@@ -81,6 +82,9 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Lief der Punkt mit dem 2. Aufschlag? Etwa nach einem Netzroller stimmt die Zahl der Versuche nicht. */
     fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) = sage(z) { copy(zweiter = zweiter) }
 
+    /** Beginnt mit diesem Punkt ein Satz oder ein Tiebreak? null: wie gezählt. */
+    fun setzeBeginn(z: Punktzeile, beginn: Satzbeginn?) = sage(z) { copy(beginn = beginn) }
+
     fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja) }
 
     /** Nummern der als Highlight markierten Punkte. */
@@ -147,8 +151,11 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Je Punkt, zu welchem Satz im Video er gehört (ab 0). */
     val saetze: List<Int> get() = Punktetafel.saetze(zeilen, spieleAnfang)
 
-    /** Spiele je Satz, jeweils für beide Spieler (siehe [Punktzeile.werVorn]). Der letzte Satz ist vielleicht noch nicht zu Ende. */
-    val satzstaende: List<List<Int>> get() = staende().lastOrNull()?.let { (it.saetze + listOf(it.spiele)).take((saetze.maxOrNull() ?: 0) + 1) }.orEmpty()
+    /** Spiele je Satz, im Match-Tiebreak Punkte, jeweils für beide Spieler (siehe [Punktzeile.werVorn]). Der letzte Satz ist vielleicht noch nicht zu Ende. */
+    val satzstaende: List<List<Int>> get() = staende().lastOrNull()?.let { t ->
+        val laufend = if (t.matchTiebreak) t.punkte?.map { it.toInt() } else null
+        (t.saetze + listOf(laufend ?: t.spiele)).take((saetze.maxOrNull() ?: 0) + 1)
+    }.orEmpty()
 
     /** satz: ab 0; null: das ganze Video. */
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
@@ -211,6 +218,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
                 .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit).putOpt("aVorn", it.aVorn)
+                .putOpt("beginn", it.beginn?.art?.name).putOpt("satzDavor", it.beginn?.davor?.joinToString(","))
         }))
         j.put("spiele", spieleAnfang.joinToString(","))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
@@ -221,13 +229,15 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     private fun lies(j: JSONObject) {
         anfang = j.getString("anfang").takeIf { it != "?" }?.split(",")?.let { (a, b) -> Stand(a.toInt(), b.toInt()) }
-        spieleAnfang = j.optString("spiele").split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: listOf(0, 0)
+        fun paar(s: String) = s.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }
+        spieleAnfang = paar(j.optString("spiele")) ?: listOf(0, 0)
         val l = j.getJSONArray("angaben")
         angaben = List(l.length()) { i ->
             l.getJSONObject(i).run {
                 Angabe(getDouble("t"), Seite.valueOf(getString("aufschlag")), Haelfte.valueOf(getString("haelfte")),
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
-                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null, if (has("aVorn")) getBoolean("aVorn") else null)
+                    if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null, if (has("aVorn")) getBoolean("aVorn") else null,
+                    Satzbeginn.Art.entries.firstOrNull { it.name == optString("beginn") }?.let { Satzbeginn(it, paar(optString("satzDavor"))) })
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
@@ -238,7 +248,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         if (zeilen.isEmpty()) return erg.bericht
         fun name(z: Punktzeile, s: Seite) = if (mitNamen) wer(z, s) else Punktzeile.wer(s)
         val punkte = zeilen.withIndex().joinToString("") { (i, z) ->
-            (if (z.fehltDavor > 0) "\n       ${fehlt(z)}" else "") + (if (z.wechsel) "\n       Seitenwechsel" else "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
+            (if (z.fehltDavor > 0) "\n       ${fehlt(z)}" else "") + (if (z.wechsel) "\n       Seitenwechsel" else "") + (z.beginn?.let { "\n       ${it.art.text}, von dir angegeben" } ?: "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
                 z.gewertet == null -> if (z.verworfen) "Aufschlag passt nicht zum Spielstand" + (if (z.sicher) "" else " ?") else ""
                 z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, von dir angegeben" + (z.angabe?.winner?.let { if (it) ": Winner" else ": Fehler ${name(z, z.gewertet!!.gewinner.andere)}" } ?: "")
                 else -> "Punkt ${name(z, z.gewertet!!.gewinner)}${if (z.sicher) "" else " ?"}, ${if (mitNamen) grund(z) else z.ausgang.grund}"

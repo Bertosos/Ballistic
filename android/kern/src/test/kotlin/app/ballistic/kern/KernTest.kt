@@ -21,12 +21,17 @@ class KernTest {
         val schein = ArrayList<String>()
         val nah = ArrayList<List<String>>()
         val gewinner = ArrayList<List<String>>()
+        var knalle: Knalle? = null
+        var versatz = ""
+        val gehoert = ArrayList<List<String>>()
         var schnitte = emptyList<Int>()
         var vermutet = emptyList<Int>()
     }
 
     private fun zahl(s: String) = if (s == "-") Double.NaN else s.toDouble()
     private fun punkte(s: String) = s.split(";").filter { it.isNotEmpty() }.map { p -> p.split(",").map(::zahl).toDoubleArray() }
+
+    private fun knalle(s: String) = punkte(s).let { l -> Knalle(DoubleArray(l.size) { l[it][0] }, DoubleArray(l.size) { l[it][1] }) }
 
     private fun szenen(): List<Vorlage> {
         val aus = ArrayList<Vorlage>()
@@ -49,6 +54,8 @@ class KernTest {
                 "schein" -> aus.last().schein += rest
                 "nah" -> aus.last().nah += rest.split(" ")
                 "gewinner" -> aus.last().gewinner += rest.split(" ")
+                "knalle" -> rest.split(" ").let { (k, v) -> aus.last().knalle = knalle(k); aus.last().versatz = v }
+                "gehoert" -> aus.last().gehoert += rest.split(" ")
             }
         }
         return aus
@@ -108,6 +115,82 @@ class KernTest {
         }
     }
 
+    @Test
+    fun `Schlagton gibt Aufschlägen dieselbe Zeit wie in Python`() {
+        val alle = szenen().filter { it.knalle != null }
+        assertEquals(3, alle.size)
+        assertTrue(alle.any { it.versatz != "-" })
+        for (s in alle) {
+            val spur = Spur(DoubleArray(s.spur.size) { s.spur[it][0] }, DoubleArray(s.spur.size) { s.spur[it][1] })
+            val a = Schlagauswertung(s.kamera)
+            val auf = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, s.schnitte), s.schnitte, s.vermutet, s.knalle).filter { it.aufschlag }
+            val wo = "${s.name} ${s.fps} ${a.protokoll}"
+            assertEquals(wo, s.versatz == "-", a.ton == null)
+            a.ton?.let { ton ->
+                val (versatz, zeugen, von) = s.versatz.split(",").map(::zahl)
+                assertEquals(wo, versatz, ton.s, 0.0021) // ein Schritt im Raster
+                assertEquals(wo, listOf(zeugen, von), listOf(ton.zeugen, ton.von).map { it.toDouble() })
+            }
+            assertEquals(wo, s.gehoert.size, auf.size)
+            for ((soll, ist) in s.gehoert.zip(auf)) {
+                assertEquals(wo, zahl(soll[0]), ist.t, 0.0025)
+                assertEquals(wo, zahl(soll[1]), ist.kmh, 1.0)
+            }
+        }
+    }
+
+    @Test
+    fun `Knalle und Versatz wie in Python`() {
+        val alle = vorlage("versatz")
+        assertEquals(200, alle.size)
+        for (z in alle) {
+            val (treffer, k, versatz, genau) = z.split("|")
+            val t = punkte(treffer).map { it[0] to it[1] }
+            val ist = Schlagton.versatz(knalle(k), t)
+            assertEquals(z, versatz == "-", ist == null)
+            if (ist == null) continue
+            val (s, streuung, zeugen, von) = versatz.split(",").map(::zahl)
+            assertEquals(z, s, ist.s, 1e-4)
+            assertEquals(z, streuung, ist.streuung, 1e-6)
+            assertEquals(z, listOf(zeugen, von), listOf(ist.zeugen, ist.von).map { it.toDouble() })
+            for ((soll, h) in genau.split(";").zip(t)) assertEquals(z, zahl(soll), Schlagton.treffer(knalle(k), ist, h.first, h.second) ?: Double.NaN, 1e-6)
+        }
+        val (fps, zeiten, t, soll) = vorlage("bilder").single().split("|")
+        fun reihe(s: String) = s.split(";").map { it.toDouble() }.toDoubleArray()
+        val ist = Knalle(reihe(t), DoubleArray(reihe(t).size)).aufBilder(reihe(zeiten), fps.toDouble()).t
+        assertTrue(ist.indices.all { abs(ist[it] - reihe(soll)[it]) < 1e-6 })
+    }
+
+    @Test
+    fun `Knalle im Ton wie in Python`() {
+        for (z in vorlage("ton")) {
+            val rate = z.substringBefore(" ").toInt()
+            val soll = knalle(z.substringAfter(" "))
+            var r = 1L
+            val x = FloatArray(3 * rate) { i ->
+                r = (r * 1103515245 + 12345) and 0x7FFFFFFF
+                val s = i / rate.toDouble()
+                ((r / 0x7FFFFFFF.toDouble() - 0.5) * (0.002 + listOf(0.7 to 0.3, 0.72 to 0.6, 1.5 to 0.05, 2.2 to 0.4).sumOf { (c, a) -> if (s >= c) a * Math.exp((c - s) / 0.015) else 0.0 })).toFloat()
+            }
+            /** In Stücken von n Werten; ab Wert weg fehlen 0,2 s, wenn weg > 0. */
+            fun hoere(n: Int, weg: Int = 0) = Tonhoerer(rate).also { h ->
+                var i = 0
+                while (i < x.size) {
+                    if (weg > 0 && i / n == weg / n) { i += rate / 5 / n * n + n; continue }
+                    h.hoere(x.copyOfRange(i, min(i + n, x.size)), min(n, x.size - i), 0.25 + i / rate.toDouble() + if (i / n % 2 == 1) 0.004 else 0.0)
+                    i += n
+                }
+            }.knalle()
+            for (n in listOf(1024, 777, x.size)) hoere(n).let { ist ->
+                assertEquals(z, soll.t.size, ist.t.size)
+                for (i in soll.t.indices) { assertEquals(z, soll.t[i], ist.t[i], 2e-5); assertEquals(z, soll.anstieg[i], ist.anstieg[i], 0.02) }
+            }
+            // Fehlt ein Stück Ton, bleiben die Zeiten danach richtig
+            val luecke = hoere(1024, rate)
+            for (t in soll.t) assertTrue("$t in ${luecke.t.toList()}", luecke.t.any { abs(it - t) < 0.006 })
+        }
+    }
+
     /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */
     @Test
     fun `Kein Tempo, wenn das Treffen nicht zu sehen war`() {
@@ -120,6 +203,42 @@ class KernTest {
         assertEquals(105.0, gefunden.first.werte!!.abflugKmh, 12.0)
         assertTrue("${unterwegs.second.t}", unterwegs.second.t > 1.5 && unterwegs.second.unterwegs)
         assertTrue(beschreibe(unterwegs.first), !unterwegs.first.tempoGilt)
+    }
+
+    @Test
+    fun `Ist das Treffen zu hören, zählt das Tempo doch`() {
+        val (gut, spaet) = szenen().filter { it.name == "halle" }
+        val reihe = listOf(gut, gut, gut, gut, spaet)
+        val bilder = reihe.flatMap { it.spur }
+        val anfang = reihe.indices.map { k -> reihe.take(k).sumOf { it.spur.size } }
+        val spur = Spur(DoubleArray(bilder.size) { bilder[it][0] }, DoubleArray(bilder.size) { bilder[it][1] })
+        fun werteAus(knalle: Knalle?) = Schlagauswertung(gut.kamera).let { a ->
+            a to a.werteAus(spur, gut.fps, Verknuepfung.abschnitte(spur, gut.fps, anfang.drop(1)), anfang.drop(1), knalle = knalle).filter { it.aufschlag }
+        }
+        val (stumm, ohne) = werteAus(null)
+        assertEquals("${stumm.protokoll}", 5, ohne.size)
+        assertTrue(!ohne.last().tempoGilt && ohne.last().t - anfang.last() / 30.0 > 1.5)
+        val weg = stumm.aufschlaege.last().ort.let { o -> hypot2(o[0] - gut.kamera.zentrum[0], o[1] - gut.kamera.zentrum[1]) }
+        // Beim letzten knallt es 0,2 s, bevor er im Bild erscheint
+        val spaeter = 0.12 + weg / 343
+        val (a, mit) = werteAus(Knalle(DoubleArray(5) { spaeter + if (it < 4) anfang[it] / 30.0 + 40 / 30.0 else ohne.last().t - 0.2 }, DoubleArray(5) { 25.0 }))
+        assertEquals("${a.protokoll}", ohne.last().t - 0.2, mit.last().t, 0.01)
+        assertTrue("${a.protokoll}", mit.last().tempoGilt && mit.last().kmh < ohne.last().kmh - 20)
+        assertTrue(mit.take(4).all { it.tempoGilt && abs(it.kmh - 105) < 12 })
+    }
+
+    /** Im echten Match stand ein falscher Schlag des Rückschlägers 50 ms vor dem Aufschlag im Bild; gehört wurde der 24 ms vor ihm. */
+    @Test
+    fun `Was der gehörte Aufschlag überholt, ist kein Return`() {
+        fun schlag(t: Double, seite: Int) = Flugstueck(t, t, t + 0.3, 9, seite, DoubleArray(7), DoubleArray(3), 0.0, DoubleArray(7)).let { Richtungsschlag(t, seite, it, arrayListOf(it), null) }
+        for ((alt, neu) in listOf(10.0 to 9.9, 9.9 to 10.0)) {
+            val schlaege = mutableListOf(schlag(9.0, -1), schlag(9.95, -1), schlag(9.96, 1), schlag(10.8, -1))
+            val a = Aufschlag(alt, Seite.HINTEN, Haelfte.EINSTAND, doubleArrayOf(0.0, 12.0, 2.7), doubleArrayOf(0.0, -5.0), alt + 0.5, 150.0, 1.0)
+            a.verschiebe(neu, schlaege)
+            assertEquals(neu, a.t, 0.0)
+            assertTrue(a.gehoert)
+            assertEquals(listOf(9.0 to -1, 9.96 to 1, 10.8 to -1), schlaege.map { it.t to it.seite })
+        }
     }
 
     /** Ein Aufsprung in einer Lücke der Ballspur wurde im echten Match 7 m zu weit hinten vermutet: 133 statt 88 km/h. */
@@ -369,7 +488,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;;;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -526,6 +645,118 @@ class KernTest {
         val ende = Punktetafel.tafel(z, listOf(6, 6)).last()
         assertEquals(listOf(listOf("2", "1"), listOf(6, 6)), listOf(ende.punkte, ende.spiele))
         assertEquals(1, ende.aufschlag) // der 4. Punkt gehört wieder dem, der begonnen hat
+    }
+
+    private fun beginn(p: Punktvorschlag, art: Satzbeginn.Art, davor: List<Int>? = null) = Angabe(p.t, p.seite, p.haelfte, beginn = Satzbeginn(art, davor))
+
+    @Test
+    fun `Match-Tiebreak bis 10 ist ein eigener Satz`() {
+        val tb = List(16) { it / 2 % 2 } + listOf(0, 0) // 8:8, dann 10:8 für Spieler 0; bei 8:6 geht es weiter
+        for (gemessen in listOf(true, false)) {
+            val m = Match(gemessen).apply { satz(6, 4); satz(3, 6); tiebreak(tb); satz(2, 1) }
+            val start = 50 + 45
+            fun zeilen(vararg a: Angabe) = Punktetafel.zeilen(m.punkte, a.toList())
+            val z = zeilen(beginn(m.punkte[start], Satzbeginn.Art.MATCH_TIEBREAK))
+            assertEquals(m.wahr, z.map { it.werVorn })
+            assertEquals(z.size, z.count { it.gewertet != null })
+            val tafel = Punktetafel.tafel(z)
+            assertEquals(listOf(listOf(6, 4), listOf(3, 6), listOf(10, 8)), tafel.last().saetze)
+            assertEquals(listOf(2, 1), tafel.last().spiele)
+            // Schon ab dem ersten Punkt und bis zum Schluss läuft kein gewöhnliches Spiel
+            assertEquals((start until start + 18).toList(), tafel.filter { !it.danach && it.matchTiebreak }.map { it.zeile })
+            tafel.first { it.zeile == start + 14 && !it.danach }.let { assertEquals(listOf(0, 0) to listOf("8", "6"), it.spiele to it.punkte) }
+            assertEquals("Spiel", z[start + 17].stand)
+            assertEquals(listOf(50, 45, 18, 15), Punktetafel.saetze(z).groupBy { it }.values.map { it.size })
+            // Satzball ist erst bei 9:8, nicht schon bei 6 Punkten; Aufschlagspiel ist es keines
+            assertEquals(listOf(start + 17), Punktfilter(satz = 2, lagen = setOf(Lage.SATZBALL)).finde(z))
+            assertEquals(0, Statistik.aus(z, emptyList(), nur = (start until start + 18).toSet()).spieler.sumOf { it.aufschlagspiele.von })
+            // Ohne die Angabe sind es lauter kaputte Spiele
+            assertTrue(Punktetafel.tafel(zeilen()).last().saetze != tafel.last().saetze)
+            // Endet das Video darin, steht der Zwischenstand da
+            val halb = Punktetafel.tafel(Punktetafel.zeilen(m.punkte.take(start + 9), listOf(beginn(m.punkte[start], Satzbeginn.Art.MATCH_TIEBREAK)))).last()
+            assertEquals(listOf(true, listOf("5", "4"), 2), listOf(halb.matchTiebreak, halb.punkte, halb.saetze.size))
+        }
+    }
+
+    @Test
+    fun `Tiebreak von Hand entscheidet den Satz, auch wenn ein Spiel fehlt`() {
+        val m = Match(true).apply { satz(6, 6); tiebreak(List(10) { it % 2 } + listOf(0, 0)); satz(1, 1) }
+        val punkte = m.punkte.filterIndexed { i, _ -> i !in 20..24 } // das fünfte Spiel fehlt ganz
+        fun saetze(vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(punkte, a.toList())).last().let { it.saetze + listOf(it.spiele) }
+        assertEquals(listOf(listOf(7, 6), listOf(1, 1)), saetze(beginn(punkte[55], Satzbeginn.Art.TIEBREAK)))
+        assertTrue(saetze() != listOf(listOf(7, 6), listOf(1, 1)))
+        // Auch bei 4:4 in einem kurzen Satz, und als erstes im Video
+        val kurz = Match(true).apply { satz(4, 4); tiebreak(List(7) { 1 }); satz(1, 0) }
+        val k = Punktetafel.tafel(Punktetafel.zeilen(kurz.punkte, listOf(beginn(kurz.punkte[40], Satzbeginn.Art.TIEBREAK)))).last()
+        assertEquals(listOf(listOf(4, 5)) to listOf(1, 0), k.saetze to k.spiele)
+        val nur = Match(true).apply { tiebreak(List(7) { 0 }); satz(0, 1) }
+        val n = Punktetafel.tafel(Punktetafel.zeilen(nur.punkte, listOf(beginn(nur.punkte[0], Satzbeginn.Art.TIEBREAK)))).last()
+        assertEquals(listOf(listOf(1, 0)) to listOf(0, 1), n.saetze to n.spiele)
+    }
+
+    @Test
+    fun `Seitenwechsel kurz vor dem Ende eines Tiebreaks`() {
+        // So wenige Punkte nach dem Wechsel hält die Kleidung für Ausreißer
+        for (gemessen in listOf(true, false)) for (danach in listOf(true, false)) for (sieger in 0..1) {
+            fun match(tb: List<Int>, bis: Int) {
+                val m = Match(gemessen).apply { satz(6, 4); satz(3, 6); tiebreak(tb.map { it xor sieger }); if (danach) satz(2, 1) }
+                val z = Punktetafel.zeilen(m.punkte, listOf(beginn(m.punkte[95], if (bis == 7) Satzbeginn.Art.TIEBREAK else Satzbeginn.Art.MATCH_TIEBREAK)))
+                assertEquals("$tb", m.wahr, z.map { it.werVorn })
+                val ergebnis = (if (bis == 7) listOf(1, 0) else listOf(tb.count { it == 0 }, tb.count { it == 1 })).let { if (sieger == 0) it else it.reversed() }
+                assertEquals(listOf(listOf(6, 4), listOf(3, 6), ergebnis), Punktetafel.tafel(z).last().saetze)
+            }
+            for (gegen in 0..5) match(List(gegen) { 1 } + List(7) { 0 }, 7)
+            for (gegen in 0..8) match(List(gegen) { 1 } + List(10) { 0 }, 10)
+        }
+        // Von selbst erkannt
+        val m = Match(true).apply { satz(6, 6); tiebreak(List(7) { 0 }); satz(2, 1) }
+        assertEquals(listOf(listOf(7, 6)) to listOf(2, 1), Punktetafel.tafel(Punktetafel.zeilen(m.punkte, emptyList())).last().let { it.saetze to it.spiele })
+    }
+
+    @Test
+    fun `Neuer Satz von Hand, auch mit berichtigtem Ergebnis`() {
+        // Bei 5:3 und 40:15 hört die Kamera auf, dann beginnt der nächste Satz
+        val m = Match(true).apply { satz(5, 3); satz(6, 2); satz(1, 0) }
+        val punkte = m.punkte.filterIndexed { i, _ -> i != 39 }
+        val neu = m.punkte[40]
+        fun tafel(vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(punkte, a.toList())).last().let { it.saetze + listOf(it.spiele) }
+        assertEquals(listOf(listOf(5, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(listOf(6, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))
+        assertEquals(listOf(6, 3), tafel()[0]) // sonst zählt das erste Spiel des neuen Satzes noch zum alten
+        // Wo ohnehin ein Satz beginnt, entsteht kein leerer; das Ergebnis lässt sich auch dort berichtigen
+        val z = Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(39, 40, 5), Punktetafel.saetze(z).groupBy { it }.values.map { it.size })
+        val dritter = punkte[79]
+        assertEquals(listOf(listOf(5, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ), beginn(dritter, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(listOf(5, 3), listOf(7, 5), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ), beginn(dritter, Satzbeginn.Art.SATZ, listOf(7, 5))))
+        // Zählt der erste Punkt des Satzes doch nicht, beginnt er mit dem nächsten
+        val ohne = Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ).copy(zaehlt = false)))
+        assertEquals(listOf(null, Satzbeginn.Art.SATZ), listOf(39, 40).map { ohne[it].beginn?.art })
+        assertEquals(1, Punktetafel.saetze(ohne)[40])
+        // Erkennt eine neue Auswertung den Aufschlag nicht mehr, bleibt der Satzbeginn stehen
+        val weg = punkte.filter { it !== neu }
+        val gerettet = Punktetafel.rette(listOf(beginn(neu, Satzbeginn.Art.SATZ)), weg)
+        assertEquals(listOf(5, 3), Punktetafel.tafel(Punktetafel.zeilen(weg, gerettet)).last().saetze[0])
+        assertTrue(Punktetafel.datei(z).lines()[40].endsWith(";satz;") && Punktetafel.datei(Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))).lines()[40].endsWith(";satz;6:3"))
+    }
+
+    @Test
+    fun `Satz geht weiter, bis der nächste von Hand beginnt`() {
+        // Ohne Tiebreak bis 8:6
+        val m = Match(true).apply { satz(8, 6); satz(0, 1) }
+        fun tafel(p: List<Punktvorschlag>, vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(p, a.toList()))
+        fun saetze(p: List<Punktvorschlag>, vararg a: Angabe) = tafel(p, *a).last().let { it.saetze + listOf(it.spiele) }
+        val weiter = beginn(m.punkte[60], Satzbeginn.Art.WEITER); val neu = beginn(m.punkte[70], Satzbeginn.Art.SATZ)
+        assertEquals(listOf(listOf(8, 6), listOf(0, 1)), saetze(m.punkte, weiter, neu))
+        assertTrue(saetze(m.punkte, neu) != listOf(listOf(8, 6), listOf(0, 1)))
+        // Satzball gibt es dort nur mit einem Spiel Vorsprung
+        assertEquals(listOf(69), Punktfilter(satz = 0, lagen = setOf(Lage.SATZBALL)).finde(Punktetafel.zeilen(m.punkte, listOf(weiter, neu))).filter { it >= 60 })
+        // Zwei Spiele zu viel gezählt: Der Satz war bei 6:3 noch nicht aus
+        val lang = Match(true).apply { satz(8, 3); satz(1, 0) }.punkte
+        assertEquals(listOf(listOf(6, 3), listOf(3, 0)), saetze(lang))
+        assertEquals(listOf(listOf(6, 4), listOf(1, 0)), saetze(lang, beginn(lang[45], Satzbeginn.Art.WEITER), beginn(lang[55], Satzbeginn.Art.SATZ, listOf(6, 4))))
+        // Mitten im Satz sagt die Angabe nichts: Sonst nähme er kein Ende mehr, wenn sich die Zählung später ändert
+        assertEquals(saetze(lang), saetze(lang, beginn(lang[20], Satzbeginn.Art.WEITER)))
     }
 
     @Test
@@ -722,7 +953,7 @@ class KernTest {
         assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
         assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
         assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
-        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;"))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;;;"))
     }
 
     @Test
@@ -1437,8 +1668,14 @@ class KernTest {
             List(n) { i -> listOfNotNull(s.spur[i].takeIf { !it[0].isNaN() }?.let { doubleArrayOf(it[0] + z.nextDouble(-0.3, 0.3), it[1]) }) },
             List(n) { i -> if (i % 5 > 0) Bewegt.NICHTS else Bewegt(listOf(doubleArrayOf(z.nextDouble(1920.0), 200.0)), listOf(Kasten(800.0, 420.0, 60.0, 130.0)), emptyList()) },
             s.schnitte, s.vermutet, List(n) { doubleArrayOf(it * 1e-7, 0.0, -1e-5) }, listOf(40 to 12.345678901), listOf(3..7),
+            Knalle(doubleArrayOf(1.23456789, 2.5), doubleArrayOf(12.345, 30.0)),
         )
         val datei = m.text()
+        // Messdaten von früher haben keine Zeile mit Knallen, ein stilles Video hat eine leere
+        val zeile = datei.lineSequence().filter { !it.startsWith("knalle") }.joinToString("\n")
+        assertNull(Messdaten.lies(zeile.lineSequence()).knalle)
+        assertEquals(zeile, m.mitTon(null).text())
+        assertEquals(0, Messdaten.lies(m.mitTon(Knalle(DoubleArray(0), DoubleArray(0))).text().lineSequence()).knalle!!.t.size)
         val g = Messdaten.lies(datei.lineSequence())
         assertEquals(datei, g.text())
         val a = m.werteAus(); val b = g.werteAus()

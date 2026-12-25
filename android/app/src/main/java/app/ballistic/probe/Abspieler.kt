@@ -39,6 +39,9 @@ class Abspieler(
     /** Ab jetzt nur diese Ausschnitte abspielen, einen nach dem anderen. Steht danach auf dem ersten Bild. */
     fun zeige(f: Schnittfolge) = synchronized(sperre) { folge = f; laeuft = false; ziel = f.bild(0); sperre.notifyAll() }
 
+    /** Beim Abspielen nur noch diese Ausschnitte zeigen, null: wieder alles. Das Bild bleibt, wo es ist. */
+    fun beschraenke(f: Schnittfolge?) = synchronized(sperre) { folge = f; sperre.notifyAll() }
+
     fun springe(i: Int) = synchronized(sperre) { ziel = i.coerceIn(0, zeiten.size - 1); sperre.notifyAll() }
 
     /** Ein Bild vor (+1) oder zurück (-1), hält dabei an. */

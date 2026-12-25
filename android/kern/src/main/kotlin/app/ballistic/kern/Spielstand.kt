@@ -7,15 +7,17 @@ import kotlin.math.min
 
 /**
  * Punkte im Spiel, Aufschläger zuerst: 0 bis 3 = 0, 15, 30, 40; 4:3 und 3:4 = Vorteil; 3:3 = Einstand. Im Tiebreak einfach
- * gezählt, bis 7 mit zwei Punkten Vorsprung.
+ * gezählt. ziel: So viele Punkte braucht der Sieger mindestens, mit zwei Vorsprung; im Tiebreak 7, im Match-Tiebreak 10.
  */
-data class Stand(val auf: Int, val rueck: Int, val tiebreak: Boolean = false) {
-    val vorbei get() = max(auf, rueck) >= (if (tiebreak) 7 else 4) && abs(auf - rueck) >= 2
+data class Stand(val auf: Int, val rueck: Int, val tiebreak: Boolean = false, val ziel: Int = if (tiebreak) 7 else 4) {
+    val vorbei get() = max(auf, rueck) >= ziel && abs(auf - rueck) >= 2
+
+    val matchTiebreak get() = tiebreak && ziel == 10
 
     fun nach(aufschlaeger: Boolean): Stand {
         val a = if (aufschlaeger) auf + 1 else auf
         val b = if (aufschlaeger) rueck else rueck + 1
-        return if (!tiebreak && a == b && a >= 3) Stand(3, 3) else Stand(a, b, tiebreak)
+        return if (!tiebreak && a == b && a >= 3) Stand(3, 3) else Stand(a, b, tiebreak, ziel)
     }
 
     companion object {
