@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
@@ -152,6 +153,12 @@ class KernTest {
             val (b, ebenso) = werteAus(::nur)
             assertEquals(wo, a.protokoll, b.protokoll)
             assertEquals(wo, auf.map { it.t }, ebenso.map { it.t })
+            // Fehlt an der Hälfte der Aufschläge der Ton, findet sie den Versatz trotzdem
+            if (t.mal > 1) {
+                val halb = werteAus { l -> nur(l.flatMap { st -> a.aufschlaege.map { it.t }.sorted().filterIndexed { i, x -> i % 2 == 0 && x in st }.map { max(st.start, it - 0.7)..min(st.endInclusive, it + 1.3) } }) }.first
+                assertEquals("$wo ${halb.protokoll}", a.ton!!.s, halb.ton!!.s, 0.01)
+                assertTrue("${halb.ton!!.von} von ${a.ton!!.von}", halb.ton!!.von in 4..a.ton!!.von * 2 / 3)
+            }
             // Wo sie nicht hinhören konnte, bleibt der Aufschlag stehen
             if (weniger > 0) {
                 val (ohne, stumm) = werteAus { null }
@@ -225,6 +232,20 @@ class KernTest {
             val luecke = hoere(1024, rate)
             for (t in soll.t) assertTrue("$t in ${luecke.t.toList()}", luecke.t.any { abs(it - t) < 0.006 })
         }
+    }
+
+    /** In v0.22.0 galt ein leiser Moment von 2 ms schon als stumme Aufnahme. Am S23 fielen so 180 von 284 Stellen aus. */
+    @Test
+    fun `Ein leiser Moment ist noch keine stumme Aufnahme`() {
+        val rate = 48000
+        fun luecke(pause: Double, laut: Double): Boolean {
+            val z = java.util.Random(4)
+            val x = FloatArray(2 * rate) { val t = it / rate.toDouble(); if (t in 1.0..1.0 + pause) 0f else (laut * z.nextGaussian()).toFloat() }
+            return Tonhoerer(rate).apply { hoere(x, x.size, 0.0) }.luecke
+        }
+        assertEquals(listOf(false, false, false, true, true), listOf(0.0, 0.01, 0.05, 0.15, 0.6).map { luecke(it, 0.01) })
+        assertTrue(!luecke(0.0, 9e-5)) // so leise wie eine Halle zwischen zwei Schlägen: um −90 dB
+        assertTrue(luecke(0.0, 0.0))
     }
 
     /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */

@@ -46,6 +46,10 @@ class Sound:
     def __init__(self, t: Sequence[float], rise: Sequence[float], least: float = FAINT, heard: Optional[Sequence[tuple[float, float]]] = None):
         self.t, self.rise, self.least, self.heard = np.asarray(t, float), np.asarray(rise, float), least, heard
 
+    def heeded(self, lo: float, hi: float) -> bool:
+        """Wurde von lo bis hi hingehört? Nur dann heißt „kein Knall“, dass es dort still war."""
+        return self.heard is None or any(a <= lo and hi <= b for a, b in self.heard)
+
     @classmethod
     def listen(cls, samples: np.ndarray, rate: int, start: float = 0.0) -> Sound:
         """samples: eine Tonspur mit Werten von -1 bis 1, start: Zeit des ersten Werts."""
@@ -103,7 +107,9 @@ def find_offset(sound: Sound, hits: Sequence[tuple[float, float]]) -> Optional[O
     """Versatz zwischen Ton und Bild. hits: Treffer im Bild als (Zeit, Entfernung zur Kamera [m]).
 
     Fehlen nach dem Treffen Bilder, erscheint er im Bild zu spät, deutlich zu früh dagegen selten. Gesucht ist deshalb nicht die mittlere
-    Verschiebung, sondern eine, bei der viele Treffer genau passen und die übrigen nur auf dieser einen Seite daneben liegen."""
+    Verschiebung, sondern eine, bei der viele Treffer genau passen und die übrigen nur auf dieser einen Seite daneben liegen. Wo niemand hingehört hat, zählt
+    der Treffer nicht mit."""
+    hits = [(t, d) for t, d in hits if sound.heeded(t + d / SPEED + OFFSETS[0] - SEEN_LATE, t + d / SPEED + OFFSETS[1])]
     if len(hits) < MIN_WITNESSES:
         return None
     grid = np.arange(OFFSETS[0], OFFSETS[1] + STEP / 2, STEP)
@@ -130,7 +136,7 @@ def find_offset(sound: Sound, hits: Sequence[tuple[float, float]]) -> Optional[O
 def listened(sound: Sound, offset: Offset, t: float, distance: float) -> bool:
     """Wäre der Knall eines Treffers um diese Zeit aufgefallen? Wo niemand hingehört hat, heißt „kein Knall“ nichts."""
     at = t + offset.seconds + distance / SPEED
-    return sound.heard is None or any(a <= at - EARLY and at + LATE <= b for a, b in sound.heard)
+    return sound.heeded(at - EARLY, at + LATE)
 
 
 def contact(sound: Sound, offset: Offset, t: float, distance: float, fits_from: Callable[[float], bool] = lambda _: True) -> Optional[tuple[float, float]]:

@@ -62,7 +62,9 @@ class Tonhoerer(private val rate: Int) {
     private var schritte = 0
     private val laut = DoubleArray(3) // der letzten drei Schritte
 
-    /** Irgendwo fehlte Ton oder war völlig stumm: Dass dort nichts knallt, sagt dann nichts. */
+    private var stumm = 0 // so viele Schritte hintereinander
+
+    /** Irgendwo fehlte Ton oder war länger völlig stumm: Dass dort nichts knallt, sagt dann nichts. */
     var luecke = false; private set
 
     /** Zeit des ersten Abtastwerts [s] */
@@ -99,7 +101,7 @@ class Tonhoerer(private val rate: Int) {
         }
         puffer.copyInto(puffer, 0, halb, voll)
         voll -= halb
-        if (summe / jeSchritt < STILLE) luecke = true
+        if (summe / jeSchritt >= STILLE) stumm = 0 else if (++stumm * SCHRITT >= STUMM) luecke = true
         schritt(10 * log10(summe / jeSchritt + STILLE))
     }
 
@@ -131,6 +133,7 @@ class Tonhoerer(private val rate: Int) {
         const val SCHRITT = 0.002 // s
         const val DAVOR = 10 // Schritte; so lange davor muss es leiser gewesen sein
         const val STILLE = 1e-9 // Grundrauschen, damit digitale Stille nicht unendlich leise ist
+        const val STUMM = 0.1 // s; so lange am Stück ist es in einer echten Aufnahme nie so leise. Einzelne Schritte schon, in jedem dritten Stück von 2 s
         const val ABSTAND = 0.04 // s zwischen zwei Knallen
         const val RUCK = 0.05 // s; so ungenau dürfen Zeitstempel sein, ohne dass etwas fehlt
     }
@@ -168,9 +171,10 @@ object Schlagton {
 
     /**
      * Versatz zwischen Ton und Bild, bei dem viele Treffer genau passen und die übrigen im Bild nur zu spät erscheinen; null, wenn es
-     * keinen klaren gibt. treffer: Zeit im Bild und Entfernung zur Kamera [m].
+     * keinen klaren gibt. alle: Treffer, Zeit im Bild und Entfernung zur Kamera [m]. Wo niemand hingehört hat, zählen sie nicht mit.
      */
-    fun versatz(knalle: Knalle, treffer: List<Pair<Double, Double>>): Tonversatz? {
+    fun versatz(knalle: Knalle, alle: List<Pair<Double, Double>>): Tonversatz? {
+        val treffer = alle.filter { (t, weg) -> (t + weg / SCHALL).let { knalle.lauschte(it + VERSATZ_VON - VERSPAETET, it + VERSATZ_BIS) } }
         if (treffer.size < MIN_ZEUGEN) return null
         val raster = DoubleArray(rundeGanz((VERSATZ_BIS - VERSATZ_VON) / SCHRITT) + 1) { VERSATZ_VON + it * SCHRITT }
         val punkte = DoubleArray(raster.size)

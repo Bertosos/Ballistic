@@ -161,3 +161,17 @@ def test_missing_claps_say_nothing_if_serves_are_hard_to_hear():
         s.t += 60.0
     both = Sound(np.r_[a.t, b.t + 60.0], np.r_[a.rise, b.rise])
     assert _hear([*far, *near], both)[0] == [1, 2, 3, 4, 5, 7, 8, 9, 10]
+
+
+def test_serves_nobody_listened_to_do_not_count():
+    """In v0.22.0 fielen am Handy viele Stellen als stumm aus; die übrigen passten, und doch hieß es, der Ton passe nicht zum Bild."""
+    serves, sound = _heard([20.0] * 12)
+    some = Sound(sound.t[::2], sound.rise[::2], heard=[(s.t - 0.7, s.t + 1.3) for s in serves[::2]])
+    kept, _ = _hear(serves, some)
+    assert kept == list(range(1, 13))
+    assert _hear_offset(serves, some).of == 6
+    assert _hear_offset(serves, Sound(some.t, some.rise)) is None  # sonst zählen die ohne Knall dagegen
+
+
+def _hear_offset(serves, sound):
+    return find_offset(sound, [(s.t, float(np.linalg.norm(s.pos - LOW.center))) for s in serves])
