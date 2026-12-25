@@ -167,6 +167,7 @@ object Schlagton {
     private const val MIN_ERKLAERT = 0.7
     private const val VOR = 0.25 // s; so weit vor …
     private const val NACH = 0.1 // … und nach der Zeit im Bild darf der Knall liegen
+    private const val WEIT_VOR = 0.35 // s; wenn näher dran nichts knallt. Bei einem echten Aufschlag setzte die Spur erst 0,27 s nach dem Treffen ein
     private const val SCHALL = 343.0 // m/s
 
     /**
@@ -207,7 +208,7 @@ object Schlagton {
 
     /** Wäre der Knall eines Treffers um diese Zeit aufgefallen? */
     fun lauschte(knalle: Knalle, versatz: Tonversatz, t: Double, weg: Double) =
-        (t + versatz.s + weg / SCHALL).let { knalle.lauschte(it - VOR, it + NACH) }
+        (t + versatz.s + weg / SCHALL).let { knalle.lauschte(it - WEIT_VOR, it + NACH) }
 
     /**
      * Knall des Treffers, der im Bild etwa bei t liegt, mit der genauen Zeit des Treffers; null, wenn dort nichts knallt.
@@ -215,7 +216,9 @@ object Schlagton {
      */
     fun treffer(knalle: Knalle, versatz: Tonversatz, t: Double, weg: Double, passtAb: (Double) -> Boolean = { true }): Knall? {
         val spaeter = versatz.s + weg / SCHALL
-        return knalle.zwischen(t + spaeter - VOR, t + spaeter + NACH, LEISE).map { Knall(it.t - spaeter, it.db) }.firstOrNull { it.t >= t - ZU_FRUEH || passtAb(it.t) }
+        fun suche(von: Double, bis: Double) =
+            knalle.zwischen(t + spaeter + von, t + spaeter + bis, LEISE).map { Knall(it.t - spaeter, it.db) }.firstOrNull { it.t >= t - ZU_FRUEH || passtAb(it.t) }
+        return suche(-VOR, NACH) ?: suche(-WEIT_VOR, -VOR)
     }
 
     /** Wäre ein Aufschlag auf dieser Seite sicher zu hören? db: Lautstärke aller gemeldeten, null: nichts gehört. */

@@ -150,6 +150,20 @@ def test_an_early_clap_needs_a_flight_from_there():
     assert _hear(*_heard(loud, [0.0] * 7 + [0.06], fits=False))[0][-1] == 8  # so viel ungenau ist das Bild
 
 
+def test_the_track_may_start_long_after_the_contact():
+    """Im ganzen Match setzte die Spur eines echten 2. Aufschlags 0,27 s nach dem Knall ein. Bei zwei Fehlalarmen knallte es genauso früh, doch von dort aus passte keine Bahn."""
+    loud = [18.0, 21.0, 16.0, 19.0, 17.0, 20.0, 18.0, 15.0]
+    serves, sound = _heard(loud, [0.0] * 7 + [0.27])
+    assert _hear(serves, sound)[0][-1] == 8 and abs(serves[7].t - 79.73) < 0.005
+    assert _hear(*_heard(loud, [0.0] * 7 + [0.27], fits=False))[0][-1] == 7
+    assert _hear(*_heard(loud, [0.0] * 7 + [0.4]))[0][-1] == 7
+    # Ein lauteres Geräusch so weit davor zählt nicht, wenn es auch beim Aufschlag knallt
+    serves, sound = _heard(loud)
+    k = np.argsort(t := np.r_[sound.t, sound.t[-1] - 0.3])
+    _hear(serves, Sound(t[k], np.r_[sound.rise, 30.0][k]))
+    assert abs(serves[7].t - 80.0) < 0.005
+
+
 def test_missing_claps_say_nothing_if_serves_are_hard_to_hear():
     everyone = lambda *a, **k: len(_hear(*_heard(*a, **k))[0]) == len(a[0])  # noqa: E731
     assert everyone([13.0, 9.5, 17.0, 12.5, 16.0, 12.2, None])  # manche kaum lauter als die Schwelle

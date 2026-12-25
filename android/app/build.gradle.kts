@@ -12,8 +12,8 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.22.1"
+        versionCode = 39
+        versionName = "0.22.2"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }

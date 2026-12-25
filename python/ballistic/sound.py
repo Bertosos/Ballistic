@@ -37,6 +37,7 @@ MIN_WITNESSES, MIN_SHARE, MIN_EXPLAINED = 4, 0.25, 0.7
 TOO_EARLY = 0.1  # s; so viel früher als im Bild knallt es nur, wenn die Flugbahn auch von dort aus passt
 MIN_HEARD, MIN_HEARD_SHARE, SPREADS = 4, 0.7, 2.5  # so viele Aufschläge einer Seite müssen zu hören sein, und so viele Streuungen über FAINT
 EARLY, LATE = 0.25, 0.1  # s; so viel früher bzw. später als im Bild darf getroffen worden sein (die App lag bis 63 ms zu spät, bis 59 zu früh)
+VERY_EARLY = 0.35  # s; knallt es näher dran nicht, darf es auch so früh sein: Bei einem echten Aufschlag setzte die Spur erst 0,27 s nach dem Treffen ein
 
 
 class Sound:
@@ -136,15 +137,18 @@ def find_offset(sound: Sound, hits: Sequence[tuple[float, float]]) -> Optional[O
 def listened(sound: Sound, offset: Offset, t: float, distance: float) -> bool:
     """Wäre der Knall eines Treffers um diese Zeit aufgefallen? Wo niemand hingehört hat, heißt „kein Knall“ nichts."""
     at = t + offset.seconds + distance / SPEED
-    return sound.heeded(at - EARLY, at + LATE)
+    return sound.heeded(at - VERY_EARLY, at + LATE)
 
 
 def contact(sound: Sound, offset: Offset, t: float, distance: float, fits_from: Callable[[float], bool] = lambda _: True) -> Optional[tuple[float, float]]:
     """Genaue Zeit des Treffers, der im Bild etwa bei t liegt, und wie laut er war [dB]; None, wenn dort nichts knallt.
     fits_from: Passt die Flugbahn auch, wenn schon zu dieser Zeit getroffen wurde? Gefragt nur, wenn es deutlich vorher knallt."""
     shift = offset.seconds + distance / SPEED
-    return next(((q - shift, rise) for q, rise in sound.claps(t + shift - EARLY, t + shift + LATE, FAINT)
-                 if q - shift >= t - TOO_EARLY or fits_from(q - shift)), None)
+    for lo, hi in ((-EARLY, LATE), (-VERY_EARLY, -EARLY)):
+        for q, rise in sound.claps(t + shift + lo, t + shift + hi, FAINT):
+            if q - shift >= t - TOO_EARLY or fits_from(q - shift):
+                return q - shift, rise
+    return None
 
 
 def audible(rises: Sequence[Optional[float]]) -> bool:

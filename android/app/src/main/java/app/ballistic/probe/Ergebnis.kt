@@ -106,7 +106,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 17 // seit 0.22.1: ohne Knall kein Aufschlag (0.22.0 hielt ruhige Stellen für stumm)
+        private const val FORMAT = 18 // seit 0.22.2: ohne Knall kein Aufschlag, auch wenn die Spur erst spät einsetzt
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

@@ -48,14 +48,18 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.22.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.22.2, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.22.1** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Ruhige Stellen gelten nicht mehr als stumm.**
+- **v0.22.2** (am S23 noch nicht gelaufen): **Auch Aufschläge, deren Spur erst spät einsetzt.**
+  - **Erste Messung am ganzen Match** (v0.22.1 am S23, 74 min): Ton +118 ms neben dem Bild, 105 von 150 Aufschlägen passen genau, 284 Stellen in 15 s angehört. 11 Aufschläge fielen weg: 10 Fehlalarme (6 hatte der Nutzer selbst mit „zählt nicht“ markiert, bei 4 ist auf den Bildern keiner zu sehen) und ein echter, der 2. bei 57:34.
+    Dort setzt die Ballspur erst 0,27 s nach dem Treffen ein, gesucht wurde nur bis 0,25 s davor. Jetzt bis 0,35 s, aber nur, wenn näher dran nichts knallt und die Flugbahn ab dort passt. Die Fehlalarme bei 3:13 und 6:18 mit ähnlich frühem Knall bleiben verworfen, denn von dort passt keine Bahn.
+    Nachgerechnet: 10 von 10 Fehlalarmen weg, 57:34 wieder da und mit 107 statt unsicheren 166 km/h. Spielstand und alle 107 gezählten Punkte sind unverändert, Gewinner aus dem Ball allein weiter 85 von 107. Die Grenze ist an diesem einen Fall gewählt.
+- **v0.22.1** (dem Nutzer geschickt, Gerätetest grün; am S23 gelaufen, siehe v0.22.2): **Ruhige Stellen gelten nicht mehr als stumm.**
   - **Fehler in v0.22.0:** Schon ein Schritt von 2 ms unter −90 dB machte eine Stelle „stumm“. In echten Aufnahmen hat das jedes dritte Stück von 2 s, und vor Aufschlägen ist es besonders ruhig: Am S23 fielen 180 von 284 Stellen aus, von 150 Aufschlägen blieben 5, der Ton passte „nicht zu den Aufschlägen“.
     Geprüft hatte ich den Filter an vorher berechneten Knallen, nicht mit `Tonhoerer` am echten Ton. Jetzt zählt erst 0,1 s am Stück als stumm (in den drei Originalvideos höchstens 34 ms, im App-Export dreimal 0,1 bis 0,23 s), und `versatz` lässt nicht angehörte Aufschläge weg.
   - **Mit `Tonhoerer` am echten Ton der drei Videos nachgestellt:** 0 von 130 Stellen stumm, dieselben 5 Fehlalarme fallen weg, kein anderer Aufschlag. Die Knalle weichen an rund jeder vierten Stelle etwas vom Anhören am Stück ab (anderes 2-ms-Raster), das Ergebnis nicht.
@@ -676,9 +680,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in der App (v0.21.0, 25.12.2026), in Python `sound.py`; `pipeline.py --no-sound` zum Vergleich, `messdaten.py <Messdaten.zip> --video <Video>` zeigt die Änderung je Aufschlag. Ergebnisse: Nachtrag in
    [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“. **Als Nächstes:**
-   - **Am S23 ausprobieren:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeilen „Ton: …“ ansehen: wie viele Stellen in welcher Zeit (v0.22.0), wie viele Aufschläge zum Versatz passen und wie viele wegfielen.
+   - **Am nächsten Video prüfen:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeilen „Ton: …“ ansehen: wie viele Stellen in welcher Zeit (v0.22.0), wie viele Aufschläge zum Versatz passen und wie viele wegfielen.
    - Aufschläge ohne Tempo: Es fehlt fast immer der Aufsprung, nicht der Treffer. Dort ansetzen.
-   - „Kein Knall, kein Aufschlag“ ist seit v0.22.0 in der App. Offen: ganzes Match und draußen prüfen (verlorene echte Aufschläge wären schlimmer als Fehlalarme).
+   - „Kein Knall, kein Aufschlag“ ist seit v0.22.0 in der App und am ganzen Hallenmatch geprüft (siehe v0.22.2). Offen: draußen (verlorene echte Aufschläge wären schlimmer als Fehlalarme).
    - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
 10. **Wo am ganzen Match noch etwas fehlt** (Messdaten vom S23 aus App 0.19.0, gerechnet mit dem Kern von v0.21.0 ohne Ton, 25.12.2026; Zahlen je gemeldetem Ereignis, Fehlalarme eingeschlossen):
    - Aufschläge 151: Tempo gezeigt bei 101. Von vorn 42 von 74, denn nur bei 27 ist der Aufsprung drüben zu sehen; von hinten 59 von 77 (Aufsprung bei 63).
