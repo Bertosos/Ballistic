@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
@@ -65,6 +67,14 @@ internal object Bausteine {
         // Breiter, wo mehr Text steht
         alle.forEach { addView(it, LinearLayout.LayoutParams(0, px(36), it.text.length + 4f).apply { marginEnd = px(4) }) }
         alle.getOrNull(an)?.faerbe(true)
+    }
+
+    /** Überschrift und darunter eine Reihe von Knöpfen. */
+    fun Context.karte(titel: String, inhalt: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(6), px(5), px(6), px(2))
+        addView(text(13f, HELL, titel, fett = true).apply { setPadding(0, 0, 0, px(5)) })
+        addView(inhalt, LinearLayout.LayoutParams(MATCH_PARENT, px(36)))
     }
 
     fun LinearLayout.nebeneinander(gewicht: Float) = LinearLayout.LayoutParams(0, WRAP_CONTENT, gewicht)

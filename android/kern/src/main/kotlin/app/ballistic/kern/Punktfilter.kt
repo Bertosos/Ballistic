@@ -44,7 +44,7 @@ data class Punktfilter(
     /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. ball, linkshaender: nur für [tempo]. */
     fun finde(zeilen: List<Punktzeile>, spiele: List<Int> = listOf(0, 0), ball: List<Ballkontakt> = emptyList(), linkshaender: List<Boolean> = listOf(false, false)): List<Int> {
         val saetze = Punktetafel.saetze(zeilen, spiele)
-        val davor = Punktetafel.tafel(zeilen, spiele).filter { !it.danach }.associate { it.zeile to it.spiele }
+        val davor = Punktetafel.tafel(zeilen, spiele).filter { !it.danach }.associateBy { it.zeile }
         val passend = zeilen.indices.filter { i ->
             val z = zeilen[i]; val g = z.gewertet
             g != null && (satz == null || saetze[i] == satz) &&
@@ -63,8 +63,8 @@ data class Punktfilter(
         tempo?.run { Schnellste.finde(zeilen, ball, welche, anzahl, spieler, nur, linkshaender, jePunkt = true) } ?: emptyList()
 
     /** Könnte einer der beiden mit diesem Punkt den Satz gewinnen? */
-    private fun satzball(z: Punktzeile, g: Gewertet, spiele: List<Int>) = g.bekannt && listOf(true, false).any { aufschlaeger ->
+    private fun satzball(z: Punktzeile, g: Gewertet, davor: Tafelstand) = g.bekannt && listOf(true, false).any { aufschlaeger ->
         val wer = z.spieler(if (aufschlaeger) g.seite else g.seite.andere)
-        g.vorher.nach(aufschlaeger).vorbei && Punktetafel.nachSpiel(spiele, wer) == null
+        g.vorher.nach(aufschlaeger).vorbei && Punktetafel.satzgewinn(davor, wer, g.vorher.tiebreak)
     }
 }

@@ -369,7 +369,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;;;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -526,6 +526,118 @@ class KernTest {
         val ende = Punktetafel.tafel(z, listOf(6, 6)).last()
         assertEquals(listOf(listOf("2", "1"), listOf(6, 6)), listOf(ende.punkte, ende.spiele))
         assertEquals(1, ende.aufschlag) // der 4. Punkt gehört wieder dem, der begonnen hat
+    }
+
+    private fun beginn(p: Punktvorschlag, art: Satzbeginn.Art, davor: List<Int>? = null) = Angabe(p.t, p.seite, p.haelfte, beginn = Satzbeginn(art, davor))
+
+    @Test
+    fun `Match-Tiebreak bis 10 ist ein eigener Satz`() {
+        val tb = List(16) { it / 2 % 2 } + listOf(0, 0) // 8:8, dann 10:8 für Spieler 0; bei 8:6 geht es weiter
+        for (gemessen in listOf(true, false)) {
+            val m = Match(gemessen).apply { satz(6, 4); satz(3, 6); tiebreak(tb); satz(2, 1) }
+            val start = 50 + 45
+            fun zeilen(vararg a: Angabe) = Punktetafel.zeilen(m.punkte, a.toList())
+            val z = zeilen(beginn(m.punkte[start], Satzbeginn.Art.MATCH_TIEBREAK))
+            assertEquals(m.wahr, z.map { it.werVorn })
+            assertEquals(z.size, z.count { it.gewertet != null })
+            val tafel = Punktetafel.tafel(z)
+            assertEquals(listOf(listOf(6, 4), listOf(3, 6), listOf(10, 8)), tafel.last().saetze)
+            assertEquals(listOf(2, 1), tafel.last().spiele)
+            // Schon ab dem ersten Punkt und bis zum Schluss läuft kein gewöhnliches Spiel
+            assertEquals((start until start + 18).toList(), tafel.filter { !it.danach && it.matchTiebreak }.map { it.zeile })
+            tafel.first { it.zeile == start + 14 && !it.danach }.let { assertEquals(listOf(0, 0) to listOf("8", "6"), it.spiele to it.punkte) }
+            assertEquals("Spiel", z[start + 17].stand)
+            assertEquals(listOf(50, 45, 18, 15), Punktetafel.saetze(z).groupBy { it }.values.map { it.size })
+            // Satzball ist erst bei 9:8, nicht schon bei 6 Punkten; Aufschlagspiel ist es keines
+            assertEquals(listOf(start + 17), Punktfilter(satz = 2, lagen = setOf(Lage.SATZBALL)).finde(z))
+            assertEquals(0, Statistik.aus(z, emptyList(), nur = (start until start + 18).toSet()).spieler.sumOf { it.aufschlagspiele.von })
+            // Ohne die Angabe sind es lauter kaputte Spiele
+            assertTrue(Punktetafel.tafel(zeilen()).last().saetze != tafel.last().saetze)
+            // Endet das Video darin, steht der Zwischenstand da
+            val halb = Punktetafel.tafel(Punktetafel.zeilen(m.punkte.take(start + 9), listOf(beginn(m.punkte[start], Satzbeginn.Art.MATCH_TIEBREAK)))).last()
+            assertEquals(listOf(true, listOf("5", "4"), 2), listOf(halb.matchTiebreak, halb.punkte, halb.saetze.size))
+        }
+    }
+
+    @Test
+    fun `Tiebreak von Hand entscheidet den Satz, auch wenn ein Spiel fehlt`() {
+        val m = Match(true).apply { satz(6, 6); tiebreak(List(10) { it % 2 } + listOf(0, 0)); satz(1, 1) }
+        val punkte = m.punkte.filterIndexed { i, _ -> i !in 20..24 } // das fünfte Spiel fehlt ganz
+        fun saetze(vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(punkte, a.toList())).last().let { it.saetze + listOf(it.spiele) }
+        assertEquals(listOf(listOf(7, 6), listOf(1, 1)), saetze(beginn(punkte[55], Satzbeginn.Art.TIEBREAK)))
+        assertTrue(saetze() != listOf(listOf(7, 6), listOf(1, 1)))
+        // Auch bei 4:4 in einem kurzen Satz, und als erstes im Video
+        val kurz = Match(true).apply { satz(4, 4); tiebreak(List(7) { 1 }); satz(1, 0) }
+        val k = Punktetafel.tafel(Punktetafel.zeilen(kurz.punkte, listOf(beginn(kurz.punkte[40], Satzbeginn.Art.TIEBREAK)))).last()
+        assertEquals(listOf(listOf(4, 5)) to listOf(1, 0), k.saetze to k.spiele)
+        val nur = Match(true).apply { tiebreak(List(7) { 0 }); satz(0, 1) }
+        val n = Punktetafel.tafel(Punktetafel.zeilen(nur.punkte, listOf(beginn(nur.punkte[0], Satzbeginn.Art.TIEBREAK)))).last()
+        assertEquals(listOf(listOf(1, 0)) to listOf(0, 1), n.saetze to n.spiele)
+    }
+
+    @Test
+    fun `Seitenwechsel kurz vor dem Ende eines Tiebreaks`() {
+        // So wenige Punkte nach dem Wechsel hält die Kleidung für Ausreißer
+        for (gemessen in listOf(true, false)) for (danach in listOf(true, false)) for (sieger in 0..1) {
+            fun match(tb: List<Int>, bis: Int) {
+                val m = Match(gemessen).apply { satz(6, 4); satz(3, 6); tiebreak(tb.map { it xor sieger }); if (danach) satz(2, 1) }
+                val z = Punktetafel.zeilen(m.punkte, listOf(beginn(m.punkte[95], if (bis == 7) Satzbeginn.Art.TIEBREAK else Satzbeginn.Art.MATCH_TIEBREAK)))
+                assertEquals("$tb", m.wahr, z.map { it.werVorn })
+                val ergebnis = (if (bis == 7) listOf(1, 0) else listOf(tb.count { it == 0 }, tb.count { it == 1 })).let { if (sieger == 0) it else it.reversed() }
+                assertEquals(listOf(listOf(6, 4), listOf(3, 6), ergebnis), Punktetafel.tafel(z).last().saetze)
+            }
+            for (gegen in 0..5) match(List(gegen) { 1 } + List(7) { 0 }, 7)
+            for (gegen in 0..8) match(List(gegen) { 1 } + List(10) { 0 }, 10)
+        }
+        // Von selbst erkannt
+        val m = Match(true).apply { satz(6, 6); tiebreak(List(7) { 0 }); satz(2, 1) }
+        assertEquals(listOf(listOf(7, 6)) to listOf(2, 1), Punktetafel.tafel(Punktetafel.zeilen(m.punkte, emptyList())).last().let { it.saetze to it.spiele })
+    }
+
+    @Test
+    fun `Neuer Satz von Hand, auch mit berichtigtem Ergebnis`() {
+        // Bei 5:3 und 40:15 hört die Kamera auf, dann beginnt der nächste Satz
+        val m = Match(true).apply { satz(5, 3); satz(6, 2); satz(1, 0) }
+        val punkte = m.punkte.filterIndexed { i, _ -> i != 39 }
+        val neu = m.punkte[40]
+        fun tafel(vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(punkte, a.toList())).last().let { it.saetze + listOf(it.spiele) }
+        assertEquals(listOf(listOf(5, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(listOf(6, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))
+        assertEquals(listOf(6, 3), tafel()[0]) // sonst zählt das erste Spiel des neuen Satzes noch zum alten
+        // Wo ohnehin ein Satz beginnt, entsteht kein leerer; das Ergebnis lässt sich auch dort berichtigen
+        val z = Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(39, 40, 5), Punktetafel.saetze(z).groupBy { it }.values.map { it.size })
+        val dritter = punkte[79]
+        assertEquals(listOf(listOf(5, 3), listOf(6, 2), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ), beginn(dritter, Satzbeginn.Art.SATZ)))
+        assertEquals(listOf(listOf(5, 3), listOf(7, 5), listOf(1, 0)), tafel(beginn(neu, Satzbeginn.Art.SATZ), beginn(dritter, Satzbeginn.Art.SATZ, listOf(7, 5))))
+        // Zählt der erste Punkt des Satzes doch nicht, beginnt er mit dem nächsten
+        val ohne = Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ).copy(zaehlt = false)))
+        assertEquals(listOf(null, Satzbeginn.Art.SATZ), listOf(39, 40).map { ohne[it].beginn?.art })
+        assertEquals(1, Punktetafel.saetze(ohne)[40])
+        // Erkennt eine neue Auswertung den Aufschlag nicht mehr, bleibt der Satzbeginn stehen
+        val weg = punkte.filter { it !== neu }
+        val gerettet = Punktetafel.rette(listOf(beginn(neu, Satzbeginn.Art.SATZ)), weg)
+        assertEquals(listOf(5, 3), Punktetafel.tafel(Punktetafel.zeilen(weg, gerettet)).last().saetze[0])
+        assertTrue(Punktetafel.datei(z).lines()[40].endsWith(";satz;") && Punktetafel.datei(Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))).lines()[40].endsWith(";satz;6:3"))
+    }
+
+    @Test
+    fun `Satz geht weiter, bis der nächste von Hand beginnt`() {
+        // Ohne Tiebreak bis 8:6
+        val m = Match(true).apply { satz(8, 6); satz(0, 1) }
+        fun tafel(p: List<Punktvorschlag>, vararg a: Angabe) = Punktetafel.tafel(Punktetafel.zeilen(p, a.toList()))
+        fun saetze(p: List<Punktvorschlag>, vararg a: Angabe) = tafel(p, *a).last().let { it.saetze + listOf(it.spiele) }
+        val weiter = beginn(m.punkte[60], Satzbeginn.Art.WEITER); val neu = beginn(m.punkte[70], Satzbeginn.Art.SATZ)
+        assertEquals(listOf(listOf(8, 6), listOf(0, 1)), saetze(m.punkte, weiter, neu))
+        assertTrue(saetze(m.punkte, neu) != listOf(listOf(8, 6), listOf(0, 1)))
+        // Satzball gibt es dort nur mit einem Spiel Vorsprung
+        assertEquals(listOf(69), Punktfilter(satz = 0, lagen = setOf(Lage.SATZBALL)).finde(Punktetafel.zeilen(m.punkte, listOf(weiter, neu))).filter { it >= 60 })
+        // Zwei Spiele zu viel gezählt: Der Satz war bei 6:3 noch nicht aus
+        val lang = Match(true).apply { satz(8, 3); satz(1, 0) }.punkte
+        assertEquals(listOf(listOf(6, 3), listOf(3, 0)), saetze(lang))
+        assertEquals(listOf(listOf(6, 4), listOf(1, 0)), saetze(lang, beginn(lang[45], Satzbeginn.Art.WEITER), beginn(lang[55], Satzbeginn.Art.SATZ, listOf(6, 4))))
+        // Mitten im Satz sagt die Angabe nichts: Sonst nähme er kein Ende mehr, wenn sich die Zählung später ändert
+        assertEquals(saetze(lang), saetze(lang, beginn(lang[20], Satzbeginn.Art.WEITER)))
     }
 
     @Test
@@ -722,7 +834,7 @@ class KernTest {
         assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
         assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
         assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
-        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;"))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;;;"))
     }
 
     @Test

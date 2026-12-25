@@ -47,14 +47,24 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.19.3, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.20.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.19.3** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Aufschläge mit sehr hohem Ballwurf.**
+- **v0.20.0** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Satz und Tiebreak von Hand, Punkte im Player durchgehen** (Wünsche des Nutzers).
+  - **Von Hand:** Punkt antippen, „⋮ → Neuer Satz oder Tiebreak ab Punkt N“: neuer Satz, Tiebreak bis 7 (entscheidet den laufenden Satz, die Spiele davor gelten als ausgeglichen), Match-Tiebreak bis 10 (eigener Satz, steht mit seinen Punkten auf der Tafel, etwa 10:8),
+    oder „es geht normal weiter“, wo die App von selbst einen Satz oder Tiebreak beginnen ließe (Satz ohne Tiebreak, oder sie hat sich verzählt). Im Kern `Satzbeginn` in `Angabe.beginn`, gezählt von `Punktetafel.Satzzaehler`; dort fängt `Spielstand.passe` neu bei 0:0 an.
+  - **Ergebnis des Satzes davor:** Wird nach einem neuen Satz gefragt und lässt sich berichtigen (`Satzbeginn.davor`), denn meist hat sich die App dort verzählt. Hat sie den Satz davor schon kurz vorher beendet (niemand hat danach 4 Spiele), fragt sie, ob die Punkte dazwischen noch dazugehören.
+  - Zählt der markierte Punkt nicht, gilt die Angabe für den nächsten. Neue Spalten in `punkte.csv`: `beginn_angabe`, `satz_davor_angabe`. In der Punkteliste steht über jedem Satz sein Ergebnis.
+  - **Seitenwechsel im Tiebreak:** Endete er kurz nach einem Wechsel (7:0, 10:3), hielt die Kleidungserkennung die ein bis drei Punkte danach für Ausreißer und gab sie dem Falschen. Jetzt zählt die Aufschlagfolge: Zweimal nacheinander wechselt die Aufschlagseite nur um einen Seitenwechsel herum
+    (`Punktetafel.werVorn`). Geprüft an durchgespielten Matches mit allen Ergebnissen bis 10:8, noch an keinem Video.
+  - **Filter in der Punkteliste** (`Filterwahl.kt`, dieselben Knöpfe wie im Speichern-Fenster, dazu Highlights): Die Liste zeigt nur, was passt, und der Player spielt nur diese Punkte, einen nach dem anderen, mit Vor- und Nachlauf wie zuletzt beim Speichern (`Abspieler.beschraenke`).
+    ◂ ▸ springen zwischen den Punkten, ✕ schaltet den Filter aus. Ein gerade geöffneter Punkt bleibt stehen, auch wenn er nach einer Änderung nicht mehr passt.
+  - Das ganze Match des Nutzers ergibt mit seinen 115 Angaben weiter 6:2, 3:6.
+- **v0.19.3** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Aufschläge mit sehr hohem Ballwurf.**
   - **Anlass:** Die im ganzen Match verpassten Aufschläge bei 67:10 und 69:08, geprüft am Originalausschnitt 61:51 bis 73:31 (Matchbild = Ausschnittbild + 111352, bei 73 min um 1 verschoben).
     Die Suche fand beide und bewertete sie gut (Kosten 3,7 und 3,1 von erlaubten 11). Verworfen wurden sie, weil weniger als 3 s davor ein Schlag gemeldet war: Der Ball ist dort 1,4 s in der Luft und fliegt 0,5 s lang über dem Bild. Das Hochwerfen selbst zählte als Schlag, der Ballwechsel schien also noch zu laufen.
     Ob das passiert, hing an Kleinigkeiten in der Spur; v0.18.1 hatte Glück.
@@ -153,7 +163,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   - **Volley** (`Schlagart.volley`, Vorlage `strokes.py`, 200 Vergleichswerte `volley` in `referenz.txt`): steht in der Tempo-Tafel, in Bericht, Statistik (Zahl, Punkte mit Volley gewonnen) und als Filter auf den Karten. Regel und Messwerte unten.
   - **Drall:** Die App nennt nur noch **Topspin**; „Slice“ und „flach“ stimmten zu selten (Messwerte unten). `spinText` ist sonst leer.
   - **Tiebreak** (`Punktetafel.Zaehlung`): Steht es 6:6, gehören die nächsten Punkte dazu, bis einer 7 mit zwei Vorsprung hat. Wer aufschlägt, steht dort nach der Nummer des Punkts fest; daraus folgt, wer wo steht, auch ohne Kleidung. Immer bei 6:6, auch
-    im letzten Satz; ein Match-Tiebreak bis 10 fehlt noch. Geprüft an durchgespielten Matches, noch an keinem Video.
+    im letzten Satz; einen Match-Tiebreak bis 10 legt man seit v0.20.0 von Hand fest. Geprüft an durchgespielten Matches, noch an keinem Video.
   - **Statistik je Satz:** Auswahl „Ganzes Match / Satz 1 / Satz 2“, sobald das Video mehr als einen Satz enthält. Der Bericht nennt alle Sätze.
   - **Filter** (`Punktfilter`, im Speichern-Fenster unter „Filter“): Satz, Aufschläger, Gewinner, Breakball, Spielball, Satzball, Druckpunkt (0:30, 15:30, 30:30, Einstand, Breakball, Tiebreak), 1. Aufschlag drin, 2. Aufschlag, Ass, Doppelfehler, ab 5 oder
     9 Schlägen, die 1, 5 oder 10 längsten. Alles kombinierbar. Bei „Schlag für Schlag“ dazu Aufschlag, Return, Vorhand, Rückhand, Volley. Grundlage ist die Punkteliste: Stimmt dort der Spielstand nicht, stimmen auch die Filter nicht.
@@ -409,7 +419,7 @@ geprüft, nur die Aufschläge.
   - Mit den Handy-Messdaten des 5-min-Videos bleibt es bei 17 von 17. Der nächste ehrliche Wert braucht wieder ein neues Video.
 - **Landevorhersage** gegen gesehene Aufsprünge: quer im Mittel etwa 0,2 m daneben, längs 1,5 m (Schläge von hinten) bis 3 m (von vorn). Knapp zu lange Bälle hinten sind
   bei 1,30 m Kamerahöhe so nicht zu erkennen (Punkt 4).
-- **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein No-Ad, kein Match-Tiebreak bis 10. Erzwungene und unerzwungene Fehler werden nicht unterschieden.
+- **Grenzen:** Ohne Angabe gilt 0:0 beim ersten Punkt (`start`, in der App unter „⋮“ einstellbar). Kein No-Ad; ein Match-Tiebreak bis 10 nur auf Ansage. Erzwungene und unerzwungene Fehler werden nicht unterschieden.
   Der Grund im Bericht ist unsicherer als der Gewinner (Punkt 7: Gewinner richtig, falscher Schlag genannt).
 - **Winner oder Fehler** (`was_winner` in `points.py`, `Punktzeile.abschluss`; 32 Punkte aus beiden Hallenvideos: 28 Fehler, 3 Winner, 1 Doppelfehler; **Entwicklungsdaten**, beim 9-min-Video an Einzelbildern beurteilt, nicht vom Spieler):
   25 von 28 Fehlern richtig, 3 bleiben offen, keiner fälschlich als Winner gezählt. Von den 3 Winnern (alle vom hinteren Spieler) wird 1 erkannt, 2 zählen als Fehler. **Die Zahl der Winner ist also eher zu niedrig**, bis der Nutzer sie antippt.

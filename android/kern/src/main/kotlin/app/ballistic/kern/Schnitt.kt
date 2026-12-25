@@ -39,6 +39,9 @@ object Schnitt {
         return max(0.0, t - regel.vorlauf)..min(ende, min(dauer, max(t + 1, bis - 0.5)))
     }
 
+    /** Ab wann ein Punkt mit [ohnePausen] zu sehen ist. */
+    fun beginn(z: Punktzeile, regel: Schnittregel): Double = max(0.0, z.punkt.aufschlaege.run { if (regel.fehlaufschlaege) first() else last() } - regel.vorlauf)
+
     /** Punkt für Punkt. nur: Nummern in der Punkteliste; null: alle, dazu Ballwechsel, deren Aufschlag nicht erkannt wurde. */
     fun ohnePausen(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel = Schnittregel(), nur: Collection<Int>? = null): List<ClosedFloatingPointRange<Double>> {
         val teile = ArrayList<ClosedFloatingPointRange<Double>>()
