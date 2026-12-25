@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.22.0** (Gerätetest: siehe PR/CI; am S23 noch nicht gelaufen): **Kein Knall, kein Aufschlag; Ton nur noch an den nötigen Stellen.**
+- **v0.22.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Kein Knall, kein Aufschlag; Ton nur noch an den nötigen Stellen.**
   - **Filter:** Ein gemeldeter Aufschlag fällt weg, wenn dort nichts ab 9 dB knallt oder der Knall mehr als 0,1 s zu früh kommt und die Flugbahn nicht ab dort passt (`Schlagton.treffer`, `Aufschlag.passtAb`). Was daran scheitert, verdrängt auch keinen Aufschlag kurz danach (`Aufschlagsuche.waehle`).
     Er gilt je Seite und nur, wenn Aufschläge dort sicher zu hören sind (`hoerbar`: mindestens 4 und 70 % gehört, Mittel − 2,5 Streuungen über 9 dB). Für die genaue Trefferzeit zählen weiter nur Knalle ab 12 dB.
   - **Gemessen** (5-min-, 9-min-Video und Match 61:51 bis 73:31, 77 gemeldete Aufschläge): Alle 5 Fehlalarme fallen weg (9-min 8:27; Match 64:04, 64:24, 72:08, 72:21), keiner der 72 anderen. Von diesen sind die 25 im Match nicht einzeln am Bild geprüft. Gewinner im Match-Ausschnitt mit Spielstand weiter 18 von 18, aus dem Ball allein 17 statt 16.
