@@ -6,6 +6,7 @@ oft die ersten Bilder, und schon ein Bild Verspätung macht rund 8 % beim Tempo 
 Der Ton liegt je Video um einen festen Betrag neben dem Bild (Aufnahme, Schnittprogramm). Dieser Versatz ergibt sich aus den
 Aufschlägen selbst: Er ist die Verschiebung, bei der zu möglichst vielen Treffern im Bild ein Knall passt. Dazu kommt die Laufzeit des
 Schalls (30 m bis zum hinteren Aufschläger: fast 90 ms). Passt es nicht oft genug zusammen, bleibt der Ton außen vor.
+Alle Zeiten hier sind die der Ballspur, also Bildnummer durch Bildrate (Sound.on_frames).
 
 Ob überhaupt geschlagen wurde, sagt der Ton nicht: Aufspringende Bälle und Schuhe knallen auch.
 Nur numpy (Vorlage für den Kotlin-Port).
@@ -34,40 +35,54 @@ EARLY, LATE = 0.25, 0.1  # s; so viel früher bzw. später als im Bild darf getr
 
 
 class Sound:
-    """Tonspur eines Videos (eine Spur, Werte von -1 bis 1, beliebige Abtastrate). start: Zeit des ersten Werts im Video."""
+    """Alle Knalle eines Videos: Zeit [s] und Anstieg der Lautstärke [dB] gegenüber den 20 ms davor."""
 
-    def __init__(self, samples: np.ndarray, rate: float, start: float = 0.0):
-        self.x, self.rate, self.start = samples, float(rate), start
-        self.hop = max(1, round(STEP * rate))
-        n = np.arange(-self.hop, self.hop + 1)
+    def __init__(self, t: Sequence[float], rise: Sequence[float]):
+        self.t, self.rise = np.asarray(t, float), np.asarray(rise, float)
+
+    @classmethod
+    def listen(cls, samples: np.ndarray, rate: int, start: float = 0.0) -> Sound:
+        """samples: eine Tonspur mit Werten von -1 bis 1, start: Zeit des ersten Werts."""
+        skip = max(1, rate // 16000)  # der Filter lässt nur bis 6 kHz durch, mehr als 16000 Werte je Sekunde braucht es danach nicht
+        hop = round(STEP * rate / skip)  # Werte je Schritt
+        half = hop * skip
+        n = np.arange(-half, half + 1)
         low = lambda f: 2 * f / rate * np.sinc(2 * f / rate * n)  # noqa: E731
-        self.band = (low(min(BAND[1], 0.45 * rate)) - low(BAND[0])) * np.hamming(len(n))
+        band = (low(min(BAND[1], 0.45 * rate)) - low(BAND[0])) * np.hamming(len(n))
+        if len(samples) < len(band):
+            return cls([], [])
+        y = np.convolve(samples, band, "valid")[::skip]
+        steps = len(y) // hop
+        loud = 10 * np.log10((y[: steps * hop].reshape(steps, hop) ** 2).mean(1) + SILENCE)
+        return cls(*_claps(loud, start + (half + 0.5 * half) / rate, half / rate))
+
+    def on_frames(self, times: Sequence[float], fps: float) -> Sound:
+        """Dieselben Knalle in der Zeit der Ballspur (Bildnummer durch Bildrate). Fehlt im Video ein Bild, läuft sie der echten Zeit
+        um ein Bild davon. times: echte Zeit jedes Bilds."""
+        times = np.asarray(times, float)
+        k = np.clip(np.searchsorted(times, self.t) - 1, 0, len(times) - 2)
+        return Sound((k + (self.t - times[k]) / (times[k + 1] - times[k])) / fps, self.rise)
 
     def claps(self, lo: float, hi: float) -> list[tuple[float, float]]:
-        """Knalle zwischen lo und hi [s]: (Zeit, Anstieg in dB gegenüber den 20 ms davor), der stärkste zuerst."""
-        h, pad = self.hop, BEFORE + 3
-        first = int(np.floor((lo - self.start) * self.rate / h)) - pad
-        n = int(np.ceil((hi - lo) * self.rate / h)) + 2 * pad
-        a = first * h - h
-        part = np.zeros((n + 2) * h)  # vor dem Anfang und nach dem Ende ist es still
-        i, j = max(a, 0), min(a + len(part), len(self.x))
-        if j <= i:
-            return []
-        part[i - a : j - a] = self.x[i:j]
-        y = np.convolve(part, self.band, "same")[h : (n + 1) * h]
-        loud = 10 * np.log10((y.reshape(n, h) ** 2).mean(1) + SILENCE)
-        loud = (loud[:-2] + loud[1:-1] + loud[2:]) / 3  # gehört zu Schritt 1 bis n - 2
-        total = np.cumsum(np.r_[0.0, loud])
-        rise = loud[BEFORE:] - (total[BEFORE:-1] - total[: -BEFORE - 1]) / BEFORE
-        t = self.start + (first + 1 + BEFORE + np.arange(len(rise))) * h / self.rate
-        out: list[tuple[float, float]] = []
-        lo = max(lo, self.start + (BEFORE + 2) * h / self.rate)  # davor gibt es nichts zum Vergleichen
-        for k in np.argsort(-rise, kind="stable"):
-            if rise[k] < MIN_RISE:
-                break
-            if lo <= t[k] <= hi and all(abs(t[k] - q) >= APART for q, _ in out):
-                out.append((float(t[k]), float(rise[k])))
-        return out
+        """Knalle zwischen lo und hi: (Zeit, Anstieg), der stärkste zuerst."""
+        k = np.nonzero((self.t >= lo) & (self.t <= hi))[0]
+        return [(float(self.t[i]), float(self.rise[i])) for i in k[np.argsort(-self.rise[k], kind="stable")]]
+
+
+def _claps(loud: np.ndarray, start: float, step: float) -> tuple[np.ndarray, np.ndarray]:
+    """Die stärksten Anstiege, keine zwei näher als APART. loud: Lautstärke je Schritt [dB], start: Mitte des ersten Schritts."""
+    if len(loud) < BEFORE + 3:
+        return np.zeros(0), np.zeros(0)
+    smooth = (loud[:-2] + loud[1:-1] + loud[2:]) / 3  # gehört zu Schritt 1 bis n - 2
+    total = np.cumsum(np.r_[0.0, smooth])
+    rise = smooth[BEFORE:] - (total[BEFORE:-1] - total[: -BEFORE - 1]) / BEFORE
+    apart, free, found = round(APART / step), np.ones(len(rise), bool), []
+    for k in np.nonzero(rise >= MIN_RISE)[0][np.argsort(-rise[rise >= MIN_RISE], kind="stable")]:
+        if free[k]:
+            found.append(int(k))
+            free[max(0, k - apart + 1) : k + apart] = False
+    found.sort()
+    return start + (np.array(found, float) + 1 + BEFORE) * step, rise[found]
 
 
 @dataclass

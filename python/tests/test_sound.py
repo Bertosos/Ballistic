@@ -20,7 +20,7 @@ def _audio(claps, length, rate=16000, seed=0):
     for t, loud in claps:
         k = int(round(t * rate))
         x[k : k + n] += (loud * np.exp(-s / 0.005) * np.sin(2 * np.pi * 3000 * s))[: max(0, len(x) - k)]
-    return Sound(x, rate)
+    return Sound.listen(x, rate)
 
 
 @pytest.mark.parametrize("rate", [16000, 44100, 48000])
@@ -32,9 +32,12 @@ def test_claps_are_found_to_a_few_milliseconds(rate):
     assert s.claps(1.7, 2.5) == [] and s.claps(-1.0, 0.5) == [] and s.claps(5.0, 6.0) == []  # still, vor dem Anfang, nach dem Ende
 
 
-def test_video_may_start_later_than_the_sound():
-    s = _audio([(1.0, 0.2)], 2.0)
-    assert abs(Sound(s.x, s.rate, start=0.4).claps(1.0, 2.0)[0][0] - 1.4) < 0.005
+def test_time_follows_the_frames():
+    """Fehlt im Video ein Bild, springt die Zeit der Ballspur (Bildnummer durch Bildrate) gegen die echte."""
+    times = np.arange(90) / 30 + 0.4  # erstes Bild 0,4 s nach Beginn des Tons
+    times[60:] += 1 / 30
+    t = _audio([(1.0, 0.2), (3.0, 0.2)], 4.0).on_frames(times, 30.0).t
+    assert abs(t[0] - 0.6) < 0.005 and abs(t[1] - (2.6 - 1 / 30)) < 0.005
 
 
 def _serves(offset, n=8, late=(), seed=1):

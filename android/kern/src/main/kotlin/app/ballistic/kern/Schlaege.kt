@@ -37,6 +37,7 @@ class Ereignis(
 class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = false, private val spielerY: (Double, Seite) -> Double? = { _, _ -> null }) {
     val protokoll = ArrayList<String>()
     var aufschlaege: List<Aufschlag> = emptyList(); private set
+    /** Versatz des Tons, falls er die Trefferzeiten der Aufschläge liefert. */ var ton: Tonversatz? = null; private set
     private val zentrum = kam.zentrum
     private val bild = Bildknicke(kam)
     private val gegenprobe = Gegenprobe(kam)
@@ -132,8 +133,21 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return schlagwerte(Flugbahn(t, p, v0, spin, t, ziel.t, leer), t, ziel.t)
     }
 
-    /** Beim Aufschlag zählt das Tempo, wenn Treffen und Aufsprung zu sehen waren und der Ball nicht unglaubhaft weit hinter der Aufschlaglinie landet. */
-    private fun gilt(a: Aufschlag, gesehen: DoubleArray?) = !a.unterwegs && gesehen != null && abs(gesehen[1]) < Platz.AUFSCHLAGLINIE + ZU_LANG
+    /**
+     * Trefferzeit der Aufschläge aus dem Schlagton. Den Versatz zum Bild verraten am besten die Aufschläge, bei denen Ballwurf und
+     * Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät.
+     */
+    private fun hoere(s: Reihe, knalle: Knalle) {
+        val wege = aufschlaege.map { a -> sqrt((0..2).sumOf { (a.ort[it] - zentrum[it]) * (a.ort[it] - zentrum[it]) }) }
+        ton = Schlagton.versatz(knalle, aufschlaege.zip(wege) { a, weg -> (bild.schlag(s, a.t, if (a.seite == Seite.HINTEN) 1 else -1) ?: a.t) to weg })
+        val v = ton
+        if (v != null) for ((a, weg) in aufschlaege.zip(wege)) Schlagton.treffer(knalle, v, a.t, weg)?.let { a.t = it; a.gehoert = true }
+        protokoll += if (v == null) "Ton: passt nicht zu den Aufschlägen, bleibt außen vor"
+        else "Ton: %+.0f ms neben dem Bild (%d von %d Aufschlägen, ± %.0f ms)".de(v.s * 1000, v.zeugen, v.von, v.streuung * 1000)
+    }
+
+    /** Beim Aufschlag zählt das Tempo, wenn das Treffen zu sehen oder zu hören und der Aufsprung zu sehen war und der Ball nicht unglaubhaft weit hinter der Aufschlaglinie landet. */
+    private fun gilt(a: Aufschlag, gesehen: DoubleArray?) = (!a.unterwegs || a.gehoert) && gesehen != null && abs(gesehen[1]) < Platz.AUFSCHLAGLINIE + ZU_LANG
 
     /**
      * Aufschläge mit den Schlägen aus der Flugrichtung zusammenführen: Der nächstliegende Schlag desselben Spielers bekommt die
@@ -152,8 +166,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return aus
     }
 
-    /** vermutet: mögliche Schnitte, siehe [Aufschlagsuche.vermuteteSchnitte]. */
-    fun werteAus(s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList(), vermutet: List<Int> = emptyList()): List<Ereignis> {
+    /** vermutet: mögliche Schnitte, siehe [Aufschlagsuche.vermuteteSchnitte]. knalle: aus dem Ton des Videos, falls es einen hat. */
+    fun werteAus(s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList(), vermutet: List<Int> = emptyList(), knalle: Knalle? = null): List<Ereignis> {
         val t = DoubleArray(s.u.size) { it / fps }
         val u = DoubleArray(t.size) { Double.NaN }
         val v = DoubleArray(t.size) { Double.NaN }
@@ -189,6 +203,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
 
         aufschlaege = Aufschlagsuche(kam).finde(sauber, treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN },
             schnitte.map { it / fps }, vermutet.map { it / fps })
+        if (knalle != null) hoere(sauber, knalle)
         val zugeordnet = ordneZu(treffer)
 
         /** Schlag k mit Tempo und, falls nur im Bild gesehen, seinem Aufsprung. */

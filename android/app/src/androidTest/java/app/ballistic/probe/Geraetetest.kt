@@ -19,6 +19,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -97,6 +98,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Zwei Sätze in 74 Minuten: Statistik je Satz und Filter", ::ganzesMatch)
         pruefe("Vorschau vor dem Speichern", ::vorschau)
         pruefe("Export mit Einblendung und Ton", ::export)
+        pruefe("Knalle in der Tonspur", ::knalle)
         pruefe("Schnitt und Clip", ::schnitt)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
         pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
@@ -230,6 +232,7 @@ class Geraetetest : Instrumentation() {
         } finally { Nativ.an = true }
         melde("  nur Kotlin: " + ohneC.bericht.lines().first { "Bilder je Sekunde" in it })
         gemessen = e.messdaten!!.text()
+        check(e.messdaten!!.knalle != null) { "Die Tonspur wurde nicht gehört" }
         check(ohneC.messdaten!!.text() == gemessen) { "C und Kotlin rechnen verschieden" }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
@@ -277,6 +280,54 @@ class Geraetetest : Instrumentation() {
         }
         check(halb[0].run { hemdHinten == null && hemdVorn!!.toList() == listOf(1.0, 2.0, 3.0) } && halb[1].hemdVorn.contentEquals(p.hemdVorn) && fragen().size == 2) { "Nachmessen einzelner Punkte" }
         ergebnis = g
+    }
+
+    /** Rauschen mit drei Schlägen als AAC, wie ihn die Aufnahme schreibt. */
+    private fun knalle() {
+        val rate = 48_000
+        val schlaege = doubleArrayOf(1.0, 2.5, 3.1)
+        val zufall = java.util.Random(3)
+        val pcm = ShortArray(4 * rate) { i ->
+            val t = i / rate.toDouble()
+            val laut = 0.003 + schlaege.sumOf { if (t >= it) 0.7 * Math.exp((it - t) / 0.015) else 0.0 }
+            (32000 * laut * (zufall.nextDouble() * 2 - 1)).toInt().toShort()
+        }
+        val datei = File(ctx.cacheDir, "knalle.m4a")
+        val mux = MediaMuxer(datei.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        var i = 0; var zu = false; var spur = -1
+        while (true) {
+            val e = if (zu) -1 else codec.dequeueInputBuffer(10_000)
+            if (e >= 0) {
+                val b = codec.getInputBuffer(e)!!.order(java.nio.ByteOrder.nativeOrder())
+                val n = minOf(1024, pcm.size - i)
+                b.asShortBuffer().put(pcm, i, n)
+                zu = i + n == pcm.size
+                codec.queueInputBuffer(e, 0, 2 * n, i * 1_000_000L / rate, if (zu) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                i += n
+            }
+            val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { spur = mux.addTrack(codec.outputFormat); mux.start() }
+            if (o < 0) continue
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) mux.writeSampleData(spur, codec.getOutputBuffer(o)!!, info)
+            codec.releaseOutputBuffer(o, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        codec.release(); mux.stop(); mux.release()
+        try {
+            val start = System.nanoTime()
+            val bilder = LongArray(121) { it * 1_000_000L / 30 }
+            val k = Tonspur(ctx, Uri.fromFile(datei), bilder, 30.0, AtomicBoolean(false)).use { it.knalle() } ?: error("Nichts gehört")
+            melde("  Knalle bei ${k.t.joinToString { "%.3f".format(it) }} s nach ${(System.nanoTime() - start) / 1_000_000} ms")
+            // Der Encoder darf alles um dieselbe kurze Zeit verschieben, das gleicht der Versatz aus
+            check(k.t.size == 3 && k.t.zip(schlaege.toList()).all { (ist, soll) -> kotlin.math.abs(ist - soll) < 0.08 && kotlin.math.abs(ist - soll - k.t[0] + schlaege[0]) < 0.005 }) { "Knalle an der falschen Stelle" }
+        } finally { datei.delete() }
     }
 
     private fun oeffne(klasse: Class<*>, uri: Uri?): Activity {

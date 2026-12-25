@@ -9,13 +9,15 @@ import kotlin.math.sign
 import kotlin.math.sqrt
 
 class Aufschlag(
-    val t: Double, val seite: Seite, // Seite des Aufschlägers
+    t: Double, val seite: Seite, // Seite des Aufschlägers
     val haelfte: Haelfte, // von welcher Hälfte aus aufgeschlagen wird
     val ort: DoubleArray, // Treffpunkt
     val landung: DoubleArray, // x, y der Landung ohne Netz
     val tLandung: Double, val kmh: Double, // Abflug
     var kosten: Double, // kleiner = passt besser
 ) {
+    /** Treffen; gehört ([gehoert]) genauer als im Bild. */ var t = t; internal set
+    var gehoert = false; internal set // Der Schlagton sagt, wann der Ball getroffen wurde
     var wurf = 0 // Bilder, in denen der Ballwurf zu sehen ist
     var anflug = 0 // Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs

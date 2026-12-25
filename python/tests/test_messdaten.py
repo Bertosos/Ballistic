@@ -57,3 +57,10 @@ def test_only_confirmed_points_are_measured():
     assert out[0] == "Angaben zu 2 von 3 erkannten Punkten: Gewinner 1 richtig, nur aus dem Ball 1, als sicher gemeldet 1 von 2"
     assert "20.00 s, Vorschlag near" in out[1] and "als sicher gemeldet" in out[1]
     assert out[-1] == "  1 Punkte zählen nicht (davon 0 selbst als Fehlalarm erkannt), 1 von Hand hinzugefügt"
+
+
+def test_claps_are_optional():
+    assert messdaten.parse(MEASURED).sound is None  # App vor 0.20.0
+    heard = messdaten.parse(MEASURED.replace("bilder 0", "knalle 12346,123 25000,300\nbilder 0")).sound
+    assert heard.t.tolist() == [1.2346, 2.5] and heard.rise.tolist() == [12.3, 30.0]
+    assert len(messdaten.parse(MEASURED.replace("bilder 0", "knalle\nbilder 0")).sound.t) == 0

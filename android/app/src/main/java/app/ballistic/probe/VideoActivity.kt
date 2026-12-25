@@ -693,7 +693,8 @@ class VideoActivity : Activity() {
             val start = SystemClock.elapsedRealtime()
             val bremsen = Bremsen(ctx)
             var n = 0 // in diesem Anlauf
-            val r = a.use {
+            val ton = Tonspur(ctx, uri, zeiten, fps, abbruch) // nebenher; nach einer Unterbrechung wieder von vorn, das kostet nur Sekunden
+            val r = ton.use { a.use {
                 if (ab > 0) d.springe(a.weiterZeit)
                 while (true) {
                     if (abbruch.get()) { a.unterbrich(); error("abgebrochen") }
@@ -718,8 +719,8 @@ class VideoActivity : Activity() {
                     }
                 }
                 fortschritt("Flugbahnen werden berechnet …", 98)
-                a.fertig()
-            }
+                a.fertig(ton.knalle())
+            } }
             val alle = ab + n
             if (alle < zeiten.size) Log.w("VideoActivity", "$alle von ${zeiten.size} Bildern gelesen")
             n = maxOf(1, n)

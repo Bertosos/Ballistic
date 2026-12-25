@@ -66,15 +66,22 @@ def scan(video: str, start: int, n_bg: int = 90):
     return dict(frames=i, fps=fps, cuts=cuts, suspected=suspected_cuts(np.array(diff), np.array(local), cuts)), background(keep)
 
 
-def read_sound(video: str, rate: int = 16000) -> Sound | None:
-    """Tonspur mit ffmpeg auslesen, ab Zeit 0 des Videos; None ohne Ton oder ohne ffmpeg."""
-    exe = shutil.which("ffmpeg")
-    if exe is None:
+def read_sound(video: str, fps: float) -> Sound | None:
+    """Knalle der Tonspur in der Zeit der Ballspur (Bildnummer durch Bildrate); None ohne Ton oder ohne ffmpeg."""
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         return None
-    raw = subprocess.run([exe, "-v", "error", "-i", video, "-vn", "-ac", "1", "-af", "aresample=async=1:first_pts=0", "-ar", str(rate),
-                          "-f", "s16le", "-"], capture_output=True).stdout
+    rate = 16000
+
+    def run(*a):
+        return subprocess.run(a, capture_output=True).stdout
+
+    raw = run("ffmpeg", "-v", "error", "-i", video, "-vn", "-ac", "1", "-af", "aresample=async=1:first_pts=0", "-ar", str(rate), "-f", "s16le", "-")
+    pts = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", video).decode().replace(",", " ").split()
+    times = sorted(float(x) for x in pts if x != "N/A")
+    if len(raw) < 2 or len(times) < 2:
+        return None
     x = np.frombuffer(raw[: len(raw) // 2 * 2], np.int16)
-    return Sound(x.astype(np.float32) / 32768, rate) if len(x) else None
+    return Sound.listen(x.astype(np.float32) / 32768, rate).on_frames(times, fps)
 
 
 def find_cuts(d: np.ndarray, strong: np.ndarray) -> list[int]:
@@ -331,7 +338,7 @@ def main() -> None:
         flat[lo : hi + 1] = np.nan
     t1 = time.time()
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
-                           suspected=() if args.cuts else info.get("suspected", []), sound=None if args.no_sound else read_sound(args.video))
+                           suspected=() if args.cuts else info.get("suspected", []), sound=None if args.no_sound else read_sound(args.video, fps))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
     winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn))
     text = "\n".join(res.log + describe_points(res.points) + describe_winners(winners))

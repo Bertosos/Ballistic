@@ -5,7 +5,8 @@
    Dazu der Versatz, wie ihn ballistic/sound.py selbst findet, und die Gegenprobe mit verschobenem, also falschem Ton.
 2. Filter: Ist der Ton bei echten Schlägen stärker als bei gemeldeten, die keine sind ("keiner" in halle_*_schlagart.json)?
 
-Aufruf: studie_ton.py halle_9min ton.wav   (Ton vorher als 16 kHz mono ablegen: ffmpeg -i video.mp4 -vn -ac 1 -ar 16000 ton.wav)
+Aufruf: studie_ton.py halle_9min ton.wav [video.mp4]   (Ton vorher als 16 kHz mono ablegen: ffmpeg -i video.mp4 -vn -ac 1 -ar 16000 ton.wav)
+Mit Video dazu die genauen Trefferzeiten; sie brauchen die echte Zeit jedes Bilds, weil manchmal eins fehlt.
 Braucht numpy und scipy."""
 import json, sys, wave
 from pathlib import Path
@@ -39,13 +40,13 @@ def auc(a, b):
     return float(np.mean([(b < q).mean() + 0.5 * (b == q).mean() for q in a]))
 
 
-def exact(name, sound):
+def exact(name, sound, fps):
     """Ton gegen die genaue Trefferzeit, Laufzeit des Schalls abgezogen."""
     from ballistic.sound import SPEED, contact, find_offset
 
     way = {"near": 6.8, "far": 29.9}  # m vom Treffpunkt zur Kamera (18,2 m vor dem Netz)
     S = json.loads((DATA / "halle_treffer_genau.json").read_text(encoding="utf-8"))[name]
-    hits = [(s["treffer"] / 30, way[s["player"]]) for s in S]
+    hits = [(s["treffer"] / fps, way[s["player"]]) for s in S]
     o = find_offset(sound, hits)
     print(f"Genaue Trefferzeiten: Versatz {1000 * o.seconds:.0f} ms ({o.witnesses} von {o.of})")
     gap = {"near": [], "far": []}
@@ -73,9 +74,10 @@ def main():
         print(f"Aufschläge {side:4s}: {len(d):2d}, Ton nach Bild {1000 * m:+.0f} ms, Streuung (MAD) {1000 * np.median(abs(d - m)):.0f} ms, "
               f"{(abs(d - m) <= 0.05).sum()} davon <= 50 ms daneben")
     print(f"Unterschied hinten - vorn {1000 * (shift['far'] - shift['near']):.0f} ms, Schall über 23,77 m: {23770 / 343:.0f} ms")
-    from ballistic.sound import Sound
+    if len(sys.argv) > 3:
+        from pipeline import read_sound
 
-    exact(name, Sound(x, SR))
+        exact(name, read_sound(sys.argv[3], a["fps"]), a["fps"])
     for w in (0.1, 0.2):
         r, f = (np.array([peak(o, s["frame"] / b["fps"] + shift["near" if s["seite"] == "vorn" else "far"], w)[0] for s in b["schlaege"]
                           if (s["art"] == "keiner") == fake and s["art"] != "unklar"]) for fake in (False, True))

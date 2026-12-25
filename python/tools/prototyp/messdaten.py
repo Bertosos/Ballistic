@@ -8,7 +8,7 @@ aber keine Bilder. Daraus entstehen hier dieselben Schläge, Aufsprünge und Auf
 die von Hand markierten Aufschläge gezählt. Ab App 0.7.0 liegt auch die Punkteliste dabei: Was der Nutzer dort bestätigt oder
 berichtigt hat, wird mit dem Vorschlag verglichen, wie er ohne diese Angaben ausfällt. Ab 0.8.0 steht in spieler.csv die Farbe
 der Oberteile an jedem Punkt, daraus ergeben sich die Seitenwechsel. Mit --video wird zusätzlich gezeigt, was der Schlagton an Zeit und
-Tempo der Aufschläge ändert (braucht ffmpeg; in den Messdaten selbst ist kein Ton). Format: siehe Messdaten.kt.
+Tempo der Aufschläge ändert (braucht ffmpeg). Ab 0.20.0 stehen die Zeiten der Knalle selbst in den Messdaten. Format: siehe Messdaten.kt.
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, lin
 from ballistic.players import Sides, sides  # noqa: E402
 from ballistic.points import PointResult, find_winners, was_winner  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
+from ballistic.sound import Sound  # noqa: E402
 
 MAGIC = "ballistic-messdaten 1"
 MAX_BYTES = 200_000_000  # entpackt; ein Zweistundenvideo liegt weit darunter
@@ -54,6 +55,7 @@ class Measurements:
     cuts: list[int]
     suspected: list[int]
     mismatch: list[tuple[int, int]]  # Bilder von..bis, in denen die Linien nicht zum Platz passen
+    sound: Sound | None = None  # Knalle im Ton; None: Video ohne Ton oder Messdaten von vor 0.20.0
     report: str = ""
     points: list[dict] = field(default_factory=list)  # Punkteliste mit den Angaben des Nutzers (punkte.csv)
     clothes: list[dict] = field(default_factory=list)  # Farbe der Oberteile je Punkt (spieler.csv)
@@ -96,14 +98,22 @@ def parse(text: str) -> Measurements:
     cuts, suspected = [int(x) for x in head("schnitte")], [int(x) for x in head("vermutet")]
     head("rucke")
     mismatch = [tuple(int(x) for x in p.split(",")) for p in head("daneben")]
-    n = int(head("bilder")[0])
+    key, *rest = next(lines).split()
+    sound = None
+    if key == "knalle":
+        claps = np.array([x.split(",") for x in rest], float).reshape(-1, 2)
+        sound = Sound(claps[:, 0] / 1e4, claps[:, 1] / 10)
+        key, *rest = next(lines).split()
+    if key != "bilder":
+        raise ValueError("bilder fehlt")
+    n = int(rest[0])
     rows = [next(lines).split(";") for _ in range(n)]
     turn = [points(r[4], 1e6) for r in rows]
     K = np.array([[c[0], 0, w / 2], [0, c[0], h / 2], [0, 0, 1.0]])
     return Measurements(
         float(fps), Camera(K, c[1:10].reshape(3, 3), c[10:13], w, h), Lens(k1, k2, w, h),
         *([points(r[k], 1000.0) for r in rows] for k in range(3)), [points(r[3], 1.0) for r in rows],
-        np.array([t[0] for t in turn]) if n and turn[0] else None, cuts, suspected, mismatch,
+        np.array([t[0] for t in turn]) if n and turn[0] else None, cuts, suspected, mismatch, sound,
     )
 
 
@@ -123,19 +133,16 @@ def analyze(m: Measurements, sound=None):
     return uv, flat, res
 
 
-def compare_sound(m: Measurements, res, video: str) -> list[str]:
+def compare_sound(m: Measurements, sound: Sound | None) -> list[str]:
     """Aufschläge ohne und mit Schlagton nebeneinander."""
-    from pipeline import read_sound
-
-    sound = read_sound(video)
     if sound is None:
         return ["Ton: keiner im Video, oder ffmpeg fehlt"]
-    heard = analyze(m, sound)[2]
+    seen, heard = analyze(m)[2], analyze(m, sound)[2]
     out = [next(line for line in heard.log if line.startswith("Ton:"))]
     if heard.sound is None:
         return out
     kmh = lambda e: "    -" if e.metrics is None else f"{e.speed_kmh:5.0f}"  # noqa: E731
-    pairs = [(a, min((b for b in heard.hits if b.serve and b.side is a.side), key=lambda b: abs(b.t - a.t), default=None)) for a in res.hits if a.serve]
+    pairs = [(a, min((b for b in heard.hits if b.serve and b.side is a.side), key=lambda b: abs(b.t - a.t), default=None)) for a in seen.hits if a.serve]
     for a, b in pairs:
         if b is not None and abs(b.t - a.t) < 0.5:
             out.append(f"  {a.t:7.2f} s {'hinten' if a.side is Side.FAR else 'vorn  '}  Treffer {1000 * (b.t - a.t):+5.0f} ms   {kmh(a)} -> {kmh(b)} km/h")
@@ -217,7 +224,7 @@ def main() -> None:
     ap.add_argument("--video", help="Das Video dazu: Aufschläge ohne und mit Schlagton vergleichen")
     args = ap.parse_args()
     m = read(args.file)
-    uv, flat, res = analyze(m)
+    uv, flat, res = analyze(m, m.sound)
     print(f"{len(uv)} Bilder, {np.sum(~np.isnan(uv[:, 0]))} mit Ball, {len(res.hits)} Schläge, {len(res.bounces)} Aufsprünge, {len(res.points)} Punktanfänge")
     for s in res.serves:
         print(f"  Aufschlag {s.t:7.2f} s {s.side.value} {s.half.value} (Kosten {s.cost:.1f})")
@@ -229,7 +236,9 @@ def main() -> None:
         wrong = [g for g in got if min((abs(t - g) for t in true), default=9) > 0.35]
         print(f"{len(true) - len(missed)} von {len(true)} Aufschlägen gefunden; verpasst: {[round(t, 1) for t in missed]}, falsch: {[round(g, 1) for g in wrong]}")
     if args.video:
-        print("\n".join(compare_sound(m, res, args.video)))
+        from pipeline import read_sound
+
+        print("\n".join(compare_sound(m, read_sound(args.video, m.fps))))
 
     if args.winners or args.endings or m.points:
         proposed = winners(m, flat, res)

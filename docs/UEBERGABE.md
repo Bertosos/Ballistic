@@ -1,4 +1,4 @@
-# Übergabe – Stand 24.12.2026
+# Übergabe – Stand 25.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 146 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 147 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -37,7 +37,7 @@ Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung i
 aus dem Knick der Bildspur, Flugbahn dann ab dem Spielerstandort), `camera_motion.py` (verrutschtes Handy ausgleichen),
 `serves.py` (Aufschläge und Punktanfänge, seit v0.6.0 auch in der App), `points.py` (Punktende, Gewinner, Abgleich mit dem Spielstand; seit v0.7.0 auch in der App),
 `players.py` (Spieler an der Farbe des Oberteils unterscheiden, daraus Seitenwechsel; seit v0.8.0 auch in der App),
-`sound.py` (Trefferzeit der Aufschläge aus dem Schlagton; **noch nicht in der App**).
+`sound.py` (Trefferzeit der Aufschläge aus dem Schlagton; seit v0.20.0 auch in der App).
 Jeder erkannte Schlag trägt `ShotMetrics` (`trajectory.py`): Abfluggeschwindigkeit (= Höchstwert direkt nach
 dem Schläger, wie Radar/Hawk-Eye), Ø-Tempo, Tempo vor dem Aufsprung, Treffpunkt-Höhe und Abstand zur
 Grundlinie, Netzüberquerung, Scheitelhöhe, Spin. Die Pipeline schreibt `schlaege.csv` und
@@ -48,13 +48,19 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.19.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.20.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.20.0** (am S23 noch nicht gelaufen; Gerätetest: siehe CI): **Trefferzeit der Aufschläge aus dem Schlagton.**
+  - `Tonspur` liest neben der Auswertung die Tonspur (`MediaExtractor`/`MediaCodec`), `Tonhoerer` merkt sich nur Zeit und Stärke der Knalle, `Schlagton` findet den Versatz zum Bild und die Trefferzeit (Port von `sound.py`).
+    Im Bericht steht dann „Ton: +130 ms neben dem Bild (15 von 27 Aufschlägen, …)“ oder dass er nicht passt. Ohne Ton oder bei einem Lesefehler rechnet die App wie bisher.
+  - **An den Messdaten vom S23 gemessen:** Tempofehler der Aufschläge hinten im Median 6 → 3 km/h, vorn 8 → 1 km/h (34 Aufschläge, gegen die eigene genaue Trefferzeit, kein Radar). Mehr Aufschläge mit Tempo gibt es dadurch nicht. Einzelheiten: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“.
+  - Messdaten: neue Kopfzeile `knalle` (Zeit in 0,1 ms, Anstieg in 0,1 dB) vor `bilder`; ältere Dateien bleiben lesbar. Ältere Auswertungen rechnet die App beim Öffnen neu und hört dafür einmal das Video ab (Format 14).
+    Weil sich Aufschläge dabei verschieben, erkennt `Ergebnis.frischeAuf` denselben Punkt jetzt bis 0,4 s daneben wieder (vorher 0,02 s), sonst müssten die Spieler neu verglichen werden.
 - **v0.19.1** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Angaben überstehen eine neue Auswertung, Bericht zeigt, was das Handy bremst.**
   - **Fehler behoben:** Erkannte eine neue Auswertung einen Aufschlag nicht mehr, verschwand die Angabe des Nutzers zu diesem Punkt aus der Liste (gespeichert blieb sie). Im ganzen Match waren das mit v0.19.0 zwei von 107 (67:10 und 69:08), und damit fehlte ein ganzes Spiel (3:6 → 2:6).
     `Punktetafel.rette` ordnet sie jetzt dem anderen Versuch desselben Punkts zu oder behält sie als hinzugefügten Punkt. An den Messdaten geprüft: wieder 107 Angaben und 6:2, 3:6. Wirkt beim Öffnen, ohne neue Auswertung.
@@ -617,10 +623,10 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
-9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in Python fertig (`sound.py`, 24.12.2026), `pipeline.py` benutzt ihn von selbst (`--no-sound` zum Vergleich). Ergebnisse: Nachtrag in [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md),
-   „Schlagton im Rechenkern“. **Als Nächstes:**
-   - Mit Messdaten vom S23 nachmessen: `messdaten.py <Messdaten.zip> --video <Video>` zeigt je Aufschlag Trefferzeit und Tempo ohne und mit Ton. Die bisherigen Zahlen stammen aus Ballspuren ohne WASB.
-   - Danach nach Kotlin: Ton rund um die Aufschläge mit `MediaExtractor`/`MediaCodec` lesen, Knalle mit in die Messdaten schreiben (sonst rechnet `Ergebnis.frischeAuf` ohne Ton). Ist der Treffer zu hören, darf auch ein Aufschlag mit `unterwegs` ein Tempo zeigen.
+9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in der App (v0.20.0, 25.12.2026), in Python `sound.py`; `pipeline.py --no-sound` zum Vergleich, `messdaten.py <Messdaten.zip> --video <Video>` zeigt die Änderung je Aufschlag. Ergebnisse: Nachtrag in
+   [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“. **Als Nächstes:**
+   - **Am S23 ausprobieren:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeile „Ton: …“ ansehen. Dauer bei einem ganzen Match messen.
+   - Aufschläge ohne Tempo: Es fehlt fast immer der Aufsprung, nicht der Treffer. Dort ansetzen.
    - „Kein Knall, kein Aufschlag“ als Fehlalarm-Filter: bisher 4 von 4 Fehlalarmen und 0 von 48 echten. Vorher an mehr Fehlalarmen und draußen prüfen.
    - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
 

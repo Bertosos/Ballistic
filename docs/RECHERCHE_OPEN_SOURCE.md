@@ -150,10 +150,10 @@ Eine offene **Android**-App mit automatischer Auswertung habe ich weiterhin nich
 - **Als Filter gegen Scheinschläge reicht er nicht:** echte Schläge gegen „keiner“ AUC 0,65 im 9-min-Video und 0,44 im 5-min-Video (0,5 = Raten). Oft ist in der Nähe ein anderer Schlag oder Aufsprung zu hören.
 - Nicht geprüft: Grundschläge (ihre Zeiten sind nicht bildgenau markiert), leise Aufsprünge, Nachbarplätze, 120-fps-Aufnahmen.
 
-## Schlagton im Rechenkern (24.12.2026, bisher nur Python)
+## Schlagton im Rechenkern (24. und 25.12.2026, in der App ab v0.20.0)
 
 `ballistic/sound.py`, benutzt von `analyze_segments(..., sound=...)`: Die Trefferzeit der Aufschläge kommt aus dem Ton, daraus Flugzeit und Tempo. Den Versatz zwischen Ton und Bild findet das Programm je Video selbst; passt er nicht zu
-mindestens 4 Aufschlägen, bleibt der Ton außen vor.
+mindestens 4 Aufschlägen, bleibt der Ton außen vor. In der App: `Schlagton.kt` (Rechenkern) und `Tonspur.kt` (Ton lesen).
 
 **Gemessen ohne das Ballmodell WASB:** Die Ballspuren von 38 markierten Aufschlägen stammen aus einfacher Bilddifferenz in voller Auflösung, die Referenz aus dem Schnitt von Ballwurf und Flug (35 genaue Zeiten in
 `pruefdaten/halle_treffer_genau.json`, davon 7 vorn). Wie oft in der App wirklich Bilder fehlen, sagt das nicht.
@@ -177,6 +177,23 @@ Fehler des Aufschlagtempos gegen die Rechnung mit der genauen Trefferzeit, Media
 - Der gefundene Versatz ist im Mittel 10 bis 16 ms zu klein, weil Treffer im Bild eher zu spät erscheinen. Das macht rund 2 % beim Tempo aus, vorn hebt es den Gewinn im Mittel auf.
 - **Es bleibt ein Vergleich mit der eigenen Rechnung, keine Radarmessung.** Aufsprung und Treffpunkt sind in beiden Fällen dieselben.
 
+**An echten Messdaten vom S23** (App 0.19.1 mit WASB, 25.12.2026; ohne Ton rechnen Python und App bei jedem Aufschlag dasselbe Tempo aus). 34 Aufschläge mit genauer Trefferzeit und Tempo, Fehler gegen die Rechnung mit der genauen Zeit:
+
+| | Bild: Median (90 %) | Ton: Median (90 %) | im Mittel zu schnell: Bild → Ton |
+|---|---|---|---|
+| hinten (27) | 6 (11) km/h | 3 (9) km/h | +3 → −2 |
+| vorn (7) | 8 (13) km/h | 1 (4) km/h | +5 → +2 |
+
+- Nur die 31, deren Tempo die App anzeigt: hinten 6 → 3, vorn 8 → 1 km/h, größter Fehler 13 → 12. 19 werden um mehr als 1 km/h besser, 4 schlechter. **Im 9-min-Video bringt der Ton hinten kaum etwas** (6 Aufschläge, Median 7 → 6): Dort hört er die Treffer 14 bis 55 ms zu früh.
+- Gefundener Versatz 116 ms (18 von 21 Aufschlägen) und 130 ms (15 von 27). Kotlin findet auf denselben Daten dieselben Werte.
+- **Aufschläge ohne Tempo werden es nicht weniger** (3 und 6, ohne den Fehlalarm): Es fehlt der Aufsprung oder er liegt unglaubhaft weit hinten. Nur bei einem war auch das Treffen nicht zu sehen (`unterwegs`).
+- Die 38 angezeigten Tempi sinken im Mittel um 4 km/h (−19 bis +9), weil die App den Treffer im Bild oft zu spät sieht. Gegen SwingVision wird der Abstand damit größer, nicht kleiner.
+- **Zeit der Ballspur ist nicht die echte Zeit:** Sie zählt Bildnummer durch mittlere Bildrate. Fehlt dem Video ein Bild, läuft sie bis zu 35 ms davon (9 min: 5 Lücken, 5 min: eine). Die Knalle werden deshalb über die Zeitstempel der Bilder umgerechnet
+  (`Sound.on_frames`). Die Tabellen oben sind noch ohne diese Umrechnung entstanden.
+- Offen: Vorn liegt der Knall in beiden Videos rund 30 bis 40 ms weiter hinter der genauen Zeit als hinten, auch nach Abzug der Schalllaufzeit (im 5-min-Video nur ein Aufschlag). Ob das am Ton oder an den genauen Zeiten liegt, ist nicht klar. Ganz fest ist der
+  Versatz auch nicht: Am Anfang des 5-min-Exports liegen zwei Aufschläge 36 und 61 ms daneben.
+- **Punkte:** Gewinner bleiben 16 von 16 (5 min) und 15 von 17 (9 min) richtig, Winner oder Fehler 12 → 13 von 16. Als sicher gemeldet werden im 5-min-Video 9 statt 12 (alle richtig), bei einem Punkt kippt der Vorschlag aus dem Ball allein.
+
 **An echten App-Ergebnissen** (Export der App aus dem ganzen Match, 24 gemeldete Aufschläge; die Tempo-Tafel springt in dem Bild um, in dem die App den Treffer sieht):
 - **14 von 24 ohne Tempo**, 7 geschätzt, 3 gemessen. Fehlt es, weil der Treffpunkt nicht zu sehen war (`Aufschlag.unterwegs`), kann der Ton helfen; fehlt der Aufsprung, nicht. Wie sich das verteilt, steht nur in den Messdaten.
 - 21 der 24 haben einen klaren Knall. Die App liegt dort 72 ms zu früh bis 52 ms zu spät (Median des Betrags 24 ms), 7 mehr als ein Bild daneben. Der Versatz ist an sechs Einzelbildfolgen gegengeprüft (dort 80 bis 108 ms, gefunden 76).
@@ -194,7 +211,7 @@ Acht fremde Videos aus dem Benchmark, Körperpunkte von YOLOv8-pose. Kleine Zahl
 
 ## Empfehlung
 
-1. **Schlagton als Trefferzeit**, zuerst beim Aufschlag (in Python fertig, siehe oben; in der App noch nicht).
+1. **Schlagton als Trefferzeit**, zuerst beim Aufschlag (in der App ab v0.20.0, siehe oben).
    Danach die geschätzten Trefferzeiten vorn, von denen alle drei Fehler bei Vorhand/Rückhand kamen.
 2. **Pose nur rund um vermutete Schläge** (nicht in jedem Bild): Aufschlag bestätigen, Scheinschläge abwerten, Treffpunkthöhe für den Aufschlag-Fit liefern (Idee von SEKME). Modell mit freier Lizenz nehmen (RTMPose oder MediaPipe,
    Apache-2.0), nicht YOLO (AGPL). Rechenzeit am S23 zuerst messen.
