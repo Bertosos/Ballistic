@@ -57,7 +57,7 @@ class KernTest {
     @Test
     fun `Spur und Ereignisse wie in Python`() {
         val alle = szenen()
-        assertEquals(15, alle.size)
+        assertEquals(16, alle.size)
         for (s in alle) {
             val name = "${s.name} ${s.fps}"
             val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
@@ -919,7 +919,7 @@ class KernTest {
                 faelle++; if (soll.size < s.aufschlaege.size) verdraengt++
             }
         }
-        assertTrue("$verdraengt von $faelle", faelle == 75 && verdraengt in 5..70)
+        assertTrue("$verdraengt von $faelle", faelle == 100 && verdraengt in 5..70)
     }
 
     @Test

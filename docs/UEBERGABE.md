@@ -47,14 +47,25 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.19.2, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.19.3, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.19.2** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Falsch gelernter Hintergrund löst sich nach 10 s auf.**
+- **v0.19.3** (Gerätetest: siehe CI; am S23 noch nicht gelaufen): **Aufschläge mit sehr hohem Ballwurf.**
+  - **Anlass:** Die im ganzen Match verpassten Aufschläge bei 67:10 und 69:08, geprüft am Originalausschnitt 61:51 bis 73:31 (Matchbild = Ausschnittbild + 111352, bei 73 min um 1 verschoben).
+    Die Suche fand beide und bewertete sie gut (Kosten 3,7 und 3,1 von erlaubten 11). Verworfen wurden sie, weil weniger als 3 s davor ein Schlag gemeldet war: Der Ball ist dort 1,4 s in der Luft und fliegt 0,5 s lang über dem Bild. Das Hochwerfen selbst zählte als Schlag, der Ballwechsel schien also noch zu laufen.
+    Ob das passiert, hing an Kleinigkeiten in der Spur; v0.18.1 hatte Glück.
+  - **Neue Regel** (`Aufschlagsuche.hochwurf`, Vorlage `_high_toss`): Steigt und fällt der Ball vor dem Treffen mit der Erdbeschleunigung an derselben Stelle und endet die Bahn am Treffpunkt (± 0,8 m), war es der Ballwurf. Schläge davor zählen dann nicht.
+  - **Gemessen** (Entwicklungsdaten): In den Messdaten des ganzen Matches kommen genau drei Aufschläge dazu, alle echt (67:10, 69:08 und ein zweiter Aufschlag bei 61:17, den auch v0.18.1 übersah). Alle 115 Angaben des Nutzers finden ihren Aufschlag direkt, 6:2, 3:6.
+    Gewinner ohne Angaben 96 von 106 statt 94 von 104, „sicher“ 53 von 58 statt 52 von 57. In den Messdaten der beiden anderen Hallenvideos ändert sich nichts.
+  - **Verworfen:** die Regel auch bei Bahnen ohne Knick am Treffpunkt. Dann gehen Lobs als Ballwurf durch (2 falsche Aufschläge je Video). Hinten ist der Knick manchmal zu klein, dort kann ein hoher Wurf weiter durchrutschen.
+  - **Ohne neue Auswertung:** Format 14, die App rechnet vorhandene Messdaten beim Öffnen neu.
+  - **Spieler nach dem Lichtwechsel** am selben Ausschnitt gegen YOLOX (vorn 395, hinten 547 Bilder): v0.18.1 40 / 45 %, v0.19.0 86 / 92 % (beide vom S23), v0.19.2 am PC nachgerechnet 92 / 97 %. Die Nachrechnung lernt den Hintergrund aus dem Ausschnitt statt aus dem ganzen Match, der letzte Schritt ist also nicht allein der neuen Fassung zuzuschreiben: Die 10-s-Regel ändert hier nur 4 Bilder.
+  - **Offen:** Bei 60:49 fehlt seit v0.19.0 ein Aufschlag hinten (kein Ballwurf zu sehen, Kosten 8,2, davor gemeldete Schläge). Daraus wird bei 61:04 ein zusätzlicher Punkt, den die Zählung selbst als „wohl kein Punkt“ einstuft. Bei 64:04 stehen beide nur herum, die Suche meldet dort trotzdem einen Aufschlag.
+- **v0.19.2** (Gerätetest grün; am S23 noch nicht gelaufen): **Falsch gelernter Hintergrund löst sich nach 10 s auf.**
   - **Anlass:** Die Fläche von 25:49 bis 28:24 im ganzen Match. Der Nutzer lud dazu einen Export der App hoch (25:00 bis 35:18 ohne Pausen, mit Einblendung). Die Matchzeit jedes Bilds ergibt sich aus der eingeblendeten Ballspur.
     Dort steht niemand: Der Hintergrund war falsch gelernt, vermutlich weil in der Pause davor (25:40 bis 25:55, im Export nicht enthalten) jemand dicht vor der Kamera stand. Die Fläche ist so groß wie ein Mensch und blieb geschützt, weil immer ein Spieler durchlief.
     Gegen YOLOX war v0.19.0 dort **schlechter** als v0.18.1: vorn 48 statt 86 %, hinten 25 statt 87 % (je 114 Bilder). Nach dem Kippen der Kamera (28:29) war sie besser: 29:00 bis 31:42 vorn 62 statt 53 %, hinten 52 statt 25 %.
@@ -618,7 +629,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 6. Echte Zeitstempel je Bild statt fester Bildrate (High-Speed-Modus hat ~1 % Lücken); Rolling Shutter.
 7. Punkt-Segmentierung und automatische Zählung (`rally.py` + `scoring.py`), danach Zähl- und Kamera-App zu **einer** App verbinden.
    Punktbeginn, Gewinner-Vorschlag und Korrektur stecken seit v0.7.0 in der App, Spieler mit Namen und Anzeigetafel seit v0.8.0, Statistik, Schnitt und Clips seit v0.9.0, Highlights seit v0.10.0, Vorhand und Rückhand seit v0.12.0, Volley, Tiebreak, Statistik je Satz und Filter seit v0.13.0, Vorschau vor dem Speichern seit v0.14.0, Winner und Fehler seit v0.15.0, Fehlalarme und übersehene Punkte seit v0.16.0, die schnellsten Schläge seit v0.17.0, Statistik als Bild seit v0.18.0.
-   **Als Nächstes: Originalausschnitte des Matches** (vom Nutzer angekündigt, Release-Entwurf): 63:00 bis 72:00 (Lichtwechsel, die verpassten Aufschläge 67:10 und 69:08) an Bildern prüfen, danach das Match mit v0.19.2 neu auswerten. 25:00 bis 35:18 liegt nur als Export mit Einblendung vor, für die Spieler genügte das.
+   **Originalausschnitte des Matches:** 61:51 bis 73:31 ist ausgewertet (siehe v0.19.3). 25:00 bis 35:18 liegt nur als Export mit Einblendung vor, für die Spieler genügte das. Eine neue Auswertung des Matches ist für die Aufschläge nicht nötig; sie zeigt, ob v0.19.2 die Fläche bei 25:49 am S23 auflöst und was das Handy bremst (voller Akku).
    **Ganzes Match** (74 min): Der Nutzer hat die Punkteliste fertig, Ergebnis 6:2, 3:6 (siehe v0.18.0). 53:42 hat er am Video bestätigt: Punkt vorn, der Return ging knapp übers Netz und kam nicht zurück. Zwischen 55:28 und 57:00 fehlt wohl noch ein Punkt für hinten, dort ist kein Ball zu sehen.
    Das Match ist jetzt Entwicklungsdaten. Ein neues Video mit berichtigter Punkteliste als nächster ehrlicher Test, am besten mit ähnlicherer Kleidung (Messdaten teilen, `messdaten.py`).
    **Wunsch des Nutzers zur Minikarte** (`Einblendung.karte`): nur das laufende Spiel (fertig in v0.7.0, wahlweise nur der Ballwechsel seit v0.10.0); Vorhand und Rückhand in verschiedenen Farben wie bei SwingVision (fertig in v0.12.0).

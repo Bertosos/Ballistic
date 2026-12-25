@@ -21,6 +21,7 @@ class Aufschlag(
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     var unterwegs = false // … und zwar ganz glatt: Wann er getroffen wurde, ist nicht zu sehen
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
+    var hochwurf = false // Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
 }
 
 /**
@@ -146,6 +147,35 @@ class Aufschlagsuche(private val kam: Kamera) {
     }
 
     /**
+     * Steigt und fällt der Ball vor dem Treffen an derselben Stelle, und zwar mit der Erdbeschleunigung? Dann hat ihn der
+     * Aufschläger hochgeworfen, auch wenn er zwischendurch oben aus dem Bild fliegt. Bei hohen Würfen vergehen bis zum Treffen
+     * fast 1,5 s; das Hochwerfen selbst sieht dann wie ein Schlag aus. Die Bahn muss auch beim Treffpunkt ankommen, sonst war es
+     * ein hoher Ball im Ballwechsel.
+     */
+    private fun hochwurf(s: Reihe, a: Aufschlag, schnitte: List<Double>): Boolean {
+        val ab = max(a.t - HOCHWURF, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)
+        val k = s.zwischen(ab, a.t).filter { s.t[it] > ab && s.t[it] < a.t - 0.02 && !s.u[it].isNaN() }
+        val meter = kam.f / abs(a.ort[1] - c[1])
+        val p = kam.projiziere(a.ort[0], a.ort[1], a.ort[2])
+        for (von in 0..k.size - SICHERER_WURF) { // Davor kann er den Ball noch aufgetippt haben
+            val q = k.subList(von, k.size)
+            val t0 = s.t[q[0]]
+            if (a.t - t0 < MIN_HOCHWURF) return false
+            if (q.any { abs(s.u[it] - p[0]) > WURF_SEITLICH * meter }) continue
+            val t = DoubleArray(q.size) { s.t[q[it]] }
+            val hoch = DoubleArray(q.size) { (p[1] - s.v[q[it]]) / meter }
+            val f = ausgleich(t, hoch, t0, 2)
+            if (f[1] < 1 || -2 * f[2] / Flug.G !in 0.8..1.2) continue // steigt anfangs, fällt wie ein Ball in dieser Entfernung
+            val x1 = a.t - t0
+            if (abs(f[0] + x1 * (f[1] + x1 * f[2])) > WURF_DANEBEN) continue
+            var summe = 0.0
+            for (i in t.indices) { val x = t[i] - t0; val e = f[0] + x * (f[1] + x * f[2]) - hoch[i]; summe += e * e }
+            if (sqrt(summe / t.size) < WURF_RMS) return true
+        }
+        return false
+    }
+
+    /**
      * Wie stark knickt die Spur bei t0 [px]? Läuft sie glatt durch, flog der Ball schon: Ein von unten kommender Grundschlag kreuzt
      * irgendwann die Aufschlaghöhe und sieht ab dort wie ein Aufschlag aus; getroffen wurde er aber vorher. Unendlich: nicht zu sagen.
      */
@@ -182,6 +212,7 @@ class Aufschlagsuche(private val kam: Kamera) {
             val knick = knick(s, a.t)
             a.glatt = knick < GLATT_PX
             a.unterwegs = knick < UNTERWEGS_PX
+            a.hochwurf = !a.glatt && hochwurf(s, a, schnitte) // glatt: Lobs steigen und fallen genauso
             aus += a
         }
         return aus.sortedBy { it.t }
@@ -245,7 +276,8 @@ class Aufschlagsuche(private val kam: Kamera) {
         val aus = ArrayList<Aufschlag>()
         for (a in kandidaten(s, schnitte)) {
             val schnitt = (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY
-            val laeuft = schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
+            // Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
+            val laeuft = !a.hochwurf && schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
             val davor = aus.lastOrNull()
             if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)) continue
             // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
@@ -282,6 +314,10 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val WURF = 1.0 // s; so lange vor dem Treffen verlässt der Ball die Hand
         private const val WURF_SEITLICH = 1.6 // m; so weit neben dem Treffpunkt wird er hochgeworfen
         private const val WURF_HOCH = 2.5 // m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein Lob (echte Aufschläge: höchstens 1,2 m)
+        private const val HOCHWURF = 1.7 // s; länger ist kein Ballwurf in der Luft
+        private const val MIN_HOCHWURF = 0.7 // s; nur so lange Würfe verraten sich durch Steigen und Fallen
+        private const val WURF_RMS = 0.1 // m neben der Wurfparabel
+        private const val WURF_DANEBEN = 0.8 // m; so weit über oder unter dem Treffpunkt darf sie enden
         private const val LAEUFT = 3.0 // s seit dem letzten Schlag
         private const val LAEUFT_KOSTEN = 10.0 // Aufschlag auf die Kosten, wenn der Ballwechsel läuft
         private const val HAELFTENWECHSEL = 4.0 // s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
