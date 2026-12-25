@@ -377,6 +377,7 @@ class VideoActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (neu.isFailure) Toast.makeText(this, "Auffrischen hat nicht geklappt. Die alte Auswertung bleibt, neu geht es mit Bericht → Neu auswerten.", Toast.LENGTH_LONG).show()
+                else if (neu.getOrThrow().tonGescheitert > 0) Toast.makeText(this, "Der Ton ließ sich nicht anhören, die Aufschläge sind deshalb ungenauer. Warum, steht im Bericht.", Toast.LENGTH_LONG).show()
                 zeigePlayer(neu.getOrDefault(alt), frageNamen = neu.isSuccess)
             }
         }.start()
@@ -698,8 +699,8 @@ class VideoActivity : Activity() {
             val start = SystemClock.elapsedRealtime()
             val bremsen = Bremsen(ctx)
             var n = 0 // in diesem Anlauf
-            val ton = Tonspur(ctx, uri, zeiten, fps, abbruch) // nebenher; nach einer Unterbrechung wieder von vorn, das kostet nur Sekunden
-            val r = ton.use { a.use {
+            val ton = Tonspur(ctx, uri, zeiten, fps, abbruch) { p -> fortschritt("Der Ton wird angehört …\n$p %", 98) }
+            val r = a.use {
                 if (ab > 0) d.springe(a.weiterZeit)
                 while (true) {
                     if (abbruch.get()) { a.unterbrich(); error("abgebrochen") }
@@ -724,8 +725,8 @@ class VideoActivity : Activity() {
                     }
                 }
                 fortschritt("Flugbahnen werden berechnet …", 98)
-                a.fertig(ton.knalle())
-            } }
+                a.fertig(ton::hoere)
+            }
             val alle = ab + n
             if (alle < zeiten.size) Log.w("VideoActivity", "$alle von ${zeiten.size} Bildern gelesen")
             n = maxOf(1, n)
@@ -740,10 +741,11 @@ class VideoActivity : Activity() {
                 a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n, a.lageNs / 1e6 / n,
                 (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
                     (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +
-                    bremsen.text() +
+                    bremsen.text() + (if (ton.bericht.isEmpty()) "" else "\n" + ton.bericht) +
                     hintergrundS().let { if (it > 0) "\ndavon $it s im Hintergrund" else "" },
             )
-            return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf).also { it.punkte = punkte }
+            return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf)
+                .also { it.punkte = punkte; if (ton.gescheitert) it.tonGescheitert = 1 }
         }
     }
 }

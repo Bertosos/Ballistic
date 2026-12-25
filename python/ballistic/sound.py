@@ -8,13 +8,15 @@ Aufschlägen selbst: Er ist die Verschiebung, bei der zu möglichst vielen Treff
 Schalls (30 m bis zum hinteren Aufschläger: fast 90 ms). Passt es nicht oft genug zusammen, bleibt der Ton außen vor.
 Alle Zeiten hier sind die der Ballspur, also Bildnummer durch Bildrate (Sound.on_frames).
 
-Ob überhaupt geschlagen wurde, sagt der Ton nicht: Aufspringende Bälle und Schuhe knallen auch.
+Ob im Ballwechsel geschlagen wurde, sagt der Ton nicht: Aufspringende Bälle und Schuhe knallen auch. Umgekehrt geht es: Wo es gar nicht
+knallt, war kein Aufschlag. Das gilt nur, solange Aufschläge auf dieser Seite deutlich lauter sind als nötig (audible).
+Drei Hallenvideos: 72 echte Aufschläge 12,9 bis 28,5 dB, ohne Treffer 3,5 bis 4,4 dB; irgendwo sonst sind es in 15 bis 21 % der Fälle ab 9.
 Nur numpy (Vorlage für den Kotlin-Port).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -24,6 +26,7 @@ STEP = 0.002  # s
 BEFORE = 10  # Schritte; lauter als das Mittel davor
 SILENCE = 1e-9  # Leistung (-90 dB); leiser ist keine Halle, sondern eine stumme Stelle
 MIN_RISE = 12.0  # dB; Aufschläge 13 bis 28, anderes gleich daneben höchstens 12
+FAINT = 9.0  # dB; leiser war kein Aufschlag. Dazwischen könnte es einer sein, seine Zeit ist aber nicht sicher genug
 APART = 0.04  # s zwischen zwei Knallen
 OFFSETS = (-0.1, 0.4)  # s; so weit darf der Ton neben dem Bild liegen
 WIDTH = 0.02  # s; so genau ist die Trefferzeit im Bild (Bildraster und Flugbahn), der Ton selbst streut um 5 bis 10 ms
@@ -31,14 +34,17 @@ SEEN_LATE = 0.2  # s; so viel zu spät wird ein Treffer im Bild gesehen, wenn di
 ON_TIME, DELAYED, STRAY = 0.6, 0.35, 0.05  # Anteile: rechtzeitig gesehen, zu spät gesehen, fremdes Geräusch
 CLOSE = 0.03  # s; so nah am Versatz zählt ein Aufschlag als Zeuge
 MIN_WITNESSES, MIN_SHARE, MIN_EXPLAINED = 4, 0.25, 0.7
+TOO_EARLY = 0.1  # s; so viel früher als im Bild knallt es nur, wenn die Flugbahn auch von dort aus passt
+MIN_HEARD, MIN_HEARD_SHARE, SPREADS = 4, 0.7, 2.5  # so viele Aufschläge einer Seite müssen zu hören sein, und so viele Streuungen über FAINT
 EARLY, LATE = 0.25, 0.1  # s; so viel früher bzw. später als im Bild darf getroffen worden sein (die App lag bis 63 ms zu spät, bis 59 zu früh)
 
 
 class Sound:
-    """Alle Knalle eines Videos: Zeit [s] und Anstieg der Lautstärke [dB] gegenüber den 20 ms davor."""
+    """Alle Knalle eines Videos: Zeit [s] und Anstieg der Lautstärke [dB] gegenüber den 20 ms davor. least: leisere fehlen.
+    heard: Nur in diesen Stücken (von, bis) wurde hingehört, denn die App hört sich nur mögliche Aufschläge an; None: überall."""
 
-    def __init__(self, t: Sequence[float], rise: Sequence[float]):
-        self.t, self.rise = np.asarray(t, float), np.asarray(rise, float)
+    def __init__(self, t: Sequence[float], rise: Sequence[float], least: float = FAINT, heard: Optional[Sequence[tuple[float, float]]] = None):
+        self.t, self.rise, self.least, self.heard = np.asarray(t, float), np.asarray(rise, float), least, heard
 
     @classmethod
     def listen(cls, samples: np.ndarray, rate: int, start: float = 0.0) -> Sound:
@@ -61,11 +67,11 @@ class Sound:
         um ein Bild davon. times: echte Zeit jedes Bilds."""
         times = np.asarray(times, float)
         k = np.clip(np.searchsorted(times, self.t) - 1, 0, len(times) - 2)
-        return Sound((k + (self.t - times[k]) / (times[k + 1] - times[k])) / fps, self.rise)
+        return Sound((k + (self.t - times[k]) / (times[k + 1] - times[k])) / fps, self.rise, self.least, self.heard)
 
-    def claps(self, lo: float, hi: float) -> list[tuple[float, float]]:
+    def claps(self, lo: float, hi: float, least: float = MIN_RISE) -> list[tuple[float, float]]:
         """Knalle zwischen lo und hi: (Zeit, Anstieg), der stärkste zuerst."""
-        k = np.nonzero((self.t >= lo) & (self.t <= hi))[0]
+        k = np.nonzero((self.t >= lo) & (self.t <= hi) & (self.rise >= least))[0]
         return [(float(self.t[i]), float(self.rise[i])) for i in k[np.argsort(-self.rise[k], kind="stable")]]
 
 
@@ -77,7 +83,7 @@ def _claps(loud: np.ndarray, start: float, step: float) -> tuple[np.ndarray, np.
     total = np.cumsum(np.r_[0.0, smooth])
     rise = smooth[BEFORE:] - (total[BEFORE:-1] - total[: -BEFORE - 1]) / BEFORE
     apart, free, found = round(APART / step), np.ones(len(rise), bool), []
-    for k in np.nonzero(rise >= MIN_RISE)[0][np.argsort(-rise[rise >= MIN_RISE], kind="stable")]:
+    for k in np.nonzero(rise >= FAINT)[0][np.argsort(-rise[rise >= FAINT], kind="stable")]:
         if free[k]:
             found.append(int(k))
             free[max(0, k - apart + 1) : k + apart] = False
@@ -121,8 +127,21 @@ def find_offset(sound: Sound, hits: Sequence[tuple[float, float]]) -> Optional[O
     return Offset(float(grid[k]), float(near.mean()), len(near), len(hits))
 
 
-def contact(sound: Sound, offset: Offset, t: float, distance: float) -> Optional[float]:
-    """Genaue Zeit des Treffers, der im Bild etwa bei t liegt; None, wenn dort nichts knallt."""
+def listened(sound: Sound, offset: Offset, t: float, distance: float) -> bool:
+    """Wäre der Knall eines Treffers um diese Zeit aufgefallen? Wo niemand hingehört hat, heißt „kein Knall“ nichts."""
+    at = t + offset.seconds + distance / SPEED
+    return sound.heard is None or any(a <= at - EARLY and at + LATE <= b for a, b in sound.heard)
+
+
+def contact(sound: Sound, offset: Offset, t: float, distance: float, fits_from: Callable[[float], bool] = lambda _: True) -> Optional[tuple[float, float]]:
+    """Genaue Zeit des Treffers, der im Bild etwa bei t liegt, und wie laut er war [dB]; None, wenn dort nichts knallt.
+    fits_from: Passt die Flugbahn auch, wenn schon zu dieser Zeit getroffen wurde? Gefragt nur, wenn es deutlich vorher knallt."""
     shift = offset.seconds + distance / SPEED
-    found = sound.claps(t + shift - EARLY, t + shift + LATE)
-    return found[0][0] - shift if found else None
+    return next(((q - shift, rise) for q, rise in sound.claps(t + shift - EARLY, t + shift + LATE, FAINT)
+                 if q - shift >= t - TOO_EARLY or fits_from(q - shift)), None)
+
+
+def audible(rises: Sequence[Optional[float]]) -> bool:
+    """Wäre ein Aufschlag auf dieser Seite sicher zu hören? rises: Lautstärke aller gemeldeten [dB], None: nichts gehört."""
+    heard = np.array([r for r in rises if r is not None])
+    return len(heard) >= max(MIN_HEARD, MIN_HEARD_SHARE * len(rises)) and heard.mean() - SPREADS * heard.std(ddof=1) > FAINT

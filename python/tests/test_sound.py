@@ -6,7 +6,7 @@ import pytest
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, Side
 from ballistic.shots import _hear_serves, analyze_segments
-from ballistic.sound import SPEED, Sound, contact, find_offset
+from ballistic.sound import SPEED, Sound, audible, contact, find_offset
 from ballistic.synthetic import make_rally, observe
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
@@ -58,7 +58,7 @@ def test_offset_and_contact_even_if_some_serves_are_seen_late(offset):
     o = find_offset(sound, seen)
     assert o is not None and abs(o.seconds - offset) < 0.012 and o.of == 8 and o.witnesses >= 5
     for (t, d), (q, _) in zip(true, seen):
-        assert abs(contact(sound, o, q, d) - t) < 0.015
+        assert abs(contact(sound, o, q, d)[0] - t) < 0.015
 
 
 def test_no_offset_without_agreement():
@@ -106,15 +106,58 @@ def test_sound_repairs_the_speed_of_serves_seen_late():
     assert np.abs(dv_sound[4:]).max() < 0.5 * np.abs(dv[4:]).min()
 
 
+def _heard(rises, shifts=None, fits=True, least=9.0, side=Side.FAR):
+    """Sechs und mehr Aufschläge einer Seite im 10-s-Takt; rises: Lautstärke des Knalls [dB] (None: keiner), shifts: so viel früher als im Bild."""
+    pos = np.array([0.0, HALF_LENGTH if side is Side.FAR else -HALF_LENGTH, 2.7])
+    d = float(np.linalg.norm(pos - LOW.center))
+    serves = [SimpleNamespace(t=10.0 * k, side=side, pos=pos, fits_from=lambda t: fits) for k in range(1, len(rises) + 1)]
+    claps = [(s.t - e + d / SPEED + 0.12, r) for s, r, e in zip(serves, rises, shifts or [0.0] * len(rises)) if r is not None]
+    return serves, Sound([t for t, _ in claps], [r for _, r in claps], least)
+
+
+def _hear(serves, sound, found=()):
+    found = list(found)
+    choose = lambda accept: [s for s in serves if accept(s)]  # noqa: E731
+    offset, kept, dropped = _hear_serves(LOW, np.arange(3600) / 30, np.full((3600, 2), np.nan), serves, sound, found, choose)
+    assert offset is not None and dropped == len(serves) - len(kept)
+    return [round(s.t / 10) for s in kept], found
+
+
 def test_a_shot_overtaken_by_the_serve_is_no_return():
     """Im echten Match stand ein falscher Schlag des Rückschlägers 50 ms vor dem Aufschlag im Bild; gehört wurde der 24 ms vor ihm."""
-    pos = np.array([0.0, HALF_LENGTH, 2.7])
-    d = float(np.linalg.norm(pos - LOW.center))
-    serves = [SimpleNamespace(t=10.0 * k, side=Side.FAR, pos=pos) for k in range(1, 7)]
-    early = [0.0, 0.0, 0.0, 0.0, 0.0, 0.074]  # so viel früher als im Bild knallt es
-    sound = Sound([s.t - e + d / SPEED + 0.12 for s, e in zip(serves, early)], [20.0] * 6)
+    serves, sound = _heard([20.0] * 6, [0.0, 0.0, 0.0, 0.0, 0.0, 0.074])
     shots = [(59.0, -1), (59.95, -1), (59.97, 1), (60.8, -1)]
-    found = [SimpleNamespace(t=t, side=side) for t, side in shots]
-    assert _hear_serves(LOW, np.arange(2100) / 30, np.full((2100, 2), np.nan), serves, sound, found) is not None
+    _, found = _hear(serves, sound, [SimpleNamespace(t=t, side=side) for t, side in shots])
     assert abs(serves[5].t - 59.926) < 0.005
     assert [(h.t, h.side) for h in found] == [shots[0], *shots[2:]]
+
+
+@pytest.mark.parametrize("side", list(Side))
+def test_no_clap_no_serve(side):
+    loud = [18.0, 21.0, 16.0, 19.0, 17.0, 20.0, 18.0]
+    assert _hear(*_heard([*loud, None], side=side))[0] == [1, 2, 3, 4, 5, 6, 7]
+    assert _hear(*_heard([*loud, 9.5], side=side))[0] == [1, 2, 3, 4, 5, 6, 7, 8]  # leise, aber da
+    serves, sound = _heard([*loud, 9.5], [0.0] * 7 + [0.05], side=side)
+    assert _hear(serves, sound)[0][-1] == 8 and serves[7].t == 80.0  # die Zeit eines so leisen Knalls zählt nicht
+
+
+def test_an_early_clap_needs_a_flight_from_there():
+    """Knallt es deutlich vor dem Bild, muss der Ball von dort aus geflogen sein. Sonst war es ein anderes Geräusch."""
+    loud = [18.0, 21.0, 16.0, 19.0, 17.0, 20.0, 18.0, 13.0]
+    serves, sound = _heard(loud, [0.0] * 7 + [0.15])
+    assert _hear(serves, sound)[0][-1] == 8 and abs(serves[7].t - 79.85) < 0.005
+    assert _hear(*_heard(loud, [0.0] * 7 + [0.15], fits=False))[0][-1] == 7
+    assert _hear(*_heard(loud, [0.0] * 7 + [0.06], fits=False))[0][-1] == 8  # so viel ungenau ist das Bild
+
+
+def test_missing_claps_say_nothing_if_serves_are_hard_to_hear():
+    everyone = lambda *a, **k: len(_hear(*_heard(*a, **k))[0]) == len(a[0])  # noqa: E731
+    assert everyone([13.0, 9.5, 17.0, 12.5, 16.0, 12.2, None])  # manche kaum lauter als die Schwelle
+    assert audible([18.0, 21.0, 16.0, 19.0, 17.0, None, None]) and not audible([18.0, 21.0, 16.0, 19.0, 17.0, None, None, None])  # zu viele fehlen
+    assert everyone([18.0, 21.0, 16.0, 19.0, 17.0, 20.0, 18.0, None], least=12.0)  # leisere wurden gar nicht aufgezeichnet
+    # Vorn zu wenige gehört, um etwas zu sagen; hinten genug
+    (far, a), (near, b) = _heard([18.0, 21.0, 16.0, 19.0, 17.0, None]), _heard([20.0, 21.0, 22.0, None], side=Side.NEAR)
+    for s in near:
+        s.t += 60.0
+    both = Sound(np.r_[a.t, b.t + 60.0], np.r_[a.rise, b.rise])
+    assert _hear([*far, *near], both)[0] == [1, 2, 3, 4, 5, 7, 8, 9, 10]

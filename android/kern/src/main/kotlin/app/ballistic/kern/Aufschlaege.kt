@@ -32,6 +32,7 @@ class Aufschlag(
     var unterwegs = false // … und zwar ganz glatt: Wann er getroffen wurde, ist nicht zu sehen
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
     var hochwurf = false // Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
+    internal var passtAb: (Double) -> Boolean = { false } // Passt die gesehene Bahn auch, wenn schon zu dieser Zeit getroffen wurde?
 }
 
 /**
@@ -68,16 +69,19 @@ class Aufschlagsuche(private val kam: Kamera) {
         }) > 6 * px
     }
 
-    /** Beste Aufschlagbahn durch diese Punkte. d = +1: Aufschläger hinten. gesprungen: Der letzte Punkt ist der Aufsprung. */
-    private fun passe(s: Reihe, quer: DoubleArray, hoch: DoubleArray, k: List<Int>, d: Int, gesprungen: Boolean): Aufschlag? {
+    /**
+     * Beste Aufschlagbahn durch diese Punkte. d = +1: Aufschläger hinten. gesprungen: Der letzte Punkt ist der Aufsprung.
+     * ab: Zeit des Treffens, falls bekannt; sonst setzt die Spur bis zu 0,3 s danach ein.
+     */
+    private fun passe(s: Reihe, quer: DoubleArray, hoch: DoubleArray, k: List<Int>, d: Int, gesprungen: Boolean, ab: Double? = null): Aufschlag? {
         val y0 = d * (Platz.HALBE_LAENGE - VOR_LINIE)
         val n = k.size
         val zeit = DoubleArray(n); val weg = DoubleArray(n); val x = DoubleArray(n); val z = DoubleArray(n); val w = DoubleArray(n); val wz = DoubleArray(n)
         var beste: Aufschlag? = null
         var wahl = Double.POSITIVE_INFINITY
-        for (i in 0 until TEMPI) for (j in 0 until SPAET) {
+        for (i in 0 until TEMPI) for (j in 0 until if (ab == null) SPAET else 1) {
             val v = 17.0 + 1.5 * i
-            val spaet = j * (1 / 30.0) // wie in Python, auch in der letzten Stelle
+            val spaet = if (ab == null) j * (1 / 30.0) else s.t[k[0]] - ab // wie in Python, auch in der letzten Stelle
             // x = X0 + X1·weg und z = Z0 + Z1·weg - Z2·g/2·t² mit gewichtetem Ausgleich und Vorwissen
             var a00 = 1e-4; var a01 = 0.0; var a11 = 1e-4; var b0 = 0.0; var b1 = 0.0
             val a = arrayOf(doubleArrayOf(HOEHE_SD.quad(), 0.0, 0.0), doubleArrayOf(0.0, STEIGUNG_SD.quad(), 0.0), doubleArrayOf(0.0, 0.0, SPIN_SD.quad()))
@@ -204,7 +208,7 @@ class Aufschlagsuche(private val kam: Kamera) {
     }
 
     /** Alle Stellen der Spur, die ein Aufschlag sein können, je Stelle nur die beste. schnitte: Schnitte im Video (Zeit). */
-    private fun kandidaten(s: Reihe, schnitte: List<Double>): List<Aufschlag> {
+    fun kandidaten(s: Reihe, schnitte: List<Double>): List<Aufschlag> {
         val idx = s.t.indices.filter { !s.u[it].isNaN() }.toIntArray()
         if (idx.size < MIN_PUNKTE) return emptyList()
         val quer = DoubleArray(s.t.size); val hoch = DoubleArray(s.t.size)
@@ -260,6 +264,11 @@ class Aufschlagsuche(private val kam: Kamera) {
             if (max(q.maxOf { s.u[it] } - q.minOf { s.u[it] }, q.maxOf { s.v[it] } - q.minOf { s.v[it] }) < MIN_WEG * px) continue
             val a = enden.mapNotNull { passe(s, quer, hoch, q, it, unten) }.minByOrNull { it.kosten } ?: continue
             a.kosten += zuschlag
+            // Ein Stück der Bahn, das passt, genügt: Welches es ist, hängt von der Zeit des Treffens ab
+            a.passtAb = { t ->
+                versuche.takeWhile { (q) -> q.size >= MIN_PUNKTE && s.t[q.last()] - s.t[i] >= MIN_DAUER }
+                    .any { (q, unten) -> (passe(s, quer, hoch, q, if (a.seite == Seite.HINTEN) 1 else -1, unten, t)?.kosten ?: Double.MAX_VALUE) <= MAX_KOSTEN }
+            }
             if (a.kosten <= MAX_KOSTEN && (!schlechter || a.amNetz < NETZBALL)) return a
             schlechter = true // vielleicht, weil der Ball im Netz landete: Dann passt ein kürzeres Stück
         }
@@ -282,9 +291,19 @@ class Aufschlagsuche(private val kam: Kamera) {
      * Aufschläge der ganzen Spur. schlaege: alle Schläge als (Zeit, Seite); wurde eben erst geschlagen, läuft der Ballwechsel
      * noch. vermutet: mögliche Schnitte, an denen eine Pause fehlen kann (zerteilen die Spur nicht).
      */
-    fun finde(s: Reihe, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList(), vermutet: List<Double> = emptyList()): List<Aufschlag> {
+    fun finde(s: Reihe, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList(), vermutet: List<Double> = emptyList()): List<Aufschlag> =
+        waehle(kandidaten(s, schnitte), s, schlaege, schnitte, vermutet)
+
+    /**
+     * Welche der Stellen ([kandidaten]) sind Aufschläge? gilt: weitere Bedingung, etwa dass der Treffer zu hören ist. Was daran
+     * scheitert, verdrängt auch keinen Aufschlag kurz danach.
+     */
+    fun waehle(
+        kandidaten: List<Aufschlag>, s: Reihe, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList(),
+        vermutet: List<Double> = emptyList(), gilt: (Aufschlag) -> Boolean = { true },
+    ): List<Aufschlag> {
         val aus = ArrayList<Aufschlag>()
-        for (a in kandidaten(s, schnitte)) {
+        for (a in kandidaten) {
             val schnitt = (schnitte + vermutet).filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY
             // Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
             val laeuft = !a.hochwurf && schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
@@ -293,7 +312,7 @@ class Aufschlagsuche(private val kam: Kamera) {
             // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
             val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 && !a.glatt
             val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
-            if (kosten <= MAX_KOSTEN) aus += a
+            if (kosten <= MAX_KOSTEN && gilt(a)) aus += a
         }
         return aus
     }

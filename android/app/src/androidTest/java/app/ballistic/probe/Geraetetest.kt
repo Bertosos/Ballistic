@@ -40,6 +40,7 @@ import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Knalle
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Nativ
@@ -234,7 +235,7 @@ class Geraetetest : Instrumentation() {
         } finally { Nativ.an = true }
         melde("  nur Kotlin: " + ohneC.bericht.lines().first { "Bilder je Sekunde" in it })
         gemessen = e.messdaten!!.text()
-        check(e.messdaten!!.knalle != null) { "Die Tonspur wurde nicht gehört" }
+        check(e.messdaten!!.knalle != null && "Stellen" in e.bericht) { "Die Tonspur wurde nicht gehört" }
         check(ohneC.messdaten!!.text() == gemessen) { "C und Kotlin rechnen verschieden" }
         e.speichere(ctx)
         val g = Ergebnis.lade(ctx, video) ?: error("Gespeichertes Ergebnis nicht lesbar")
@@ -323,13 +324,25 @@ class Geraetetest : Instrumentation() {
         }
         codec.release(); mux.stop(); mux.release()
         try {
-            val start = System.nanoTime()
             val bilder = LongArray(121) { it * 1_000_000L / 30 }
-            val k = Tonspur(ctx, Uri.fromFile(datei), bilder, 30.0, AtomicBoolean(false)).use { it.knalle() } ?: error("Nichts gehört")
-            melde("  Knalle bei ${k.t.joinToString { "%.3f".format(it) }} s nach ${(System.nanoTime() - start) / 1_000_000} ms")
+            fun hoere(vararg stellen: ClosedFloatingPointRange<Double>, uri: Uri = Uri.fromFile(datei)): Pair<Knalle?, Tonspur> {
+                val ton = Tonspur(ctx, uri, bilder, 30.0, AtomicBoolean(false))
+                return ton.hoere(stellen.toList()).also { k -> melde("  Knalle bei ${k?.t?.joinToString { "%.3f".format(it) }} s. ${ton.bericht}") } to ton
+            }
+            val t = hoere(0.5..3.9).first!!.t.toList()
+            // Einzeln angesprungen, gibt es dieselben Zeiten, und dazwischen hört niemand hin
+            val stellen = arrayOf(0.6..1.4, 1.7..2.3, 2.35..2.8, 2.9..3.6)
+            val einzeln = hoere(*stellen).first!!
+            check(einzeln.gehoert == stellen.toList()) { "gehört: ${einzeln.gehoert}" }
+            check(einzeln.t.size == t.size && einzeln.t.zip(t).all { (a, b) -> kotlin.math.abs(a - b) < 0.003 }) { "Einzeln gehört, knallt es woanders" }
+            val (nur, _) = hoere(0.6..1.4, 2.9..3.6)
+            check(nur!!.t.size == 2) { "Zwischen den Stellen gehört" }
+            // Wo das Video keinen Ton hat, gilt es nicht als still
+            check(hoere(0.6..1.4, 3.5..4.8).first!!.gehoert == listOf(0.6..1.4)) { "Nach dem Ende des Tons gehört" }
+            // Geht es gar nicht, steht das im Bericht
+            val (nichts, kaputt) = hoere(0.6..1.4, uri = Uri.fromFile(File(ctx.cacheDir, "gibt_es_nicht.m4a")))
+            check(nichts == null && kaputt.gescheitert && "aufgegeben" in kaputt.bericht) { "Fehler nicht gemeldet" }
             // Der Encoder darf alles um dieselbe kurze Zeit verschieben, das gleicht der Versatz aus
-            // Ganz am Anfang geht die Stille, die er davorsetzt, in Rauschen über; das zählt auch als Knall
-            val t = k.t.filter { it > 0.1 }
             check(t.size == 3 && t.zip(schlaege.toList()).all { (ist, soll) -> kotlin.math.abs(ist - soll) < 0.08 && kotlin.math.abs(ist - soll - t[0] + schlaege[0]) < 0.005 }) { "Knalle an der falschen Stelle" }
         } finally { datei.delete() }
     }
