@@ -1463,7 +1463,7 @@ class Geraetetest : Instrumentation() {
         val nein = AtomicBoolean(false)
         val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
         val k = Kalibrierung.ausLinien(bg.grau(), grob())
-        val langsam = Ballnetz { Thread.sleep(500); Szene.GELB_NETZ.rechne(it) } // damit genug Zeit zum Wechseln bleibt
+        val langsam = Ballnetz { Thread.sleep(1000); Szene.GELB_NETZ.rechne(it) } // damit vorn und im Hintergrund je mehr als 5 s zusammenkommen
         lateinit var auftrag: Auftrag
         runOnMainSync {
             auftrag = Arbeitsdienst.starte(ctx, video, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
