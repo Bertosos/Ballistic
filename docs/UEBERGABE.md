@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.22.2** (am S23 noch nicht gelaufen): **Auch Aufschläge, deren Spur erst spät einsetzt.**
+- **v0.22.2** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Auch Aufschläge, deren Spur erst spät einsetzt.**
   - **Erste Messung am ganzen Match** (v0.22.1 am S23, 74 min): Ton +118 ms neben dem Bild, 105 von 150 Aufschlägen passen genau, 284 Stellen in 15 s angehört. 11 Aufschläge fielen weg: 10 Fehlalarme (6 hatte der Nutzer selbst mit „zählt nicht“ markiert, bei 4 ist auf den Bildern keiner zu sehen) und ein echter, der 2. bei 57:34.
     Dort setzt die Ballspur erst 0,27 s nach dem Treffen ein, gesucht wurde nur bis 0,25 s davor. Jetzt bis 0,35 s, aber nur, wenn näher dran nichts knallt und die Flugbahn ab dort passt. Die Fehlalarme bei 3:13 und 6:18 mit ähnlich frühem Knall bleiben verworfen, denn von dort passt keine Bahn.
     Nachgerechnet: 10 von 10 Fehlalarmen weg, 57:34 wieder da und mit 107 statt unsicheren 166 km/h. Spielstand und alle 107 gezählten Punkte sind unverändert, Gewinner aus dem Ball allein weiter 85 von 107. Die Grenze ist an diesem einen Fall gewählt.
