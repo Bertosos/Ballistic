@@ -7,7 +7,7 @@ import kotlin.math.min
 /**
  * Alles, was die Bildverarbeitung aus einem Video gemessen hat. [werteAus] macht daraus Ballspur, Schläge und Aufsprünge, ohne
  * das Video noch einmal zu brauchen. [text] und [lies] schreiben und lesen es als Datei: So lässt sich am PC genau nachstellen,
- * was am Handy herauskam. Bilder oder Ton sind nicht enthalten. Gerechnet wird schon am Handy mit den Werten, wie sie in der
+ * was am Handy herauskam. Bilder oder Ton sind nicht enthalten, vom Ton nur, wann es wie laut knallt. Gerechnet wird schon am Handy mit den Werten, wie sie in der
  * Datei stehen (auf 1/1000 Pixel gerundet); sonst könnte eine knappe Entscheidung beim Nachstellen anders ausgehen.
  */
 class Messdaten(
@@ -17,12 +17,18 @@ class Messdaten(
     lagen: List<DoubleArray>?,
     /** Bild und Pixel */ val rucke: List<Pair<Int, Double>>,
     /** Hier passen die Linien nicht zum Platz. */ val daneben: List<IntRange>,
+    /** null: Video ohne Ton oder Messdaten aus der Zeit vor 0.21.0 */ knalle: Knalle? = null,
 ) {
     /** je Bild: Bälle laut Netz */
     val netz = netz.map { runde(it, 1000.0) }
     val bewegt = bewegt.map { Bewegt(runde(it.baelle, 1000.0), it.spieler, runde(it.amSpieler, 1000.0)) }
     /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
     val lagen = lagen?.let { runde(it, 1e6) }
+
+    val knalle = knalle?.let { k -> Knalle(DoubleArray(k.t.size) { Math.round(k.t[it] * 1e4) / 1e4 }, DoubleArray(k.t.size) { Math.round(k.anstieg[it] * 10) / 10.0 }) }
+
+    /** Dieselben Messdaten mit den Knallen aus dem Ton. */
+    fun mitTon(knalle: Knalle?) = Messdaten(fps, w, h, kamera, linse, doppel, netz, bewegt, schnitte, vermutet, lagen, rucke, daneben, knalle)
 
     private fun runde(l: List<DoubleArray>, fein: Double) = l.map { p -> DoubleArray(p.size) { Math.round(p[it] * fein) / fein } }
 
@@ -41,7 +47,7 @@ class Messdaten(
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
-        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet)
+        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet, knalle)
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
         fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
         for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
@@ -140,6 +146,7 @@ class Messdaten(
         append("vermutet ${vermutet.joinToString(" ")}\n")
         append("rucke ${rucke.joinToString(" ") { (i, px) -> "$i,$px" }}\n")
         append("daneben ${daneben.joinToString(" ") { "${it.first},${it.last}" }}\n")
+        knalle?.let { k -> append("knalle"); for (i in k.t.indices) append(" ${Math.round(k.t[i] * 1e4)},${Math.round(k.anstieg[i] * 10)}"); append('\n') }
         append("bilder ${netz.size}\n")
         for (i in netz.indices) {
             liste(netz[i], 1000.0); append(';')
@@ -180,7 +187,13 @@ class Messdaten(
             val vermutet = kopf("vermutet").map { it.toInt() }
             val rucke = paare("rucke").map { (i, px) -> i.toInt() to px.toDouble() }
             val daneben = paare("daneben").map { (a, b) -> a.toInt()..b.toInt() }
-            val n = kopf("bilder")[0].toInt()
+            var t = z.next().trim().split(" ")
+            val knalle = if (t[0] != "knalle") null else t.drop(1).map { it.split(",") }.let { l ->
+                t = z.next().trim().split(" ")
+                Knalle(DoubleArray(l.size) { l[it][0].toLong() / 1e4 }, DoubleArray(l.size) { l[it][1].toLong() / 10.0 })
+            }
+            require(t[0] == "bilder") { "bilder fehlt" }
+            val n = t[1].toInt()
             fun liste(s: String, fein: Double) = if (s.isEmpty()) emptyList() else s.split(" ").map { p -> p.split(",").map { it.toLong() / fein }.toDoubleArray() }
             val netz = ArrayList<List<DoubleArray>>(n); val bewegt = ArrayList<Bewegt>(n); val lagen = ArrayList<DoubleArray>()
             repeat(n) {
@@ -192,7 +205,7 @@ class Messdaten(
             return Messdaten(
                 fps.toDouble(), w.toInt(), h.toInt(), Kamera(k[0], k.copyOfRange(1, 10), k.copyOfRange(10, 13), w.toInt(), h.toInt()),
                 Linse(k1.toDouble(), k2.toDouble(), w.toInt(), h.toInt()), doppel == "1",
-                netz, bewegt, schnitte, vermutet, lagen.ifEmpty { null }, rucke, daneben,
+                netz, bewegt, schnitte, vermutet, lagen.ifEmpty { null }, rucke, daneben, knalle,
             )
         }
     }

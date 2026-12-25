@@ -1,0 +1,42 @@
+{
+ "hinweis": "Trefferzeit der Aufschläge auf Bruchteile eines Bildes, am Bild bestimmt (ohne Ton): Ballwurf als Parabel mit bekannter Schwerkraft, geschnitten mit den ersten 7 Bildern des Flugs, beides aus einfacher Bilddifferenz in voller Auflösung. Nur Aufschläge, bei denen sich beide Bahnen bis auf wenige Pixel treffen. frame = Handmarkierung aus halle_*_aufschlaege.json (+-2 Bilder), treffer = genaue Bildnummer. 24.12.2026.",
+ "halle_9min": [
+  {"frame": 103, "treffer": 101.6, "player": "near"},
+  {"frame": 2374, "treffer": 2373.26, "player": "near"},
+  {"frame": 3660, "treffer": 3658.94, "player": "near"},
+  {"frame": 7647, "treffer": 7646.44, "player": "near"},
+  {"frame": 9367, "treffer": 9366.34, "player": "near"},
+  {"frame": 11017, "treffer": 11016.6, "player": "near"},
+  {"frame": 12559, "treffer": 12558.7, "player": "far"},
+  {"frame": 13282, "treffer": 13282.42, "player": "far"},
+  {"frame": 13518, "treffer": 13518.56, "player": "far"},
+  {"frame": 14124, "treffer": 14123.96, "player": "far"},
+  {"frame": 14353, "treffer": 14354.48, "player": "far"},
+  {"frame": 15700, "treffer": 15699.92, "player": "far"},
+  {"frame": 16944, "treffer": 16944.78, "player": "far"}
+ ],
+ "halle_5min": [
+  {"frame": 200, "treffer": 200.44, "player": "far"},
+  {"frame": 513, "treffer": 512.82, "player": "far"},
+  {"frame": 684, "treffer": 682.16, "player": "far"},
+  {"frame": 1203, "treffer": 1200.98, "player": "far"},
+  {"frame": 1603, "treffer": 1602.02, "player": "far"},
+  {"frame": 1762, "treffer": 1761.08, "player": "far"},
+  {"frame": 2070, "treffer": 2068.26, "player": "far"},
+  {"frame": 2388, "treffer": 2386.14, "player": "far"},
+  {"frame": 2586, "treffer": 2585.14, "player": "far"},
+  {"frame": 3096, "treffer": 3094.64, "player": "far"},
+  {"frame": 3333, "treffer": 3331.98, "player": "far"},
+  {"frame": 4146, "treffer": 4147.38, "player": "far"},
+  {"frame": 4472, "treffer": 4472.12, "player": "far"},
+  {"frame": 5242, "treffer": 5242.18, "player": "far"},
+  {"frame": 5496, "treffer": 5495.26, "player": "far"},
+  {"frame": 5737, "treffer": 5738.66, "player": "far"},
+  {"frame": 5880, "treffer": 5879.4, "player": "far"},
+  {"frame": 6084, "treffer": 6083.74, "player": "far"},
+  {"frame": 6363, "treffer": 6364.62, "player": "far"},
+  {"frame": 6981, "treffer": 6981.62, "player": "far"},
+  {"frame": 7468, "treffer": 7467.98, "player": "far"},
+  {"frame": 7760, "treffer": 7758.0, "player": "near"}
+ ]
+}

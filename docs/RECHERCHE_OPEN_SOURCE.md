@@ -3,6 +3,9 @@
 Frage: Gibt es Open-Source-Projekte, auf denen Ballistic aufbauen kann – vor allem für
 **Ballerkennung**, **Linienerkennung** und **Geschwindigkeit**?
 
+**Neuer Stand vom 24.12.2026 mit eigenen Messungen: [Nachtrag am Ende](#nachtrag-24122026-tennistracker-zacks-court-und-weitere).** Dort steht auch, was sich an der
+Kurzantwort geändert hat: Für das iPhone gibt es inzwischen eine offene App mit demselben Ziel.
+
 Kurzantwort: **Eine fertige Handy-App, die wir übernehmen könnten, gibt es nicht.** Alle Projekte
 sind Desktop-/Python-Pipelines, die meisten für TV-Bilder. Unser Kern (3D-Bahn-Fit mit Luftwiderstand
 und Magnus, Zählung, Statistik) ist auf Augenhöhe. Es gibt aber **einige Bausteine und Ideen, die
@@ -93,3 +96,137 @@ zwischen den Punkten locker reicht.
 - Papers: [WASB 2311.05237](https://arxiv.org/abs/2311.05237), [TrackNetV4 2409.14543](https://arxiv.org/abs/2409.14543),
   [RacketVision 2511.17045](https://arxiv.org/abs/2511.17045), [TrackNetV5 2512.02789](https://arxiv.org/abs/2512.02789)
 - Repos: siehe Links in den Tabellen.
+
+---
+
+# Nachtrag 24.12.2026: TennisTracker, zacks-court und weitere
+
+Anlass: Hinweis des Nutzers auf TennisTracker. Rund 60 Repos geklont, von den meisten nur die Beschreibung gelesen; bei TennisTracker, zacks-court und SEKME auch Code oder Messprotokolle. Zahlen fremder Projekte
+stammen aus deren Unterlagen und sind nicht nachgeprüft. „Gemessen“ heißt: hier nachgerechnet, mit `python/tools/prototyp/studie_ton.py` und `studie_pose.py`.
+
+## Ergebnis
+
+1. **TennisTracker hilft uns kaum.** Nur die Idee, Schläge am Ton zu erkennen, ist brauchbar.
+2. **[zacks-court](https://github.com/claude89757/zacks-court) (MIT) ist das nächste Vorbild:** eine iPhone-App mit demselben Aufbau, die alles auf dem Handy rechnet, samt offenem Protokoll aller Versuche, auch der gescheiterten.
+3. **Der größte Gewinn für uns ist der Schlagton als Uhr**, danach eine Körperhaltung (Pose) rund um die Schläge.
+
+## TennisTracker im Code
+
+[anshkamkhalia/TennisTracker](https://github.com/anshkamkhalia/TennisTracker), MIT, Web-Oberfläche mit Python-Server.
+
+| Beschreibung | Im Code |
+|---|---|
+| Geschwindigkeit | Bildstrecke über 1 s mal ein fester Maßstab, ohne Perspektive und Flugbahn. Die Formel vertauscht x und y (im Kommentar selbst als falsch bezeichnet), und Werte darüber werden durch eine **Zufallszahl** aus 105 bis 125 mph ersetzt (`api/app.py`) |
+| 3D-Analyse | nur das Skelett des Spielers, nicht der Ball |
+| Kamerawinkel flexibel | Tempo und Platzkarte gibt es nur in der Fernsehperspektive, nicht hinter der Grundlinie |
+| Schlagklassifizierung | laut README in der veröffentlichten Fassung defekt |
+| Treffer am Ton | feste Lautstärkeschwelle, 150 ms Sperre. Idee gut, Umsetzung grob |
+
+## Was die anderen Projekte Neues bringen
+
+| Projekt | Lizenz | Für uns wichtig |
+|---|---|---|
+| zacks-court | **MIT** | Aufschlag am gehobenen Schlagarm samt Trefferzeit; Platz ohne Antippen gefunden (`scripts/speed-fullvideo/court_auto.py`, ohne KI-Modell); Vergleich mit einer kommerziellen App, dem Aufbau der Exporte nach wohl SwingVision |
+| [SEKME](https://github.com/omeeragtoprak/sekme) | AGPL, nur Ideen | Höhe des Aufschlag-Treffpunkts am Bild messen und im 3D-Fit festhalten: Abweichung zum Radar 10,6 → 5,7 % (89 Aufschläge). Bei 25 bis 30 fps den fernen Treffer dort suchen, wo sich ankommende Gerade und abfliegende Kurve treffen (+3,3 Punkte Trefferquote) |
+| [tennis-bounce-hit-benchmark](https://github.com/David-dsv/tennis-bounce-hit-benchmark) | CC BY 4.0 / MIT | 345 markierte Ereignisse mit Ballspur, Spielerkästen und Körperpunkten, ohne Video nutzbar: unabhängiger Prüfsatz |
+| [rallycut](https://github.com/skirberg/rallycut), [OpenCourtVision](https://github.com/itushw/OpenCourtVision) | AGPL / MIT | Ein Schlag zählt erst, wenn Ton **und** Handgelenk-Tempo zusammenpassen |
+| [Seam](https://github.com/swuits/seam-tennis) | MIT | Zählen per Sprache, auch auf Android |
+| Teniq-1, CourtSight, xingcw | wie oben | nichts Neues; Teniq-1 hat seine Gewichte weiter nicht veröffentlicht |
+
+Eine offene **Android**-App mit automatischer Auswertung habe ich weiterhin nicht gefunden (`hanyanggg/tennis-analyzer-android` verlangt Antippen des Balls Bild für Bild).
+
+## Gemessen: Schlagton
+
+9-min-Hallenvideo, 21 von Hand markierte Aufschläge, lautester Anstieg zwischen 1,5 und 6 kHz:
+
+| | Ton nach Bild | Streuung (MAD) | höchstens 50 ms daneben |
+|---|---|---|---|
+| vorn | +94 ms | 12 ms | 13 von 14 |
+| hinten | +170 ms | 14 ms | 7 von 7 |
+
+- Der Unterschied von 76 ms passt zur Schall-Laufzeit über den Platz (69 ms). Ein Bild dauert bei 30 fps 33 ms, der Ton ist also **genauer als das Bild**, die Markierungsfehler schon eingerechnet.
+- **5-min-Video (SwingVision-Export):** Versatz bei allen 27 Aufschlägen zwischen 120 und 254 ms, scheinbar wachsend. Das lag vor allem an der Handmarkierung (±2 Bilder): Gegen die genaue Trefferzeit genügt auch dort **ein fester Versatz**, siehe
+  „Schlagton im Rechenkern“ unten.
+- **Als Filter gegen Scheinschläge reicht er nicht:** echte Schläge gegen „keiner“ AUC 0,65 im 9-min-Video und 0,44 im 5-min-Video (0,5 = Raten). Oft ist in der Nähe ein anderer Schlag oder Aufsprung zu hören.
+- Nicht geprüft: Grundschläge (ihre Zeiten sind nicht bildgenau markiert), leise Aufsprünge, Nachbarplätze, 120-fps-Aufnahmen.
+
+## Schlagton im Rechenkern (24. und 25.12.2026, in der App ab v0.21.0)
+
+`ballistic/sound.py`, benutzt von `analyze_segments(..., sound=...)`: Die Trefferzeit der Aufschläge kommt aus dem Ton, daraus Flugzeit und Tempo. Den Versatz zwischen Ton und Bild findet das Programm je Video selbst; passt er nicht zu
+mindestens 4 Aufschlägen, bleibt der Ton außen vor. In der App: `Schlagton.kt` (Rechenkern) und `Tonspur.kt` (Ton lesen).
+
+**Gemessen ohne das Ballmodell WASB:** Die Ballspuren von 38 markierten Aufschlägen stammen aus einfacher Bilddifferenz in voller Auflösung, die Referenz aus dem Schnitt von Ballwurf und Flug (35 genaue Zeiten in
+`pruefdaten/halle_treffer_genau.json`, davon 7 vorn). Wie oft in der App wirklich Bilder fehlen, sagt das nicht.
+
+| | 9 min | 5 min (SwingVision-Export) |
+|---|---|---|
+| Versatz mit den genauen Zeiten | 112 ms (12 von 13 passen) | 122 ms (18 von 22) |
+| Streuung des Tons (MAD) | vorn 3, hinten 7 ms | hinten 12 ms |
+| Versatz mit den Zeiten des Aufschlag-Fits, bis zu 6 Bilder fehlen | 86 bis 102 ms | 86 bis 114 ms |
+| falscher Ton (um 7 bis 245 s verschoben) ergibt einen Versatz | 0 von 120 | 0 von 120 |
+
+Fehler des Aufschlagtempos gegen die Rechnung mit der genauen Trefferzeit, Median (in Klammern: 90 % liegen darunter), km/h:
+
+| Bilder, die nach dem Treffen fehlen (je Aufschlag zufällig) | 9 min hinten: Bild → Ton | 9 min vorn | 5 min hinten |
+|---|---|---|---|
+| keins | 2 (5) → 2 (4) | 2 (6) → 1 (2) | 2 (10) → 2 (7) |
+| 0 bis 3 | 2 (11) → 1 (3) | 2 (7) → 3 (4) | 7 (23) → 2 (6) |
+| 0 bis 6 | 3 (25) → 1 (3) | 5 (13) → 5 (6) | **12 (30) → 2 (6)** |
+
+- Der Ton hilft vor allem gegen grobe Ausreißer und wenn der Ball erst verspätet erkannt wird. Ist er vom Treffen an zu sehen, ändert sich im Mittel wenig.
+- Der gefundene Versatz ist im Mittel 10 bis 16 ms zu klein, weil Treffer im Bild eher zu spät erscheinen. Das macht rund 2 % beim Tempo aus, vorn hebt es den Gewinn im Mittel auf.
+- **Es bleibt ein Vergleich mit der eigenen Rechnung, keine Radarmessung.** Aufsprung und Treffpunkt sind in beiden Fällen dieselben.
+
+**An echten Messdaten vom S23** (App 0.19.1 mit WASB, 25.12.2026; ohne Ton rechnen Python und App bei jedem Aufschlag dasselbe Tempo aus). 34 Aufschläge mit genauer Trefferzeit und Tempo, Fehler gegen die Rechnung mit der genauen Zeit:
+
+| | Bild: Median (90 %) | Ton: Median (90 %) | im Mittel zu schnell: Bild → Ton |
+|---|---|---|---|
+| hinten (27) | 6 (11) km/h | 3 (9) km/h | +3 → −2 |
+| vorn (7) | 8 (13) km/h | 1 (4) km/h | +5 → +2 |
+
+- Nur die 31, deren Tempo die App anzeigt: hinten 6 → 3, vorn 8 → 1 km/h, größter Fehler 13 → 12. 19 werden um mehr als 1 km/h besser, 4 schlechter. **Im 9-min-Video bringt der Ton hinten kaum etwas** (6 Aufschläge, Median 7 → 6): Dort hört er die Treffer 14 bis 55 ms zu früh.
+- Gefundener Versatz 116 ms (18 von 21 Aufschlägen) und 130 ms (15 von 27). Kotlin findet auf denselben Daten dieselben Werte.
+- **Aufschläge ohne Tempo werden es nicht weniger** (3 und 6, ohne den Fehlalarm): Es fehlt der Aufsprung oder er liegt unglaubhaft weit hinten. Nur bei einem war auch das Treffen nicht zu sehen (`unterwegs`).
+- Die 38 angezeigten Tempi sinken im Mittel um 4 km/h (−19 bis +9), weil die App den Treffer im Bild oft zu spät sieht. Gegen SwingVision wird der Abstand damit größer, nicht kleiner.
+- **Zeit der Ballspur ist nicht die echte Zeit:** Sie zählt Bildnummer durch mittlere Bildrate. Fehlt dem Video ein Bild, läuft sie bis zu 35 ms davon (9 min: 5 Lücken, 5 min: eine). Die Knalle werden deshalb über die Zeitstempel der Bilder umgerechnet
+  (`Sound.on_frames`). Die Tabellen oben sind noch ohne diese Umrechnung entstanden.
+- Offen: Vorn liegt der Knall in beiden Videos rund 30 bis 40 ms weiter hinter der genauen Zeit als hinten, auch nach Abzug der Schalllaufzeit (im 5-min-Video nur ein Aufschlag). Ob das am Ton oder an den genauen Zeiten liegt, ist nicht klar. Ganz fest ist der
+  Versatz auch nicht: Am Anfang des 5-min-Exports liegen zwei Aufschläge 36 und 61 ms daneben.
+- **Punkte:** Gewinner bleiben 16 von 16 (5 min) und 15 von 17 (9 min) richtig, Winner oder Fehler 12 → 13 von 16. Als sicher gemeldet werden im 5-min-Video 9 statt 12 (alle richtig), bei einem Punkt kippt der Vorschlag aus dem Ball allein.
+
+**An echten App-Ergebnissen** (Export der App aus dem ganzen Match, 24 gemeldete Aufschläge; die Tempo-Tafel springt in dem Bild um, in dem die App den Treffer sieht):
+- **14 von 24 ohne Tempo**, 7 geschätzt, 3 gemessen. Fehlt es, weil der Treffpunkt nicht zu sehen war (`Aufschlag.unterwegs`), kann der Ton helfen; fehlt der Aufsprung, nicht. Wie sich das verteilt, steht nur in den Messdaten.
+- 21 der 24 haben einen klaren Knall. Die App liegt dort 72 ms zu früh bis 52 ms zu spät (Median des Betrags 24 ms), 7 mehr als ein Bild daneben. Der Versatz ist an sechs Einzelbildfolgen gegengeprüft (dort 80 bis 108 ms, gefunden 76).
+- **Kein Knall, kein Aufschlag:** Die 3 übrigen Meldungen sind Fehlalarme (Bilder angesehen), ebenso der bekannte Fehlalarm bei 507,1 s im 9-min-Video. Umgekehrt haben alle 48 markierten Aufschläge einen Knall. An zufälligen Zeitpunkten knallt es in 9 bis 16 %.
+  Erst 4 Fehlalarme, darum noch nicht eingebaut. Draußen (Wind, Nachbarplätze) ungeprüft.
+
+## Gemessen: Körperhaltung
+
+Acht fremde Videos aus dem Benchmark, Körperpunkte von YOLOv8-pose. Kleine Zahlen, Schwellen zum Teil an denselben Daten gewählt.
+
+- **Aufschlag** (Handgelenk mindestens 0,8 Rumpflängen über der Schulter, ohne Kenntnis der Trefferzeit): vorn 9 von 10, Zeitfehler im Median 17 ms; hinten 9 von 14, 50 ms. Sechs andere Ereignisse in 281 s. Wichtig ist der **letzte** Gipfel, der erste ist der Wurfarm.
+- **Scheinschläge:** Handgelenk-Tempo trennt Schläge von anderen Zeitpunkten mit AUC 0,82 (vorn) und 0,84 (hinten). Wer 90 % der echten Schläge behält, verwirft 56 bis 58 % der übrigen Zeitpunkte. Bei uns ist rund ein Drittel der gemeldeten Schläge keiner.
+- **Unsere Vorhand/Rückhand-Regel auf fremden Videos:** 83 richtig, 22 falsch, 20 offen. Das ist schlechter als in der Halle (27 / 3 / 17). Spieler unter 80 Pixel Höhe: 22 / 11 / 11, darüber 60 / 10 / 8. Die Schlaghand ist im Benchmark nicht angegeben, ein Linkshänder zählt dort als falsch.
+- **Pose für Vorhand/Rückhand** ist allein nicht besser (84 / 24 / 17). Als Ersatz in den offenen Fällen: 14 weitere richtig, 5 falsch.
+
+## Empfehlung
+
+1. **Schlagton als Trefferzeit**, zuerst beim Aufschlag (in der App ab v0.21.0, siehe oben).
+   Danach die geschätzten Trefferzeiten vorn, von denen alle drei Fehler bei Vorhand/Rückhand kamen.
+2. **Pose nur rund um vermutete Schläge** (nicht in jedem Bild): Aufschlag bestätigen, Scheinschläge abwerten, Treffpunkthöhe für den Aufschlag-Fit liefern (Idee von SEKME). Modell mit freier Lizenz nehmen (RTMPose oder MediaPipe,
+   Apache-2.0), nicht YOLO (AGPL). Rechenzeit am S23 zuerst messen.
+3. **Platz automatisch finden** und nur noch bestätigen lassen: `court_auto.py` als Startwert für unsere Kalibrierung. **An unseren Videos noch nicht ausprobiert.**
+4. **Vorhand/Rückhand bei kleinen Spielern zurückhalten** (unter etwa 80 Pixel), vorher an den eigenen Prüfdaten gegenprüfen: In der Halle war hinten nichts falsch.
+5. **Ballmitte prüfen:** Laut SEKME liegt WASB rund 0,5 Pixel zu tief (bei 720p), weil die Trainingsdaten versetzt sind. Bei 1,30 m Kamerahöhe wären das an der hinteren Grundlinie rund 40 cm, bei 3 m rund 15 cm (gerechnet, 7 m dahinter, Brennweite 1400 px).
+   Unser `verfeinere` rückt die Mitte zurecht, gibt bei unruhigem Hintergrund aber den Rohwert weiter. Offen ist, wie oft das vorkommt.
+
+**Vergleich mit SwingVision:** zacks-court fand, dass die Vergleichs-App die Strecke vom Schlag bis zum ersten Aufsprung misst und Treffer teils 0,2 bis 0,4 s zu spät setzt; das Aufschlagtempo ist dann zu hoch. Das könnte einen Teil unserer
+23 bis 43 km/h Unterschied beim Aufschlag erklären. Nachprüfen lässt es sich nur an einem Export mit SwingVisions Tempoanzeige; die drei Aufschläge von damals liegen nicht mehr vor.
+
+## Das können wir uns sparen
+
+Von anderen gemessen und verworfen:
+- Ballmodell nachtrainieren: Obergrenze bei zacks-court nur 3 bis 4 zusätzliche Linienentscheide je Prüfhälfte.
+- Vordere Platzhälfte zweifach vergrößert noch einmal durchs Ballnetz schicken: Das Modell erkennt dort nur etwa die Hälfte der Bälle wieder.
+- Unbewegte Ballkandidaten vorab löschen: kein Gewinn, kostet Aufschläge (der Ball in der Hand).
+- Eigenes Personen- oder Pose-Netz trainieren: bei SEKME deutlich schlechter als das fertige Modell.

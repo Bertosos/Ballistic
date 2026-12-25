@@ -21,12 +21,17 @@ class KernTest {
         val schein = ArrayList<String>()
         val nah = ArrayList<List<String>>()
         val gewinner = ArrayList<List<String>>()
+        var knalle: Knalle? = null
+        var versatz = ""
+        val gehoert = ArrayList<List<String>>()
         var schnitte = emptyList<Int>()
         var vermutet = emptyList<Int>()
     }
 
     private fun zahl(s: String) = if (s == "-") Double.NaN else s.toDouble()
     private fun punkte(s: String) = s.split(";").filter { it.isNotEmpty() }.map { p -> p.split(",").map(::zahl).toDoubleArray() }
+
+    private fun knalle(s: String) = punkte(s).let { l -> Knalle(DoubleArray(l.size) { l[it][0] }, DoubleArray(l.size) { l[it][1] }) }
 
     private fun szenen(): List<Vorlage> {
         val aus = ArrayList<Vorlage>()
@@ -49,6 +54,8 @@ class KernTest {
                 "schein" -> aus.last().schein += rest
                 "nah" -> aus.last().nah += rest.split(" ")
                 "gewinner" -> aus.last().gewinner += rest.split(" ")
+                "knalle" -> rest.split(" ").let { (k, v) -> aus.last().knalle = knalle(k); aus.last().versatz = v }
+                "gehoert" -> aus.last().gehoert += rest.split(" ")
             }
         }
         return aus
@@ -108,6 +115,82 @@ class KernTest {
         }
     }
 
+    @Test
+    fun `Schlagton gibt Aufschlägen dieselbe Zeit wie in Python`() {
+        val alle = szenen().filter { it.knalle != null }
+        assertEquals(3, alle.size)
+        assertTrue(alle.any { it.versatz != "-" })
+        for (s in alle) {
+            val spur = Spur(DoubleArray(s.spur.size) { s.spur[it][0] }, DoubleArray(s.spur.size) { s.spur[it][1] })
+            val a = Schlagauswertung(s.kamera)
+            val auf = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, s.schnitte), s.schnitte, s.vermutet, s.knalle).filter { it.aufschlag }
+            val wo = "${s.name} ${s.fps} ${a.protokoll}"
+            assertEquals(wo, s.versatz == "-", a.ton == null)
+            a.ton?.let { ton ->
+                val (versatz, zeugen, von) = s.versatz.split(",").map(::zahl)
+                assertEquals(wo, versatz, ton.s, 0.0021) // ein Schritt im Raster
+                assertEquals(wo, listOf(zeugen, von), listOf(ton.zeugen, ton.von).map { it.toDouble() })
+            }
+            assertEquals(wo, s.gehoert.size, auf.size)
+            for ((soll, ist) in s.gehoert.zip(auf)) {
+                assertEquals(wo, zahl(soll[0]), ist.t, 0.0025)
+                assertEquals(wo, zahl(soll[1]), ist.kmh, 1.0)
+            }
+        }
+    }
+
+    @Test
+    fun `Knalle und Versatz wie in Python`() {
+        val alle = vorlage("versatz")
+        assertEquals(200, alle.size)
+        for (z in alle) {
+            val (treffer, k, versatz, genau) = z.split("|")
+            val t = punkte(treffer).map { it[0] to it[1] }
+            val ist = Schlagton.versatz(knalle(k), t)
+            assertEquals(z, versatz == "-", ist == null)
+            if (ist == null) continue
+            val (s, streuung, zeugen, von) = versatz.split(",").map(::zahl)
+            assertEquals(z, s, ist.s, 1e-4)
+            assertEquals(z, streuung, ist.streuung, 1e-6)
+            assertEquals(z, listOf(zeugen, von), listOf(ist.zeugen, ist.von).map { it.toDouble() })
+            for ((soll, h) in genau.split(";").zip(t)) assertEquals(z, zahl(soll), Schlagton.treffer(knalle(k), ist, h.first, h.second) ?: Double.NaN, 1e-6)
+        }
+        val (fps, zeiten, t, soll) = vorlage("bilder").single().split("|")
+        fun reihe(s: String) = s.split(";").map { it.toDouble() }.toDoubleArray()
+        val ist = Knalle(reihe(t), DoubleArray(reihe(t).size)).aufBilder(reihe(zeiten), fps.toDouble()).t
+        assertTrue(ist.indices.all { abs(ist[it] - reihe(soll)[it]) < 1e-6 })
+    }
+
+    @Test
+    fun `Knalle im Ton wie in Python`() {
+        for (z in vorlage("ton")) {
+            val rate = z.substringBefore(" ").toInt()
+            val soll = knalle(z.substringAfter(" "))
+            var r = 1L
+            val x = FloatArray(3 * rate) { i ->
+                r = (r * 1103515245 + 12345) and 0x7FFFFFFF
+                val s = i / rate.toDouble()
+                ((r / 0x7FFFFFFF.toDouble() - 0.5) * (0.002 + listOf(0.7 to 0.3, 0.72 to 0.6, 1.5 to 0.05, 2.2 to 0.4).sumOf { (c, a) -> if (s >= c) a * Math.exp((c - s) / 0.015) else 0.0 })).toFloat()
+            }
+            /** In Stücken von n Werten; ab Wert weg fehlen 0,2 s, wenn weg > 0. */
+            fun hoere(n: Int, weg: Int = 0) = Tonhoerer(rate).also { h ->
+                var i = 0
+                while (i < x.size) {
+                    if (weg > 0 && i / n == weg / n) { i += rate / 5 / n * n + n; continue }
+                    h.hoere(x.copyOfRange(i, min(i + n, x.size)), min(n, x.size - i), 0.25 + i / rate.toDouble() + if (i / n % 2 == 1) 0.004 else 0.0)
+                    i += n
+                }
+            }.knalle()
+            for (n in listOf(1024, 777, x.size)) hoere(n).let { ist ->
+                assertEquals(z, soll.t.size, ist.t.size)
+                for (i in soll.t.indices) { assertEquals(z, soll.t[i], ist.t[i], 2e-5); assertEquals(z, soll.anstieg[i], ist.anstieg[i], 0.02) }
+            }
+            // Fehlt ein Stück Ton, bleiben die Zeiten danach richtig
+            val luecke = hoere(1024, rate)
+            for (t in soll.t) assertTrue("$t in ${luecke.t.toList()}", luecke.t.any { abs(it - t) < 0.006 })
+        }
+    }
+
     /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */
     @Test
     fun `Kein Tempo, wenn das Treffen nicht zu sehen war`() {
@@ -120,6 +203,42 @@ class KernTest {
         assertEquals(105.0, gefunden.first.werte!!.abflugKmh, 12.0)
         assertTrue("${unterwegs.second.t}", unterwegs.second.t > 1.5 && unterwegs.second.unterwegs)
         assertTrue(beschreibe(unterwegs.first), !unterwegs.first.tempoGilt)
+    }
+
+    @Test
+    fun `Ist das Treffen zu hören, zählt das Tempo doch`() {
+        val (gut, spaet) = szenen().filter { it.name == "halle" }
+        val reihe = listOf(gut, gut, gut, gut, spaet)
+        val bilder = reihe.flatMap { it.spur }
+        val anfang = reihe.indices.map { k -> reihe.take(k).sumOf { it.spur.size } }
+        val spur = Spur(DoubleArray(bilder.size) { bilder[it][0] }, DoubleArray(bilder.size) { bilder[it][1] })
+        fun werteAus(knalle: Knalle?) = Schlagauswertung(gut.kamera).let { a ->
+            a to a.werteAus(spur, gut.fps, Verknuepfung.abschnitte(spur, gut.fps, anfang.drop(1)), anfang.drop(1), knalle = knalle).filter { it.aufschlag }
+        }
+        val (stumm, ohne) = werteAus(null)
+        assertEquals("${stumm.protokoll}", 5, ohne.size)
+        assertTrue(!ohne.last().tempoGilt && ohne.last().t - anfang.last() / 30.0 > 1.5)
+        val weg = stumm.aufschlaege.last().ort.let { o -> hypot2(o[0] - gut.kamera.zentrum[0], o[1] - gut.kamera.zentrum[1]) }
+        // Beim letzten knallt es 0,2 s, bevor er im Bild erscheint
+        val spaeter = 0.12 + weg / 343
+        val (a, mit) = werteAus(Knalle(DoubleArray(5) { spaeter + if (it < 4) anfang[it] / 30.0 + 40 / 30.0 else ohne.last().t - 0.2 }, DoubleArray(5) { 25.0 }))
+        assertEquals("${a.protokoll}", ohne.last().t - 0.2, mit.last().t, 0.01)
+        assertTrue("${a.protokoll}", mit.last().tempoGilt && mit.last().kmh < ohne.last().kmh - 20)
+        assertTrue(mit.take(4).all { it.tempoGilt && abs(it.kmh - 105) < 12 })
+    }
+
+    /** Im echten Match stand ein falscher Schlag des Rückschlägers 50 ms vor dem Aufschlag im Bild; gehört wurde der 24 ms vor ihm. */
+    @Test
+    fun `Was der gehörte Aufschlag überholt, ist kein Return`() {
+        fun schlag(t: Double, seite: Int) = Flugstueck(t, t, t + 0.3, 9, seite, DoubleArray(7), DoubleArray(3), 0.0, DoubleArray(7)).let { Richtungsschlag(t, seite, it, arrayListOf(it), null) }
+        for ((alt, neu) in listOf(10.0 to 9.9, 9.9 to 10.0)) {
+            val schlaege = mutableListOf(schlag(9.0, -1), schlag(9.95, -1), schlag(9.96, 1), schlag(10.8, -1))
+            val a = Aufschlag(alt, Seite.HINTEN, Haelfte.EINSTAND, doubleArrayOf(0.0, 12.0, 2.7), doubleArrayOf(0.0, -5.0), alt + 0.5, 150.0, 1.0)
+            a.verschiebe(neu, schlaege)
+            assertEquals(neu, a.t, 0.0)
+            assertTrue(a.gehoert)
+            assertEquals(listOf(9.0 to -1, 9.96 to 1, 10.8 to -1), schlaege.map { it.t to it.seite })
+        }
     }
 
     /** Ein Aufsprung in einer Lücke der Ballspur wurde im echten Match 7 m zu weit hinten vermutet: 133 statt 88 km/h. */
@@ -1549,8 +1668,14 @@ class KernTest {
             List(n) { i -> listOfNotNull(s.spur[i].takeIf { !it[0].isNaN() }?.let { doubleArrayOf(it[0] + z.nextDouble(-0.3, 0.3), it[1]) }) },
             List(n) { i -> if (i % 5 > 0) Bewegt.NICHTS else Bewegt(listOf(doubleArrayOf(z.nextDouble(1920.0), 200.0)), listOf(Kasten(800.0, 420.0, 60.0, 130.0)), emptyList()) },
             s.schnitte, s.vermutet, List(n) { doubleArrayOf(it * 1e-7, 0.0, -1e-5) }, listOf(40 to 12.345678901), listOf(3..7),
+            Knalle(doubleArrayOf(1.23456789, 2.5), doubleArrayOf(12.345, 30.0)),
         )
         val datei = m.text()
+        // Messdaten von früher haben keine Zeile mit Knallen, ein stilles Video hat eine leere
+        val zeile = datei.lineSequence().filter { !it.startsWith("knalle") }.joinToString("\n")
+        assertNull(Messdaten.lies(zeile.lineSequence()).knalle)
+        assertEquals(zeile, m.mitTon(null).text())
+        assertEquals(0, Messdaten.lies(m.mitTon(Knalle(DoubleArray(0), DoubleArray(0))).text().lineSequence()).knalle!!.t.size)
         val g = Messdaten.lies(datei.lineSequence())
         assertEquals(datei, g.text())
         val a = m.werteAus(); val b = g.werteAus()

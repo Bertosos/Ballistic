@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py oder strokes.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py oder sound.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
+from ballistic.sound import SPEED, Sound, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 
@@ -107,6 +108,8 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
         out.append(f"aufschlag {a.t:.4f} {a.side.value} {a.half.value} " + " ".join(f"{x:.4f}" for x in [*a.pos, *a.landing, a.t_landing])
                    + f" {a.speed_kmh:.3f} {a.cost:.4f} {a.toss} {a.incoming} {int(a.smooth)}")
     out += winners(cam, track, fps, res, seed)
+    if len(res.serves) >= 4:
+        out += heard(cam, track, fps, res, cuts, suspected, seed)
     # Welche Aufschläge bleiben, wenn davor irgendwo Scheinschläge gemeldet sind und mal ein Ball zu sehen ist, mal nicht?
     t, marks = np.arange(len(track)) / fps, [c / fps for c in [*cuts, *suspected]]
     for _ in range(25 if marks else 0):
@@ -123,6 +126,46 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
         kept = find_serves(cam, t, seen, fake, [c / fps for c in cuts], [c / fps for c in suspected])
         out.append("schein " + ";".join(f"{h:.4f},{s.value}" for h, s in fake) + "|" + ";".join(f"{k},{u},{v}" for k, (u, v) in extra.items())
                    + "|" + " ".join(f"{a.t:.4f}" for a in kept))
+    return out
+
+
+def heard(cam: Camera, track: np.ndarray, fps: float, res, cuts, suspected, seed: int) -> list[str]:
+    """Dieselbe Szene mit Ton: Jeder Aufschlag knallt, dazwischen anderes. `knalle`, dann je Aufschlag `gehoert`."""
+    rng = np.random.default_rng(200 + seed)
+    t = [a.t + 0.12 + float(np.linalg.norm(a.pos - cam.center)) / SPEED + rng.uniform(-0.01, 0.01) for a in res.serves]
+    t = np.round(np.sort([*t, *rng.uniform(0, len(track) / fps, 8)]), 4)
+    sound = Sound(t, np.round(rng.uniform(12, 40, len(t)), 1))
+    r = analyze_segments(cam, track, fps, split_segments(track, fps, cuts=list(cuts)), cuts=cuts, suspected=suspected, sound=sound)
+    out = [f"knalle {';'.join(f'{a},{b}' for a, b in zip(sound.t, sound.rise))} {'-' if r.sound is None else f'{r.sound.seconds:.4f},{r.sound.witnesses},{r.sound.of}'}"]
+    return out + [f"gehoert {e.t:.4f} {e.speed_kmh:.3f}" for e in r.hits if e.serve]
+
+
+def sounds(seed: int) -> list[str]:
+    """`versatz`: ausgewürfelte Treffer und Knalle, mal zusammengehörig, mal nicht | Versatz | genaue Zeiten; `bilder`: Zeit der Ballspur;
+    `ton`: Knalle in einem Rauschen, das der Kotlin-Test selbst nachbaut."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(200):
+        n, shift = int(rng.integers(2, 30)), rng.uniform(-0.12, 0.42)
+        hits = [(round(float(t), 3), round(float(d), 1)) for t, d in zip(np.sort(rng.uniform(1, 20 * n, n)), rng.choice([7.0, 30.0], n))]
+        fits, late = rng.choice([0.0, 0.6, 0.95]), rng.choice([0.0, 0.5])
+        t = [h + d / SPEED + shift + rng.normal(0, 0.008) - (rng.uniform(0, 0.15) if rng.random() < late else 0) for h, d in hits if rng.random() < fits]
+        t = np.round(np.sort([*t, *rng.uniform(0, 20 * n + 1, int(rng.integers(0, 8 * n)))]), 4)
+        sound = Sound(t, np.round(rng.uniform(12, 40, len(t)), 2))
+        o = find_offset(sound, hits)
+        exact = [] if o is None else [contact(sound, o, *h) for h in hits]
+        out.append(f"versatz {';'.join(f'{a},{b}' for a, b in hits)}|{';'.join(f'{a},{b}' for a, b in zip(sound.t, sound.rise))}|"
+                   f"{'-' if o is None else f'{o.seconds:.4f},{o.spread:.6f},{o.witnesses},{o.of}'}|{';'.join('-' if x is None else f'{x:.6f}' for x in exact)}")
+    times = np.round(np.cumsum(rng.choice([1, 1, 1, 1, 2], 60)) / 30 + 0.4, 4)
+    t = np.round(np.sort(np.r_[rng.uniform(0, 4, 40), times[7]]), 4)
+    got = Sound(t, np.zeros(len(t))).on_frames(times, 29.97).t
+    out.append(f"bilder 29.97|{';'.join(map(str, times))}|{';'.join(map(str, t))}|{';'.join(f'{x:.6f}' for x in got)}")
+    for rate in (16000, 44100, 48000):
+        x, claps, r = np.zeros(3 * rate, np.float32), [(0.7, 0.3), (0.72, 0.6), (1.5, 0.05), (2.2, 0.4)], 1
+        for i in range(len(x)):
+            r = r * 1103515245 + 12345 & 0x7FFFFFFF
+            x[i] = (r / 0x7FFFFFFF - 0.5) * (0.002 + sum(a * np.exp((c - i / rate) / 0.015) for c, a in claps if i / rate >= c))
+        got = Sound.listen(x, rate, 0.25)
+        out.append(f"ton {rate} {';'.join(f'{a:.5f},{b:.3f}' for a, b in zip(got.t, got.rise))}")
     return out
 
 
@@ -327,7 +370,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

@@ -25,11 +25,11 @@ class Anzeigetafel {
     fun zeichne(c: Canvas, x: Float, y: Float, h: Float, zeilen: List<Tafelzeile>, breite: Float? = null) {
         schrift.textSize = 0.52f * h
         val namen = zeilen.map { it.name.uppercase(Locale.GERMANY) }
-        val saetze = zeilen.maxOf { it.saetze.size }
-        val rechts = (SPIELE + PUNKTE + saetze * SATZ) * h
+        val saetze = List(zeilen.maxOf { it.saetze.size }) { k -> if (zeilen.any { it.saetze[k] > 9 }) SATZ_BREIT else SATZ } // ein Match-Tiebreak braucht mehr Platz
+        val rechts = (SPIELE + PUNKTE + saetze.sum()) * h
         val text = namen.maxOf { schrift.measureText(it) }
         val platz = if (breite == null) maxOf(text, 2 * h) else breite - rechts - (LINKS + LUFT) * h
-        val spieleX = x + (LINKS + LUFT) * h + platz + saetze * SATZ * h
+        val spieleX = x + (LINKS + LUFT) * h + platz + saetze.sum() * h
         val punkteX = spieleX + SPIELE * h
         val fein = maxOf(1f, 0.028f * h)
         fun kasten(l: Float, o: Float, r: Float, u: Float, farbe: Int) { flaeche.color = farbe; c.drawRect(l, o, r, u, flaeche) }
@@ -49,7 +49,7 @@ class Anzeigetafel {
             schrift.textScaleX = minOf(1f, platz / maxOf(1f, schrift.measureText(namen[i]))) // lange Namen schmaler
             c.drawText(namen[i], x + LINKS * h, o + GRUNDLINIE * h, schrift)
             schrift.textScaleX = 1f
-            for ((k, s) in z.saetze.withIndex()) mitte("$s", spieleX + (k - saetze + 0.5f) * SATZ * h, o, farbe)
+            for ((k, s) in z.saetze.withIndex()) mitte("$s", spieleX + (saetze[k] / 2 - saetze.drop(k).sum()) * h, o, farbe)
             mitte("${z.spiele}", spieleX + SPIELE / 2 * h, o, farbe)
             mitte(z.punkte ?: "–", punkteX + PUNKTE / 2 * h, o, farbe)
         }
@@ -69,6 +69,7 @@ class Anzeigetafel {
         private const val SPIELE = 0.84f
         private const val PUNKTE = 0.98f
         private const val SATZ = 0.62f
+        private const val SATZ_BREIT = 0.94f
         private const val GRUNDLINIE = 0.69f
     }
 }

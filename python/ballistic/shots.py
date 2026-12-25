@@ -19,6 +19,7 @@ from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
 from .serves import Point, Serve, find_serves, group_points
+from .sound import Offset, Sound, contact, find_offset
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
 HIT_HEIGHT = (0.2, 3.6)  # m
@@ -47,6 +48,7 @@ class VideoAnalysis:
     log: list[str] = field(default_factory=list)
     bounce_candidates: int = 0
     serves: list[Serve] = field(default_factory=list)
+    sound: Optional[Offset] = None  # Versatz des Tons, falls er die Trefferzeiten der Aufschläge liefert
 
     @property
     def points(self) -> list[Point]:
@@ -367,6 +369,23 @@ def _place_serves(found: list[DirectionHit], serves: list[Serve]) -> dict[int, S
     return out
 
 
+def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], sound: Sound, found: list[DirectionHit]) -> Optional[Offset]:
+    """Trefferzeit der Aufschläge aus dem Schlagton. Den Versatz zum Bild verraten am besten die Aufschläge, bei denen Ballwurf und
+    Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät.
+    Schläge des Gegners, die der Aufschlag dabei überholt, fallen aus `found`: So schnell schlägt niemand zurück."""
+    far = [float(np.linalg.norm(s.pos - cam.center)) for s in serves]
+    kinks = [image_hit(cam, t, uv, s.t, 1 if s.side is Side.FAR else -1) for s in serves]
+    offset = find_offset(sound, [(s.t if k is None else k, d) for s, k, d in zip(serves, kinks, far)])
+    if offset is not None:
+        for s, d in zip(serves, far):
+            heard = contact(sound, offset, s.t, d)
+            if heard is not None:
+                lo, hi = sorted((s.t, heard))
+                found[:] = [h for h in found if (h.side > 0) == (s.side is Side.FAR) or not lo <= h.t <= hi]
+                s.t = heard
+    return offset
+
+
 def analyze_segments(
     cam: Camera,
     uv: np.ndarray,
@@ -376,6 +395,7 @@ def analyze_segments(
     doubles: bool = False,
     cuts=(),
     suspected=(),
+    sound: Optional[Sound] = None,
 ) -> VideoAnalysis:
     """uv: entzerrte Ballspur (N, 2). player_y(t, seite): Längsposition des Spielers, falls bekannt.
 
@@ -429,6 +449,10 @@ def analyze_segments(
 
     sides = [(h.t, Side.FAR if h.side > 0 else Side.NEAR) for h in found]
     out.serves = find_serves(cam, t, clean, sides, [c / fps for c in cuts], [c / fps for c in suspected])
+    if sound is not None:
+        out.sound = _hear_serves(cam, t, clean, out.serves, sound, found)
+        log("Ton: passt nicht zu den Aufschlägen, bleibt außen vor" if out.sound is None else
+            f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms)")
     served = _place_serves(found, out.serves)
     boxes: dict[float, CourtHalf] = {}  # Zeit des Aufschlags -> Aufschlagfeld
 
