@@ -63,6 +63,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     **Optimistisch:** Grenze und Zweifelzone sind an denselben Schlägen gewählt. Ein ehrlicher Test braucht ein neues Video. Steht der Spieler nicht im Bild, hilft auch das nicht.
   - **Anzeige:** „Vorhand?“ und „Rückhand?“ mit Fragezeichen, wenn nur die Haltung dafür spricht. In Karte, Filtern und Statistik zählen sie mit.
   - **Ohne neue Auswertung:** Format 19; beim Öffnen sieht die App die offenen Schläge einmal an und merkt sich das in den Messdaten (Zeile `haltung`). Fehlt das Video, bleiben sie offen. Der Bericht nennt Zahl und Rechenzeit („Körperhaltung: …“); **am S23 noch zu messen.**
+    Umfang beim ganzen Hallenmatch (Messdaten aus 0.22.2, am PC gezählt): 467 Schläge in Ballwechseln, 201 offen, davon 139 mit sichtbarem Spieler; das sind 672 Bilder an 138 Stellen.
   - **Netz und Lizenz:** `gelenke.tflite` (6,4 MB, Apache 2.0, Hinweis in `assets/LIZENZ_KOERPERHALTUNG.txt`) liegt nicht im Repo. Der Task `HoleGelenknetz` lädt es beim ersten Bauen von Google und prüft die Prüfsumme. Die App selbst hat weiter kein Internet-Recht.
   - **Test ohne echte Menschen:** `Figur.kt` zeichnet einen Spieler, den das Netz in drei Größen erkennt; der Gerätetest vergleicht seine Hände mit den am PC gerechneten.
 - **v0.23.0** (am S23 noch nicht gelaufen): **Schneller auswerten.**
