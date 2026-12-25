@@ -53,7 +53,7 @@ def exact(name, sound, fps):
     for s, (t, d) in zip(S, hits):
         c = contact(sound, o, t, d)
         if c is not None:
-            gap[s["player"]].append(1000 * (c + o.seconds - t))
+            gap[s["player"]].append(1000 * (c[0] + o.seconds - t))
     for side, g in gap.items():
         if g:
             print(f"  {side:4s}: n={len(g)}, Median {np.median(g):+.0f} ms, Streuung (MAD) {np.median(abs(np.array(g) - np.median(g))):.0f} ms")

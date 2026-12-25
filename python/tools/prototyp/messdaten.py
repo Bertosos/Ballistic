@@ -101,9 +101,16 @@ def parse(text: str) -> Measurements:
     key, *rest = next(lines).split()
     sound = None
     if key == "knalle":
+        least = 12.0  # dB; 0.21.0 merkte sich nur die lauten
+        if rest and rest[0].startswith("ab"):
+            least, rest = int(rest[0][2:]) / 10, rest[1:]
         claps = np.array([x.split(",") for x in rest], float).reshape(-1, 2)
-        sound = Sound(claps[:, 0] / 1e4, claps[:, 1] / 10)
         key, *rest = next(lines).split()
+        heard = None
+        if key == "gehoert":
+            heard = [(int(a) / 1e4, int(b) / 1e4) for a, b in (x.split(",") for x in rest)]
+            key, *rest = next(lines).split()
+        sound = Sound(claps[:, 0] / 1e4, claps[:, 1] / 10, least, heard)
     if key != "bilder":
         raise ValueError("bilder fehlt")
     n = int(rest[0])

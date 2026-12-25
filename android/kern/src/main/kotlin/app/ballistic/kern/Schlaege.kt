@@ -134,16 +134,25 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     }
 
     /**
-     * Trefferzeit der Aufschläge aus dem Schlagton. Den Versatz zum Bild verraten am besten die Aufschläge, bei denen Ballwurf und
-     * Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät.
+     * Trefferzeit der Aufschläge aus dem Schlagton; ohne Knall war es keiner. Den Versatz zum Bild verraten am besten die Aufschläge,
+     * bei denen Ballwurf und Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät. waehle: Auswahl mit einer weiteren
+     * Bedingung wiederholen.
      */
-    private fun hoere(s: Reihe, knalle: Knalle, treffer: MutableList<Richtungsschlag>) {
-        val wege = aufschlaege.map { a -> sqrt((0..2).sumOf { (a.ort[it] - zentrum[it]) * (a.ort[it] - zentrum[it]) }) }
-        ton = Schlagton.versatz(knalle, aufschlaege.zip(wege) { a, weg -> (bild.schlag(s, a.t, if (a.seite == Seite.HINTEN) 1 else -1) ?: a.t) to weg })
-        val v = ton
-        if (v != null) for ((a, weg) in aufschlaege.zip(wege)) Schlagton.treffer(knalle, v, a.t, weg)?.let { a.verschiebe(it, treffer) }
-        protokoll += if (v == null) "Ton: passt nicht zu den Aufschlägen, bleibt außen vor"
-        else "Ton: %+.0f ms neben dem Bild (%d von %d Aufschlägen, ± %.0f ms)".de(v.s * 1000, v.zeugen, v.von, v.streuung * 1000)
+    private fun hoere(s: Reihe, knalle: Knalle, treffer: MutableList<Richtungsschlag>, waehle: ((Aufschlag) -> Boolean) -> List<Aufschlag>) {
+        fun weg(a: Aufschlag) = sqrt((0..2).sumOf { (a.ort[it] - zentrum[it]) * (a.ort[it] - zentrum[it]) })
+        val v = Schlagton.versatz(knalle, aufschlaege.map { a -> (bild.schlag(s, a.t, if (a.seite == Seite.HINTEN) 1 else -1) ?: a.t) to weg(a) })
+        ton = v
+        if (v == null) { protokoll += "Ton: passt nicht zu den Aufschlägen, bleibt außen vor"; return }
+        fun knall(a: Aufschlag) = Schlagton.treffer(knalle, v, a.t, weg(a), a.passtAb)
+        fun lauschte(a: Aufschlag) = Schlagton.lauschte(knalle, v, a.t, weg(a))
+        val gehoert = aufschlaege.filter { lauschte(it) }.map { it to knall(it)?.db }
+        val deutlich = if (knalle.ab > Schlagton.LEISE) emptyList() else Seite.entries.filter { q -> Schlagton.hoerbar(gehoert.filter { it.first.seite == q }.map { it.second }) }
+        val vorher = aufschlaege
+        if (deutlich.isNotEmpty()) aufschlaege = waehle { it.seite !in deutlich || !lauschte(it) || knall(it) != null }
+        for (a in aufschlaege) knall(a)?.takeIf { it.db >= Schlagton.LAUT }?.let { a.verschiebe(it.t, treffer) }
+        val weniger = vorher.count { it !in aufschlaege }
+        protokoll += "Ton: %+.0f ms neben dem Bild (%d von %d Aufschlägen, ± %.0f ms)".de(v.s * 1000, v.zeugen, v.von, v.streuung * 1000) +
+            if (weniger > 0) ", $weniger ohne Knall verworfen" else ""
     }
 
     /** Beim Aufschlag zählt das Tempo, wenn das Treffen zu sehen oder zu hören und der Aufsprung zu sehen war und der Ball nicht unglaubhaft weit hinter der Aufschlaglinie landet. */
@@ -166,8 +175,11 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return aus
     }
 
-    /** vermutet: mögliche Schnitte, siehe [Aufschlagsuche.vermuteteSchnitte]. knalle: aus dem Ton des Videos, falls es einen hat. */
-    fun werteAus(s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList(), vermutet: List<Int> = emptyList(), knalle: Knalle? = null): List<Ereignis> {
+    /** vermutet: mögliche Schnitte, siehe [Aufschlagsuche.vermuteteSchnitte]. ton: siehe [Messdaten.werteAus]. */
+    fun werteAus(
+        s: Spur, fps: Double, abschnitte: List<IntRange>, schnitte: List<Int> = emptyList(), vermutet: List<Int> = emptyList(),
+        ton: (List<Stueck>) -> Knalle? = { null },
+    ): List<Ereignis> {
         val t = DoubleArray(s.u.size) { it / fps }
         val u = DoubleArray(t.size) { Double.NaN }
         val v = DoubleArray(t.size) { Double.NaN }
@@ -201,9 +213,12 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             if (!luecke) bild.schlag(sauber, h.t, h.seite)?.let { h.t = it }
         }
 
-        aufschlaege = Aufschlagsuche(kam).finde(sauber, treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN },
-            schnitte.map { it / fps }, vermutet.map { it / fps })
-        if (knalle != null) hoere(sauber, knalle, treffer)
+        val aufschlagsuche = Aufschlagsuche(kam)
+        val stellen = aufschlagsuche.kandidaten(sauber, schnitte.map { it / fps })
+        val gesehen = treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN }
+        fun waehle(gilt: (Aufschlag) -> Boolean) = aufschlagsuche.waehle(stellen, sauber, gesehen, schnitte.map { it / fps }, vermutet.map { it / fps }, gilt)
+        aufschlaege = waehle { true }
+        ton(Schlagton.hoerstellen(stellen.map { it.t }))?.let { hoere(sauber, it, treffer, ::waehle) }
         val zugeordnet = ordneZu(treffer)
 
         /** Schlag k mit Tempo und, falls nur im Bild gesehen, seinem Aufsprung. */

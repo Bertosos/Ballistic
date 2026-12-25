@@ -50,6 +50,9 @@ class Ergebnis(
     /** Mit einer älteren Fassung ausgewertet: weiter ansehbar, eine neue Auswertung wäre aber besser. */ val veraltet: Boolean = false,
     /** Nur gleich nach dem Auswerten da; [speichere] legt sie als eigene Datei ab. */ internal val messdaten: Messdaten? = null,
 ) {
+    /** So oft hintereinander ließ sich der Ton nicht anhören. Beim nächsten Öffnen versucht es die App noch einmal, aber nicht ewig. */
+    var tonGescheitert = 0
+
     /** Schläge und Aufsprünge für Statistik und Schnitt. */
     val ball: List<Ballkontakt> by lazy {
         marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley, it.z, it.verworfen) }
@@ -60,7 +63,7 @@ class Ergebnis(
     fun kameraBei(bild: Int): Kamera = lagen?.let { kamera.gedreht(it[bild.coerceIn(0, it.size - 1)]) } ?: kamera
 
     fun speichere(ctx: Context) {
-        val j = JSONObject().put("format", FORMAT)
+        val j = JSONObject().put("format", FORMAT).put("tonGescheitert", tonGescheitert)
             .put("uri", uri.toString()).put("name", name).put("breite", breite).put("hoehe", hoehe).put("fps", fps)
             .put("zeiten", JSONArray(zeitenUs.toList())).put("u", zahlen(u)).put("v", zahlen(v))
             .put("f", kamera.f).put("r", zahlen(kamera.r)).put("t", zahlen(kamera.t)).put("k1", linse.k1).put("k2", linse.k2)
@@ -103,7 +106,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 15 // seit 0.21.0: Trefferzeit der Aufschläge aus dem Schlagton
+        private const val FORMAT = 18 // seit 0.22.2: ohne Knall kein Aufschlag, auch wenn die Spur erst spät einsetzt
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -125,15 +128,18 @@ class Ergebnis(
 
         /**
          * Auswertung einer älteren App-Fassung aus ihren Messdaten neu berechnen: dauert Sekunden statt Minuten und braucht keinen
-         * KI-Chip. Nur für den Ton und den Vergleich der Spieler braucht sie noch einmal das Video; ist es weg, geht es ohne.
+         * KI-Chip. Nur für den Ton der Aufschläge und den Vergleich der Spieler braucht sie noch einmal das Video; ist es weg, geht es ohne.
          */
         fun frischeAuf(ctx: Context, alt: Ergebnis, abbruch: AtomicBoolean = AtomicBoolean(false), fortschritt: (String) -> Unit = {}): Ergebnis {
             val gelesen = ZipFile(messdatei(ctx, alt.uri)).use { z -> z.getInputStream(z.getEntry("messdaten.txt")).bufferedReader().useLines { Messdaten.lies(it) } }
-            // Vor 0.21.0 stand vom Ton noch nichts darin
-            val m = if (gelesen.knalle != null) gelesen else gelesen.mitTon(Tonspur(ctx, alt.uri, alt.zeitenUs, alt.fps, abbruch) { p -> fortschritt("Der Ton wird angehört …\n$p %") }.use { it.knalle() })
+            val ton = Tonspur(ctx, alt.uri, alt.zeitenUs, alt.fps, abbruch) { p -> fortschritt("Der Ton wird angehört …\n$p %") }
+            val r = gelesen.werteAus(ton::hoere)
+            val m = r.messdaten!!
             check(!abbruch.get()) { "abgebrochen" }
-            val kopf = alt.bericht.substringBefore("\n\n").lines().filter { !it.startsWith(NACHGERECHNET) }.joinToString("\n") + "\n$NACHGERECHNET${fassung(ctx)}\n"
-            val neu = aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, m.werteAus(), kopf)
+            val kopf = (alt.bericht.substringBefore("\n\n").lines().filter { !it.startsWith(NACHGERECHNET) && !it.startsWith("Ton: ") } +
+                listOf("$NACHGERECHNET${fassung(ctx)}", ton.bericht)).filter { it.isNotEmpty() }.joinToString("\n") + "\n"
+            val neu = aus(alt.uri, alt.name, alt.breite, alt.hoehe, alt.fps, alt.zeitenUs, m.kamera, m.linse, r, kopf)
+            if (ton.gescheitert) neu.tonGescheitert = alt.tonGescheitert + 1
             // Sind die Spieler schon verglichen, muss das Video dafür nicht noch einmal gelesen werden
             val bekannt = neu.punkte.map { p -> alt.punkte.firstOrNull { abs(it.aufschlaege.last() - p.aufschlaege.last()) < DERSELBE_S && it.seite == p.seite } }
             val verglichen = bekannt.any { it?.hemdHinten != null || it?.hemdVorn != null }
@@ -153,6 +159,7 @@ class Ergebnis(
             return neu
         }
 
+        private const val TON_VERSUCHE = 3
         private const val DERSELBE_S = 0.4 // s; so weit kann eine neue Fassung einen Aufschlag verschieben, etwa durch den Schlagton
         private const val NACHGERECHNET = "Nachgerechnet mit App "
         fun fassung(ctx: Context) = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
@@ -241,8 +248,8 @@ class Ergebnis(
                         }
                     }
                 }.orEmpty(),
-                format < FORMAT,
-            )
+                format < FORMAT || j.optInt("tonGescheitert") in 1 until TON_VERSUCHE,
+            ).also { it.tonGescheitert = j.optInt("tonGescheitert") }
         }
 
         fun aus(uri: Uri, name: String, w: Int, h: Int, fps: Double, zeiten: LongArray, kamera: Kamera, linse: Linse, e: Auswerter.Ergebnis, kopf: String): Ergebnis {

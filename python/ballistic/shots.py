@@ -10,6 +10,7 @@ angesetzt und das Tempo der Schläge von vorn deshalb im Mittel rund 8 km/h zu n
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable, Optional
 
 import numpy as np
@@ -18,8 +19,8 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
-from .serves import Point, Serve, find_serves, group_points
-from .sound import Offset, Sound, contact, find_offset
+from .serves import Point, Serve, choose_serves, group_points, serve_candidates
+from .sound import FAINT, MIN_RISE, Offset, Sound, audible, contact, find_offset, listened
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
 HIT_HEIGHT = (0.2, 3.6)  # m
@@ -369,21 +370,29 @@ def _place_serves(found: list[DirectionHit], serves: list[Serve]) -> dict[int, S
     return out
 
 
-def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], sound: Sound, found: list[DirectionHit]) -> Optional[Offset]:
-    """Trefferzeit der Aufschläge aus dem Schlagton. Den Versatz zum Bild verraten am besten die Aufschläge, bei denen Ballwurf und
-    Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät.
-    Schläge des Gegners, die der Aufschlag dabei überholt, fallen aus `found`: So schnell schlägt niemand zurück."""
-    far = [float(np.linalg.norm(s.pos - cam.center)) for s in serves]
+def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], sound: Sound, found: list[DirectionHit],
+                 choose: Callable[..., list[Serve]]) -> tuple[Optional[Offset], list[Serve], int]:
+    """Trefferzeit der Aufschläge aus dem Schlagton; ohne Knall war es keiner. Den Versatz zum Bild verraten am besten die Aufschläge,
+    bei denen Ballwurf und Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät. choose(accept=...): Auswahl wiederholen.
+    Schläge des Gegners, die der Aufschlag beim Verschieben überholt, fallen aus `found`: So schnell schlägt niemand zurück.
+    Ergebnis: Versatz, Aufschläge, wie viele davon weggefallen sind."""
+    far = lambda s: float(np.linalg.norm(s.pos - cam.center))  # noqa: E731
     kinks = [image_hit(cam, t, uv, s.t, 1 if s.side is Side.FAR else -1) for s in serves]
-    offset = find_offset(sound, [(s.t if k is None else k, d) for s, k, d in zip(serves, kinks, far)])
-    if offset is not None:
-        for s, d in zip(serves, far):
-            heard = contact(sound, offset, s.t, d)
-            if heard is not None:
-                lo, hi = sorted((s.t, heard))
-                found[:] = [h for h in found if (h.side > 0) == (s.side is Side.FAR) or not lo <= h.t <= hi]
-                s.t = heard
-    return offset
+    offset = find_offset(sound, [(s.t if k is None else k, far(s)) for s, k in zip(serves, kinks)])
+    if offset is None:
+        return None, serves, 0
+    hear = lambda s: contact(sound, offset, s.t, far(s), s.fits_from)  # noqa: E731
+    there = lambda s: listened(sound, offset, s.t, far(s))  # noqa: E731
+    heard = [(s.side, hear(s)) for s in serves if there(s)]
+    clear = [side for side in Side if sound.least <= FAINT and audible([None if h is None else h[1] for q, h in heard if q is side])]
+    kept = choose(accept=lambda s: s.side not in clear or not there(s) or hear(s) is not None) if clear else serves
+    for s in kept:
+        h = hear(s)
+        if h is not None and h[1] >= MIN_RISE:
+            lo, hi = sorted((s.t, h[0]))
+            found[:] = [x for x in found if (x.side > 0) == (s.side is Side.FAR) or not lo <= x.t <= hi]
+            s.t = h[0]
+    return offset, kept, sum(all(s is not k for k in kept) for s in serves)
 
 
 def analyze_segments(
@@ -448,11 +457,12 @@ def analyze_segments(
         h.t = h.t if q is None else q
 
     sides = [(h.t, Side.FAR if h.side > 0 else Side.NEAR) for h in found]
-    out.serves = find_serves(cam, t, clean, sides, [c / fps for c in cuts], [c / fps for c in suspected])
+    choose = partial(choose_serves, serve_candidates(cam, t, clean, [c / fps for c in cuts]), t, clean, sides, [c / fps for c in cuts], [c / fps for c in suspected])
+    out.serves = choose()
     if sound is not None:
-        out.sound = _hear_serves(cam, t, clean, out.serves, sound, found)
+        out.sound, out.serves, dropped = _hear_serves(cam, t, clean, out.serves, sound, found, choose)
         log("Ton: passt nicht zu den Aufschlägen, bleibt außen vor" if out.sound is None else
-            f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms)")
+            f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms){f', {dropped} ohne Knall verworfen' if dropped else ''}")
     served = _place_serves(found, out.serves)
     boxes: dict[float, CourtHalf] = {}  # Zeit des Aufschlags -> Aufschlagfeld
 

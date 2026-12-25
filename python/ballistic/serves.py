@@ -11,7 +11,7 @@ Nur numpy (Vorlage für den Kotlin-Port).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -73,6 +73,7 @@ class Serve:
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
     at_net: float = np.nan  # m; Höhe der Bahn am Netz
+    fits_from: Callable[[float], bool] = lambda _: False  # Passt die gesehene Bahn auch, wenn schon zu dieser Zeit getroffen wurde?
 
 
 def half_of(x: float, side: Side) -> CourtHalf:
@@ -99,10 +100,11 @@ def _solve(A: np.ndarray, y: np.ndarray, w: np.ndarray, prior: np.ndarray, mean:
     return np.linalg.solve(N, (np.einsum("gni,gn,gn->gi", A, w, y) + prior * mean)[..., None])[..., 0]
 
 
-def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise: float, bounced: bool) -> Optional[Serve]:
-    """Beste Aufschlagbahn durch diese Punkte. s = +1: Aufschläger hinten. bounced: Der letzte Punkt ist der Aufsprung."""
+def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise: float, bounced: bool, lates=LATE) -> Optional[Serve]:
+    """Beste Aufschlagbahn durch diese Punkte. s = +1: Aufschläger hinten. bounced: Der letzte Punkt ist der Aufsprung.
+    lates: so lange nach dem Treffen kann die Spur einsetzen."""
     c, y0 = cam.center, s * (HALF_LENGTH - CONTACT_IN)
-    v, late = (g.ravel() for g in np.meshgrid(SPEEDS, LATE, indexing="ij"))
+    v, late = (g.ravel() for g in np.meshgrid(SPEEDS, lates, indexing="ij"))
     x = t[None, :] - t[0] + late[:, None]
     run = np.log1p(K * v[:, None] * x) / K  # Weg längs mit Luftwiderstand
     depth = y0 - s * run - c[1]
@@ -146,6 +148,20 @@ def _fit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise
     at_net = float(qz[b, 0] + qz[b, 1] * to_net - 0.5 * G * qz[b, 2] * (np.expm1(K * to_net) / (K * v[b])) ** 2)
     return Serve(t0, side, half_of(float(qx[b, 0]), side), np.array([qx[b, 0], y0, qz[b, 0]]),
                  np.array([lx[b], ly[b]]), t0 + float(T[k[b]]), float(v[b] * np.sqrt(1 + qx[b, 1] ** 2 + qz[b, 1] ** 2) * 3.6), float(cost[b]), at_net=at_net)
+
+
+def _refit(cam: Camera, t: np.ndarray, U: np.ndarray, W: np.ndarray, s: int, noise: float, tries) -> Callable[[float], bool]:
+    """tries: Stücke der Bahn und ob sie mit dem Aufsprung enden. Eines, das passt, genügt: Welches es ist, hängt von der Zeit des Treffens ab."""
+    def fits(t0: float) -> bool:
+        for q, down in tries:
+            if len(q) < MIN_POINTS or t[q[-1]] - t[q[0]] < MIN_SPAN:
+                return False
+            f = _fit(cam, t[q], U[q], W[q], s, noise, down, np.array([t[q[0]] - t0]))
+            if f is not None and f.cost <= MAX_COST:
+                return True
+        return False
+
+    return fits
 
 
 def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple[int, int]:
@@ -241,6 +257,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
             fits = [f for f in (_fit(cam, t[q], U[q], W[q], s, noise, down) for s in ends) if f]
             if fits:
                 best = min(fits, key=lambda f: f.cost)
+                best.fits_from = _refit(cam, t, U, W, 1 if best.side is Side.FAR else -1, noise, [x[:2] for x in tries])
                 best.cost += extra
                 if best.cost <= max_cost and (not worse or best.at_net < NET_BALL):
                     found.append(best)
@@ -276,11 +293,18 @@ def _running(t: np.ndarray, seen: np.ndarray, serve: Serve, hit: float, side: Si
 def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), suspected=()) -> list[Serve]:
     """Aufschläge der ganzen Spur. hits: alle Schläge als (Zeit, Seite); wurde eben erst geschlagen, läuft der
     Ballwechsel noch. suspected: mögliche Schnitte, an denen eine Pause fehlen kann (zerteilen die Spur nicht)."""
+    return choose_serves(serve_candidates(cam, t, uv, cuts), t, uv, hits, cuts, suspected)
+
+
+def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), suspected=(),
+                  accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
+    """Welche der Stellen sind Aufschläge? accept: weitere Bedingung, etwa dass der Treffer zu hören ist (shots.py). Was daran
+    scheitert, verdrängt auch keinen Aufschlag kurz danach."""
     breaks = np.sort(np.r_[np.asarray(cuts, float), np.asarray(suspected, float)])
     t = np.asarray(t, float)
     seen = ~np.isnan(np.asarray(uv, float)[:, 0])
     out: list[Serve] = []
-    for c in serve_candidates(cam, t, uv, cuts):
+    for c in candidates:
         cut = max((b for b in breaks if b <= c.t), default=-np.inf)
         # Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
         running = not c.high_toss and any(_running(t, seen, c, h, side, cut) for h, side in hits)
@@ -291,7 +315,7 @@ def find_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, hits=(), cuts=(), su
         # Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
         sure = c.toss >= SURE_TOSS and not c.incoming and not c.smooth
         flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
-        if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST:
+        if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST and accept(c):
             out.append(c)
     return out
 

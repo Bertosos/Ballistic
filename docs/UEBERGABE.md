@@ -48,15 +48,35 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.21.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.22.2, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.21.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Trefferzeit der Aufschläge aus dem Schlagton.**
-  - `Tonspur` liest neben der Auswertung die Tonspur (`MediaExtractor`/`MediaCodec`), `Tonhoerer` merkt sich nur Zeit und Stärke der Knalle, `Schlagton` findet den Versatz zum Bild und die Trefferzeit (Port von `sound.py`).
+- **v0.22.2** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Auch Aufschläge, deren Spur erst spät einsetzt.**
+  - **Erste Messung am ganzen Match** (v0.22.1 am S23, 74 min): Ton +118 ms neben dem Bild, 105 von 150 Aufschlägen passen genau, 284 Stellen in 15 s angehört. 11 Aufschläge fielen weg: 10 Fehlalarme (6 hatte der Nutzer selbst mit „zählt nicht“ markiert, bei 4 ist auf den Bildern keiner zu sehen) und ein echter, der 2. bei 57:34.
+    Dort setzt die Ballspur erst 0,27 s nach dem Treffen ein, gesucht wurde nur bis 0,25 s davor. Jetzt bis 0,35 s, aber nur, wenn näher dran nichts knallt und die Flugbahn ab dort passt. Die Fehlalarme bei 3:13 und 6:18 mit ähnlich frühem Knall bleiben verworfen, denn von dort passt keine Bahn.
+    Nachgerechnet: 10 von 10 Fehlalarmen weg, 57:34 wieder da und mit 107 statt unsicheren 166 km/h. Spielstand und alle 107 gezählten Punkte sind unverändert, Gewinner aus dem Ball allein weiter 85 von 107. Die Grenze ist an diesem einen Fall gewählt.
+- **v0.22.1** (dem Nutzer geschickt, Gerätetest grün; am S23 gelaufen, siehe v0.22.2): **Ruhige Stellen gelten nicht mehr als stumm.**
+  - **Fehler in v0.22.0:** Schon ein Schritt von 2 ms unter −90 dB machte eine Stelle „stumm“. In echten Aufnahmen hat das jedes dritte Stück von 2 s, und vor Aufschlägen ist es besonders ruhig: Am S23 fielen 180 von 284 Stellen aus, von 150 Aufschlägen blieben 5, der Ton passte „nicht zu den Aufschlägen“.
+    Geprüft hatte ich den Filter an vorher berechneten Knallen, nicht mit `Tonhoerer` am echten Ton. Jetzt zählt erst 0,1 s am Stück als stumm (in den drei Originalvideos höchstens 34 ms, im App-Export dreimal 0,1 bis 0,23 s), und `versatz` lässt nicht angehörte Aufschläge weg.
+  - **Mit `Tonhoerer` am echten Ton der drei Videos nachgestellt:** 0 von 130 Stellen stumm, dieselben 5 Fehlalarme fallen weg, kein anderer Aufschlag. Die Knalle weichen an rund jeder vierten Stelle etwas vom Anhören am Stück ab (anderes 2-ms-Raster), das Ergebnis nicht.
+  - **Das Abhören am S23 stimmt:** Seine 29 Knalle im Ausschnitt 61:51 bis 73:31 liegen alle höchstens 2 ms neben denen aus dem Original. Dauer für 284 Stellen (11,3 min): 41 s.
+  - **Ganze Auswertung am S23 mit v0.22.0** (25.12.2026): 2126 s statt 2585 s (v0.19.0), Kameralage 9,9 statt 17,0 ms je Bild. Die stehen gebliebene Fläche ab 25:49 ist weg (hängende Flächen zusammen 31 statt 310 s).
+    **Bremse:** 91 % der Zeit lief sie im Hintergrund, und 90 % der Zeit durfte sie nur auf die Kerne 0 bis 2. Bei offener App und eingeschaltetem Bildschirm wären es alle acht; wie viel das bringt und wie warm das Handy dabei wird, ist nicht gemessen.
+- **v0.22.0** (dem Nutzer geschickt, Gerätetest grün; am S23 fiel der Ton aus, siehe v0.22.1): **Kein Knall, kein Aufschlag; Ton nur noch an den nötigen Stellen.**
+  - **Filter:** Ein gemeldeter Aufschlag fällt weg, wenn dort nichts ab 9 dB knallt oder der Knall mehr als 0,1 s zu früh kommt und die Flugbahn nicht ab dort passt (`Schlagton.treffer`, `Aufschlag.passtAb`). Was daran scheitert, verdrängt auch keinen Aufschlag kurz danach (`Aufschlagsuche.waehle`).
+    Er gilt je Seite und nur, wenn Aufschläge dort sicher zu hören sind (`hoerbar`: mindestens 4 und 70 % gehört, Mittel − 2,5 Streuungen über 9 dB). Für die genaue Trefferzeit zählen weiter nur Knalle ab 12 dB.
+  - **Gemessen** (5-min-, 9-min-Video und Match 61:51 bis 73:31, 77 gemeldete Aufschläge): Alle 5 Fehlalarme fallen weg (9-min 8:27; Match 64:04, 64:24, 72:08, 72:21), keiner der 72 anderen. Von diesen sind die 25 im Match nicht einzeln am Bild geprüft. Gewinner im Match-Ausschnitt mit Spielstand weiter 18 von 18, aus dem Ball allein 17 statt 16.
+    Gegenprobe: Um 3,7 s verschobener oder 6 dB leiserer Ton wirft nichts weg. Die Grenzen sind an denselben Videos gewählt; draußen und an anderen Hallen ist nichts geprüft.
+  - **Ton nur an den nötigen Stellen:** `Messdaten.werteAus(hoere)` nennt die Stellen, an denen ein Aufschlag möglich ist (0,7 s davor bis 1,3 s danach), `Tonspur` springt dorthin, mit drei Lesern gleichzeitig. Im ganzen Match sind das 283 Stellen, 11 von 74 Minuten. Dieselben Aufschläge wie beim Anhören am Stück.
+    Anlass: Am S23 dauerte das Anhören des ganzen Matches in v0.21.0 „sehr, sehr lange“ und endete ohne einen einzigen Knall; die Aufschläge blieben also ungenau, und die App sagte nichts dazu. Woran es scheiterte, steht nicht in den Messdaten (eine Tonspur hat die Datei).
+    Jetzt wird eine gescheiterte Stelle mit neuem Decoder wiederholt, der Bericht nennt Zahl, Dauer oder den Grund („Ton: …“), und nach einem Fehlschlag versucht es die App beim nächsten Öffnen noch bis zu zweimal.
+  - Wo der Ton fehlt oder stumm ist, gilt „kein Knall“ nichts (`Knalle.gehoert`; Messdaten: Zeile `gehoert`, dazu `knalle ab90` für die Schwelle in 0,1 dB; ohne `ab` waren es 12 dB).
+- **v0.21.0** (auf dem Hauptbranch, Gerätetest grün; am S23 ohne Ton gerechnet, siehe v0.22.0): **Trefferzeit der Aufschläge aus dem Schlagton.**
+  - `Tonspur` las neben der Auswertung die ganze Tonspur (`MediaExtractor`/`MediaCodec`), `Tonhoerer` merkt sich nur Zeit und Stärke der Knalle, `Schlagton` findet den Versatz zum Bild und die Trefferzeit (Port von `sound.py`).
     Im Bericht steht dann „Ton: +130 ms neben dem Bild (15 von 27 Aufschlägen, …)“ oder dass er nicht passt. Ohne Ton oder bei einem Lesefehler rechnet die App wie bisher.
   - **An den Messdaten vom S23 gemessen:** Tempofehler der Aufschläge hinten im Median 6 → 3 km/h, vorn 8 → 1 km/h (34 Aufschläge, gegen die eigene genaue Trefferzeit, kein Radar). Mehr Aufschläge mit Tempo gibt es dadurch nicht. Einzelheiten: [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“.
   - Messdaten: neue Kopfzeile `knalle` (Zeit in 0,1 ms, Anstieg in 0,1 dB) vor `bilder`; ältere Dateien bleiben lesbar. Ältere Auswertungen rechnet die App beim Öffnen neu und hört dafür einmal das Video ab (Format 15).
@@ -65,7 +85,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Gewinner: mit Spielstand weiter 18 von 18, aus dem Ball allein 16 → 17, sicher 8 (alle richtig). Größte Tempoänderung 161 → 140 km/h.
   - **Dabei gefundener Fehler:** Bei 73:16 stand ein falscher Schlag des Rückschlägers 50 ms vor dem Aufschlag im Bild. Der gehörte Aufschlag rutschte davor, der falsche Schlag galt als Return, der Punkt ging an den Falschen.
     Was der Aufschlag beim Verschieben überholt, fällt jetzt weg (`Aufschlag.verschiebe`, `shots._hear_serves`).
-  - „Kein Knall, kein Aufschlag“ passt auch hier: Von den 29 gemeldeten sind 64:04 und 72:08 ohne Knall (bei 72:08 ist auf den Bildern kein Aufschlag zu sehen), bei 64:24 und 72:21 liegt er rund 0,2 s daneben (dort wird nur ein Ball zurückgespielt). Noch nicht eingebaut.
+  - „Kein Knall, kein Aufschlag“ passt auch hier: Von den 29 gemeldeten sind 64:04 und 72:08 ohne Knall (bei 72:08 ist auf den Bildern kein Aufschlag zu sehen), bei 64:24 und 72:21 liegt er rund 0,2 s daneben (dort wird nur ein Ball zurückgespielt). Seit v0.22.0 eingebaut.
   - Anzeigetafel: Spalte eines Match-Tiebreaks breiter. Gerätetest „Player trifft jedes Bild“: Beim Ton zählt jedes gezeigte Bild einmal, vorher zählte ein hängendes Bild bis zu zehnmal (Lauf zu v0.20.0 dadurch rot, 93 ms; je gezeigtem Bild sind es 4 ms).
 - **v0.20.0** (nur zusammen mit v0.21.0 ausgeliefert; Gerätetest: siehe dort): **Satz und Tiebreak von Hand, Punkte im Player durchgehen** (Wünsche des Nutzers).
   - **Von Hand:** Punkt antippen, „⋮ → Neuer Satz oder Tiebreak ab Punkt N“: neuer Satz, Tiebreak bis 7 (entscheidet den laufenden Satz, die Spiele davor gelten als ausgeglichen), Match-Tiebreak bis 10 (eigener Satz, steht mit seinen Punkten auf der Tafel, etwa 10:8),
@@ -660,15 +680,15 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 8. „Highlight speichern“ **während der Aufnahme**: letzter Ballwechsel auf Knopfdruck (für fertige Videos: „Clip“ seit v0.9.0); Zeitstempel liegen in jeder Eingabe (`MatchAction.atMs`).
 9. **Schlagton zur genauen Trefferzeit:** beim Aufschlag in der App (v0.21.0, 25.12.2026), in Python `sound.py`; `pipeline.py --no-sound` zum Vergleich, `messdaten.py <Messdaten.zip> --video <Video>` zeigt die Änderung je Aufschlag. Ergebnisse: Nachtrag in
    [RECHERCHE_OPEN_SOURCE.md](RECHERCHE_OPEN_SOURCE.md), „Schlagton im Rechenkern“. **Als Nächstes:**
-   - **Am S23 ausprobieren:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeile „Ton: …“ ansehen. Dauer bei einem ganzen Match messen.
+   - **Am nächsten Video prüfen:** ein schon ausgewertetes Video öffnen (rechnet neu), im Bericht die Zeilen „Ton: …“ ansehen: wie viele Stellen in welcher Zeit (v0.22.0), wie viele Aufschläge zum Versatz passen und wie viele wegfielen.
    - Aufschläge ohne Tempo: Es fehlt fast immer der Aufsprung, nicht der Treffer. Dort ansetzen.
-   - „Kein Knall, kein Aufschlag“ als Fehlalarm-Filter: bisher 6 von 8 Fehlalarmen (bei den übrigen zwei liegt er rund 0,2 s daneben) und 0 von 48 markierten echten; auch die übrigen 25 Meldungen im Ausschnitt 61:51 bis 73:31 haben einen Knall (nicht einzeln am Bild geprüft). Vorher an mehr Fehlalarmen und draußen prüfen.
+   - „Kein Knall, kein Aufschlag“ ist seit v0.22.0 in der App und am ganzen Hallenmatch geprüft (siehe v0.22.2). Offen: draußen (verlorene echte Aufschläge wären schlimmer als Fehlalarme).
    - Dann **Vorhand und Rückhand**, die in gut einem Drittel der Schläge offen bleiben, und die übrigen Punkte der Recherche.
 10. **Wo am ganzen Match noch etwas fehlt** (Messdaten vom S23 aus App 0.19.0, gerechnet mit dem Kern von v0.21.0 ohne Ton, 25.12.2026; Zahlen je gemeldetem Ereignis, Fehlalarme eingeschlossen):
    - Aufschläge 151: Tempo gezeigt bei 101. Von vorn 42 von 74, denn nur bei 27 ist der Aufsprung drüben zu sehen; von hinten 59 von 77 (Aufsprung bei 63).
    - Schläge im Ballwechsel 804: Tempo gezeigt bei 418, Vorhand oder Rückhand offen bei 417 (vorn 210 von 378, hinten 207 von 426).
    - Aufsprünge 402: 33 unklar (29 davon hinten), 15 zu knapp. Hinten begrenzt die Kamerahöhe von 1,3 m, nicht das Programm.
-   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter, Pose für Vorhand/Rückhand, Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
+   - Reihenfolge der Vorschläge: Knall als Fehlalarm-Filter (fertig, v0.22.0), Pose für Vorhand/Rückhand, Platz automatisch finden. Rechenzeit erst nach einer neuen Messung am S23 (die 17 ms je Bild für die Kameralage stammen noch aus 0.19.0).
 
 ## Umgebungshinweise für den nächsten Chat
 

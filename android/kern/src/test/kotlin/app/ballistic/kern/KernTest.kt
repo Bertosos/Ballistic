@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
@@ -21,12 +22,13 @@ class KernTest {
         val schein = ArrayList<String>()
         val nah = ArrayList<List<String>>()
         val gewinner = ArrayList<List<String>>()
-        var knalle: Knalle? = null
-        var versatz = ""
-        val gehoert = ArrayList<List<String>>()
+        val toene = ArrayList<Ton>()
         var schnitte = emptyList<Int>()
         var vermutet = emptyList<Int>()
     }
+
+    /** Knalle zu einer Szene, mal so oft hintereinander, der Versatz und die Aufschläge, die dann übrig sind. */
+    private class Ton(val knalle: Knalle, val versatz: String, val mal: Int, val gehoert: ArrayList<List<String>> = ArrayList())
 
     private fun zahl(s: String) = if (s == "-") Double.NaN else s.toDouble()
     private fun punkte(s: String) = s.split(";").filter { it.isNotEmpty() }.map { p -> p.split(",").map(::zahl).toDoubleArray() }
@@ -54,8 +56,8 @@ class KernTest {
                 "schein" -> aus.last().schein += rest
                 "nah" -> aus.last().nah += rest.split(" ")
                 "gewinner" -> aus.last().gewinner += rest.split(" ")
-                "knalle" -> rest.split(" ").let { (k, v) -> aus.last().knalle = knalle(k); aus.last().versatz = v }
-                "gehoert" -> aus.last().gehoert += rest.split(" ")
+                "knalle" -> rest.split(" ").let { (k, v, mal) -> aus.last().toene += Ton(knalle(k), v, mal.toInt()) }
+                "gehoert" -> aus.last().toene.last().gehoert += rest.split(" ")
             }
         }
         return aus
@@ -116,27 +118,57 @@ class KernTest {
     }
 
     @Test
-    fun `Schlagton gibt Aufschlägen dieselbe Zeit wie in Python`() {
-        val alle = szenen().filter { it.knalle != null }
-        assertEquals(3, alle.size)
-        assertTrue(alle.any { it.versatz != "-" })
-        for (s in alle) {
-            val spur = Spur(DoubleArray(s.spur.size) { s.spur[it][0] }, DoubleArray(s.spur.size) { s.spur[it][1] })
-            val a = Schlagauswertung(s.kamera)
-            val auf = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, s.schnitte), s.schnitte, s.vermutet, s.knalle).filter { it.aufschlag }
+    fun `Schlagton rechnet wie in Python und verwirft, was nicht knallt`() {
+        val alle = szenen().flatMap { s -> s.toene.map { s to it } }
+        assertEquals(5, alle.size)
+        assertTrue(alle.any { it.second.versatz != "-" })
+        var verworfen = 0
+        for ((s, t) in alle) {
+            val n = s.spur.size
+            fun oft(l: List<Int>) = (0 until t.mal).flatMap { k -> l.map { it + k * n } }
+            val spur = Spur(DoubleArray(t.mal * n) { s.spur[it % n][0] }, DoubleArray(t.mal * n) { s.spur[it % n][1] })
+            val schnitte = (oft(s.schnitte) + (1 until t.mal).map { it * n }).sorted()
+            fun werteAus(ton: (List<Stueck>) -> Knalle?) = Schlagauswertung(s.kamera).let { a ->
+                a to a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, schnitte), schnitte, oft(s.vermutet), ton).filter { it.aufschlag }
+            }
+            val (a, auf) = werteAus { t.knalle }
             val wo = "${s.name} ${s.fps} ${a.protokoll}"
-            assertEquals(wo, s.versatz == "-", a.ton == null)
+            assertEquals(wo, t.versatz == "-", a.ton == null)
             a.ton?.let { ton ->
-                val (versatz, zeugen, von) = s.versatz.split(",").map(::zahl)
+                val (versatz, zeugen, von) = t.versatz.split(",").map(::zahl)
                 assertEquals(wo, versatz, ton.s, 0.0021) // ein Schritt im Raster
                 assertEquals(wo, listOf(zeugen, von), listOf(ton.zeugen, ton.von).map { it.toDouble() })
             }
-            assertEquals(wo, s.gehoert.size, auf.size)
-            for ((soll, ist) in s.gehoert.zip(auf)) {
+            assertEquals(wo, t.gehoert.size, auf.size)
+            for ((soll, ist) in t.gehoert.zip(auf)) {
                 assertEquals(wo, zahl(soll[0]), ist.t, 0.0025)
                 assertEquals(wo, zahl(soll[1]), ist.kmh, 1.0)
             }
+            val weniger = a.protokoll.sumOf { Regex("(\\d+) ohne Knall").find(it)?.groupValues?.get(1)?.toInt() ?: 0 }
+            verworfen += weniger
+            // Die App hört nur an den verlangten Stellen hin; heraus kommt dasselbe
+            fun nur(l: List<Stueck>) = t.knalle.t.indices.filter { i -> l.any { t.knalle.t[i] in it } }.let { k ->
+                Knalle(DoubleArray(k.size) { t.knalle.t[k[it]] }, DoubleArray(k.size) { t.knalle.anstieg[k[it]] }, gehoert = l)
+            }
+            val (b, ebenso) = werteAus(::nur)
+            assertEquals(wo, a.protokoll, b.protokoll)
+            assertEquals(wo, auf.map { it.t }, ebenso.map { it.t })
+            // Fehlt an der Hälfte der Aufschläge der Ton, findet sie den Versatz trotzdem
+            if (t.mal > 1) {
+                val halb = werteAus { l -> nur(l.flatMap { st -> a.aufschlaege.map { it.t }.sorted().filterIndexed { i, x -> i % 2 == 0 && x in st }.map { max(st.start, it - 0.7)..min(st.endInclusive, it + 1.3) } }) }.first
+                assertEquals("$wo ${halb.protokoll}", a.ton!!.s, halb.ton!!.s, 0.01)
+                assertTrue("${halb.ton!!.von} von ${a.ton!!.von}", halb.ton!!.von in 4..a.ton!!.von * 2 / 3)
+            }
+            // Wo sie nicht hinhören konnte, bleibt der Aufschlag stehen
+            if (weniger > 0) {
+                val (ohne, stumm) = werteAus { null }
+                val weg = ohne.aufschlaege.map { it.t }.filter { x -> a.aufschlaege.none { abs(it.t - x) < 0.3 } }
+                assertEquals(wo, weniger, weg.size)
+                val (c, behalten) = werteAus { l -> nur(l.flatMap { st -> weg.filter { it in st }.let { w -> if (w.isEmpty()) listOf(st) else listOf(st.start..w.first() - 0.5, w.last() + 0.9..st.endInclusive).filter { it.start < it.endInclusive } } }) }
+                assertEquals("$wo ${c.protokoll}", stumm.size, behalten.size)
+            }
         }
+        assertTrue("$verworfen verworfen", verworfen >= 2)
     }
 
     @Test
@@ -153,8 +185,17 @@ class KernTest {
             assertEquals(z, s, ist.s, 1e-4)
             assertEquals(z, streuung, ist.streuung, 1e-6)
             assertEquals(z, listOf(zeugen, von), listOf(ist.zeugen, ist.von).map { it.toDouble() })
-            for ((soll, h) in genau.split(";").zip(t)) assertEquals(z, zahl(soll), Schlagton.treffer(knalle(k), ist, h.first, h.second) ?: Double.NaN, 1e-6)
+            for ((i, h) in t.withIndex()) {
+                val soll = genau.split(";")[i].split(",").map(::zahl)
+                val treffer = Schlagton.treffer(knalle(k), ist, h.first, h.second) { i % 2 == 0 }
+                assertEquals(z, soll[0], treffer?.t ?: Double.NaN, 1e-6)
+                assertEquals(z, soll.last(), treffer?.db ?: Double.NaN, 1e-9)
+            }
         }
+        val seiten = vorlage("hoerbar").map { it.split("|") }
+        assertEquals(200, seiten.size)
+        assertTrue(seiten.count { it[1] == "1" } in 40..160)
+        for ((db, soll) in seiten) assertEquals(db, soll == "1", Schlagton.hoerbar(db.split(";").filter { it.isNotEmpty() }.map { zahl(it).takeIf { x -> !x.isNaN() } }))
         val (fps, zeiten, t, soll) = vorlage("bilder").single().split("|")
         fun reihe(s: String) = s.split(";").map { it.toDouble() }.toDoubleArray()
         val ist = Knalle(reihe(t), DoubleArray(reihe(t).size)).aufBilder(reihe(zeiten), fps.toDouble()).t
@@ -180,15 +221,31 @@ class KernTest {
                     h.hoere(x.copyOfRange(i, min(i + n, x.size)), min(n, x.size - i), 0.25 + i / rate.toDouble() + if (i / n % 2 == 1) 0.004 else 0.0)
                     i += n
                 }
+                assertEquals(weg > 0, h.luecke)
+                assertEquals(3.25, h.ende, 0.005)
             }.knalle()
             for (n in listOf(1024, 777, x.size)) hoere(n).let { ist ->
                 assertEquals(z, soll.t.size, ist.t.size)
                 for (i in soll.t.indices) { assertEquals(z, soll.t[i], ist.t[i], 2e-5); assertEquals(z, soll.anstieg[i], ist.anstieg[i], 0.02) }
             }
-            // Fehlt ein Stück Ton, bleiben die Zeiten danach richtig
+            // Fehlt ein Stück Ton, bleiben die Zeiten danach richtig, und es fällt auf
             val luecke = hoere(1024, rate)
             for (t in soll.t) assertTrue("$t in ${luecke.t.toList()}", luecke.t.any { abs(it - t) < 0.006 })
         }
+    }
+
+    /** In v0.22.0 galt ein leiser Moment von 2 ms schon als stumme Aufnahme. Am S23 fielen so 180 von 284 Stellen aus. */
+    @Test
+    fun `Ein leiser Moment ist noch keine stumme Aufnahme`() {
+        val rate = 48000
+        fun luecke(pause: Double, laut: Double): Boolean {
+            val z = java.util.Random(4)
+            val x = FloatArray(2 * rate) { val t = it / rate.toDouble(); if (t in 1.0..1.0 + pause) 0f else (laut * z.nextGaussian()).toFloat() }
+            return Tonhoerer(rate).apply { hoere(x, x.size, 0.0) }.luecke
+        }
+        assertEquals(listOf(false, false, false, true, true), listOf(0.0, 0.01, 0.05, 0.15, 0.6).map { luecke(it, 0.01) })
+        assertTrue(!luecke(0.0, 9e-5)) // so leise wie eine Halle zwischen zwei Schlägen: um −90 dB
+        assertTrue(luecke(0.0, 0.0))
     }
 
     /** Beide Aufschläge haben Drall zur Seite und werden bei 1,33 s getroffen. Beim ersten ist das zu finden, beim zweiten beginnt die passende Bahn erst mitten im Flug. */
@@ -213,7 +270,7 @@ class KernTest {
         val anfang = reihe.indices.map { k -> reihe.take(k).sumOf { it.spur.size } }
         val spur = Spur(DoubleArray(bilder.size) { bilder[it][0] }, DoubleArray(bilder.size) { bilder[it][1] })
         fun werteAus(knalle: Knalle?) = Schlagauswertung(gut.kamera).let { a ->
-            a to a.werteAus(spur, gut.fps, Verknuepfung.abschnitte(spur, gut.fps, anfang.drop(1)), anfang.drop(1), knalle = knalle).filter { it.aufschlag }
+            a to a.werteAus(spur, gut.fps, Verknuepfung.abschnitte(spur, gut.fps, anfang.drop(1)), anfang.drop(1)) { knalle }.filter { it.aufschlag }
         }
         val (stumm, ohne) = werteAus(null)
         assertEquals("${stumm.protokoll}", 5, ohne.size)
@@ -1671,6 +1728,11 @@ class KernTest {
             Knalle(doubleArrayOf(1.23456789, 2.5), doubleArrayOf(12.345, 30.0)),
         )
         val datei = m.text()
+        val gehoert = Messdaten.lies(m.mitTon(Knalle(doubleArrayOf(7.0), doubleArrayOf(9.6), 9.0, listOf(1.0..3.00004, 6.5..8.5))).text().lineSequence()).knalle!!
+        assertEquals(listOf(1.0..3.0, 6.5..8.5), gehoert.gehoert)
+        assertTrue(gehoert.t.toList() == listOf(7.0) && gehoert.anstieg.toList() == listOf(9.6) && gehoert.ab == 9.0)
+        // 0.21.0 merkte sich nur die lauten Knalle und schrieb das nicht dazu
+        assertEquals(12.0, Messdaten.lies(datei.replace("knalle ab90", "knalle").lineSequence()).knalle!!.ab, 0.0)
         // Messdaten von früher haben keine Zeile mit Knallen, ein stilles Video hat eine leere
         val zeile = datei.lineSequence().filter { !it.startsWith("knalle") }.joinToString("\n")
         assertNull(Messdaten.lies(zeile.lineSequence()).knalle)

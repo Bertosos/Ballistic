@@ -25,14 +25,15 @@ class Messdaten(
     /** Kameradrehung je Bild gegen die Kalibrierung; null, wenn die Kamera stillstand. */
     val lagen = lagen?.let { runde(it, 1e6) }
 
-    val knalle = knalle?.let { k -> Knalle(DoubleArray(k.t.size) { Math.round(k.t[it] * 1e4) / 1e4 }, DoubleArray(k.t.size) { Math.round(k.anstieg[it] * 10) / 10.0 }) }
+    val knalle = knalle?.gerundet()
 
     /** Dieselben Messdaten mit den Knallen aus dem Ton. */
     fun mitTon(knalle: Knalle?) = Messdaten(fps, w, h, kamera, linse, doppel, netz, bewegt, schnitte, vermutet, lagen, rucke, daneben, knalle)
 
     private fun runde(l: List<DoubleArray>, fein: Double) = l.map { p -> DoubleArray(p.size) { Math.round(p[it] * fein) / fein } }
 
-    fun werteAus(): Auswerter.Ergebnis {
+    /** hoere: an diesen Stellen (in der Zeit der Ballspur) in den Ton des Videos hineinhören; null: ging nicht, dann zählt, was schon da ist. */
+    fun werteAus(hoere: (List<Stueck>) -> Knalle? = { null }): Auswerter.Ergebnis {
         val n = netz.size
         val kand = List(n) { Verknuepfung.vereine(netz[it], bewegt[it].baelle, bewegt[it].spieler) }
         val amSpieler = bewegt.map { it.amSpieler }
@@ -47,7 +48,8 @@ class Messdaten(
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
-        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet, knalle)
+        var gehoert = knalle
+        val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet) { stellen -> (hoere(stellen)?.gerundet() ?: knalle).also { gehoert = it } }
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
         fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
         for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
@@ -65,7 +67,7 @@ class Messdaten(
             val netzabstand = Schlagart.netzabstand({ i -> kasten(i, e.seite)?.let { fuesse(i, it, zurueck) } }, n, e.t, fps) ?: Math.abs(e.ort[1]).takeIf { it > 0 }
             e.volley = Schlagart.volley(aufsprung, flug, netzabstand)
         }
-        return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, this)
+        return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, if (gehoert === knalle) this else mitTon(gehoert))
     }
 
     /** Abstand der Füße vom Netz [m] in Bild i. */
@@ -146,7 +148,9 @@ class Messdaten(
         append("vermutet ${vermutet.joinToString(" ")}\n")
         append("rucke ${rucke.joinToString(" ") { (i, px) -> "$i,$px" }}\n")
         append("daneben ${daneben.joinToString(" ") { "${it.first},${it.last}" }}\n")
-        knalle?.let { k -> append("knalle"); for (i in k.t.indices) append(" ${Math.round(k.t[i] * 1e4)},${Math.round(k.anstieg[i] * 10)}"); append('\n') }
+        knalle?.let { k -> append("knalle ab${Math.round(k.ab * 10)}"); for (i in k.t.indices) append(" ${Math.round(k.t[i] * 1e4)},${Math.round(k.anstieg[i] * 10)}"); append('\n')
+            k.gehoert?.let { l -> append("gehoert"); for (s in l) append(" ${Math.round(s.start * 1e4)},${Math.round(s.endInclusive * 1e4)}"); append('\n') }
+        }
         append("bilder ${netz.size}\n")
         for (i in netz.indices) {
             liste(netz[i], 1000.0); append(';')
@@ -188,9 +192,13 @@ class Messdaten(
             val rucke = paare("rucke").map { (i, px) -> i.toInt() to px.toDouble() }
             val daneben = paare("daneben").map { (a, b) -> a.toInt()..b.toInt() }
             var t = z.next().trim().split(" ")
-            val knalle = if (t[0] != "knalle") null else t.drop(1).map { it.split(",") }.let { l ->
+            val knalle = if (t[0] != "knalle") null else {
+                val ab = t.getOrNull(1)?.takeIf { it.startsWith("ab") }
+                val l = t.drop(if (ab == null) 1 else 2).map { it.split(",") }
                 t = z.next().trim().split(" ")
-                Knalle(DoubleArray(l.size) { l[it][0].toLong() / 1e4 }, DoubleArray(l.size) { l[it][1].toLong() / 10.0 })
+                val gehoert = if (t[0] != "gehoert") null else t.drop(1).map { s -> s.split(",").let { (a, b) -> a.toLong() / 1e4..b.toLong() / 1e4 } }.also { t = z.next().trim().split(" ") }
+                // 0.21.0 merkte sich nur die lauten
+                Knalle(DoubleArray(l.size) { l[it][0].toLong() / 1e4 }, DoubleArray(l.size) { l[it][1].toLong() / 10.0 }, ab?.drop(2)?.toInt()?.div(10.0) ?: Schlagton.LAUT, gehoert)
             }
             require(t[0] == "bilder") { "bilder fehlt" }
             val n = t[1].toInt()

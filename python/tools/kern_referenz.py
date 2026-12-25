@@ -24,7 +24,7 @@ from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
 from ballistic.serves import find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
-from ballistic.sound import SPEED, Sound, contact, find_offset  # noqa: E402
+from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 
@@ -109,7 +109,8 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
                    + f" {a.speed_kmh:.3f} {a.cost:.4f} {a.toss} {a.incoming} {int(a.smooth)}")
     out += winners(cam, track, fps, res, seed)
     if len(res.serves) >= 4:
-        out += heard(cam, track, fps, res, cuts, suspected, seed)
+        for times in (1, 3) if fps < 50 else (1,):
+            out += heard(cam, track, fps, res.serves, cuts, suspected, seed, times)
     # Welche Aufschläge bleiben, wenn davor irgendwo Scheinschläge gemeldet sind und mal ein Ball zu sehen ist, mal nicht?
     t, marks = np.arange(len(track)) / fps, [c / fps for c in [*cuts, *suspected]]
     for _ in range(25 if marks else 0):
@@ -129,19 +130,31 @@ def scene(name: str, fps: float, seed: int, uv: np.ndarray, cuts=(), suspected=(
     return out
 
 
-def heard(cam: Camera, track: np.ndarray, fps: float, res, cuts, suspected, seed: int) -> list[str]:
-    """Dieselbe Szene mit Ton: Jeder Aufschlag knallt, dazwischen anderes. `knalle`, dann je Aufschlag `gehoert`."""
-    rng = np.random.default_rng(200 + seed)
-    t = [a.t + 0.12 + float(np.linalg.norm(a.pos - cam.center)) / SPEED + rng.uniform(-0.01, 0.01) for a in res.serves]
-    t = np.round(np.sort([*t, *rng.uniform(0, len(track) / fps, 8)]), 4)
-    sound = Sound(t, np.round(rng.uniform(12, 40, len(t)), 1))
-    r = analyze_segments(cam, track, fps, split_segments(track, fps, cuts=list(cuts)), cuts=cuts, suspected=suspected, sound=sound)
-    out = [f"knalle {';'.join(f'{a},{b}' for a, b in zip(sound.t, sound.rise))} {'-' if r.sound is None else f'{r.sound.seconds:.4f},{r.sound.witnesses},{r.sound.of}'}"]
+def heard(cam: Camera, track: np.ndarray, fps: float, serves, cuts, suspected, seed: int, times: int) -> list[str]:
+    """Dieselbe Szene mit Ton: Jeder Aufschlag knallt, dazwischen anderes. `knalle`, dann je Aufschlag `gehoert`.
+    times: so oft hintereinander. Mehrmals sind genug Aufschläge da, dass zwei auffallen: Bei einem knallt es gar nicht, bei einem viel zu früh."""
+    rng, n = np.random.default_rng(200 + seed + times), len(track)
+    many = lambda marks: [m + k * n for k in range(times) for m in marks]  # noqa: E731
+    cuts, suspected = sorted([*many(cuts), *(k * n for k in range(1, times))]), many(suspected)
+    hits = [a.t + k * n / fps for k in range(times) for a in serves]
+    t = [h + 0.12 + float(np.linalg.norm(a.pos - cam.center)) / SPEED + rng.uniform(-0.01, 0.01) for h, a in zip(hits, serves * times)]
+    rise = list(rng.uniform(16, 22, len(t)) if times > 1 else rng.uniform(12, 40, len(t)))
+    if times > 1:
+        t[-2] -= 0.18
+        del t[1], rise[1]
+    noise = [q for q in rng.uniform(0, times * n / fps, 8 * times) if times == 1 or all(abs(q - h) > 0.6 for h in hits)]
+    t, rise = np.round([*t, *noise], 4), np.round([*rise, *rng.uniform(9, 40, len(noise))], 1)
+    sound = Sound(np.sort(t), rise[np.argsort(t)])
+    track = np.vstack([track] * times)
+    r = analyze_segments(cam, track, fps, split_segments(track, fps, cuts=cuts), cuts=cuts, suspected=suspected, sound=sound)
+    print(times, [x for x in r.log if x.startswith("Ton")], len(hits), len(r.serves))
+    out = [f"knalle {';'.join(f'{a},{b}' for a, b in zip(sound.t, sound.rise))} {'-' if r.sound is None else f'{r.sound.seconds:.4f},{r.sound.witnesses},{r.sound.of}'} {times}"]
     return out + [f"gehoert {e.t:.4f} {e.speed_kmh:.3f}" for e in r.hits if e.serve]
 
 
 def sounds(seed: int) -> list[str]:
-    """`versatz`: ausgewürfelte Treffer und Knalle, mal zusammengehörig, mal nicht | Versatz | genaue Zeiten; `bilder`: Zeit der Ballspur;
+    """`versatz`: ausgewürfelte Treffer und Knalle, mal zusammengehörig, mal nicht | Versatz | genaue Zeiten und Lautstärken, wobei nur bei
+    jedem zweiten Treffer die Bahn auch früher beginnen könnte; `hoerbar`: Lautstärken einer Seite; `bilder`: Zeit der Ballspur;
     `ton`: Knalle in einem Rauschen, das der Kotlin-Test selbst nachbaut."""
     rng, out = np.random.default_rng(seed), []
     for _ in range(200):
@@ -150,11 +163,15 @@ def sounds(seed: int) -> list[str]:
         fits, late = rng.choice([0.0, 0.6, 0.95]), rng.choice([0.0, 0.5])
         t = [h + d / SPEED + shift + rng.normal(0, 0.008) - (rng.uniform(0, 0.15) if rng.random() < late else 0) for h, d in hits if rng.random() < fits]
         t = np.round(np.sort([*t, *rng.uniform(0, 20 * n + 1, int(rng.integers(0, 8 * n)))]), 4)
-        sound = Sound(t, np.round(rng.uniform(12, 40, len(t)), 2))
+        sound = Sound(t, np.round(rng.uniform(6, 40, len(t)), 2))
         o = find_offset(sound, hits)
-        exact = [] if o is None else [contact(sound, o, *h) for h in hits]
+        exact = [] if o is None else [contact(sound, o, *h, lambda _: i % 2 == 0) for i, h in enumerate(hits)]
         out.append(f"versatz {';'.join(f'{a},{b}' for a, b in hits)}|{';'.join(f'{a},{b}' for a, b in zip(sound.t, sound.rise))}|"
-                   f"{'-' if o is None else f'{o.seconds:.4f},{o.spread:.6f},{o.witnesses},{o.of}'}|{';'.join('-' if x is None else f'{x:.6f}' for x in exact)}")
+                   f"{'-' if o is None else f'{o.seconds:.4f},{o.spread:.6f},{o.witnesses},{o.of}'}|{';'.join('-' if x is None else f'{x[0]:.6f},{x[1]}' for x in exact)}")
+    for _ in range(200):
+        mean, spread, n = rng.uniform(10, 25), rng.uniform(0.5, 5), int(rng.integers(0, 12))
+        rises = [round(max(9.0, float(x)), 1) if rng.random() < 0.85 else None for x in rng.normal(mean, spread, n)]
+        out.append(f"hoerbar {';'.join('-' if x is None else str(x) for x in rises)}|{int(audible(rises))}")
     times = np.round(np.cumsum(rng.choice([1, 1, 1, 1, 2], 60)) / 30 + 0.4, 4)
     t = np.round(np.sort(np.r_[rng.uniform(0, 4, 40), times[7]]), 4)
     got = Sound(t, np.zeros(len(t))).on_frames(times, 29.97).t

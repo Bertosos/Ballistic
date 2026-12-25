@@ -279,8 +279,8 @@ class Auswerter(
         abschliessen(geprueft - 1)
     }
 
-    /** knalle: aus dem Ton des Videos in der Zeit der Ballspur, falls es einen hat; daraus kommt die genaue Trefferzeit der Aufschläge. */
-    fun fertig(knalle: Knalle? = null): Ergebnis {
+    /** hoere: siehe [Messdaten.werteAus]; aus dem Ton kommt die genaue Trefferzeit der Aufschläge. */
+    fun fertig(hoere: (List<Stueck>) -> Knalle? = { null }): Ergebnis {
         sichereDanach()
         kleinfaden.submit { }.get() // danach liegt alles beim Netz-Thread
         auf(netzfaden) {
@@ -304,9 +304,9 @@ class Auswerter(
         val m = Messdaten(
             fps, w, h, kal.kamera, kal.linse, doppel, kandidaten, bewegt, schnitte,
             Aufschlagsuche.vermuteteSchnitte(unterschied.toDoubleArray(), block.toDoubleArray(), schnitte),
-            lagen, lagen?.let { verfolger.rucke(it) }.orEmpty(), linien.daneben(n), knalle,
+            lagen, lagen?.let { verfolger.rucke(it) }.orEmpty(), linien.daneben(n),
         )
-        return m.werteAus()
+        return m.werteAus(hoere)
     }
 
     /** Threads beenden; wartet, bis das Netz nicht mehr benutzt wird. */
