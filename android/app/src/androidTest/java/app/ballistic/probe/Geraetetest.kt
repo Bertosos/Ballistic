@@ -656,6 +656,7 @@ class Geraetetest : Instrumentation() {
             val s = a.spieler!!
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
+            for (k in listOf("Anfang 0:0 ✎", "Namen eingeben ✎")) mitte(a, k) // danach rollt der gewählte Punkt sie weg, dann geht es über ⋮
             // Antippen spielt den Ballwechsel ab und klappt die Auswahl auf
             val ort = mitte(a, zeile(a, 1), "Zeile 1")
             // Das Testvideo ist nach 1,2 s zu Ende, oft bevor tippe() zurückkehrt: deshalb ab dem Antippen durchgehend mitlesen
@@ -672,7 +673,7 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export", "Anfang 0:0 ✎", "Namen eingeben ✎")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export")) mitte(a, k)
             // Als Highlight markieren: am Punkt in der Liste, mit dem Knopf unter dem Video wieder weg und noch einmal hin
             tippe(a, "☆")
             check(l.wertung.favoriten == listOf(0) && !l.wertung.zeilen.single().bestaetigt) { "Highlight nicht gemerkt" }
@@ -756,10 +757,6 @@ class Geraetetest : Instrumentation() {
             // Dieselben Namen noch einmal, jetzt beide Rechtshänder: Wer wer ist, bleibt
             runOnMainSync { m.wertung.nenne(Spielerpaar("Anna", "Ben")) }
             check(Wertung(ctx, e).run { linkshaender == listOf(false, false) && wer(zeilen.single(), Seite.VORN) == "Ben" }) { "Zuordnung vergessen" }
-            tippe(mitte(b, zeile(b, 1), "Zeile 1"))
-            mitte(b, "✓ Anna (hinten)"); mitte(b, "Ben (vorn)")
-            Thread.sleep(300)
-            foto("namen")
             // Vertippt: Die Bilder lassen sich jederzeit neu zuordnen, und was bisher galt, ist angekreuzt
             fun annaVorn() = Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Anna"
             tippe(b, "Wer ist wer? ✎")
@@ -767,10 +764,26 @@ class Geraetetest : Instrumentation() {
             klicke("Fertig")
             warte("Frage wieder geschlossen") { if (b.hasWindowFocus()) true else null }
             check(annaVorn() && m.wertung.wer(m.wertung.zeilen.single(), Seite.VORN) == "Anna") { "Neu zuordnen wirkt nicht" }
-            // Oder direkt beim Punkt
-            tippe(b, "⇄ Falsch, vorn steht Ben")
+            // Oder direkt beim Punkt; alles muss auch mit Namen aufs Mal zu sehen sein
+            tippe(mitte(b, zeile(b, 1), "Zeile 1"))
+            mitte(b, "✓ Ben (hinten)"); mitte(b, "Anna (vorn)")
+            tippe(b, "⇄")
+            warte("Rückfrage") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Dann steht im ganzen Spiel Ben vorn und Anna hinten.")?.firstOrNull() }
+            Thread.sleep(300)
+            foto("vertauschen")
+            klicke("Tauschen")
+            warte("Rückfrage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(!annaVorn()) { "Vertauschen wirkt nicht" }
-            mitte(b, "⇄ Falsch, vorn steht Anna")
+            for (k in listOf("✓ Anna (hinten)", "⇄", "Ben (vorn)", "Winner Anna", "✓ Fehler Ben", "▶ ganz", "zählt nicht")) mitte(b, k)
+            mitte(b, zeile(b, 1), "Zeile 1")
+            Thread.sleep(300)
+            foto("namen")
+            // Über das Menü geht es auch, wenn die Knöpfe oben weggerollt sind
+            tippe(b, "⋮")
+            klicke("Bilder neu zuordnen: Wer ist wer?")
+            warte("Was gilt, ist angekreuzt") { uiAutomation.rootInActiveWindow?.takeIf { r -> listOf("Bild 1: nicht Anna", "Bild 2: Anna").all { r.findAccessibilityNodeInfosByText(it).isNotEmpty() } } }
+            klicke("Fertig")
+            warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir angegeben: Fehler Ben" in m.wertung.bericht()) { "Namen vergessen" }
             val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
             try {
@@ -913,7 +926,7 @@ class Geraetetest : Instrumentation() {
             fun pruefe(w: Wertung) {
                 check(w.zeilen.map { it.stand } == listOf("0:40", "Spiel", "30:15", "40:15", "Spiel")) { "Mit Vorsprung: ${w.zeilen.map { it.stand }}" }
                 check(w.tafel().last().zeilen.map { "${it.spiele} ${it.punkte}" } == listOf("0 0", "2 30")) { "Tafel mit Vorsprung: ${w.tafel().last().zeilen}" }
-                check("Stand am Anfang (Zuerst vorn : Zuerst hinten): 0:30, jedes Spiel" in w.bericht()) { "Vorsprung fehlt im Bericht" }
+                check("Stand am Anfang (Zuerst vorn : Zuerst hinten): 0:30 je Spiel" in w.bericht()) { "Vorsprung fehlt im Bericht" }
             }
             pruefe(l.wertung); pruefe(Wertung(ctx, Ergebnis.lade(ctx, uri)!!))
             Thread.sleep(300)
@@ -925,7 +938,7 @@ class Geraetetest : Instrumentation() {
                 w.nenne(null)
                 check(w.anfang.vorsprung == listOf(0, 2)) { "Vorsprung nach den Namen: ${w.anfang}" }
             }
-            stand("0:30, jedes Spiel", "0", false)
+            stand("0:30 je Spiel", "0", false)
             check(l.wertung.zeilen.map { it.stand } == listOf("0:15", "0:30", "0:40", "15:40", "30:40")) { "Vorsprung bleibt: ${l.wertung.zeilen.map { it.stand }}" }
             // So speicherte es die App bis 0.24: der Aufschläger zuerst, hier also der vorn
             File(ctx.filesDir, "wertungen/${Ergebnis.kennung(uri)}.json").writeText("""{"anfang":"1,2","spiele":"3,4","angaben":[]}""")

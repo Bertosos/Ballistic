@@ -96,7 +96,7 @@ object Anfangsfrage {
     fun kurz(w: Wertung): String {
         val a = w.anfang
         val punkte = a.punkte?.let { p -> w.reihe.joinToString(":") { if (p[it] == VORTEIL) "AD" else PUNKTE[p[it]] } } ?: "?"
-        return punkte + (if (a.spiele.any { it > 0 }) ", Spiele " + w.reihe.joinToString(":") { "${a.spiele[it]}" } else "") + if (a.vorsprung != null) ", jedes Spiel" else ""
+        return punkte + (if (a.spiele.any { it > 0 }) ", Spiele " + w.reihe.joinToString(":") { "${a.spiele[it]}" } else "") + if (a.vorsprung != null) " je Spiel" else ""
     }
 
     private const val HOECHSTENS = 6 // bei 6:6 beginnt der Tiebreak

@@ -132,7 +132,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (filter == null && alle.any { it.gewertet != null }) zeilen.addView(LinearLayout(context).apply {
             isBaselineAligned = false
             setPadding(px(8), px(4), px(3), px(4))
-            addView(wahl("Anfang ${Anfangsfrage.kurz(wertung)} ✎", false) { waehleAnfang() }.apply { contentDescription = "Stand am Anfang ändern" }, LayoutParams(0, px(38), 1f).apply { marginEnd = px(5) })
+            addView(wahl("Anfang ${Anfangsfrage.kurz(wertung)} ✎", false) { waehleAnfang() }.apply { contentDescription = "Stand am Anfang ändern" }, LayoutParams(0, px(38), if (wertung.anfang.vorsprung != null) 1.3f else 1f).apply { marginEnd = px(5) })
             addView(wahl(if (wertung.namen == null) "Namen eingeben ✎" else "Wer ist wer? ✎", false) { if (wertung.namen == null) nenne() else frageWerIstWer() }, LayoutParams(0, px(38), 1f).apply { marginEnd = px(5) })
         })
         val saetze = wertung.saetze
@@ -205,9 +205,13 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         })
         addView(LinearLayout(context).apply {
             isBaselineAligned = false
-            for (s in listOf(Seite.HINTEN, Seite.VORN)) addView(wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
-                aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
-            }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
+            for (s in listOf(Seite.HINTEN, Seite.VORN)) {
+                addView(wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
+                    aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
+                }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
+                if (s == Seite.HINTEN && wertung.istA(z, s) != null) addView(wahl("⇄", false) { vertausche(z) }.apply { contentDescription = "Vorn steht der andere" },
+                    LayoutParams(px(36), px(40)).apply { marginEnd = px(5) })
+            }
         })
         // Womit er endete. Erkannt: heller Rand; angegeben: blau. Doppelfehler und Ass stehen im Text darüber.
         if (g != null) addView(LinearLayout(context).apply {
@@ -220,10 +224,6 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
                 }, LayoutParams(0, px(36), 1f).apply { marginEnd = px(5) })
             }
         })
-        wertung.istA(z, Seite.VORN)?.let { istA ->
-            val n = wertung.namen!!
-            addView(wahl("⇄ Falsch, vorn steht ${if (istA) n.b else n.a}", false) { aendere { wertung.vertausche(z) } }, LayoutParams(MATCH_PARENT, px(34)).apply { topMargin = px(5); marginEnd = px(5) })
-        }
         addView(LinearLayout(context).apply {
             isBaselineAligned = false
             setPadding(0, px(5), 0, px(2))
@@ -247,6 +247,13 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (gewaehlt < 0) return
         zeige(i)
         zeigeEnde(wertung.zeilen[i])
+    }
+
+    private fun vertausche(z: Punktzeile) {
+        val hinten = wertung.wer(z, Seite.VORN) // wer jetzt noch vorn steht
+        AlertDialog.Builder(context).setTitle("Stehen die beiden andersherum?")
+            .setMessage("Dann steht im ganzen Spiel ${wertung.wer(z, Seite.HINTEN)} vorn und $hinten hinten. Den Spielstand rechnet die App neu.")
+            .setPositiveButton("Tauschen") { _, _ -> aendere { wertung.vertausche(z) } }.setNegativeButton("Abbrechen", null).show()
     }
 
     /** Als Highlight markieren oder nicht mehr. */
