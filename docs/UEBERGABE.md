@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.24.1** (am S23 noch nicht gelaufen): **Fremde, geschnittene Videos mit 60 Bildern/s.** Anlass: ein Ausschnitt aus einem fremden Video (392 s, 60 fps, draußen, hart geschnitten), bei dem erst ab 3:05 etwas erkannt wurde.
+- **v0.24.1** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Fremde, geschnittene Videos mit 60 Bildern/s.** Anlass: ein Ausschnitt aus einem fremden Video (392 s, 60 fps, draußen, hart geschnitten), bei dem erst ab 3:05 etwas erkannt wurde.
   - **Drei Minuten fehlten**, weil Licht und Kamera wechselten: Bei 3:13 kippte die Kamera um 37 Pixel, zugleich kam das Flutlicht. Das Standbild stammt aus der Zeit danach; davor war das Bild ihm zu unähnlich (0,39 bis 0,50, Schwelle 0,45), die Stellung galt als unbekannt, und die Linien passten nicht.
     Jetzt entscheiden bei Zweifeln (ab 0,25) die Platzlinien (`Kalibrierung.passtIn`, Python `lines_fit`): Deckung mindestens 0,4 und 60 % der Deckung bei der Kalibrierung. Gemessen: richtig 0,44 bis 0,64, 15 Pixel daneben höchstens 0,35, fremder Platz höchstens 0,16 (Ähnlichkeit dort auch höchstens 0,16).
     Gegenprobe an den beiden Hallenvideos (8735 Messbilder, derselbe Lauf mit und ohne): Die Linien werden 3-mal gefragt, die Kameralage ist in jedem Bild gleich.
