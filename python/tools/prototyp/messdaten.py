@@ -170,7 +170,7 @@ def who_stands_where(m: Measurements, points) -> Sides:
         k = next((k for k, p in enumerate(points) if abs(p.t - float(r["zeit_s"])) < SAME_SERVE), None)
         if k is not None and r["seite"] in seen:
             seen[r["seite"]][k] = [float(r[c]) for c in "yuv"]
-    return sides(seen["hinten"], seen["vorn"], [p.half is CourtHalf.DEUCE for p in points])
+    return sides(seen["hinten"], seen["vorn"], [p.half is CourtHalf.DEUCE and (k == 0 or p.side is points[k - 1].side) for k, p in enumerate(points)])
 
 
 def winners(m: Measurements, flat: np.ndarray, res) -> list[PointResult]:

@@ -445,11 +445,18 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Eintrag oder Knopf im offenen Dialog antippen. */
-    private fun klicke(text: String) {
+    private fun klicke(text: String, nur: Boolean = true) {
         val n = warte("Eintrag $text") { // Knöpfe in Dialogen zeigen ihren Text in Großbuchstaben
             uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) || it.contentDescription?.toString() == text }
         }
-        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
+        check(!nur || n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
+        waitForIdleSync()
+    }
+
+    /** Antippen, auch wenn es schon gewählt ist und deshalb einen Haken trägt. */
+    private fun waehle(text: String) {
+        val n = warte("Auswahl $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString()?.removePrefix("✓ ") == text } }
+        check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht wählen" }
         waitForIdleSync()
     }
 
@@ -665,7 +672,7 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export", "Anfang 0:0 ✎", "Namen eingeben ✎")) mitte(a, k)
             // Als Highlight markieren: am Punkt in der Liste, mit dem Knopf unter dem Video wieder weg und noch einmal hin
             tippe(a, "☆")
             check(l.wertung.favoriten == listOf(0) && !l.wertung.zeilen.single().bestaetigt) { "Highlight nicht gemerkt" }
@@ -691,14 +698,16 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Fehler vorn")
             check(l.wertung.tafel().last().zeilen.map { "${it.name} ${it.spiele} ${it.punkte}" } == listOf("vorn 0 0", "hinten 0 15")) { "Anzeigetafel zeigt etwas anderes" }
             // Von Hand hinzufügen: Einen Aufschlag vorn gibt es dort schon, einen hinten nicht
-            for ((wer, n) in listOf("vorn, Vorteilseite (15:0, 30:15, Vorteil)" to 1, "hinten, Einstandseite (0:0, 15:15, 40:40)" to 2)) {
+            for ((wer, bei, n) in listOf(Triple("Der Spieler vorn", "15:0, 30:15, 40:0, Vorteil …", 1), Triple("Der Spieler hinten", "0:0, 15:15, 30:0, 40:40 …", 2))) {
                 runOnMainSync { s.spiele(false) }
                 s.springe(48)
                 warte("Sprung") { if (s.gezeigt == 48 && suche<Einblendung>(a)!!.bild == 48) true else null }
                 tippe(a, "⋮")
                 warte("Menü") { if (!a.hasWindowFocus()) true else null }
-                klicke("Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
-                klicke(wer)
+                klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
+                klicke("Hinzufügen", nur = false); waehle(wer); waehle(bei)
+                if (n == 2) { Thread.sleep(300); foto("fehlender_punkt") }
+                klicke("Hinzufügen")
                 warte("Auswahl geschlossen") { if (a.hasWindowFocus()) true else null }
                 check(l.wertung.zeilen.size == n) { "${l.wertung.zeilen.size} Punkte statt $n" }
             }
@@ -751,6 +760,17 @@ class Geraetetest : Instrumentation() {
             mitte(b, "✓ Anna (hinten)"); mitte(b, "Ben (vorn)")
             Thread.sleep(300)
             foto("namen")
+            // Vertippt: Die Bilder lassen sich jederzeit neu zuordnen, und was bisher galt, ist angekreuzt
+            fun annaVorn() = Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Anna"
+            tippe(b, "Wer ist wer? ✎")
+            klicke("Bild 1: nicht Anna"); klicke("Bild 2: Anna"); klicke("Bild 2: nicht zu erkennen")
+            klicke("Fertig")
+            warte("Frage wieder geschlossen") { if (b.hasWindowFocus()) true else null }
+            check(annaVorn() && m.wertung.wer(m.wertung.zeilen.single(), Seite.VORN) == "Anna") { "Neu zuordnen wirkt nicht" }
+            // Oder direkt beim Punkt
+            tippe(b, "⇄ Falsch, vorn steht Ben")
+            check(!annaVorn()) { "Vertauschen wirkt nicht" }
+            mitte(b, "⇄ Falsch, vorn steht Anna")
             check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir angegeben: Fehler Ben" in m.wertung.bericht()) { "Namen vergessen" }
             val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
             try {
@@ -878,6 +898,38 @@ class Geraetetest : Instrumentation() {
             beginne("Wie die App es zählt")
             wieder()
             check(l.wertung.satzstaende.size == 1 && l.wertung.zeilen[2].stand == "0:40") { "Satz nicht zurückgenommen" }
+
+            // Der Spieler hinten beginnt jedes Spiel mit 30:0. Der vorn schlägt auf und verliert die ersten drei Punkte
+            fun stand(vorher: String, hinten: String, haken: Boolean, foto: String? = null) {
+                runOnMainSync { alle(l).filterIsInstance<android.widget.ScrollView>().first().scrollTo(0, 0) }
+                tippe(a, "Anfang $vorher ✎")
+                klicke("Zuerst hinten $hinten")
+                if (haken) hakeAn("Jedes Spiel beginnt mit diesem Stand (Vorsprung)")
+                if (foto != null) { Thread.sleep(300); foto(foto) }
+                klicke("Übernehmen")
+                wieder()
+            }
+            stand("0:0", "30", true, "anfang")
+            fun pruefe(w: Wertung) {
+                check(w.zeilen.map { it.stand } == listOf("0:40", "Spiel", "30:15", "40:15", "Spiel")) { "Mit Vorsprung: ${w.zeilen.map { it.stand }}" }
+                check(w.tafel().last().zeilen.map { "${it.spiele} ${it.punkte}" } == listOf("0 0", "2 30")) { "Tafel mit Vorsprung: ${w.tafel().last().zeilen}" }
+                check("Stand am Anfang (Zuerst vorn : Zuerst hinten): 0:30, jedes Spiel" in w.bericht()) { "Vorsprung fehlt im Bericht" }
+            }
+            pruefe(l.wertung); pruefe(Wertung(ctx, Ergebnis.lade(ctx, uri)!!))
+            Thread.sleep(300)
+            foto("vorsprung")
+            // Mit Namen gehört er zum Namen, auch wenn der als Erster eingegeben wird
+            Wertung(ctx, Ergebnis.lade(ctx, uri)!!).let { w ->
+                w.nenne(Spielerpaar("Anna", "Ben")); w.ordneZu(1, true) // Anna steht zuerst hinten
+                check(w.zeilen[4].stand == "Spiel" && w.tafel().last().zeilen.map { "${it.name} ${it.punkte}" } == listOf("Anna 30", "Ben 0")) { "Vorsprung mit Namen: ${w.tafel().last().zeilen}" }
+                w.nenne(null)
+                check(w.anfang.vorsprung == listOf(0, 2)) { "Vorsprung nach den Namen: ${w.anfang}" }
+            }
+            stand("0:30, jedes Spiel", "0", false)
+            check(l.wertung.zeilen.map { it.stand } == listOf("0:15", "0:30", "0:40", "15:40", "30:40")) { "Vorsprung bleibt: ${l.wertung.zeilen.map { it.stand }}" }
+            // So speicherte es die App bis 0.24: der Aufschläger zuerst, hier also der vorn
+            File(ctx.filesDir, "wertungen/${Ergebnis.kennung(uri)}.json").writeText("""{"anfang":"1,2","spiele":"3,4","angaben":[]}""")
+            Wertung(ctx, Ergebnis.lade(ctx, uri)!!).anfang.let { s -> check(s.punkte == listOf(1, 2) && s.spiele == listOf(3, 4) && s.vorsprung == null) { "Alter Stand: $s" } }
         } finally {
             runOnMainSync { a.finish() }
             merker.edit().clear().commit()

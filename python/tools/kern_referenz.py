@@ -259,6 +259,37 @@ def scores(seed: int) -> list[str]:
     return out
 
 
+def head_starts(seed: int) -> list[str]:
+    """`vorsprung`: Spiele, die nicht bei 0:0 beginnen (fit_score mit lead), und Bilder, auf denen zu sehen ist, wer vorn steht (front).
+    Vorsprung, Angabe des Nutzers | Punkte mit dem Spieler vorn | Anfang | Ergebnis | Wahrscheinlichkeiten"""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(150):
+        lead = [(2, 0), (0, 2), (1, 0), (0, 3), (2, 1), None][int(rng.integers(6))]
+        side, games, serving, near, fronts, shown = list(Side)[rng.integers(2)], 0, [], [], [], lead is None or rng.random() < 0.6
+        serves = int(rng.integers(2)) if shown else 0
+        first = lead or [(0, 0), (1, 2)][int(rng.integers(2))]
+        a, b = first if serves == 0 else first[::-1]
+        for _ in range(rng.integers(1, 30)):
+            won = rng.random() < 0.55
+            if rng.random() > 0.05:
+                serving.append((side, CourtHalf.DEUCE if (a + b) % 2 == 0 else CourtHalf.AD))
+                p = 0.5 + (0.5 if (side is Side.NEAR) == won else -0.5) * rng.uniform(-0.2, 1)
+                near.append(float(won == (side is Side.NEAR)) if rng.random() < 0.2 else round(float(p), 3))
+                front = serves if side is Side.NEAR else 1 - serves
+                fronts.append(None if rng.random() < 0.8 else front if rng.random() < 0.95 else 1 - front)
+            a, b = (a + 1, b) if won else (a, b + 1)
+            if max(a, b) >= 4 and abs(a - b) >= 2:
+                serves, games = 1 - serves, games + 1
+                a, b = (lead or (0, 0)) if serves == 0 else (lead or (0, 0))[::-1]
+                side = side if games % 2 else side.other
+        start, sure = (first, bool(rng.random() < 0.7)) if rng.random() < 0.8 else (None, False)
+        got = fit_score(serving, near, start, None, None, None, lead, sure, fronts if shown else None)
+        out.append(f"vorsprung {'-' if lead is None else '%d,%d' % lead}/{int(sure)}|" + ";".join(f"{s.value},{h.value},{p!r},{'' if not shown else '?' if v is None else v}" for (s, h), p, v in zip(serving, near, fronts))
+                   + f"|{'-' if start is None else '%d,%d' % start}|" + ";".join(f"{q.winner.value},{q.game},{q.before[0]},{q.before[1]},{int(q.known)},{int(q.counts)},{q.missed},{q.front}" for q in got)
+                   + "|" + ";".join(f"{q.fitted if q.server else 1 - q.fitted:.6f},{q.phantom:.6f}" for q in got))
+    return out
+
+
 def marks(values) -> str:
     return "".join("?" if v is None else str(int(v)) for v in values)
 
@@ -407,7 +438,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

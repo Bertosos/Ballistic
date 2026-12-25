@@ -396,6 +396,24 @@ class KernTest {
         assertTrue(alle.count { z -> z.split("|")[3].split(";").any { (it.split(",").getOrNull(6) ?: "0") != "0" } } > 40)
     }
 
+    @Test
+    fun `Spielstand mit Vorsprung in jedem Spiel wie in Python`() {
+        val alle = vorlage("vorsprung")
+        assertEquals(150, alle.size)
+        for (z in alle) {
+            val (kopf, punkte, anfang, soll, sicher) = z.split("|")
+            fun paar(s: String) = if (s == "-") null else s.split(",").map { it.toInt() }.let { (x, y) -> Stand(x, y) }
+            val p = punkte.split(";").filter { it.isNotEmpty() }.map { it.split(",") }
+            val ist = Spielstand.passe(p.map { seite(it[0]) to if (it[1] == "deuce") Haelfte.EINSTAND else Haelfte.VORTEIL }, p.map { it[2].toDouble() },
+                paar(anfang), vorsprung = paar(kopf.substringBefore('/')), sicher = kopf.endsWith("1"), vorne = if (p.any { it[3].isEmpty() }) null else p.map { it[3].toIntOrNull() })
+            assertEquals(z, soll, ist.joinToString(";") { "${if (it.gewinner == Seite.HINTEN) "far" else "near"},${it.spiel},${it.vorher.auf},${it.vorher.rueck},${if (it.bekannt) 1 else 0},${if (it.zaehlt) 1 else 0},${it.fehlt},${it.vorn}" })
+            for ((e, k) in sicher.split(";").filter { it.isNotEmpty() }.zip(ist)) {
+                assertEquals(z, e.substringBefore(',').toDouble(), k.wahrscheinlich, 2e-6)
+                assertEquals(z, e.substringAfter(',').toDouble(), k.fehlalarm, 2e-6)
+            }
+        }
+    }
+
     private fun zeichen(s: String) = s.map { if (it == '?') null else it.digitToInt() }
 
     @Test
@@ -599,7 +617,7 @@ class KernTest {
         // Vorteil und unbekannter Anfang
         val einstand = List(7) { i -> vorschlag(10.0 * (i + 1), if (i % 2 == 0) E else V, if (i in 0..2) 0.02 else 0.98) }
         assertEquals("AD:40", Punktetafel.tafel(Punktetafel.zeilen(einstand, emptyList())).last().punkte!!.joinToString(":"))
-        assertEquals(null, Punktetafel.tafel(Punktetafel.zeilen(einstand.take(2), emptyList(), null)).last().punkte)
+        assertEquals(null, Punktetafel.tafel(Punktetafel.zeilen(einstand.take(2), emptyList(), Anfangsstand(null))).last().punkte)
     }
 
     /** Ein einzelner Aufschlag, auf den nichts folgt, von der Seite, die gerade nicht aufschlägt. */
@@ -628,6 +646,64 @@ class KernTest {
     }
 
     @Test
+    fun `Jedes Spiel beginnt mit einem Vorsprung`() {
+        val m = Match(gemessen = false, listOf(0, 2)).apply { satz(4, 3) }
+        val z = Punktetafel.zeilen(m.punkte, emptyList(), Anfangsstand(listOf(0, 2), vorsprung = listOf(0, 2), angegeben = true))
+        val tafel = Punktetafel.tafel(z, vorsprung = listOf(0, 2))
+        assertEquals(m.wahr, z.map { it.werVorn })
+        assertTrue(z.all { it.gewertet!!.bekannt && it.fehltDavor == 0 })
+        assertEquals("4:3", tafel.last().spiele.joinToString(":"))
+        for (t in tafel.filter { !it.danach && (it.zeile == 0 || z[it.zeile].gewertet!!.spiel != z[it.zeile - 1].gewertet!!.spiel) }) assertEquals(listOf("0", "30"), t.punkte)
+        assertEquals(listOf("0", "30"), tafel.last().punkte)
+        // Ohne die Angabe passt nichts zusammen
+        assertTrue(Punktetafel.zeilen(m.punkte, emptyList()).map { it.werVorn } != m.wahr)
+        // Mit Namen gehört er zum Namen, egal wer vorn beginnt: Der erste Name ist hier Spieler 1. Ein Bild vom Anfang genügt, und wenn
+        // die Kleidung zu sehen ist, eins von irgendwo
+        val mitFarben = Match(gemessen = true, listOf(0, 2)).apply { satz(4, 3) }.punkte
+        for ((i, punkte) in listOf(0 to m.punkte, 0 to mitFarben, 9 to mitFarben, m.punkte.size - 1 to mitFarben)) {
+            val y = Punktetafel.zeilen(punkte, listOf(punkte[i].run { Angabe(t, seite, haelfte, aVorn = m.wahr[i] == 1) }), Anfangsstand(listOf(2, 0), vorsprung = listOf(2, 0), angegeben = true))
+            assertEquals(z.map { it.stand }, y.map { it.stand })
+            assertEquals(m.wahr, y.map { it.werVorn })
+        }
+    }
+
+    @Test
+    fun `Vorsprung gilt auch nach Tiebreak und neuem Satz`() {
+        val m = Match(gemessen = true, listOf(0, 2)).apply { satz(6, 6); tiebreak(List(7) { 0 }); satz(1, 2) }
+        val z = Punktetafel.zeilen(m.punkte, emptyList(), Anfangsstand(listOf(0, 2), vorsprung = listOf(0, 2), angegeben = true))
+        val t = Punktetafel.tafel(z, vorsprung = listOf(0, 2))
+        assertEquals(listOf(listOf(7, 6)) to listOf(1, 2), t.last().let { it.saetze to it.spiele })
+        assertEquals(m.wahr, z.map { it.werVorn })
+        // Bei 6:6 beginnt der Tiebreak bei 0:0, der nächste Satz wieder mit dem Vorsprung
+        assertEquals(listOf("0", "0"), t.first { it.spiele == listOf(6, 6) }.punkte)
+        assertEquals(listOf("0", "30"), t.first { it.saetze.size == 1 }.punkte)
+        // Ein von Hand begonnener Satz
+        val n = Match(gemessen = true, listOf(0, 2)).apply { satz(2, 1); satz(1, 1) }
+        val start = n.punkte.size - Match(gemessen = true, listOf(0, 2)).apply { satz(1, 1) }.punkte.size
+        val y = Punktetafel.zeilen(n.punkte, listOf(beginn(n.punkte[start], Satzbeginn.Art.SATZ)), Anfangsstand(listOf(0, 2), vorsprung = listOf(0, 2), angegeben = true))
+        assertEquals(listOf(listOf(2, 1)) to listOf(1, 1), Punktetafel.tafel(y, vorsprung = listOf(0, 2)).last().let { it.saetze to it.spiele })
+        assertTrue(y.all { it.fehltDavor == 0 })
+    }
+
+    @Test
+    fun `Stand am Anfang gehört dem Spieler und nicht dem Aufschläger`() {
+        // Das Video beginnt bei 15:30 aus Sicht von Spieler 0; Spieler 1 schlägt auf
+        val p = mitWechsel(true).drop(3)
+        fun ab(a: Anfangsstand, vararg an: Angabe) = Punktetafel.zeilen(p, an.toList(), a)
+        val z = ab(Anfangsstand(listOf(1, 2), angegeben = true))
+        assertEquals(Stand(2, 1), z[0].gewertet!!.vorher)
+        assertEquals(listOf("40:15", "Spiel"), z.take(2).map { it.stand })
+        for (i in listOf(0, 1, 4, 8)) for (ersterIst in 0..1) {
+            val wer = Punktetafel.zeilen(mitWechsel(true), emptyList())[i + 3].werVorn
+            val a = Anfangsstand(listOf(1, 2), angegeben = true).let { if (ersterIst == 0) it else it.umgekehrt }
+            assertEquals("Bild bei $i", z.map { it.stand }, ab(a, Angabe(p[i].t, p[i].seite, p[i].haelfte, aVorn = wer == ersterIst)).map { it.stand })
+        }
+        // Passt der Stand nicht zur Hälfte, fehlt wohl ein Punkt; ohne Angabe wäre er unbekannt
+        assertEquals(1, ab(Anfangsstand(listOf(1, 1), angegeben = true))[0].fehltDavor)
+        assertFalse(ab(Anfangsstand(listOf(1, 1)))[0].gewertet!!.bekannt)
+    }
+
+    @Test
     fun `Gezeigte Bilder entscheiden, wer wo steht`() {
         // Ohne Kleidung steht der Spieler nach dem ersten Spiel auf der anderen Seite; die Bilder sagen: nein, erst nach dem zweiten
         val p = mitWechsel(false)
@@ -639,8 +715,11 @@ class KernTest {
         assertEquals(listOf(0, 0, 0, 1), listOf(1, 3, 5, 11).map { anders[it].werVorn })
     }
 
-    /** Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand. */
-    private inner class Match(private val gemessen: Boolean) {
+    /**
+     * Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand.
+     * vorsprung: Mit so vielen Punkten beginnt jedes Spiel.
+     */
+    private inner class Match(private val gemessen: Boolean, private val vorsprung: List<Int> = listOf(0, 0)) {
         val punkte = ArrayList<Punktvorschlag>()
         val wahr = ArrayList<Int>() // je Punkt: Wer stand vorn?
         private var vorn = 0
@@ -654,8 +733,12 @@ class KernTest {
         }
         private fun ende() { auf = 1 - auf; if (++spiele % 2 == 1) vorn = 1 - vorn }
 
-        /** 4:1 */
-        fun spiel(sieger: Int) { for (k in 0..4) punkt(auf, if (k % 2 == 0) E else V, if (k == 2) 1 - sieger else sieger); ende() }
+        /** Ohne Vorsprung 4:1; der dritte Punkt geht an den Verlierer. */
+        fun spiel(sieger: Int) {
+            val p = vorsprung.toIntArray(); var k = 0
+            while (max(p[0], p[1]) < 4 || abs(p[0] - p[1]) < 2) { val s = if (k++ == 2) 1 - sieger else sieger; punkt(auf, if (p.sum() % 2 == 0) E else V, s); p[s]++ }
+            ende()
+        }
         fun satz(a: Int, b: Int) { spiele = 0; val m = min(a, b); repeat(m) { spiel(0); spiel(1) }; repeat(abs(a - b)) { spiel(if (a > b) 0 else 1) } }
         /** sieger: je Punkt */
         fun tiebreak(sieger: List<Int>) {
@@ -698,7 +781,7 @@ class KernTest {
     @Test
     fun `Tiebreak auch, wenn das Video bei 6 zu 6 beginnt oder darin endet`() {
         val m = Match(true).apply { tiebreak(listOf(0, 0, 1)) }
-        val z = Punktetafel.zeilen(m.punkte, emptyList(), spiele = listOf(6, 6))
+        val z = Punktetafel.zeilen(m.punkte, emptyList(), Anfangsstand(spiele = listOf(6, 6)))
         assertEquals(listOf("TB 0:1", "TB 2:0", "TB 2:1"), z.map { it.stand })
         val ende = Punktetafel.tafel(z, listOf(6, 6)).last()
         assertEquals(listOf(listOf("2", "1"), listOf(6, 6)), listOf(ende.punkte, ende.spiele))

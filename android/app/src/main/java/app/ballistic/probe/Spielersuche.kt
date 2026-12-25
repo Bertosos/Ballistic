@@ -75,15 +75,23 @@ object Spielersuche {
     /** Ein Bild für die Frage „Wer ist das?“: der Spieler auf dieser Seite beim Aufschlag zu diesem Punkt. */
     class Bildfrage(val zeile: Punktzeile, val seite: Seite, val bild: Bitmap)
 
+    /** Punkte zwischen zwei Seitenwechseln: Da steht jeder immer auf derselben Seite. */
+    fun abschnitte(zeilen: List<Punktzeile>): List<List<Punktzeile>> = teile(zeilen) { a, b -> a.werVorn != b.werVorn }
+
+    private fun teile(zeilen: List<Punktzeile>, trennt: (Punktzeile, Punktzeile) -> Boolean): List<List<Punktzeile>> {
+        val aus = ArrayList<ArrayList<Punktzeile>>()
+        for (z in zeilen) if (aus.isEmpty() || trennt(aus.last().last(), z)) aus += arrayListOf(z) else aus.last() += z
+        return aus
+    }
+
     /**
-     * So viele Bilder wie nötig: Zwischen zwei Seitenwechseln steht jeder immer auf derselben Seite, dort genügt eins; wo lange
-     * keiner erkannt ist, sind es zwei. alle: auch dort, wo der Nutzer schon eins zugeordnet hat.
+     * alle: ein Bild je Spiel. Danach könnten sie die Seiten gewechselt haben, auch wenn die App nichts davon gemerkt hat; ist ein Spiel
+     * auffallend lang, sind es zwei. Sonst nur eins aus jedem Abschnitt ohne Seitenwechsel, aus dem der Nutzer noch keins zugeordnet hat.
      */
     fun fragen(ctx: Context, uri: Uri, zeilen: List<Punktzeile>, alle: Boolean): List<Bildfrage> {
         val ordner = ordner(ctx, uri)
         fun datei(z: Punktzeile, s: Seite) = File(ordner, name(z.punkt.aufschlaege.last(), s) + ".jpg").takeIf { it.exists() }
-        val bloecke = ArrayList<ArrayList<Punktzeile>>()
-        for (z in zeilen) if (bloecke.isEmpty() || bloecke.last()[0].werVorn != z.werVorn) bloecke += arrayListOf(z) else bloecke.last() += z
+        val bloecke = if (!alle) abschnitte(zeilen) else teile(zeilen) { a, b -> a.werVorn != b.werVorn || a.gewertet != null && b.gewertet != null && a.gewertet!!.spiel != b.gewertet!!.spiel }
         return bloecke.filter { b -> alle || b.none { it.angabe?.aVorn != null } }.flatMap { b ->
             val teile = if (b.size > LANG) listOf(b.subList(0, b.size / 2), b.subList(b.size / 2, b.size)) else listOf(b)
             teile.flatMap { t ->
@@ -96,5 +104,5 @@ object Spielersuche {
         }
     }
 
-    private const val LANG = 14 // Punkte; zwei Spiele dauern selten länger
+    private const val LANG = 9 // Punkte; so lange dauern Spiele selten
 }

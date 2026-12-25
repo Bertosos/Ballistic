@@ -175,6 +175,7 @@ class ScoredPoint:
     counts: bool = True  # sonst war es wohl kein Punkt, sondern ein Fehlalarm der Aufschlagerkennung
     phantom: float = 0.0  # Wahrscheinlichkeit für einen Fehlalarm
     missed: int = 0  # so viele Punkte fehlen wohl direkt davor
+    front: Optional[int] = None  # welcher Spieler nach dem Spielstand vorn steht; nur, wenn fit_score nach Spielern zählt
 
     @property
     def winner(self) -> Side:
@@ -202,20 +203,23 @@ MISSED_IN_A_ROW = 6  # mehr fehlen nie am Stück; das reicht von jedem Spielstan
 
 STANDS = [(a, b) for a in range(5) for b in range(5) if not _over(a, b) and (max(a, b) < 4 or min(a, b) == 3) and (a, b) != (4, 4)]
 # Zustand vor einem Punkt: Spielstand, seit dem letzten Wechsel der Aufschlagseite schon ein Spiel?, Aufschlagseite (0 vorn),
-# müssten die Spieler seit dem letzten gezählten Punkt die Seiten gewechselt haben?
-_State = tuple[int, bool, int, bool]
+# müssten die Spieler seit dem letzten gezählten Punkt die Seiten gewechselt haben?, welcher Spieler schlägt auf (0 oder 1; immer 0,
+# wenn das egal ist)?
+_State = tuple[int, bool, int, bool, int]
 
 
 @lru_cache(maxsize=None)
-def _after(state: _State, server: bool) -> list[tuple[_State, float, int]]:
+def _after(state: _State, server: bool, lead: Optional[tuple[int, int]], players: bool) -> list[tuple[_State, float, int]]:
     """Mögliche Zustände nach einem Punkt: Zustand, Wahrscheinlichkeit, beendete Spiele. Nach einem ungeraden Spiel wechseln
     Aufschläger und Seiten zugleich: Von der Kamera aus schlägt weiter dieselbe Seite auf. Nach einem geraden Spiel wechselt
-    die Aufschlagseite."""
-    k, hidden, side, turned = state
+    die Aufschlagseite. lead, players: siehe fit_score."""
+    k, hidden, side, turned, who = state
     a, b = _step(*STANDS[k], server)
     if not _over(a, b):
-        return [((STANDS.index((a, b)), hidden, side, turned), 1.0, 0)]
-    return [((0, same, side if same else 1 - side, turned ^ same), P_RULE if hidden is same else 1 - P_RULE, 1) for same in (False, True)]
+        return [((STANDS.index((a, b)), hidden, side, turned, who), 1.0, 0)]
+    who = 1 - who if players else 0
+    k = 0 if lead is None else STANDS.index((lead[who], lead[1 - who]))
+    return [((k, same, side if same else 1 - side, turned ^ same, who), P_RULE if hidden is same else 1 - P_RULE, 1) for same in (False, True)]
 
 
 def _cost(p: float) -> int:
@@ -225,28 +229,38 @@ def _cost(p: float) -> int:
 
 def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0),
               changed: Optional[Sequence[Optional[bool]]] = None, phantom: Optional[Sequence[float]] = None,
-              told: Optional[Sequence[bool]] = None) -> list[ScoredPoint]:
+              told: Optional[Sequence[bool]] = None, lead: Optional[tuple[int, int]] = None, sure: bool = False,
+              front: Optional[Sequence[Optional[int]]] = None) -> list[ScoredPoint]:
     """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt. Einzelne Punkte dürfen dabei Fehlalarme
     sein oder fehlen: Ein vermeintlicher Aufschlag von der anderen Seite beendet kein Spiel, wenn er nicht dazu passt.
 
     serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1
-    steht fest und wird nie überstimmt. start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt
-    ist oder nicht zur Hälfte passt. changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe
+    steht fest und wird nie überstimmt. start: Spielstand beim ersten Punkt (Spieler 0, Spieler 1); None, wenn er unbekannt ist
+    oder nicht zur Hälfte passt. changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe
     players.py); None, wenn unklar. phantom: je Punkt, wie wahrscheinlich er ein Fehlalarm ist, bevor der Spielstand mitredet.
-    told: je Lücke, ob changed dort vom Nutzer kommt."""
+    told: je Lücke, ob changed dort vom Nutzer kommt. lead: Punkte (Spieler 0, Spieler 1), mit denen jedes Spiel
+    beginnt. sure: start hat der Nutzer angegeben. Passt er nicht zur Hälfte, fehlt ein Punkt davor. front: je Punkt, welcher
+    Spieler vorn steht, etwa auf Bildern gezeigt; None, wo es offen ist. Ohne front ist Spieler 0, wer den ersten Aufschlag schlägt."""
     n = len(serving)
     if not n:
         return []
     changed = [*([None] * (n - 1) if changed is None else (None if c is None else bool(c) for c in changed)), None]
     phantom = [0.0] * n if phantom is None else phantom
-    if start is not None and (tuple(start) not in STANDS or (sum(start) % 2 == 0) != (serving[0][1] is CourtHalf.DEUCE)):
+    if start is not None and (tuple(start) not in STANDS or not sure and (sum(start) % 2 == 0) != (serving[0][1] is CourtHalf.DEUCE)):
         start = None
+    players = lead is not None or front is not None  # sonst ist nur wichtig, dass der Aufschläger wechselt
+    lead = None if lead is None else tuple(lead)
+    begins = []
+    for s in (0, 1):
+        # War der erste Aufschlag ein Fehlalarm von der anderen Seite, schlägt Spieler 1 auf
+        for who in (0, 1) if front is not None else (int(s != (0 if serving[0][0] is Side.NEAR else 1)),):
+            begins += [(k, s, who if players else 0) for k, ab in enumerate(STANDS) if start is None or ab == (start[who], start[1 - who])]
     # Knoten: Zustand und ob die Spieler laut Kleidung seit dem letzten gezählten Punkt gewechselt haben (False, True, None: unklar)
-    key = lambda v: (v[0], 2 if v[1] is None else int(v[1]))  # noqa: E731
-    first = {((k, h, s, False), False): (0, None) for k, ab in enumerate(STANDS) if start is None or ab == tuple(start) for h in (False, True) for s in (0, 1)}
+    key = lambda v: (v[0][4], v[0], 2 if v[1] is None else int(v[1]))  # noqa: E731
+    first = {((k, h, s, False, who), False): (0, None) for k, s, who in begins for h in (False, True)}
 
     def missed(v):
-        return [((z, v[1]), P_MISSED / 2 * p, (won, games)) for won in (False, True) for z, p, games in _after(v[0], won)]
+        return [((z, v[1]), P_MISSED / 2 * p, (won, games)) for won in (False, True) for z, p, games in _after(v[0], won, lead, players)]
 
     def point(k):
         side, deuce = 0 if serving[k][0] is Side.NEAR else 1, serving[k][1] is CourtHalf.DEUCE
@@ -256,12 +270,13 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
             p = min(1 - 1e-3, max(1e-3, p))
 
         def edges(v):
-            (stand, hidden, serves, turned), seen = v
-            out = [((v[0], None if seen is None or changed[k] is None else seen ^ changed[k]), phantom[k], None)]
+            (stand, hidden, serves, turned, who), seen = v
+            fits = 1.0 if front is None or front[k] is None or front[k] == who ^ serves else P_TOLD
+            out = [((v[0], None if seen is None or changed[k] is None else seen ^ changed[k]), phantom[k] * fits, None)]
             if serves == side and (sum(STANDS[stand]) % 2 == 0) == deuce:
-                q = (1 - phantom[k]) * (1.0 if seen is None or seen == turned else wrong)
+                q = (1 - phantom[k]) * fits * (1.0 if seen is None or seen == turned else wrong)
                 for won in (False, True):
-                    out += [((z, changed[k]), q * (p if won else 1 - p) * r, (won, games)) for z, r, games in _after((stand, hidden, serves, False), won)]
+                    out += [((z, changed[k]), q * (p if won else 1 - p) * r, (won, games)) for z, r, games in _after((stand, hidden, serves, False, who), won, lead, players)]
             return [e for e in out if e[1] > 0]
 
         return edges
@@ -332,7 +347,7 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
         if counts:
             known = known or last is not None and serving[last][0] is not side  # neues Spiel, also 0:0
             last = k
-        out.append(ScoredPoint(side, info[0] if counts else p > 0.5, p, game, STANDS[state[0]], known, fitted, counts, none, m))
+        out.append(ScoredPoint(side, info[0] if counts else p > 0.5, p, game, STANDS[state[0]], known, fitted, counts, none, m, state[4] ^ state[2] if players else None))
         game += info[1] if counts else 0
     return out
 

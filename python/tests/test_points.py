@@ -188,3 +188,46 @@ def test_bounce_behind_the_net_is_no_net_stop(y):
     uv = _image(np.c_[-2 + 5 * t, y - 12 * (0.5 - t) * (t < 0.5) + 8 * (t - 0.5) * (t >= 0.5), np.maximum(z, 0.03)])
     assert not stopped_by_net(_Net(LOW), t, uv, 0.2, 0.9)
     assert all(c[2] > 0 for c in ground_contacts(LOW, t, uv, 0.2, 0.9))
+
+
+def play(rng, lead, games, first=F):
+    """Spiele mit Vorsprung: Aufschläge, Gewinner vorn, Spiel und Stand davor (Aufschläger, Rückschläger)."""
+    serving, near, truth, side = [], [], [], first
+    for g in range(games):
+        a, b = lead if g % 2 == 0 else lead[::-1]
+        while not (max(a, b) >= 4 and abs(a - b) >= 2):
+            won = bool(rng.random() < 0.55)
+            serving.append((side, D if (a + b) % 2 == 0 else A))
+            near.append(0.9 if won == (side is N) else 0.1)
+            truth.append((g, (a, b)))
+            a, b = (a + 1, b) if won else (a, b + 1)
+            if a == b and a >= 3:
+                a = b = 3
+        side = side if g % 2 == 0 else side.other
+    return serving, near, truth
+
+
+@pytest.mark.parametrize("lead", [(2, 0), (0, 2)])
+def test_every_game_starts_with_a_head_start(lead):
+    """Einer der beiden beginnt jedes Spiel mit 30:0. Wer aufschlägt, wechselt von Spiel zu Spiel, der Vorsprung bleibt bei ihm."""
+    rng = np.random.default_rng(4)
+    serving, near, truth = play(rng, lead, 7)
+    r = fit_score(serving, near, lead, lead=lead, sure=True)
+    assert [(q.game, q.before) for q in r] == truth and all(q.known and q.fitted > 0.8 or not q.server and q.fitted < 0.2 for q in r)
+    # Ohne diese Angabe passt der Stand nicht zu dem, was zu sehen ist
+    assert [(q.game, q.before) for q in fit_score(serving, near)] != truth
+    # Es ist offen, wer zuerst aufschlägt: Das zeigt sich an den Punkten oder an einem Bild, auf dem Spieler 0 zu sehen ist
+    # (den Vorsprung hat jetzt Spieler 1, also schlägt er in den geraden Spielen auf)
+    true = [1 - g % 2 if s is N else g % 2 for (g, _), (s, _) in zip(truth, serving)]
+    for front in ([None] * len(true), [f if k == 9 else None for k, f in enumerate(true)]):
+        r = fit_score(serving, near, lead[::-1], lead=lead[::-1], front=front)
+        assert [(q.game, q.before) for q in r] == truth
+        assert [q.front for q in r] == true
+
+
+def test_start_given_by_the_user_counts_even_if_a_point_is_missing():
+    serving = [(F, A), (F, D), (F, A)]
+    r = fit_score(serving, [0.1] * 3, (0, 2))
+    assert not r[0].known
+    r = fit_score(serving, [0.1] * 3, (0, 2), sure=True)
+    assert r[0].known and r[0].missed == 1 and sum(r[0].before) == 3

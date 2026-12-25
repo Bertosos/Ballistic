@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 166 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 169 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -48,14 +48,25 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.24.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.25.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.24.1** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Fremde, geschnittene Videos mit 60 Bildern/s.** Anlass: ein Ausschnitt aus einem fremden Video (392 s, 60 fps, draußen, hart geschnitten), bei dem erst ab 3:05 etwas erkannt wurde.
+- **v0.25.0** (am S23 noch nicht gelaufen): **Stand am Anfang einfach eingeben, Vorsprung in jedem Spiel, Spieler neu zuordnen** (Rückmeldung zum fremden Video aus v0.24.1).
+  - **Anlass:** Im fremden Video beginnt der stärkere Spieler **jedes Spiel mit 30:0**. Die Zählung kannte das nicht, die Spiele endeten an der falschen Stelle, und nach dem Seitenwechsel stand derselbe Name noch vorn. Der Stand am Anfang war nur als „Aufschläger : Rückschläger“ aus einer langen Liste zu wählen, das war nicht zu verstehen.
+  - **Stand am Anfang** (`Anfangsfrage.kt`, Knopf „Anfang 0:0 ✎“ ganz oben in der Punkteliste oder „⋮“): je Spieler 0/15/30/40/Vorteil antippen, Spiele mit − und +, Haken **„Jedes Spiel beginnt mit diesem Stand (Vorsprung)“**. Passt der Stand nicht zur Hälfte des ersten Aufschlags, steht das gleich da; dann fehlt davor wohl ein Punkt.
+    Kern: `Anfangsstand` (`Punktetafel.kt`), `Spielstand.passe(vorsprung, sicher, vorne)`, Python `fit_score(lead, sure, front)`. Im Tiebreak gibt es keinen Vorsprung. Der Stand gehört dem Namen, nicht dem Aufschläger; ohne Namen dem, der zuerst vorn steht. Alte gespeicherte Stände werden übernommen.
+  - **Spieler zuordnen:** Knopf „Wer ist wer? ✎“ oben in der Liste, beliebig oft; was gilt, ist angekreuzt, und auf jeder Kachel stehen Name und Zeit. Gefragt wird jetzt **ein Bild je Spiel** statt je Abschnitt, denn einen übersehenen Seitenwechsel konnte der Nutzer sonst nicht melden. Im aufgeklappten Punkt vertauscht „⇄ Falsch, vorn steht …“ das ganze Spiel.
+    Findet eine neue Auswertung Abschnitte ohne Bild, fragt die App einmal danach. Genau das fehlte: Die Antworten stammten aus der Zeit, als die ersten drei Minuten noch nicht erkannt wurden.
+  - **Seiten an der Kleidung** (`players.py`, `Kleidung.kt`): Alle Seitenwechsel werden jetzt gemeinsam gesucht statt einer nach dem anderen, jedes Bild des Nutzers gilt dabei als sicher. Zählt die App mit Vorsprung, entscheiden Spielstand und Bilder zusammen, sonst wie bisher zuerst die Kleidung (gemessen besser).
+  - **Gemessen am PC mit den Messdaten des Nutzers** (Wahrheit: Punktetafel im Bild, 36 Punkte; Entwicklungsdaten): Seiten falsch bei 0 statt 5,9 % der Punkte. Mit leicht verfremdeten Farben und Aufschlägen rund 6 statt 20 bis 30 %, stark verfremdet 7 bis 20 %. Der Stand vor dem Punkt stimmt bei 24 von 36, nur mit „30:0 am Anfang“ bei 8, ohne Angabe bei 3.
+    Zwei echte Punkte (154 s, 349 s) hält die App mit Vorsprung für „wohl kein Punkt“; antippen holt sie zurück. Gewinner richtig weiter nur bei 24 von 36, die übrigen muss der Nutzer berichtigen.
+    Gegenprobe ohne Vorsprung an zwei langen eigenen Matches mit verfremdeten Daten und zufälligen Bildern: 0 bis 1 % falsch bei leichter, 1 bis 7 % bei starker Störung.
+  - **Fehlenden Punkt hinzufügen** fragt jetzt „Wer schlägt auf?“ und „Bei welchem Stand?“, das Wahrscheinlichste ist vorgewählt. Neu auswerten ist für v0.25.0 nicht nötig, Öffnen genügt.
+- **v0.24.1** (dem Nutzer geschickt, Gerätetest grün; am S23 gelaufen): **Fremde, geschnittene Videos mit 60 Bildern/s.** Anlass: ein Ausschnitt aus einem fremden Video (392 s, 60 fps, draußen, hart geschnitten), bei dem erst ab 3:05 etwas erkannt wurde.
   - **Drei Minuten fehlten**, weil Licht und Kamera wechselten: Bei 3:13 kippte die Kamera um 37 Pixel, zugleich kam das Flutlicht. Das Standbild stammt aus der Zeit danach; davor war das Bild ihm zu unähnlich (0,39 bis 0,50, Schwelle 0,45), die Stellung galt als unbekannt, und die Linien passten nicht.
     Jetzt entscheiden bei Zweifeln (ab 0,25) die Platzlinien (`Kalibrierung.passtIn`, Python `lines_fit`): Deckung mindestens 0,4 und 60 % der Deckung bei der Kalibrierung. Gemessen: richtig 0,44 bis 0,64, 15 Pixel daneben höchstens 0,35, fremder Platz höchstens 0,16 (Ähnlichkeit dort auch höchstens 0,16).
     Gegenprobe an den beiden Hallenvideos (8735 Messbilder, derselbe Lauf mit und ohne): Die Linien werden 3-mal gefragt, die Kameralage ist in jedem Bild gleich.
@@ -209,7 +220,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     Die Punkteliste zeigt „wohl kein Punkt“ und „Hier fehlt wohl ein Punkt“; wer bei einem verworfenen Punkt den Gewinner antippt, holt ihn zurück. Neue Spalten in `punkte.csv`: `fehlalarm`, `fehlt_davor`, `bild_angabe`.
   - **Aufschläge mit mehr als 35 s Abstand** sind verschiedene Punkte (`group_points`, `Aufschlagsuche.punkte`).
   - **Bilder** (`Spielersuche.fragen`, `Spielerfrage.werIstWer`): „Auf welchen Bildern ist …?“ zeigt je Abschnitt zwischen zwei Seitenwechseln ein Bild (bei langen zwei); der Nutzer tippt alle an, auf denen der erste der beiden zu sehen ist, zweimal tippen heißt „nicht zu erkennen“.
-    Jedes Bild ist eine feste Angabe zu diesem Punkt (`Angabe.aVorn`) und berichtigt damit auch falsch erkannte Seitenwechsel. Entstehen dadurch neue Abschnitte ohne Bild, fragt die App nach, höchstens dreimal. Später über „⋮ → Wer ist auf welchem Bild?“.
+    Jedes Bild ist eine feste Angabe zu diesem Punkt (`Angabe.aVorn`) und berichtigt damit auch falsch erkannte Seitenwechsel. Entstehen dadurch neue Abschnitte ohne Bild, fragt die App nach, höchstens dreimal. Später über „⋮ → Wer ist auf welchem Bild?“ (seit v0.25.0 „Wer ist wer? ✎“, ein Bild je Spiel).
   - **Auffrischen** (`FORMAT` 11) liest das Video nur noch für Punkte, die es vorher nicht gab.
 - **v0.15.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Winner und Fehler je Spieler, Auswertung fortsetzen, schneller auswerten** (Wünsche des Nutzers).
   - **Winner und Fehler:** Die Punkteliste zeigt unter dem Gewinner zwei Knöpfe „Winner …“ und „Fehler …“. Heller Rand = erkannt, blau = vom Nutzer angegeben, ohne beides = offen („Winner oder Fehler?“). Statistik mit den Zeilen „Winner (ohne Asse)“ und
@@ -279,7 +290,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     noch einmal an, misst die Farbe des Oberteils und hebt je Punkt und Seite einen Ausschnitt auf. Danach „Wer ist wer?“ mit bis zu drei Ausschnitten je Spieler (seit v0.16.0 stattdessen Bilder zum Antippen). Beides auch später über „⋮ → Spielernamen“.
   - **Datenschutz:** Ausschnitte (`filesDir/spieler`) und Namen (`filesDir/wertungen`) bleiben im privaten Speicher der App. Geteilte Messdaten enthalten nur Farbwerte (`spieler.csv`) und „vorn/hinten“; „Bericht als Text“ nennt Namen.
   - **Anzeigetafel** (`Anzeigetafel.kt`, Vorbild ATP/Tennis TV, vom Nutzer gewünscht): unten links im Video und im Export, abschaltbar unter „Anzeige → Spielstand“, dieselbe Tafel in jeder Zeile der Punkteliste. Farben und Maße sind
-    aus dem Bild des Nutzers abgenommen. `Punktetafel.tafel` zählt Spiele und Sätze je Spieler (kein Tiebreak); während des Ballwechsels steht der alte Stand, 1,5 s nach dem Ende der neue. Beginnt das Video mitten im Satz: „⋮ → Gewonnene Spiele am Anfang“.
+    aus dem Bild des Nutzers abgenommen. `Punktetafel.tafel` zählt Spiele und Sätze je Spieler (kein Tiebreak); während des Ballwechsels steht der alte Stand, 1,5 s nach dem Ende der neue. Beginnt das Video mitten im Satz: „Anfang … ✎“ oben in der Liste (bis v0.24.1 „⋮ → Gewonnene Spiele am Anfang“).
   - **Seitenwechsel** erkennt die App an der Kleidung, sonst am Spielstand; berichtigen über „⋮ → (Kein) Seitenwechsel vor Punkt n“ (`Angabe.wechsel`).
   - **Lupe** vergrößert genau das gezeigte Bild um Ball oder Aufsprung herum. Nur die Aufsprung-Knöpfe springen weiter.
   - Auswertungen ab v0.6.1 werden beim Öffnen aufgefrischt; dafür liest die App jetzt noch einmal Bilder aus dem Video (grob eine halbe bis eine Minute) und fragt danach nach den Namen.

@@ -555,6 +555,7 @@ class VideoActivity : Activity() {
             ))
         })
         if (wertung.ungeklaert) liste.frageWerIstWer()
+        else if (wertung.neueBilder) { wertung.frageErledigt(); liste.frageWerIstWer(nurNeue = true) }
         else if (frageNamen && wertung.namen == null && e.punkte.any { it.hemdHinten != null || it.hemdVorn != null }) liste.nenne()
     }
 
