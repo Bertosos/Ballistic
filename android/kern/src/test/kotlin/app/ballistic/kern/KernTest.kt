@@ -1,6 +1,7 @@
 package app.ballistic.kern
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1597,6 +1598,49 @@ class KernTest {
         val c = messdaten()
         try { Nativ.an = false; assertEquals(messdaten(), c) } finally { Nativ.an = true }
         assertTrue(c.lines().count { it.substringAfter(';').length > 20 } > 60) // es war auch etwas zu sehen
+    }
+
+    /** Solange die Kamera steht, wird kaum gemessen; jeder Ruck ab einem Pixel fällt trotzdem gleich auf. Kleinere sieht spätestens die Messung nach 1 s. */
+    @Test
+    fun `Kameralage nur bei Bedarf`() {
+        val f = kamera.f
+        val start = VERRUTSCHT
+        val bild = YuvBild(W, H)
+        /** Szene um w gedreht, dazu Rauschen, wechselnde Helligkeit und jemand, der durchs Bild läuft. */
+        fun zeichne(w: DoubleArray, i: Int, vorn: Boolean = false): YuvBild {
+            Drehung.zurueck(szene.leer, DoubleArray(3) { -w[it] }, f).y.copyInto(bild.y)
+            val z = Random(i)
+            for (o in bild.y.indices) bild.y[o] = ((bild.y[o].toInt() and 255) + z.nextInt(-4, 5) + i % 6).coerceIn(0, 255).toByte()
+            val x = 60 + 47 * (i % 20)
+            for (y in (if (vorn) 60 else 400) until H) bild.y.fill(200.toByte(), y * W + x, y * W + x + if (vorn) 300 else 80)
+            return bild
+        }
+        val bezug = Bezugsbild(szene.leer, f)
+        val probe = Ruheprobe(bezug)
+        assertFalse(probe.still(szene.leer)) // noch nichts gemerkt
+        probe.merke(zeichne(start, 1), start)
+        for (i in 2..6) assertTrue("Bild $i: ${probe.weg(zeichne(start, i))}", probe.still(zeichne(start, i)))
+        for (px in listOf(1.0, 3.0, 10.0, 30.0, 80.0)) for (achse in 0..2) {
+            val w = DoubleArray(3) { start[it] + if (it == achse) px / f else 0.0 }
+            assertFalse("$px Pixel um Achse $achse: ${probe.weg(zeichne(w, 7))}", probe.still(zeichne(w, 7)))
+        }
+
+        // 6 s Ruhe, ab 2 s geht jemand dicht vor der Kamera vorbei, danach ein Ruck von 1,5 Pixel, zuletzt neigt sich das Handy langsam
+        val v = Kameraverfolger(bezug, 10.0); val immer = Kameraverfolger(bezug, 10.0, immerVoll = true)
+        fun lage(i: Int) = DoubleArray(3) { start[it] + if (it != 0) 0.0 else (if (i < 60) 0.0 else 1.5 + maxOf(0, i - 80) * 0.02) / f }
+        var vorher = 0
+        for (i in 0 until 140) {
+            val b = zeichne(lage(i), i, vorn = i in 20 until 40)
+            v.bild(i, b); immer.bild(i, b)
+            if (i == 19) assertTrue("${v.volle} von 20 voll", v.volle <= 10)
+            if (i == 59) { assertTrue("${v.volle} von 60 voll", v.volle <= 40); vorher = v.volle }
+            if (i == 64) assertEquals("Ruck von 1,5 Pixel nicht gleich bemerkt", vorher + 5, v.volle)
+        }
+        // Die Szene hat wenig Struktur, dort streut schon jede volle Messung; schlechter darf es nicht werden
+        val l = v.jeBild(140)!!
+        fun daneben(l: List<DoubleArray>) = (0 until 140).filter { it !in 57..63 }.maxOf { Drehung.weite(Drehung.relativ(lage(it), l[it]), f, W, H) }
+        val soll = daneben(immer.jeBild(140)!!)
+        assertTrue("${daneben(l)} statt $soll Pixel daneben", daneben(l) < soll + 0.1 && soll < 2)
     }
 
     /** Abgebrochen wird mitten im Ballwechsel, beim Verrutschen der Kamera und kurz vor Schluss, auch hart ohne Vorwarnung. */

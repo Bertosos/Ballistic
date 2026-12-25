@@ -116,6 +116,7 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
    Die Statistik gibt es ab v0.18.0 als langes Bild im Hochformat, je Satz oder fürs ganze Match: **„Statistik → Teilen → Als Bild“**.
 
 Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; am Ende kommt eine Benachrichtigung.
+Schneller geht es ab v0.23.0 mit offener App: Der Bildschirm wird dann von selbst dunkel.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

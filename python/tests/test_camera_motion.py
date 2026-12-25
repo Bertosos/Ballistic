@@ -3,7 +3,7 @@ import numpy as np
 
 from ballistic.camera import Camera
 from ballistic.camera_motion import (
-    MATCH, MotionReference, MotionTracker, _warp, jumps, line_mismatch, relative, rotate_points, rotated, shift_px, stabilize, still_image)
+    MATCH, MotionReference, MotionTracker, StillCheck, _warp, jumps, line_mismatch, relative, rotate_points, rotated, shift_px, stabilize, still_image)
 from ballistic.court import HALF_LENGTH
 
 W, H = 960, 540
@@ -91,6 +91,43 @@ def test_steady_camera_changes_nothing():
     for i in range(0, 60, tr.every):
         tr.feed(i, view(np.zeros(3), seed=i))
     assert tr.per_frame(60) is None
+
+
+def test_still_check_sees_every_slip():
+    ref = MotionReference(BASE, F)
+    chk = StillCheck(ref)
+    assert not chk.still(BASE)  # noch nichts gemerkt
+    for start in (np.zeros(3), SLIP):
+        chk.remember(view(start, seed=1), start)
+        assert all(chk.still(np.clip(view(start, seed=s) + 8.0, 0, 255)) for s in range(2, 6))  # Rauschen, Spieler, Belichtung
+        for px in (0.4, 1, 3, 10, 30, 80):
+            for axis in np.eye(3):
+                assert not chk.still(view(start + axis * px / F, seed=7)), (px, axis)
+
+
+def test_steady_camera_is_rarely_measured_and_a_slow_tilt_still_followed():
+    fps, n = 10.0, 150
+    for px_per_s in (0.0, 0.1, 0.4):
+        true = np.outer(np.arange(n) / fps, [px_per_s / F, 0, 0]) + SLIP
+        tr = MotionTracker(MotionReference(BASE, F), fps)
+        for i in range(n):
+            tr.feed(i, view(true[i], seed=i))
+        assert len(tr.measured) == n
+        if not px_per_s:
+            assert tr.full <= 25, tr.full
+        assert max(shift_px(relative(a, b), F, W, H) for a, b in zip(true, tr.per_frame(n))) < 0.9, px_per_s
+
+
+def test_somebody_walking_past_the_camera_does_not_move_it():
+    fps, n = 10.0, 80
+    tr = MotionTracker(MotionReference(BASE, F), fps)
+    for i in range(n):
+        img = view(np.zeros(3), seed=i)
+        if 30 <= i < 50:
+            x = 45 * (i - 30)
+            img[60:, x : x + 300] = 200  # so nah, dass er ein Drittel des Bildes verdeckt
+        tr.feed(i, img)
+    assert tr.per_frame(n) is None and tr.full < 45
 
 
 def test_moved_camera_shows_at_the_lines():

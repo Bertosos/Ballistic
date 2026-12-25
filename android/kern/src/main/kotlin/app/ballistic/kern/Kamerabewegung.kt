@@ -1,5 +1,7 @@
 package app.ballistic.kern
 
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -167,8 +169,15 @@ class Bezugsbild(b: YuvBild, val f: Double, private val linse: Linse? = null) {
     class Fund(val w: DoubleArray, val aehnlich: Double) { val gefunden get() = aehnlich >= GEFUNDEN }
 
     /** Kräftige Bildstellen, gleichmäßig verteilt: Helligkeit und Blickrichtung. */
-    private class Punkte(val wert: FloatArray, val x: DoubleArray, val y: DoubleArray)
+    internal class Punkte(val wert: FloatArray, val x: DoubleArray, val y: DoubleArray)
     private val punkte = Stufe.alle(b).map(::waehle)
+    internal val feinste get() = punkte.last()
+
+    /** Blickrichtung (x, y, 1) -> Pixel im Videobild. */
+    internal fun pixel(x: Double, y: Double): DoubleArray {
+        val u = f * x + w / 2.0; val v = f * y + h / 2.0
+        return linse?.verzerre(u, v, 6) ?: doubleArrayOf(u, v)
+    }
 
     private fun waehle(s: Stufe): Punkte {
         val wert = ArrayList<Float>(); val x = ArrayList<Double>(); val y = ArrayList<Double>()
@@ -404,26 +413,132 @@ class Linienkontrolle(private val fps: Double) {
     }
 }
 
-/** Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde gemessen. */
-class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
+/**
+ * Steht die Kamera noch wie bei der letzten Messung? Dafür genügen die Vergleichspunkte der feinsten Stufe, je 4 x 4 Pixel; das
+ * ganze Bild zu verkleinern kostet viel mehr. Bewegt sich die Kamera ein wenig, ändert sich jeder Punkt nach seiner Steigung;
+ * daraus folgt die Drehung in einem Schritt. Bei großen Rucken stimmt der Schritt nicht, dafür ändern sich fast alle Punkte.
+ */
+internal class Ruheprobe(private val bezug: Bezugsbild) {
+    private var ort = IntArray(0) // linkes oberes Pixel
+    private var wert = FloatArray(0)
+    private var j = DoubleArray(0) // Änderung je Drehung, drei Werte je Punkt
+    private var steil = 0.0 // Median der Steigungen je Pixel
+
+    fun merke(b: YuvBild, w: DoubleArray) {
+        val r = Drehung.matrix(w); val p = bezug.feinste; val c = b.w / Q; val z = b.h / Q
+        var n = 0
+        val o = IntArray(p.x.size); val v = FloatArray(p.x.size); val a = DoubleArray(3 * p.x.size); val s = DoubleArray(p.x.size)
+        for (i in p.x.indices) {
+            val t = r[6] * p.x[i] + r[7] * p.y[i] + r[8]
+            val x = (r[0] * p.x[i] + r[1] * p.y[i] + r[2]) / t; val y = (r[3] * p.x[i] + r[4] * p.y[i] + r[5]) / t
+            val (u, k) = bezug.pixel(x, y)
+            val sx = floor(u / Q).toInt(); val sy = floor(k / Q).toInt()
+            if (sx < 1 || sy < 1 || sx >= c - 1 || sy >= z - 1) continue
+            val q = sy * Q * b.w + sx * Q
+            val gx = (feld(b, q + Q) - feld(b, q - Q)) / (2.0 * Q) * bezug.f; val gy = (feld(b, q + Q * b.w) - feld(b, q - Q * b.w)) / (2.0 * Q) * bezug.f
+            o[n] = q; v[n] = feld(b, q); s[n] = hypot2(gx, gy) / bezug.f
+            a[3 * n] = -gx * x * y - gy * (1 + y * y); a[3 * n + 1] = gx * (1 + x * x) + gy * x * y; a[3 * n + 2] = -gx * y + gy * x
+            n++
+        }
+        ort = o.copyOf(n); wert = v.copyOf(n); j = a.copyOf(3 * n)
+        steil = if (n == 0) 0.0 else median(s.copyOf(n))
+    }
+
+    fun still(b: YuvBild) = weg(b).let { (genau, grob) -> genau <= GENAU && grob <= GROB }
+
+    /** Um so viele Pixel hat sich das Bild seit [merke] verschoben: genau für kleine Bewegungen, und grob aus der Änderung aller Punkte. */
+    fun weg(b: YuvBild): Pair<Double, Double> {
+        val n = ort.size
+        if (n < 100) return Double.MAX_VALUE to Double.MAX_VALUE
+        val e = DoubleArray(n) { (feld(b, ort[it]) - wert[it]).toDouble() }
+        val heller = median(e) // Belichtungsautomatik
+        for (i in 0 until n) e[i] -= heller
+        val mitte = median(DoubleArray(n) { abs(e[it]) })
+        val stufe = 1.5 * (1.4826 * mitte + 1.0)
+        val a = Array(3) { DoubleArray(3) }; val v = DoubleArray(3)
+        for (i in 0 until n) {
+            val g = 1 + (e[i] / stufe) * (e[i] / stufe); val gew = 1 / (g * g)
+            for (c in 0..2) { for (d in 0..2) a[c][d] += gew * j[3 * i + c] * j[3 * i + d]; v[c] -= gew * j[3 * i + c] * e[i] }
+        }
+        for (c in 0..2) a[c][c] += 1e-3
+        val d = loese(a, v) ?: return Double.MAX_VALUE to Double.MAX_VALUE
+        return sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * bezug.f to mitte / steil
+    }
+
+    private fun feld(b: YuvBild, o: Int): Float {
+        var s = 0
+        for (z in 0 until Q) { val k = o + z * b.w; for (x in 0 until Q) s += b.y[k + x].toInt() and 255 }
+        return s * STRECKE
+    }
+
+    fun sichere(d: DataOutputStream) { d.writeInt(ort.size); ort.forEach(d::writeInt); wert.forEach(d::writeFloat); j.forEach(d::writeDouble); d.writeDouble(steil) }
+    fun stelleHer(d: DataInputStream) {
+        val n = d.readInt()
+        ort = IntArray(n) { d.readInt() }; wert = FloatArray(n) { d.readFloat() }; j = DoubleArray(3 * n) { d.readDouble() }; steil = d.readDouble()
+    }
+
+    private companion object {
+        const val Q = 4
+        const val STRECKE = 255f / 219 / (Q * Q)
+        // Pixel. An echten Bildern ohne Bewegung höchstens 0,11 und 0,86; künstlich um 0,3 bis 60 Pixel verschobene fallen alle auf
+        const val GENAU = 0.15
+        const val GROB = 1.0
+    }
+}
+
+/**
+ * Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde. Voll gemessen wird nur, wenn sich etwas bewegt hat, und sonst einmal
+ * je Sekunde; dazwischen genügt die [Ruheprobe]. Solange die Kamera steht, zählen alle Messungen dieser Zeit gemeinsam: Läuft jemand
+ * dicht vor der Kamera vorbei, liegt eine einzelne bis zu 10 Pixel daneben und passt dann auch schlechter zum Bezugsbild.
+ */
+class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double, private val immerVoll: Boolean = false) {
     val takt = max(1, rundeGanz(fps / 10))
     var jetzt = DoubleArray(3); private set
     private val wann = ArrayList<Int>()
     private val lage = ArrayList<DoubleArray>()
     private var verloren = 0
     private val speicher = Stufe.Speicher()
+    private val probe = Ruheprobe(bezug)
+
+    /** Eine volle Messung in Bild i. */
+    private class Messung(val i: Int, val w: DoubleArray, val aehnlich: Double)
+    private val ruhig = ArrayList<Messung>() // seit der letzten Bewegung
+    private var einig = false // passte die letzte volle Messung zu den anderen?
+    var volle = 0; private set
 
     internal val gedaechtnis = Gedaechtnis(
         listOf(Verlauf(wann, { writeInt(it) }, { readInt() }), Verlauf(lage, { punkt(it) }, { punkt() })),
-        { it.punkt(jetzt); it.writeInt(verloren) }, { jetzt = it.punkt(); verloren = it.readInt() },
+        { d ->
+            d.punkt(jetzt); d.writeInt(verloren); d.writeBoolean(einig); d.writeInt(ruhig.size)
+            for (m in ruhig) { d.writeInt(m.i); d.punkt(m.w); d.writeDouble(m.aehnlich) }
+            probe.sichere(d)
+        },
+        { d ->
+            jetzt = d.punkt(); verloren = d.readInt(); einig = d.readBoolean()
+            repeat(d.readInt()) { ruhig += Messung(d.readInt(), d.punkt(), d.readDouble()) }
+            probe.stelleHer(d)
+        },
     )
 
     /** Bild i ansehen (nur jedes [takt]-te zählt). Unklare Bilder ändern nichts. */
     fun bild(i: Int, b: YuvBild) {
         if (i % takt != 0) return
+        val still = !immerVoll && verloren == 0 && ruhig.isNotEmpty() && probe.still(b)
+        if (still && einig && ruhig.size >= REIF && i - ruhig.last().i < fps) { wann += i; lage += jetzt; return }
+        volle++
         // Ruck: überall suchen, aber höchstens zweimal je Sekunde
         val r = bezug.finde(b, jetzt, if (verloren == 0) 1 else 0, verloren % 5 == 0, speicher)
-        if (r.gefunden) { jetzt = r.w; verloren = 0; wann += i; lage += r.w } else verloren++
+        if (!r.gefunden) { verloren++; return }
+        verloren = 0
+        if (!still) ruhig.clear()
+        ruhig += Messung(i, r.w, r.aehnlich)
+        ruhig.removeAll { i - it.i > ZUSAMMEN * fps }
+        val gute = ruhig.maxOf { it.aehnlich } - SCHLECHTER
+        val g = ruhig.filter { it.aehnlich >= gute }
+        jetzt = DoubleArray(3) { c -> median(DoubleArray(g.size) { g[it].w[c] }) }
+        einig = Drehung.weite(Drehung.relativ(jetzt, r.w), bezug.f, bezug.w, bezug.h) <= UNEINIG
+        wann += i; lage += jetzt
+        if (!immerVoll) probe.merke(b, jetzt)
     }
 
     /** Geglättete Drehung je Bild; null, wenn die Kamera stillstand. Der Median erhält Rucke als Stufe. */
@@ -463,5 +578,11 @@ class Kameraverfolger(private val bezug: Bezugsbild, private val fps: Double) {
         return aus
     }
 
-    private companion object { const val STILL = 1.0 } // Pixel; so wenig gilt als unbewegt, dann bleibt alles wie ohne Ausgleich
+    private companion object {
+        const val STILL = 1.0 // Pixel; so wenig gilt als unbewegt, dann bleibt alles wie ohne Ausgleich
+        const val REIF = 5 // so viele volle Messungen braucht es nach einer Bewegung, erst dann genügt die Probe
+        const val ZUSAMMEN = 10 // s; so lange zählt eine Messung mit, falls sich das Handy unmerklich langsam neigt
+        const val SCHLECHTER = 0.05 // Ähnlichkeit; wer mehr unter der besten liegt, hatte etwas vor der Kamera
+        const val UNEINIG = 0.5 // Pixel
+    }
 }

@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -49,6 +50,7 @@ class VideoActivity : Activity() {
     private lateinit var uri: Uri
     private val abbruch = AtomicBoolean(false)
     private var auftrag: Auftrag? = null // was gerade im Hintergrund an diesem Video arbeitet, samt Anzeige hier
+    internal var dunkel: Dunkel? = null; private set // nur beim Auswerten
     private var sicht: Videobild? = null
     internal val spieler get() = sicht?.spieler
     internal var statistik: Dialog? = null
@@ -88,7 +90,16 @@ class VideoActivity : Activity() {
     override fun onStart() {
         super.onStart()
         auftrag?.sichtbar = true
+        dunkel?.hell()
         Arbeitsdienst.fertigGesehen(this)
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent) = dunkel?.schluckt(e) == true || super.dispatchTouchEvent(e)
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        val d = dunkel
+        if (d == null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else if (!d.an) d.hell()
     }
 
     override fun onPause() {
@@ -104,6 +115,7 @@ class VideoActivity : Activity() {
     override fun onDestroy() {
         abbruch.set(true)
         auftrag?.beiAenderung = null // die Arbeit selbst läuft weiter
+        dunkel?.beende()
         super.onDestroy()
     }
 
@@ -316,14 +328,14 @@ class VideoActivity : Activity() {
         val app = applicationContext; val uri = uri; val name = dateiname()
         starteAuswerten(namen) { a, m, chip ->
             Unterbrochen.raeumeAuf(app, uri)
-            werteVideoAus(app, uri, name, bg, k, m, chip, m.schnell, swing, gruendlich, doppel, a.abbruch, { a.hintergrundS },
+            werteVideoAus(app, uri, name, bg, k, m, chip, m.schnell, swing, gruendlich, doppel, a.abbruch, { a.hintergrundMs },
                 Unterbrochen.stand(app, uri), Unterbrochen.zusatz(uri, name, namen), a::melde)
         }
     }
 
     private fun macheWeiter(u: Unterbrochen.Eintrag) {
         val app = applicationContext; val uri = uri
-        starteAuswerten(u.namen) { a, m, chip -> setzeFort(app, uri, u.name, m, chip, a.abbruch, { a.hintergrundS }, Unterbrochen.stand(app, uri), a::melde) }
+        starteAuswerten(u.namen) { a, m, chip -> setzeFort(app, uri, u.name, m, chip, a.abbruch, { a.hintergrundMs }, Unterbrochen.stand(app, uri), a::melde) }
     }
 
     private fun starteAuswerten(namen: Spielerpaar?, tu: (Auftrag, Modell, String) -> Ergebnis) {
@@ -339,25 +351,35 @@ class VideoActivity : Activity() {
         if (a != null) zeigeAuswerten(a)
     }
 
-    /** Fortschritt zeigen, danach den Player. Der Bildschirm darf dabei ausgehen, das hält das Handy kühl. */
+    /** Fortschritt zeigen, danach den Player. Sieht niemand hin, wird es dunkel, die App bleibt aber offen: Nur so rechnen alle Kerne. */
     private fun zeigeAuswerten(a: Auftrag) {
         auftrag = a
         a.sichtbar = true
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val d = Dunkel(this)
+        dunkel = d
         val text = hinweis("Modell wird geladen …\nBeim ersten Mal dauert das bis zu einer Minute.")
-        setContentView(LinearLayout(this).apply {
+        val inhalt = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             addView(text, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(knopf("Abbrechen") { a.abbruch.set(true); finish() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(hinweis("Es geht auch bei ausgeschaltetem Bildschirm weiter oder wenn du etwas anderes öffnest.\nNach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.").apply { textSize = 13f; alpha = 0.7f },
+            addView(hinweis("Am schnellsten geht es, wenn du die App offen lässt, am besten am Ladegerät: Der Bildschirm wird von selbst dunkel.\n" +
+                "Schaltest du ihn aus oder öffnest etwas anderes, geht es langsamer weiter.\nNach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.").apply { textSize = 13f; alpha = 0.7f },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(inhalt, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(d.decke, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
+        d.hell()
         a.beiAenderung = {
-            if (a.stand.isNotEmpty()) text.text = a.stand
+            if (a.stand.isNotEmpty()) { text.text = a.stand; d.melde(a.stand) }
             a.ergebnis?.let { r ->
                 auftrag = null
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                // Niemand sieht zu: Der Player darf den Bildschirm nicht wach halten, erst nach der nächsten Berührung wieder
+                if (d.an) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                d.beende()
+                dunkel = null
                 // Abgebrochen, und trotzdem sieht noch jemand zu: gleich wieder geöffnet, oder Android hat nach sechs Stunden beendet
                 if (a.abbruch.get()) { if (!isFinishing) recreate() } else r.fold({ zeigePlayer(it as Ergebnis) }, ::fehler)
             }
@@ -655,7 +677,7 @@ class VideoActivity : Activity() {
         /** Ganzes Video durch die Auswertung schicken; meldet Fortschritt und gemessene Zeiten. Mit stand lässt sie sich nach einem Abbruch fortsetzen. */
         fun werteVideoAus(
             ctx: Context, uri: Uri, name: String, bg: YuvBild, k: Kalibrierung, netz: Ballnetz, chip: String, schnell: Boolean,
-            swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, hintergrundS: () -> Long = { 0 },
+            swing: Boolean, gruendlich: Boolean, doppel: Boolean, abbruch: AtomicBoolean, hintergrundMs: () -> Long = { 0 },
             stand: Zwischenstand? = null, zusatz: String = "", fortschritt: (String, Int) -> Unit,
         ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
             val zeiten = d.zeiten()
@@ -667,23 +689,23 @@ class VideoActivity : Activity() {
             val auftrag = Zwischenstand.Auftrag(fps, bg, k, ausblenden, durchlaeufe, doppel, zeiten.size, zusatz)
             // Lässt sich nichts sichern, etwa weil der Speicher voll ist, geht es ohne
             val z = stand?.takeIf { runCatching { it.beginne(auftrag) }.onFailure { Log.w("VideoActivity", "Kein Zwischenstand", it) }.isSuccess }
-            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundS, z, fortschritt)
+            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundMs, z, fortschritt)
         }
 
         /** Dort weitermachen, wo eine Auswertung abgebrochen ist, mit den Linien und Einstellungen von damals. */
         fun setzeFort(
-            ctx: Context, uri: Uri, name: String, netz: Ballnetz, chip: String, abbruch: AtomicBoolean, hintergrundS: () -> Long = { 0 },
+            ctx: Context, uri: Uri, name: String, netz: Ballnetz, chip: String, abbruch: AtomicBoolean, hintergrundMs: () -> Long = { 0 },
             stand: Zwischenstand, fortschritt: (String, Int) -> Unit,
         ): Ergebnis = Dekoder(ctx, uri, null).use { d ->
             val zeiten = d.zeiten()
             val auftrag = checkNotNull(stand.auftrag()) { "Der Zwischenstand ist nicht mehr lesbar. Bitte von vorn beginnen." }
             check(auftrag.bilder == zeiten.size && auftrag.hintergrund.w == d.breite && auftrag.hintergrund.h == d.hoehe) { "Das Video hat sich seit der Unterbrechung geändert. Bitte von vorn beginnen." }
-            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundS, stand, fortschritt)
+            fuehreAus(ctx, uri, name, d, zeiten, auftrag, netz, chip, abbruch, hintergrundMs, stand, fortschritt)
         }
 
         private fun fuehreAus(
             ctx: Context, uri: Uri, name: String, d: Dekoder, zeiten: LongArray, auftrag: Zwischenstand.Auftrag, netz: Ballnetz, chip: String,
-            abbruch: AtomicBoolean, hintergrundS: () -> Long, stand: Zwischenstand?, fortschritt: (String, Int) -> Unit,
+            abbruch: AtomicBoolean, hintergrundMs: () -> Long, stand: Zwischenstand?, fortschritt: (String, Int) -> Unit,
         ): Ergebnis {
             val fps = auftrag.fps; val bg = auftrag.hintergrund; val k = auftrag.kal; val doppel = auftrag.doppel
             var netzNs = 0L
@@ -717,6 +739,7 @@ class VideoActivity : Activity() {
                     n++
                     if (n % 10 == 0) {
                         bremsen.probe()
+                        bremsen.zaehle(10, hintergrundMs())
                         val s = (SystemClock.elapsedRealtime() - start) / 1000.0
                         val rest = (zeiten.size - ab - n) * s / n
                         fortschritt(String.format(Locale.GERMANY, "Bild %d von %d (%s)\n%.0f Bilder je Sekunde, noch etwa %s", ab + n, zeiten.size, chip, n / s,
@@ -742,7 +765,7 @@ class VideoActivity : Activity() {
                 (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
                     (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +
                     bremsen.text() + (if (ton.bericht.isEmpty()) "" else "\n" + ton.bericht) +
-                    hintergrundS().let { if (it > 0) "\ndavon $it s im Hintergrund" else "" },
+                    (hintergrundMs() / 1000).let { if (it > 0) "\ndavon $it s im Hintergrund" + bremsen.vergleich() else "" },
             )
             return Ergebnis.aus(uri, name, bg.w, bg.h, fps, if (alle < zeiten.size) zeiten.copyOf(alle) else zeiten, k.kamera, k.linse, r, kopf)
                 .also { it.punkte = punkte; if (ton.gescheitert) it.tonGescheitert = 1 }

@@ -48,13 +48,22 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.22.2, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.23.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.23.0** (am S23 noch nicht gelaufen): **Schneller auswerten.**
+  - **Kameralage nur bei Bedarf** (`Ruheprobe`, Python `StillCheck`): Zehnmal je Sekunde werden nur noch die rund 2000 Vergleichspunkte der feinsten Stufe nachgesehen, je 4 × 4 Pixel. Voll gemessen wird, wenn sich etwas bewegt hat, und sonst einmal je Sekunde.
+    Solange die Kamera steht, zählt der Median aller guten Messungen der letzten 10 s. Einzelne Messungen lagen bis zu 10 Pixel daneben, wenn jemand dicht vor der Kamera vorbeiging, obwohl sich nichts bewegt hatte.
+    Drei ganze Videos (26 min) gegen „immer voll“: 1838 statt 15 734 volle Messungen, am PC 2,5 → 0,9 ms je Messung, dieselben Rucke, Lage je Bild in der Mitte 0,05 bis 0,11 Pixel anders. Punkte und Gewinner gleich, 630 Ereignisse gleich bis auf eines.
+    Dieses eine (5-min-Video, Schlag vorn bei 2:08,3, gemeldet bei 2:09,8) steht auf der Kippe: Mit den Messdaten vom S23 kommt der falsche Zeitpunkt auch bei winzig verschobener Lage in 14 von 16 Fällen heraus.
+    Künstliche Rucke von 0,3 bis 60 Pixel fallen an echten Bildern alle auf, in der strukturarmen Testszene ab 1 Pixel; kleinere sieht spätestens die Messung nach 1 s. Zwischenstände älterer Fassungen gelten nicht mehr (`FASSUNG` 4).
+  - **Offene App, dunkler Bildschirm** (`Dunkel.kt`): Beim Auswerten bleibt die App vorn, damit Android ihr alle acht Kerne lässt. Nach 20 s ohne Berührung wird alles schwarz, bis auf eine schwache Zeile mit dem Stand, die jede Minute wandert (OLED). Der erste Tipper macht nur hell, auch auf „Abbrechen“.
+    Ist die Auswertung im Dunkeln fertig, darf der Bildschirm von selbst ausgehen. Bildschirm ausschalten oder etwas anderes öffnen geht weiter wie bisher, nur langsamer.
+  - **Bericht:** Lief ein Teil im Hintergrund, stehen dort Bilder je Sekunde im Hintergrund und mit offener App. **Am S23 zu messen:** wie viel schneller, wie warm.
 - **v0.22.2** (dem Nutzer geschickt, Gerätetest grün; am S23 gelaufen, im Hauptbranch): **Auch Aufschläge, deren Spur erst spät einsetzt.**
   - **Erste Messung am ganzen Match** (v0.22.1 am S23, 74 min): Ton +118 ms neben dem Bild, 105 von 150 Aufschlägen passen genau, 284 Stellen in 15 s angehört. 11 Aufschläge fielen weg: 10 Fehlalarme (6 hatte der Nutzer selbst mit „zählt nicht“ markiert, bei 4 ist auf den Bildern keiner zu sehen) und ein echter, der 2. bei 57:34.
     Dort setzt die Ballspur erst 0,27 s nach dem Treffen ein, gesucht wurde nur bis 0,25 s davor. Jetzt bis 0,35 s, aber nur, wenn näher dran nichts knallt und die Flugbahn ab dort passt. Die Fehlalarme bei 3:13 und 6:18 mit ähnlich frühem Knall bleiben verworfen, denn von dort passt keine Bahn.
@@ -699,9 +708,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Der vordere Spieler steht oft nicht im Bild:** Bei 16 Stichproben ohne Spieler vorn war er 11-mal ganz außerhalb, 3-mal am Rand abgeschnitten, 2-mal zu sehen und übersehen. Die Kamera stand 6,3 m hinter der Grundlinie und sieht 1 m hinter ihr nur rund 4 m nach jeder Seite. Mit 2 m mehr Abstand sind es 5,5 m, wie in [AUFNAHME.md](AUFNAHME.md) empfohlen (mindestens 8 m).
    - **Körperhaltung (MediaPipe Pose „heavy“, Apache-2.0) als Lückenfüller:** Wo die Regel schweigt, 17 bis 18 von 26 richtig, 4 bis 5 falsch, 4 offen (Grenze jeweils am anderen Video gelernt, Lage der Schlaghand 6 bis 2 Bilder vor dem Treffer, auch mit Schwungrichtung). Allein ist sie schlechter als die Regel (5 min: 33 / 11 / 3).
      Nur ein einzelnes Bild zu nehmen, sah am Lernvideo perfekt aus und fiel im Test durch. Braucht einen zweiten Durchgang nur rund um die Schläge; Rechenzeit am S23 nicht gemessen (am PC 85 ms je Ausschnitt auf dem Prozessor).
-   - **Rechenzeit am S23 (v0.22.0):** 15,9 ms je Bild, davon Netz nur 8,0, der KI-Chip wartet also die halbe Zeit auf den Prozessor (37,5 ms Arbeit je Bild auf meist drei Kernen). **Die Kameralage (9,9 ms) braucht es nicht in jedem Bild:** Im ganzen Match reicht jedes 5. Bild, nur 0,07 % der Bilder lägen mehr als 1 px daneben, alle rund um Rucke; dort jedes Bild rechnen. Geschätzt 15 bis 20 % weniger Zeit.
+   - **Rechenzeit am S23 (v0.22.0):** 15,9 ms je Bild, davon Netz nur 8,0, der KI-Chip wartet also die halbe Zeit auf den Prozessor (37,5 ms Arbeit je Bild auf meist drei Kernen). Hier stand, die Kameralage werde in jedem Bild gerechnet und jedes 5. reiche. **Das war falsch:** Sie wurde schon nur in jedem 3. Bild gemessen, teuer war die einzelne Messung (rund 30 ms). Gelöst in v0.23.0 mit der `Ruheprobe`.
      Mit offener App und allen acht Kernen wäre im besten Fall fast die Hälfte drin (Grenze ist dann der KI-Chip), gemessen ist das nicht.
-   - **Empfohlene Reihenfolge:** Kameralage nur bei Bedarf, Auswerten im Vordergrund mit dunklem Bildschirm messen, dann Pose als Lückenfüller mit Kennzeichnung „unsicher“. Beim nächsten Video Kamera weiter hinten.
+   - **Empfohlene Reihenfolge:** Kameralage nur bei Bedarf und Auswerten mit dunklem Bildschirm (beides v0.23.0, am S23 zu messen), dann Pose als Lückenfüller mit Kennzeichnung „unsicher“. Beim nächsten Video Kamera weiter hinten.
 
 ## Umgebungshinweise für den nächsten Chat
 

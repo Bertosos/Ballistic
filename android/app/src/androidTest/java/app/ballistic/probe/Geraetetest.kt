@@ -103,6 +103,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Knalle in der Tonspur", ::knalle)
         pruefe("Schnitt und Clip", ::schnitt)
+        pruefe("Dunkler Bildschirm beim Auswerten", ::dunkel)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
         pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
         pruefe("Platz einpassen", ::einpassen)
@@ -1416,21 +1417,64 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Auswerten, zum Startbildschirm wechseln, auf die Benachrichtigung warten und sie antippen. */
+    /** Mit offener App wird es dunkel. Der erste Tipper macht nur hell, auch wenn er „Abbrechen“ trifft; ist alles fertig, darf der Bildschirm ausgehen. */
+    private fun dunkel() {
+        fun wach(a: Activity) = a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        val sonst = Dunkel.nachMs
+        Dunkel.nachMs = 1500
+        try {
+            val fertig = AtomicBoolean(false)
+            lateinit var auftrag: Auftrag
+            runOnMainSync {
+                auftrag = Arbeitsdienst.starte(ctx, video, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
+                    var i = 0
+                    while (!fertig.get() && !a.abbruch.get()) { a.melde("Bild ${++i} von 999 (Ersatznetz)\n10 Bilder je Sekunde, noch etwa 9 min", 10); Thread.sleep(100) }
+                    check(!a.abbruch.get()) { "abgebrochen" }
+                    ergebnis!!
+                }!!
+            }
+            val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+            val abbrechen = mitte(a, "Abbrechen")
+            fun warteDunkel() = warte("dunkel") { a.dunkel?.takeIf { it.an && a.window.attributes.screenBrightness == 0f && it.decke.width > 0 } }
+            warteDunkel()
+            check(wach(a)) { "Der Bildschirm ginge aus, dann ist die App im Hintergrund" }
+            check(suche<TextView>(a) { it.isShown && it.text.toString() == "10 Bilder je Sekunde, noch etwa 9 min\nTippen macht wieder hell" } != null) { "Kein Stand im Dunkeln" }
+            Thread.sleep(500)
+            foto("dunkel")
+            tippe(abbrechen)
+            warte("wieder hell") { if (a.dunkel?.an == false && a.window.attributes.screenBrightness < 0) true else null }
+            Thread.sleep(300)
+            check(!auftrag.abbruch.get() && !a.isFinishing) { "Der erste Tipper hat abgebrochen" }
+            warteDunkel()
+            fertig.set(true)
+            warte("Player") { a.spieler }
+            check(a.dunkel == null && a.window.attributes.screenBrightness < 0) { "Der Player bleibt dunkel" }
+            check(!wach(a)) { "Niemand sieht zu, und der Bildschirm bliebe trotzdem an" }
+            tippe(floatArrayOf(a.window.decorView.width / 2f, a.window.decorView.height / 3f))
+            warte("nach dem Tippen bleibt er an") { if (wach(a)) true else null }
+            check(auftrag.hintergrundMs == 0L) { "${auftrag.hintergrundMs} ms im Hintergrund" }
+            runOnMainSync { a.finish() }
+        } finally {
+            Dunkel.nachMs = sonst
+        }
+    }
+
     private fun hintergrund() {
         val nein = AtomicBoolean(false)
         val bg = Dekoder(ctx, video, null).use { VideoActivity.leererPlatz(it, nein) { } }
         val k = Kalibrierung.ausLinien(bg.grau(), grob())
-        val langsam = Ballnetz { Thread.sleep(150); Szene.GELB_NETZ.rechne(it) } // damit genug Zeit zum Wechseln bleibt
+        val langsam = Ballnetz { Thread.sleep(500); Szene.GELB_NETZ.rechne(it) } // damit genug Zeit zum Wechseln bleibt
         lateinit var auftrag: Auftrag
         runOnMainSync {
             auftrag = Arbeitsdienst.starte(ctx, video, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
-                VideoActivity.werteVideoAus(ctx, video, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS }, fortschritt = a::melde)
+                VideoActivity.werteVideoAus(ctx, video, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundMs }, fortschritt = a::melde)
             }!!
             check(Arbeitsdienst.starte(ctx, video, Auftrag.Art.SPEICHERN, "zweiter") { error("darf nicht laufen") } == null) { "Zwei Aufträge zugleich" }
         }
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity
         warte("Fortschritt") { suche<TextView>(a) { it.text.startsWith("Bild ") && it.isShown } }
         foto("auswerten")
+        Thread.sleep(6000) // erst ab 5 s vorn und im Hintergrund vergleicht der Bericht das Tempo
         val melder = ctx.getSystemService(NotificationManager::class.java)
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         warte("App verdeckt") { if (!auftrag.sichtbar) true else null }
@@ -1439,6 +1483,9 @@ class Geraetetest : Instrumentation() {
         val e = auftrag.ergebnis!!.getOrThrow() as Ergebnis
         check("s im Hintergrund" in e.bericht && e.marken.size == ergebnis!!.marken.size) { e.bericht }
         check(Regex("\nHandy: Kerne \\d[-,\\d]*.*; Wärme: .*\nAkku \\d+ → \\d+ %, höchstens ").containsMatchIn(e.bericht)) { e.bericht }
+        val tempo = e.bericht.lines().first { "s im Hintergrund" in it }
+        melde("  $tempo")
+        check(Regex("davon \\d+ s im Hintergrund: dort \\d+ Bilder je Sekunde, mit offener App \\d+").matches(tempo)) { e.bericht }
         warte("Meldung am Ende") { melder.activeNotifications.singleOrNull()?.takeIf { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Auswertung fertig" } }
         check(Arbeitsdienst.laufend == null) { "Dienst läuft noch" }
         uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
@@ -1473,7 +1520,7 @@ class Geraetetest : Instrumentation() {
         lateinit var auftrag: Auftrag
         runOnMainSync {
             auftrag = Arbeitsdienst.starte(ctx, uri, Auftrag.Art.AUSWERTEN, "Gerätetest.mp4") { a ->
-                VideoActivity.werteVideoAus(ctx, uri, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundS },
+                VideoActivity.werteVideoAus(ctx, uri, "Gerätetest.mp4", bg, k, langsam, "Ersatznetz", true, false, false, false, a.abbruch, { a.hintergrundMs },
                     stand, Unterbrochen.zusatz(uri, "Gerätetest.mp4", Spielerpaar("Anna", "Ben", linksB = true)), a::melde)
             }!!
         }
