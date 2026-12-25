@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.22.1** (am S23 noch nicht gelaufen): **Ruhige Stellen gelten nicht mehr als stumm.**
+- **v0.22.1** (dem Nutzer geschickt, Gerätetest grün; am S23 noch keine Rückmeldung): **Ruhige Stellen gelten nicht mehr als stumm.**
   - **Fehler in v0.22.0:** Schon ein Schritt von 2 ms unter −90 dB machte eine Stelle „stumm“. In echten Aufnahmen hat das jedes dritte Stück von 2 s, und vor Aufschlägen ist es besonders ruhig: Am S23 fielen 180 von 284 Stellen aus, von 150 Aufschlägen blieben 5, der Ton passte „nicht zu den Aufschlägen“.
     Geprüft hatte ich den Filter an vorher berechneten Knallen, nicht mit `Tonhoerer` am echten Ton. Jetzt zählt erst 0,1 s am Stück als stumm (in den drei Originalvideos höchstens 34 ms, im App-Export dreimal 0,1 bis 0,23 s), und `versatz` lässt nicht angehörte Aufschläge weg.
   - **Mit `Tonhoerer` am echten Ton der drei Videos nachgestellt:** 0 von 130 Stellen stumm, dieselben 5 Fehlalarme fallen weg, kein anderer Aufschlag. Die Knalle weichen an rund jeder vierten Stelle etwas vom Anhören am Stück ab (anderes 2-ms-Raster), das Ergebnis nicht.
