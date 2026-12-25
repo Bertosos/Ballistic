@@ -446,8 +446,13 @@ class Geraetetest : Instrumentation() {
 
     /** Eintrag oder Knopf im offenen Dialog antippen. */
     private fun klicke(text: String, nur: Boolean = true) {
+        fun liste(n: AccessibilityNodeInfo): AccessibilityNodeInfo? = if (n.isScrollable && n.className == "android.widget.ListView") n else (0 until n.childCount).firstNotNullOfOrNull { k -> n.getChild(k)?.let(::liste) }
+        var vergebens = 0
         val n = warte("Eintrag $text") { // Knöpfe in Dialogen zeigen ihren Text in Großbuchstaben
-            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) || it.contentDescription?.toString() == text }
+            val fenster = uiAutomation.rootInActiveWindow
+            fenster?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString().equals(text, ignoreCase = true) || it.contentDescription?.toString() == text }
+                // Steht er in einem langen Menü weiter unten, rollt man dorthin
+                ?: null.also { if (++vergebens % 20 == 0) fenster?.let(::liste)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }
         }
         check(!nur || n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht antippen" }
         waitForIdleSync()
@@ -766,6 +771,7 @@ class Geraetetest : Instrumentation() {
             check(annaVorn() && m.wertung.wer(m.wertung.zeilen.single(), Seite.VORN) == "Anna") { "Neu zuordnen wirkt nicht" }
             // Oder direkt beim Punkt; alles muss auch mit Namen aufs Mal zu sehen sein
             tippe(mitte(b, zeile(b, 1), "Zeile 1"))
+            Thread.sleep(500) // bis die Liste gerollt ist
             mitte(b, "✓ Ben (hinten)"); mitte(b, "Anna (vorn)")
             tippe(b, "⇄")
             warte("Rückfrage") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Dann steht im ganzen Spiel Ben vorn und Anna hinten.")?.firstOrNull() }

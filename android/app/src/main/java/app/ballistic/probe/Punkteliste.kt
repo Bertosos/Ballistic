@@ -100,8 +100,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     private fun flaeche(farbe: Int, rand: Int = 0) = GradientDrawable().apply { setColor(farbe); cornerRadius = 6 * dp; if (rand != 0) setStroke(px(2), rand) }
 
     private fun aendere(tu: () -> Unit) {
+        val zuSehen = felder[gewaehlt]?.let { it.bottom > rolle.scrollY && it.top < rolle.scrollY + rolle.height } ?: false
         tu()
         baue()
+        if (zuSehen && gewaehlt >= 0) zeige(gewaehlt, sofort = true) // mit der Änderung kann der offene Punkt gewachsen sein
         beiAenderung()
     }
 
@@ -270,10 +272,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     }
 
     /** Zeile ganz ins Bild rollen, sobald sie ihre Größe hat. */
-    private fun zeige(i: Int) = rolle.post {
+    private fun zeige(i: Int, sofort: Boolean = false) = rolle.post {
         val f = felder[i] ?: return@post
         val ziel = if (f.top < rolle.scrollY) f.top - px(24) else if (f.bottom > rolle.scrollY + rolle.height) minOf(f.top - px(24), f.bottom - rolle.height + px(8)).let { maxOf(it, f.bottom - rolle.height) } else return@post
-        rolle.smoothScrollTo(0, maxOf(0, ziel))
+        if (sofort) rolle.scrollTo(0, maxOf(0, ziel)) else rolle.smoothScrollTo(0, maxOf(0, ziel))
     }
 
     /** Beim Öffnen und Abspielen: den Punkt hervorheben, der gerade läuft. */
@@ -335,8 +337,8 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         }
         if (z?.gewertet != null) eintraege += "Neuer Satz oder Tiebreak ab Punkt ${i + 1}" to { waehleBeginn(i) }
         eintraege += "Stand am Anfang oder Vorsprung" to ::waehleAnfang
-        eintraege += "Spielernamen und Linkshänder" to ::nenne
         if (wertung.namen != null) eintraege += "Bilder neu zuordnen: Wer ist wer?" to { frageWerIstWer() }
+        eintraege += "Spielernamen und Linkshänder" to ::nenne
         eintraege += "Alle meine Angaben verwerfen" to {
             AlertDialog.Builder(context).setMessage("Alle Gewinner, Seitenwechsel und Satzanfänge, die du angegeben hast, und selbst hinzugefügte Punkte entfernen? Highlights bleiben.")
                 .setPositiveButton("Verwerfen") { _, _ -> aendere { wertung.verwirf() } }.setNegativeButton("Abbrechen", null).show()
