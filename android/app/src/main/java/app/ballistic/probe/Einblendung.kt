@@ -141,7 +141,7 @@ class Anzeige(
         val art = liste.arten[m.t]
         if (art != null) { // Das Zeichen erklärt zugleich Form und Farbe auf der Karte
             zeichen.zeichne(c, (RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.75f * p, Schlagzeichen.form(art), Schlagzeichen.Fuellung.VOLL, farbeFuer(art))
-            val name = art.text + if (m.rechts == null) "?" else "" // nur an der Körperhaltung erkannt
+            val name = art.text + if (Schlagart.unsicher(m.rechts, m.haltung)) "?" else ""
             return zeile(if (m.zusatz.isEmpty()) name else "$name · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
         }
         val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
