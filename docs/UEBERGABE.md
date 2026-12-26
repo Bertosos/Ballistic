@@ -45,16 +45,25 @@ markiert Schläge, deren Aufsprung nicht zu sehen war, als „geschätzt“; man
 Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `demo_synthetic.py`, `bench_fit.py`).
 
 **Kotlin-Rechenkern** (`android/kern/`, ohne Android, `./gradlew :kern:test`): Kalibrierung, Ballsuche, Ballspur, 3D-Flug,
-In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
+In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.28.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.29.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.29.0** (am S23 noch nicht gelaufen): **Knappe Bälle als Animation.** Ablauf 7,45 s: 1,5 s echtes Bild in Zeitlupe mit Ballspur, 0,55 s Überblendung auf denselben Blick in einen gezeichneten Platz, 2,3 s Kamerafahrt zum Aufsprung, dann der Abdruck mit Urteil und Unsicherheitsring.
+  - **Welche Bälle:** Aufsprung vorn, höchstens 30 cm neben der Linie, höchstens ± 10 cm unsicher, und der Ball ist davor oft genug zu sehen. In sechs echten Videos sind das 47 (nach Abstand und Genauigkeit allein 53). Hinten ist die Messung zu ungenau, dort gibt es keine Animation.
+  - **Bedienung:** Player-Knopf „Animation“ (gelb, wenn im laufenden Punkt ein knapper Ball liegt), im Fenster ⏮/⏭ zu den anderen knappen Bällen, „Nochmal“ und „☆ Beim Speichern dabei“ für einzelne Bälle. Beim Speichern „Nein / Alle / ★ Markierte“, die Animation steht dann nach dem Ballwechsel, mit stummem Ton. Die Vorschau zeigt sie nicht. Filter „Knapper Ball“ in Punkteliste und Speichern.
+  - **Platzfarben:** keine feste Liste. `Platzfarben.aus` misst je Ball im Videobild die Farbe innerhalb und außerhalb des Felds und wie körnig der Boden ist. Neue Farben gehen also von selbst. Grenze: Roter Hartplatz bekommt die Körnung von Sand.
+  - **Kamera:** Die Fahrt beginnt genau am kalibrierten Standort mit demselben Blick und derselben Linse, darum decken sich gezeichnete und echte Linien beim Übergang.
+  - **Urteil:** Die App misst bis zur Ballmitte, zu sehen ist aber der Rand des Abdrucks. Bei OUT nennt die Animation die sichtbare Lücke, die Tafel den Abstand der Mitte. Berührt der gezeichnete Abdruck die Linie, obwohl OUT gemeldet ist, steht in der Animation „ZU KNAPP“. Die Form des Abdrucks ist eine Faustformel.
+  - **Aufbau:** `closeup.py` (Vorlage) → `KnapperBall.kt`, `Schnitt.einschub`; App: `Mischer` (OpenGL, aus `Export.kt` herausgelöst), `Platzzeichner` (Shader, rechnet dasselbe wie die Vorlage), `Ballfilm` (ein Zeichner für Player und Export), `Ballfenster`, `Einlage` in `Export.kt`. Markierte Bälle liegen in der `Wertung` (`baelle`).
+  - **Ältere Auswertungen** muss man nur öffnen (`FORMAT` bleibt 23): Abstand und Unsicherheit liest die App dann aus dem gespeicherten Text, auf ganze Zentimeter.
+  - **„Wer ist wer?“ behoben:** War auf allen Bildern nur der zweite Spieler, ließ sich das nicht angeben, weil mindestens ein Bild des ersten verlangt war. Jetzt fragt die App nach („Ja, überall B“). Außerdem sucht sie die Bilder über die Zeit (± 1,5 s) statt über den genauen Dateinamen, sonst fehlten welche, sobald eine Neuberechnung einen Aufschlag verschob.
 - **v0.28.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Fehlenden Punkt richtig nachtragen, Schnitte bei stehender Kamera, späte Aufschläge.** Anlass: ein neues fremdes Hallenvideo mit Punktetafel (21:35, 720p30, zwischen den Punkten geschnitten), am S23 mit v0.26.0 ausgewertet.
   - **Erster ehrlicher Test:** Das Video hatte bei keiner Regel mitgeredet. **v0.27.0 fand nur 84 von 105 Punkten** (1 zu viel), Gewinner aus dem Ball 55 von 84, als „deutlich“ gemeldet 51, davon 36 richtig. An den Videos, an denen die Regeln entstanden sind, sah das viel besser aus.
   - **„Fehlenden Punkt hinzufügen“** bot nur „A (hinten)“ und „B (vorn)“ an, nach dem Seitenwechsel also beides falsch. Jetzt sind es zwei Fragen: **Wer schlägt auf?** und **Von wo?** Vorgeschlagen ist der wahrscheinlichste Fall: Ist das Spiel davor zu Ende und fehlt dem nächsten der Anfang, dessen erster Aufschlag, sonst der nächste im laufenden Spiel (`Punktetafel.fehlender`, `Wertung.fehlender`).
@@ -814,15 +823,13 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Ball und Haltung zusammen:** die Haltung für alle Schläge rechnen und bei Widerspruch „offen“ melden: 120 / 4 / 19 statt 124 / 8 / 11, also halb so viele falsche. Kostet am S23 grob das Vierfache der heutigen 46 s Haltungsarbeit, nicht gemessen.
    - **Weniger Netz-Durchläufe:** Der KI-Chip braucht drei Viertel der Zeit. Zwischen den Punkten seltener hinsehen, wo sich niemand bewegt; vorher messen, dass kein Aufschlag verloren geht.
 
-13. **Knapper Ball als Animation** (Wunsch des Nutzers, 26.12.2026: wie die Einspielung im Fernsehen, vom echten Bild in einen gezeichneten Platz bis zum Abdruck an der Linie). **Machbarkeit geprüft: geht, für Bälle auf der vorderen Platzhälfte. Noch nicht in der App, erst nach Zustimmung bauen.**
-   - **Probe:** `python tools/prototyp/knapper_ball.py <Messdaten.zip> <Video> --t <s>` rechnet aus echten Messdaten einen Clip von 7,5 s. Die gezeichneten Linien decken sich beim Übergang mit den echten. Ablauf: 1,5 s echtes Bild in Zeitlupe mit Ballspur, 0,5 s Überblendung aus derselben Kamera, 2,3 s Kamerafahrt, Aufsprung, Abdruck mit Urteil und Unsicherheitsring.
-   - **Keine Physik-Engine, kein 3D-Paket:** Bullet, Jolt oder Rapier würden eine Bahn erfinden, die hier gemessen ist (`Flugbahn`, `AufsprungTest.an/ab`). Filament wäre klein (Bibliothek für arm64 rund 1,2 MB gepackt), ist für eine Ebene mit Linien, Ball und Abdruck aber unnötig. Three.js, React Native und Flutter passen nicht zur App (reines Kotlin).
-     Empfohlen: ein eigener OpenGL-ES-Shader, der dasselbe rechnet wie `Scene.ground`, für den Export in `Export.kt` (`Mischer`) und für den Player. Rechenzeit am S23 nicht gemessen.
+13. **Knapper Ball als Animation** (Wunsch des Nutzers, 26.12.2026): **eingebaut mit v0.29.0**, Beschreibung dort. Noch offen:
+   - **Rechenzeit am S23** (Player und Speichern) ist nicht gemessen.
    - **Wie viele Bälle:** Aufsprünge bis 30 cm neben einer Linie, vorn: 15 (Halle, 21 min), 15 (Sand, 17 min), 27 (ganzes Match, 74 min). Davon ist der Abstand größer als die Unsicherheit bei 13, 13 und 12. Hinten sind nur 7 von 34, 1 von 6 und 0 von 15 auf 10 cm genau, dort keine Animation.
    - **Wie genau:** Aus geraden und ungeraden Bildern getrennt gerechnet, streut der Abstand zur Linie vorn um 0,7 / 1,2 / 2,5 cm (50 / 68 / 90 %, Sand, 107 Bälle), beim 60-fps-Video 0,4 / 0,8 / 2,2 cm (40 Bälle). Die angegebenen ± 4 cm sind also eher vorsichtig.
      Darin fehlen Fehler der Kalibrierung (Linien vorn 1 bis 2 cm) und jeder Vergleich mit einem echten Abdruck. **Auf Sand leicht nachzuholen:** Abstand einiger Abdrücke zur Linie mit dem Maßband messen, Uhrzeit im Video notieren.
-   - **Ehrlich bleiben:** IN oder OUT nur, wenn der Abstand größer ist als die Unsicherheit, sonst „ZU KNAPP“. Länge und Breite des Abdrucks sind eine Faustformel. Die App misst bis zur **Ballmitte**, zu sehen ist aber die Lücke bis zum Rand des Abdrucks (im Beispiel 9,5 gegen 7 cm); die Animation nennt bei OUT die sichtbare Lücke, das muss dann in Tafel und Bericht zusammenpassen.
-   - **Vorschlag für die App:** Knopf „Animation“ bei knappen Bällen im Player, Häkchen „Knappe Bälle zeigen“ beim Speichern, zusätzlich Filter in der Punkteliste. Eigenes Schild, keine fremden Marken nachbauen.
+   - **Bilder für einen beliebigen Ball am PC:** `python tools/prototyp/knapper_ball.py <Messdaten.zip> <Video> --t <s> --out <mp4>`.
+   - Keine Physik-Engine und kein 3D-Paket: Die Bahn ist gemessen, und für eine Ebene mit Linien, Ball und Abdruck genügt ein eigener Shader. Eigenes Schild, keine fremden Marken nachbauen.
 
 ## Umgebungshinweise für den nächsten Chat
 
