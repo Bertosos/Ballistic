@@ -1,0 +1,52 @@
+# Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.0)
+
+Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volley besser erkennen, Oberfläche modern und dunkel. Alles Übrige steht in [UEBERGABE.md](UEBERGABE.md).
+
+## Aufbau
+
+- **Ein Chat koordiniert**, nur dort spricht der Nutzer. Er programmiert möglichst nicht selbst, sondern verteilt, prüft, führt zusammen, baut die APK und berichtet auf Deutsch.
+- **Drei Sitzungen arbeiten**, jede auf eigener Cloud-Maschine und eigenem Zweig, alle vom Hauptbranch aus. Eigene Maschinen, weil Bauen, Tests und Videoauswertung vier Kerne füllen und Zeitmessungen nebeneinander wertlos wären.
+
+| Strang | Zweig | gehört ihm |
+|---|---|---|
+| 1 Tempo | `claude/performance` | Kern: `Auswerter`, `Bild`, `Kamerabewegung`, `Verknuepfung`, `Nativ`, `Zwischenstand`, `pixel.c`; App: `Modell`, `ModelBench`, `Dekoder`, `Arbeitsdienst`, `Bremsen` |
+| 2 Schlagarten | `claude/schlagarten` | `strokes.py`, `schlagart.py`, `studie_pose.py`, Kern: `Schlagart`, `Haltung`; App: `Haltungssuche`, `Gelenknetz`; Prüfdaten zur Schlagart |
+| 3 Oberfläche | `claude/oberflaeche` | alle Fenster und Zeichner der Kamera-App, `Bausteine`, Themen, `Geraetetest` (Knöpfe und Fotos) |
+
+**Regeln für alle drei**
+- Nur auf den eigenen Zweig pushen. Kein Pull Request, kein Merge.
+- Nicht anfassen, das macht nur die Koordination: `versionCode`, `versionName`, `FORMAT` in `Ergebnis.kt`, `UEBERGABE.md`, `README.md`. Stattdessen steht im Abschlussbericht, was dort hineingehört und ob alte Auswertungen neu gerechnet werden müssen.
+- Braucht ein Strang eine Datei eines anderen, fragt er vorher bei der Koordination.
+- `referenz.txt` wird erzeugt, nicht von Hand zusammengeführt: nach jedem Merge `python tools/kern_referenz.py`.
+- Bericht an die Koordination nach jedem Meilenstein: was fertig ist, Zahlen vorher/nachher, was offen ist, welche Entscheidung der Nutzer treffen muss. Fragen an den Nutzer laufen nur über die Koordination.
+
+**Zusammenführen:** Strang für Strang, nie alle auf einmal. Der Zweig holt zuerst den Hauptbranch, dann alle Tests, dann Gerätetest, dann APK an den Nutzer. Auf den Hauptbranch erst nach seinem Ja. Nach jedem Merge holen sich die anderen Zweige den neuen Stand.
+
+## Strang 1: Auswertung am S23 schneller, Ergebnis gleich gut
+
+- **Heute:** 1057 s Video in 604 s, 87 Bilder/s (v0.24.1, 1080p50). Davon KI-Chip 448 s (31561 Durchläufe zu 14,2 ms), Körperhaltung 46 s, Ton 22 s. Bremse ist also der KI-Chip, nicht der Prozessor.
+- **Zuerst prüfen:** weniger Durchläufe, wo sich zwischen den Punkten niemand bewegt; Netz mit 8 statt 16 Bit oder kleinerem Ausschnitt; Durchläufe überlappend an den Chip geben.
+- **Maßstab:** Aufschläge, Punkte, Gewinner und Schlagarten an allen Prüfdaten nicht schlechter. Kein Aufschlag darf verloren gehen.
+- **Am Handy messen kann nur der Nutzer.** Deshalb die Varianten in einen kurzen Messlauf in der App packen (wie `ModelBench`), damit ein Durchgang von wenigen Minuten alle vergleicht.
+- Schon verworfen: Ton als Zeitsparer (`UEBERGABE.md`, offener Punkt 11).
+
+## Strang 2: Vorhand, Rückhand, Volley
+
+- **Heute:** Sand 143 Schläge: 124 richtig, 8 falsch, 11 offen. Halle 89 Schläge: ohne Körperhaltung 60 / 3 / 26. Volley 10 von 11, eine Falschmeldung, aber an den Lerndaten gemessen.
+- **Zuerst ehrlich messen:** Im Hallenvideo NTRP 4.0 und im Hartplatzvideo sind Schlagarten noch nicht markiert. Erst an Bildern markieren, ohne das Ergebnis der App zu kennen, dann die heutige Fassung messen, dann verbessern. Ein Video bleibt bis zum Schluss unberührt.
+- **Ideen:** Haltung für alle Schläge und bei Widerspruch „offen“ (Sand 120 / 4 / 19, kostet aber Zeit am S23, mit Strang 1 abstimmen); Schmetterball als eigene Art, er zählt heute als Vorhand oder Rückhand; Volley auch, wenn der Aufsprung eines kurzen Balls übersehen wurde.
+- **Maßstab:** weniger falsche, nicht nur weniger offene. Beide Zahlen immer zusammen nennen.
+
+## Strang 3: Moderne, dunkle Oberfläche
+
+- **Schritt A, nur Entwürfe:** drei deutlich verschiedene Vorschläge, dunkel. Je Vorschlag Bilder **aller** Menüs in Handygröße: Start, Aufnahme, Einpassen, Auswerten, Player mit Tafel und Minikarte, Knappe Bälle, Punkteliste mit Dialogen, Wer ist wer, Statistik mit Karten, Export mit Vorschau und Highlights, Bericht. Die Entwürfe dürfen HTML sein und werden mit Chromium fotografiert; dazu schreiben, dass es Entwürfe sind.
+- **Vorlage:** die Fotos des letzten Gerätetests. Sie stehen im Log des Jobs „geraetetest“ als Zeilen `FOTO foto_<name>.jpg <base64>`.
+- **Dann wartet Strang 3 auf die Wahl des Nutzers.** Mischen ist erlaubt („Farben von A, Player von B“).
+- **Schritt B, umsetzen:** zuerst Farben, Schrift und Bausteine an einer Stelle, dann Fenster für Fenster. Keine Funktion darf wegfallen, der Gerätetest läuft weiter alles durch.
+- Auf dem Platz in der Sonne muss alles lesbar bleiben: hoher Kontrast, große Tippflächen. Vorhand, Rückhand, IN und OUT nie nur über die Farbe unterscheiden. Keine fremden Marken nachbauen. In Bildern und Tests nur erfundene Namen.
+
+## Daten
+
+- Videos und Gewichte: Release-Entwurf „Testvideo“, Abruf siehe `UEBERGABE.md`, „Testdaten“.
+- Liegt dort `Messdaten-Paket.zip`, enthält es die fertigen Messdaten aller sechs Videos (5 min, 9 min, ganzes Match, Sand 17 min, NTRP 4.0, Hartplatz). Ohne das Paket muss das Ballnetz in der Cloud neu laufen, rund 0,15 s je Bild, also Stunden.
+- Das Repo ist öffentlich: keine Videos, Messdaten, Gewichte oder echten Namen einchecken.

@@ -4,6 +4,7 @@ Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos wei
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
 (`claude/awesome-pascal-w65lxt`, bis v0.5.3) sowie Zähl-App und zweite Ereigniserkennung (`claude/relaxed-hypatia-7ulnse`).
 Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
+**Als Nächstes laufen drei Arbeitsstränge gleichzeitig** (Tempo, Schlagarten, Oberfläche): Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
 
 ## Ziel
 
