@@ -4,6 +4,8 @@ import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Wie weit beim Ausholen die rechte Schulter weiter hinten war als die linke, vom Spieler aus, in Körperhöhen. NaN: angesehen, aber
@@ -123,30 +125,48 @@ object Koerper {
     /** Quadrat um den Spieler als Eingabe für das Netz: Rot, Grün, Blau von 0 bis 1; neben dem Bild schwarz. */
     fun ausschnitt(b: YuvBild, k: Kasten, aus: FloatBuffer) {
         val s = AUSSCHNITT * k.h / KANTE // Videopixel je Pixel der Eingabe
-        val x0 = k.x + k.b / 2 - KANTE * s / 2; val y0 = k.y + k.h / 2 - KANTE * s / 2
-        val n = ceil(s).toInt().coerceIn(1, 8) // verkleinern: so viele Proben je Richtung mitteln
-        val f = 1f / (255 * n * n)
+        val n = ceil(s).toInt().coerceIn(1, 8) // verkleinern: so viele Proben je Richtung mitteln; sonst zwischen zweien
+        val je = max(n, 2)
+        val spalte = IntArray(KANTE * je); val quer = FloatArray(KANTE * je); val zeile = IntArray(KANTE * je); val hoch = FloatArray(KANTE * je)
+        fun proben(von: Double, groesse: Int, pixel: IntArray, anteil: FloatArray) {
+            for (x in 0 until KANTE) for (j in 0 until je) {
+                val i = x * je + j
+                if (n > 1) { pixel[i] = rundeGanz(von + (x + (j + 0.5) / n) * s - 0.5); anteil[i] = 1f / n } else {
+                    val u = von + (x + 0.5) * s - 0.5; val a = floor(u).toInt()
+                    pixel[i] = a + j; anteil[i] = (u - a).toFloat().let { if (j == 0) 1 - it else it }
+                }
+                if (pixel[i] !in 0 until groesse) pixel[i] = -1
+            }
+        }
+        proben(k.x + k.b / 2 - KANTE * s / 2, b.w, spalte, quer)
+        proben(k.y + k.h / 2 - KANTE * s / 2, b.h, zeile, hoch)
+        val cw = b.w / 2; val rechts = cw - 1; val unten = b.h / 2 - 1
+        val reihe = FloatArray(3 * KANTE)
         aus.rewind()
-        for (z in 0 until KANTE) for (x in 0 until KANTE) {
-            var r = 0f; var g = 0f; var bl = 0f
-            for (i in 0 until n) for (j in 0 until n) {
-                val u = x0 + (x + (j + 0.5) / n) * s - 0.5; val v = y0 + (z + (i + 0.5) / n) * s - 0.5
-                if (n > 1) {
-                    val c = punkt(b, rundeGanz(u), rundeGanz(v))
-                    r += c shr 16; g += c shr 8 and 255; bl += c and 255
-                } else {
-                    val a = floor(u).toInt(); val e = floor(v).toInt(); val p = (u - a).toFloat(); val q = (v - e).toFloat()
-                    for (m in 0..3) {
-                        val c = punkt(b, a + (m and 1), e + (m shr 1))
-                        val w = (if (m and 1 == 0) 1 - p else p) * (if (m < 2) 1 - q else q)
-                        r += w * (c shr 16); g += w * (c shr 8 and 255); bl += w * (c and 255)
+        for (z in 0 until KANTE) {
+            var o = 0
+            for (x in 0 until KANTE) {
+                // Gemittelt wird vor dem Umrechnen in Farben: Das ist viermal so schnell
+                var hell = 0f; var u = 0f; var v = 0f; var da = 0f
+                for (i in z * je until z * je + je) {
+                    val y = zeile[i]
+                    if (y < 0) continue
+                    val c = min(y shr 1, unten) * cw; val w = y * b.w
+                    for (j in x * je until x * je + je) {
+                        val q = spalte[j]
+                        if (q < 0) continue
+                        val g = hoch[i] * quer[j]; val f = c + min(q shr 1, rechts)
+                        hell += g * (b.y[w + q].toInt() and 255); u += g * (b.u[f].toInt() and 255); v += g * (b.v[f].toInt() and 255); da += g
                     }
                 }
+                val l = 1.164f * (hell - 16 * da); u -= 128 * da; v -= 128 * da
+                val voll = 255 * da
+                reihe[o++] = (l + 1.598f * v).coerceIn(0f, voll) / 255
+                reihe[o++] = (l - 0.391f * u - 0.8125f * v).coerceIn(0f, voll) / 255
+                reihe[o++] = (l + 2.016f * u).coerceIn(0f, voll) / 255
             }
-            aus.put(r * f); aus.put(g * f); aus.put(bl * f)
+            aus.put(reihe)
         }
         aus.rewind()
     }
-
-    private fun punkt(b: YuvBild, x: Int, y: Int) = if (x < 0 || y < 0 || x >= b.w || y >= b.h) 0 else b.rgb(x, y)
 }
