@@ -20,8 +20,10 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 | Hartplatz | 15184 → 15154 | 6601 | 216 → 122 s | alle wie heute | alle wie heute |
 | Halle 9 min | 9189 → 9157 | 3400 | 130 → 79 s | alle wie heute | alle wie heute |
 | Halle 21 min | 20867 → 20841 | 7093 | 296 → 217 s | alle wie heute | 4 von 486 Schlägen weg, 1 neu |
-| Sand 17 min | läuft | | | genähert: alle wie heute | genähert: alle wie heute |
+| Sand 17 min | 31331 → 31226 | 11817 | 445 → 311 s | alle wie heute | 3 von 469 Schlägen weg, 1 neu, 1 Aufsprung mehr |
 
+  Mit dem Kern der Koordination ebenso: Hartplatz 35/7/64, Sand 116/9/17, vorher wie nachher.
+  Gesamtzeit am S23, nur geschätzt: Sand 17 min 604 → etwa 470 s. Noch offen: der ehrliche Vergleich am neuen Sandvideo (`sand_neu`).
   Halle 21 min mit dem Kern der Koordination (f61a0d9) gegen die Schlagart-Wahrheit: 146 richtig / 28 falsch / 27 offen, vorher wie nachher, kein markierter Schlag fehlt; vermeintliche Schläge, bei denen niemand schlägt, werden 20 statt 23 benannt.
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
