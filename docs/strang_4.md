@@ -6,6 +6,7 @@ Zweig `claude/punkte`, ab Hauptbranch 4262876 (App 0.33.1). Auftrag und Regeln: 
 
 - **Fertig in Python und im Kern der App:** Aufschlagseite und Hälfte am Standort (Schritt 1), Punktende und Gewinner (Schritt 2). Kern und Python stimmen an allen sieben Videos überein, bis auf einen Punkt in Halle NTRP.
 - **Geändert** außer den eigenen Dateien: `Schlaege.kt`, `Messdaten.kt`, `shots.py`, `messdaten.py`, `pipeline.py` (Standort durchreichen; erschlossene Aufschläge ohne Tempo und In/Out). Format der Messdaten unverändert.
+- **Geprüft:** Kern 117 von 117 Tests, Python-Kern grün (Lauf 52012933730), Gerätetest 26 von 26 (Lauf 52014521462, Commit 2099da7). Ein früherer Lauf (52012933724) scheiterte nur an „Wechsel zwischen den Bereichen ohne Flackern“, wie schon am Ausgangsstand 4262876. Die Behebung (0dc7bcf) ist nicht auf diesem Zweig, der Test kann hier also wieder anschlagen.
 - **Offen:** am S23 nicht gelaufen, kein ehrlicher Test an einem unbekannten Video.
 
 Alle sieben Videos sind **Entwicklungsdaten**. Über unbekannte Videos sagt hier nichts etwas aus, bis ein neues Video mit Spielstand da ist.
