@@ -1,0 +1,4 @@
+kernlauf/build/
+kernlauf/.gradle/
+kernlauf/cp.txt
+*.so

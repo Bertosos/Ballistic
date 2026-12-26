@@ -1,0 +1,130 @@
+# Strang 1 (Tempo) – Übergabe vom 26.12.2026
+
+Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
+
+**So noch nicht zusammenführen.** Die neue Lückenregel verliert im Turniervideo auf Sand einen echten Punkt und in der Halle (21 min) vier Punkte.
+Der Maßstab „kein Aufschlag geht verloren“ ist damit verletzt. Was sich ohne diesen Verlust nutzen lässt, steht unter „Nächste Schritte“.
+**Am S23 ist noch nichts gemessen.** Alle Zeitgewinne sind bisher nur gezählte Durchläufe und gerechnete Bildfläche.
+
+## Befund in Kürze
+
+- Der KI-Chip bremst vor allem wegen der **Nachschau in Lücken** der Ballspur, nicht wegen der Pausen. Neues Sandvideo (24 min, `bericht.txt` aus 0.30.0): 53974 Durchläufe, einmal über alles wären rund 23600.
+- Im 5-min-Video bringt nur etwa jeder achte Lücken-Durchlauf etwas für die Ballspur (276 von 2309).
+- **Kleiner Ausschnitt für Lücken:** Ein Bildstück von 192 × 144 Netzpunkten um die erwartete Stelle liefert fast dasselbe wie das ganze Bild, bei 19 % der Fläche: im Ausschnitt 1075 von 1076 Treffern (5 min) und 5297 von 5333 (Hartplatz).
+  Das gilt nur, wenn er auf Achterschritten liegt, weil das Netz dreimal halbiert. Ohne Raster waren es 895 von 1076.
+- **Bildstreifen für den ersten Durchgang:** 192 oder 224 statt 288 Zeilen, Lage aus der Kamera berechnet. Darin liegen 99,3 bis 99,8 % der Ballspur.
+- **8 Bit** ist besser als gedacht: 383 von 391 Treffern wie das Original (98 %, vier Videos). An Ereignissen (Aufschläge, Punkte) ist es **nicht** geprüft.
+
+## Was fertig ist
+
+Geprüft am 26.12.2026 im Container: 108 Kern-Tests und 228 Python-Tests grün, `referenz.txt` neu erzeugt, `:app:assembleDebug` baut, `androidTest` übersetzt. Gerätetest (CI) nicht abgewartet, auf dem S23 nie gelaufen.
+
+| Teil | Datei | Stand |
+|---|---|---|
+| Fensterwahl: Stichprobe in Pausen, Lücken nur bei bewegtem Ball, Ort des Ausschnitts | `python/ballistic/windows.py`, Kern `Fensterwahl.kt` | fertig, Python und Kotlin gleich (`fenster` in `referenz.txt`), **Regel verliert Punkte** |
+| Bildstreifen aus der Kamera | `windows.strip`, `Streifen` in `Auswerter.kt` | fertig (`streifen` in `referenz.txt`) |
+| Netz in mehreren Bildgrößen: `Ballnetz.fuer(breite, hoehe)` | `Auswerter.kt`, App `Modell.kt` | fertig, am Handy nie gelaufen |
+| Modelldatei für andere Größen umschreiben, der Nutzer braucht **keine neue ZIP-Datei** | Kern `Netzdatei.kt` | Test mit nachgebautem Gerüst; mit der echten Datei und ONNX Runtime **nicht** geprüft |
+| Fortsetzen nach Abbruch | `Zwischenstand.FASSUNG` 6 → 7 | fertig. Der Test lässt jetzt 28 statt 25 Bilder Rückstand zu, so viele hält die Fensterwahl bei 30 Bildern/s bereit |
+| Messlauf „KI-Test starten“ mit 13 Fassungen | App `ModelBench.kt` | baut, nie gelaufen |
+
+**Messlauf:** heute (16 Bit, ganzes Bild), 224 und 192 Zeilen, kleiner Ausschnitt, dasselbe in 8 Bit, zwei Durchläufe überlappend (zwei Sitzungen), drei Einstellungen des Chips (`vtcm_mb` 8, `soc_model` 43 mit `htp_arch` 73, `rpc_control_latency` 100), am Ende noch einmal heute.
+Je Fassung ms, Ladezeit, gleicher Ball wie am PC, Wärme. Geschätzt 5 min beim ersten Mal. Die 8-Bit-Zeilen nutzen die Datei, die der Nutzer schon hat. Dass 43 die Nummer des S23-Chips ist, stammt aus dem Gedächtnis, nicht aus einer Quelle.
+
+## Was halb fertig ist
+
+- **`VideoActivity.fuehreAus`:** noch nicht geändert. `gemessen = Ballnetz { … }` verdeckt `fuer`, deshalb rechnet die App bisher weiter ganze Bilder; nur die Fensterwahl wirkt. Die Koordination hat erlaubt: Zeitmessung, Aufruf des `Auswerter` und Berichtszeile zum Netz, sonst nichts in der Datei. Im Bericht je Netzgröße Anzahl und ms (`Auswerter.fensterzahl`, `kleinzahl` gibt es schon).
+- **Haltung im Messlauf:** Strang 2 will alle Schläge mit 3 Bildern ansehen (seine Schätzung für 17 min Sand: rund 1270 statt 350 Netzläufe, etwa 100 s). Gewünscht sind Varianten im selben Messlauf: Lesen und Netz nebeneinander, Haltungsnetz auf dem KI-Chip, 8 Bit. **Noch nichts davon begonnen.** `Haltungssuche`, `Gelenknetz` und `Messdaten.kt` gehören Strang 2.
+- **Speicher:** Die Fensterwahl hält mehr Bilder fest: bei 50 Bildern/s höchstens 56 statt 34 Vollbilder, gerechnet rund 175 statt 105 MB bei 1080p. Am Gerät nicht geprüft.
+
+## Messwerte
+
+Alles **am PC gerechnet** und alles **Entwicklungsdaten**. Vorgehen: jedes Netzfenster einmal echt gerechnet (Original mit Kommazahlen, OpenVINO bf16), dann die Fensterwahl nachgespielt. In die Messdaten vom S23 kommt nur, was sich gegenüber dem heutigen Verfahren ändert; Bewegung, Spieler, Schnitte und Ton bleiben die vom S23.
+Kontrolle: Das heutige Verfahren kommt am PC auf 5309 Durchläufe (S23: 5338) und auf 31331 (S23: 31561).
+
+**Durchläufe, Ersparnis getrennt**
+
+| Video | geschnitten? | heute | davon erster Durchgang | gespart in Lücken | gespart in Pausen | neu |
+|---|---|---|---|---|---|---|
+| Halle 5 min | ja | 5309 | 3000 | 856 (16 %) | 702 (13 %) | 3751 (−29 %) |
+| Halle 9 min | nein | 9189 | 5735 | 1812 (20 %) | 2131 (23 %) | 5246 (−43 %) |
+| Sand 17 min | ja | 31331 | 17618 | 2835 (9 %) | 353 (1 %) | 28143 (−10 %) |
+| Halle 21 min | ja | 20867 | 12936 | 3215 (15 %) | 1258 (6 %) | 16394 (−21 %) |
+| Hartplatz | ja | 15184 | 7842 | 1848 (12 %) | 170 (1 %) | 13166 (−13 %) |
+
+**Ergebnis je Variante.** „Lücken“ = nur die neue Lückenregel, „neu“ = dazu die Stichprobe, „neu + klein“ = dazu Streifen und Ausschnitt. „einmal“ und „dreimal“ (jedes Bild ein- oder dreimal) zeigen, wie stark das Ergebnis ohnehin schwankt.
+Gewinner nur aus dem Ball; Schlagart richtig / falsch / offen / Schlag nicht gefunden.
+
+| Video | | heute | Lücken | neu | neu + klein | einmal | dreimal |
+|---|---|---|---|---|---|---|---|
+| Halle 5 min | Aufschläge | 27/27 | 27/27 | 27/27 | 27/27 | 26/27 | 27/27 |
+| | Punkte, Gewinner | 17/17, 15 | 17, 15 | 17, 15 | 17, 15 | 17, 14 | 17, 15 |
+| | Schlagart | 25/1/21/0 | 25/1/21/0 | 25/1/20/**1** | 25/1/20/**1** | 26/0/20/1 | 26/1/20/0 |
+| Halle 9 min | Aufschläge | 20/21, 1 falsch | gleich | gleich | gleich | gleich | gleich |
+| | Gewinner | 14 | **13** | **13** | **13** | 11 | 14 |
+| | Schlagart | 34/1/7/0 | 34/1/7/0 | 34/1/7/0 | 34/1/7/0 | 28/2/8/4 | 34/0/7/1 |
+| Sand 17 min | Punkte, zu viel | 86/86, 1 | **85**, 0 | **85**, 0 | **85**, 0 | 86, 0 | 86, 1 |
+| | Gewinner | 73 | 73 | 73 | 73 | 69 | 74 |
+| | Schlagart | 116/9/17/1 | 114/9/19/1 | 114/9/19/1 | 114/9/19/1 | 108/7/22/6 | 115/8/17/3 |
+| Halle 21 min | Punkte, zu viel | 103/105, 1 | **99**, 4 | **99**, 4 | **99**, 4 | 99, 4 | 102, 2 |
+| | Gewinner | 75 | **68** | **69** | **69** | 64 | 72 |
+| Hartplatz (nur gegen heute, keine Wahrheit benutzt) | Aufschläge, Punkte | 47, 36 | gleich | gleich | gleich | 46, 33 gleich | 47, 36 gleich |
+
+- „Neu + klein“ ist bei Halle 5 min und Hartplatz mit echt gerechneten Ausschnitten gemessen. Der Streifen ist überall **genähert** (Treffer außerhalb weggelassen, nicht neu gerechnet), der Ausschnitt bei den drei anderen Videos ebenso (dort Treffer des ganzen Bildes).
+- Auf Halle 9 min zählt mein Abgleich 15 von 17 Punkten, weil er über die Zeit des ersten Aufschlags zuordnet; das ist bei allen Varianten gleich.
+- **8 Bit:** 383 von 391 Treffern an rund 190 Fenstern (Halle 5 min 59/60, Hartplatz 106/106, Sand 114/118, Halle 21 min 104/107), Bau mit 24 Eichfenstern aus denselben vier Videos. In einer kleineren Stichprobe (32 Fenster) 88 von 94, 16 Bit 93 von 94. Das sind neu gebaute Dateien, nicht die auf dem Handy des Nutzers.
+- **Nicht gemessen:** ganzes Match (74 min), neues Sandvideo (24 min), Schlagarten auf Hartplatz und Halle 21 min (Wahrheit auf `claude/schlagarten`, nur lesen).
+
+## Offene Punkte
+
+1. **Der Schlag in Halle 5 min:** Bild 3699 (123,3 s, hinten). Er geht nicht verloren, sondern rutscht auf 123,7 s, und der Aufsprung bei 124,3 s fehlt. Schuld ist die Stichprobe, nicht die Lückenregel: Mit jedem 2. statt jedem 3. Fenster (`every` 2) ist er da. Zu prüfen: `every` 2, oder größerer `AROUND_S`.
+2. **Der Punkt auf Sand:** Aufschlag bei 8,35 s, hinten. Er fehlt schon allein mit der neuen Lückenregel. „Einmal“ und „dreimal“ finden ihn, er hängt also an einzelnen Treffern.
+3. **Halle 21 min:** Es fehlen zusätzlich die Punkte 32, 84, 85 und 87, ebenfalls schon durch die Lückenregel. Auch „dreimal“ verliert einen Punkt, ein Teil ist also Schwankung.
+
+## Nächste Schritte (Vorschlag)
+
+1. **Alte Lückenregel behalten, aber im kleinen Ausschnitt rechnen.** So geht kaum ein Treffer verloren, und die Fläche sinkt fast genauso. Gerechnet, nicht gemessen (erster Durchgang im Streifen, alle heutigen Lücken zu 19 %): Halle 5 min 46 %, 9 min 49 %, Sand 52 %, Halle 21 min 55 %, Hartplatz 44 % der heutigen Netzfläche.
+   Mit der neuen Regel wären es 35, 30, 50, 49 und 41 %, der Rest an Ersparnis ist den Verlust an Punkten nicht wert. `_where` muss dann auch Lücken abdecken, bei denen der letzte Ball bis 0,33 s her ist.
+2. Danach die Stichprobe mit `every` 2 dazunehmen; sie hilft vor allem bei ungeschnittenen Videos.
+3. Streifen und Ausschnitt an allen Videos echt rechnen (`streifenlauf.py`, noch nie gelaufen), dann erst das neue Sandvideo zum Vergleich: Alle 110 bestätigten Aufschläge müssen bleiben. Dafür `Messlauf.kt` und `eval_app.py` der Koordination nehmen (`claude/relaxed-brown-79lf9d`, 88b8830).
+4. `Netzdatei` mit einer echten Modelldatei prüfen: umschreiben, in ONNX Runtime laden, mit dem Ausschnitt des ganzen Bildes vergleichen.
+5. `fuehreAus` anpassen, Haltungsvarianten in den Messlauf, dann APK aus der CI an die Koordination.
+6. 8 Bit erst an Ereignissen prüfen, wenn der Messlauf zeigt, dass die Zeit noch gebraucht wird. Sobald das Netz unter etwa 5 ms je Bild kostet, bremst die Bewegungserkennung (4,9 ms je Bild im neuen Sandvideo).
+
+## Verworfen
+
+- **Glatte kurze Lücken auslassen** (Ball fliegt ohne Knick weiter): spart 4 bis 5 %, verschiebt auf dem Hartplatz aber 13 statt 6 Schläge.
+- **Jedes Bild ohne Ball nur einmal nachsehen** (`TRIES` 1): 5 bis 6 % weniger Durchläufe, dafür auf dem Hartplatz ein Punkt an falscher Stelle und 17 statt 6 verschobene Schläge.
+- **Lückenfenster auslassen, wo die Bewegungserkennung schon einen Fleck auf der Bahn hat:** nur noch 37 % statt 63 % des Gewinns der Lücken (5 min).
+- **Nur einmal über alles:** verliert Aufschläge, Punkte und Gewinner (Tabelle).
+- **8 Bit mit Perzentil-Eichung:** braucht über 9 GB Speicher, abgebrochen. Letzte Schicht in Kommazahlen statt 8 Bit: kein Gewinn (382 statt 383).
+
+## Läufe wiederholen
+
+Skripte in `python/tools/prototyp/tempo/` (Forschungsstand, knapp geschrieben). Die Netzausgaben lagen nur im alten Container und sind weg; alles neu zu rechnen dauert mit vier Kernen rund 1¾ Stunden.
+
+```bash
+pip install opencv-python-headless scipy onnx openvino && opt_in_out --opt_out   # OpenVINO meldet sonst Nutzungsdaten
+export BALLISTIC_DATEN=/home/user/daten   # Ordner: videos, paket, modelle, fenster, var, basis
+```
+- `paket/`: Inhalt von `Messdaten-Paket.zip`. `modelle/wasb.onnx`: `load_legacy_pt.py` und `build_onnx_wasb.py`, siehe [README](../python/tools/prototyp/README.md).
+- `videos/<Name>.mp4` aus dem Release-Entwurf, Nummern der Dateien: `halle_5min` 926291474, `halle_9min` 928264633, `hartplatz` 942446026, `sand_17min` 943197055, `halle_21min` 944412480.
+
+| Schritt | Befehl |
+|---|---|
+| Verkleinern in C übersetzen | `gcc -O3 -march=native -shared -fPIC -o $BALLISTIC_DATEN/ein.so ein.c -lm` |
+| jedes Fenster rechnen, rund 45 ms je Bild | `alle_fenster.py $BALLISTIC_DATEN/videos/hartplatz.mp4 $BALLISTIC_DATEN/fenster/hartplatz.pkl 1920 1080 59.9409924308706` |
+| Fensterwahl nachspielen, Messdaten je Variante schreiben | `strom.py <Name>` (Varianten in `VAR`) |
+| kleine Ausschnitte echt rechnen | `klein.py <Name> 192 144` |
+| Kern über Messdaten | `kernlauf.sh <Dateien>`; für den Vergleich vorher einmal über `basis/<Name>.txt` (Verweise auf `paket/`) |
+| Tabelle | `zeige.py '*' <Name>` |
+| 8-Bit-Fassungen | `proben.py`, `baue.py`, `acht.py` |
+
+Bildrate immer so übergeben, wie sie in der Zeile `video` der Messdaten steht. `streifenlauf.py` rechnet den ganzen neuen Ablauf Bild für Bild und braucht keine vorab gerechneten Fenster.
+
+**Umgebung:** `onnxruntime.ai` ist gesperrt. Die Optionen des Chips stehen in `libonnxruntime.so` aus dem AAR 1.22.0 (`strings`). OpenVINO rechnet die 8-Bit-Fassung richtig, die 16-Bit-Fassung **falsch**; dafür ONNX Runtime nehmen.
+
+## Für die Koordination, falls das zusammengeführt wird
+
+- `Zwischenstand.FASSUNG` ist 7: Halb fertige Auswertungen älterer Fassungen lassen sich nicht fortsetzen. `Ergebnis.FORMAT` muss nicht steigen, gespeicherte Auswertungen bleiben gültig.
+- „Gründlich“ rechnet weiter jedes Bild dreimal und ganz.
