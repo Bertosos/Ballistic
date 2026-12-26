@@ -79,7 +79,7 @@ class Fensterbilder {
             if (b.width < 40 * dp - 1 || b.height < 40 * dp - 1) maengel += "$wer: nur ${(b.width / dp).toInt()} × ${(b.height / dp).toInt()} dp"
             b.layout?.let { l ->
                 if (l.height > b.height || (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } || b.text.isNotEmpty() && l.getLineEnd(l.lineCount - 1).let { minOf(it, b.text.length) } < b.text.length) maengel += "$wer: Text abgeschnitten"
-                if (b.text.isNotEmpty() && b.textSize / v.resources.displayMetrics.scaledDensity < 11) maengel += "$wer: Schrift nur ${b.textSize / v.resources.displayMetrics.scaledDensity} sp"
+                if (b.text.isNotEmpty() && b.textSize < 12.5f * dp) maengel += "$wer: Schrift nur ${b.textSize / dp} dp hoch"
             }
             val teil = Rect()
             var rollt = false; var p = b.parent; while (p is View) { if (p is ScrollView) rollt = true; p = p.parent }
@@ -117,6 +117,21 @@ class Fensterbilder {
         tippe(v, "Mehr zur Punkteliste")
         dialog().let { d -> alle(d.window!!.decorView).filterIsInstance<Button>().first { it.text.startsWith("Fehlenden Punkt") }.performClick() }
         zeige("fehlender_punkt")
+        tippe(v, "Statistik"); val st = zeige("statistik", zu = false)
+        tippe(st, "Platzierung"); zeige("statistik_platzierung", zu = false)
+        tippe(st, "Teilen"); zeige("statistik_teilen"); ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
+        l.markiere(1); l.markiere(4)
+        tippe(v, "Export"); val ex = zeige("export", zu = false)
+        tippe(ex, "Schlag für Schlag"); zeige("export_schlaege", zu = false)
+        tippe(ex, "Highlights 3"); zeige("export_highlights", zu = false)
+        tippe(ex, "Filter"); zeige("export_filter", zu = false)
+        tippe(ex, "Groß"); zeige("export_gross")
+        tippe(v, "Bericht"); zeige("bericht")
+        tippe(v, "Filter"); val fi = zeige("filter", zu = false)
+        tippe(fi, "Breakball"); tippe(fi, "Durchgehen"); bild("durchgehen", v)
+        tippe(v, "Filter aus")
+        menue("Spielernamen und Linkshänder", "namen")
+        Ballfenster(a, l.wertung.erg, l.wertung, l.wertung.erg.marken[3]).show(); zeige("knapper_ball")
         tippe(v, "Punkte"); bild("player_ohne_liste", v)
         tippe(v, "Punkte")
         a.finish()

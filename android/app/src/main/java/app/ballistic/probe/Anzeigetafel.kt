@@ -1,12 +1,9 @@
 package app.ballistic.probe
 
-import android.annotation.SuppressLint
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.view.View
 import java.util.Locale
 
 /** Eine der beiden Zeilen: gewonnene Spiele in früheren Sätzen, im laufenden Satz und die Punkte im Spiel (null: unbekannt). */
@@ -72,13 +69,4 @@ class Anzeigetafel {
         private const val SATZ_BREIT = 0.94f
         private const val GRUNDLINIE = 0.69f
     }
-}
-
-/** Die Tafel als Zeile der Punkteliste. */
-@SuppressLint("ViewConstructor")
-class Tafelansicht(ctx: Context, private val zeilen: List<Tafelzeile>, private val h: Float) : View(ctx) {
-    private val tafel = Anzeigetafel()
-
-    override fun onMeasure(bm: Int, hm: Int) = setMeasuredDimension(MeasureSpec.getSize(bm), Math.round(2 * h))
-    override fun onDraw(c: Canvas) = tafel.zeichne(c, 0f, 0f, h, zeilen, width.toFloat())
 }

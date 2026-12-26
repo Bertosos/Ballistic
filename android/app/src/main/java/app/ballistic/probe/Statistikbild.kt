@@ -1,14 +1,12 @@
 package app.ballistic.probe
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -29,7 +27,6 @@ import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Statistikfenster.namenszeile
 import app.ballistic.probe.Statistikfenster.vergleiche
-import java.util.Locale
 import kotlin.concurrent.thread
 
 /** Die Statistik als ein langes Bild im Hochformat zum Aufheben und Verschicken: Ergebnis, alle Werte und die Karten beider Spieler. */
@@ -56,15 +53,16 @@ object Statistikbild {
                 Toast.makeText(app, if (r.isSuccess) "Das Bild liegt in der Galerie." else "Das Bild konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show()
                 return
             }
-            val m = AlertDialog.Builder(ctx).setPositiveButton("OK", null)
+            fun oeffne(i: Intent, titel: String) = ctx.startActivity(Intent.createChooser(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), titel))
             r.onSuccess { bild ->
-                fun oeffne(i: Intent, titel: String) = ctx.startActivity(Intent.createChooser(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), titel))
-                m.setTitle("Bild gespeichert")
-                    .setMessage("Das Bild liegt in der Galerie im Ordner „Ballistic“. Messenger verkleinern lange Bilder oft so stark, dass man sie nicht mehr lesen kann. Schick es dort als Datei oder Dokument.")
-                    .setNegativeButton("Ansehen") { _, _ -> oeffne(Intent(Intent.ACTION_VIEW).setDataAndType(bild, "image/png"), "Bild ansehen") }
-                    .setNeutralButton("Teilen") { _, _ -> oeffne(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, bild), "Bild teilen") }
-            }.onFailure { m.setTitle("Speichern hat nicht geklappt").setMessage(it.message ?: it.toString()) }
-            m.show()
+                Blatt(ctx, "Bild gespeichert").apply {
+                    hinweis("Das Bild liegt in der Galerie im Ordner „Ballistic“.", HELL, 17f)
+                    hinweis("Messenger verkleinern lange Bilder oft so stark, dass man sie nicht mehr lesen kann. Schick es dort als Datei oder Dokument.")
+                    antwort("Ansehen") { oeffne(Intent(Intent.ACTION_VIEW).setDataAndType(bild, "image/png"), "Bild ansehen") }
+                    antwort("Teilen") { oeffne(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, bild), "Bild teilen") }
+                    antwort("OK", haupt = true)
+                }.show()
+            }.onFailure { Blatt.frage(ctx, "Speichern hat nicht geklappt", it.message ?: it.toString(), "OK", nein = null) }
         }
         // Ansichten zeichnet nur der Hauptthread; das Packen dauert länger und läuft daneben
         val bild = runCatching { zeichne(ctx, wertung, satz) }.getOrElse { return fertig(Result.failure(it)) }
@@ -81,8 +79,8 @@ object Statistikbild {
         val seite = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(GRUND) }
         fun rand(oben: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(px(14), px(oben), px(14), 0) }
 
-        seite.addView(text(22f, Color.WHITE, satz?.let { "Satz ${it + 1}" } ?: if (wertung.satzstaende.size > 1) "Ganzes Match" else "Statistik", fett = true), rand(18))
-        seite.addView(text(12f, GRAU, wertung.erg.name.substringBeforeLast('.')).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }, rand(2))
+        seite.addView(text(26f, HELL, satz?.let { "Satz ${it + 1}" } ?: if (wertung.satzstaende.size > 1) "Ganzes Match" else "Statistik", fett = true), rand(18))
+        seite.addView(text(15f, GRAU, wertung.erg.name.substringBeforeLast('.')).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }, rand(2))
         seite.addView(ergebnis(ctx, wertung, reihe, satz), rand(12))
         seite.addView(namenszeile(reihe), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, px(20), 0, px(8)) })
         seite.addView(LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; vergleiche(statistik, reihe) }, rand())
@@ -96,17 +94,17 @@ object Statistikbild {
                 Triple("Von wo sie geschlagen wurden", s.position.size to s.schlaege, Schlagkarte(ctx) { }.apply { stelle(s.position, eigenesFeld = true) } to 320),
             ).filter { it.second.first > 0 }
             if (karten.isEmpty()) continue
-            seite.addView(text(15f, Color.WHITE, name.uppercase(Locale.GERMANY), fett = true).apply { setBackgroundColor(Anzeigetafel.SCHWARZ); setPadding(px(14), px(6), px(14), px(6)); maxLines = 1 },
+            seite.addView(text(19f, HELL, name, fett = true).apply { setBackgroundColor(Bausteine.TIEF); setPadding(px(14), px(6), px(14), px(6)); maxLines = 1 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(26) })
             for ((titel, zahl, karte) in karten) {
-                seite.addView(text(13f, HELL, titel, fett = true).apply { gravity = Gravity.CENTER }, rand(14))
-                seite.addView(text(11f, GRAU, "gesehen bei ${zahl.first} von ${zahl.second}").apply { gravity = Gravity.CENTER }, rand())
+                seite.addView(text(18f, HELL, titel, fett = true).apply { gravity = Gravity.CENTER }, rand(14))
+                seite.addView(text(15f, GRAU, "gesehen bei ${zahl.first} von ${zahl.second}").apply { gravity = Gravity.CENTER }, rand())
                 seite.addView(karte.first, LinearLayout.LayoutParams(MATCH_PARENT, px(karte.second)).apply { setMargins(px(14), px(6), px(14), px(6)) })
-                seite.addView(text(12f, HELL, Statistikfenster.legende(aufschlag = karte.first is Aufschlagkarte)).apply { gravity = Gravity.CENTER }, rand())
+                seite.addView(Statistikfenster.legende(ctx, aufschlag = karte.first is Aufschlagkarte), rand())
             }
         }
-        seite.addView(text(11f, GRAU, Statistikfenster.HINWEIS), rand(26))
-        seite.addView(text(11f, GRAU, "Aus dem Video ausgewertet mit Ballistic ${Ergebnis.fassung(ctx)}"), rand(8).apply { bottomMargin = px(18) })
+        seite.addView(text(15f, GRAU, Statistikfenster.HINWEIS), rand(26))
+        seite.addView(text(15f, GRAU, "Aus dem Video ausgewertet mit Ballistic ${Ergebnis.fassung(ctx)}"), rand(8).apply { bottomMargin = px(18) })
         seite
     }
 
@@ -115,15 +113,15 @@ object Statistikbild {
         val saetze = wertung.satzstaende.let { if (satz == null) it else listOfNotNull(it.getOrNull(satz)) }
         LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = px(8).toFloat(); setColor(Anzeigetafel.SCHWARZ) }
+            background = GradientDrawable().apply { cornerRadius = px(8).toFloat(); setColor(Bausteine.TIEF) }
             setPadding(px(14), px(8), px(10), px(8))
             for ((p, name) in reihe) addView(LinearLayout(ctx).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, px(3), 0, px(3))
-                addView(text(18f, Color.WHITE, name.uppercase(Locale.GERMANY), fett = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(text(21f, HELL, name, fett = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 for (s in saetze) {
                     val vorn = s[p] > s[1 - p]
-                    addView(text(22f, if (vorn) Color.WHITE else GRAU, "${s[p]}", fett = vorn).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(36), WRAP_CONTENT))
+                    addView(text(24f, if (vorn) HELL else GRAU, "${s[p]}", fett = vorn).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(36), WRAP_CONTENT))
                 }
             })
         }

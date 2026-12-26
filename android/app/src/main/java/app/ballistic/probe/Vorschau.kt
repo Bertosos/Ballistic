@@ -10,15 +10,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
-import app.ballistic.probe.Bausteine.schalter
+import app.ballistic.probe.Bausteine.zeichenknopf
 import app.ballistic.probe.Bausteine.text
 import kotlin.math.roundToInt
 
@@ -39,7 +40,9 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
     var gross = false
         set(an) {
             field = an
-            groesse.text = if (an) "Verkleinern" else "Groß"
+            groesse.text = if (an) "Klein" else "Groß"
+            groesse.bild = if (an) R.drawable.sym_klein else R.drawable.sym_gross
+            ordne()
             beiGross(an)
         }
 
@@ -61,13 +64,15 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
     }
     private val sicht: Videobild = Videobild(ctx, e, auflage, beiStart = { s -> folge?.let(s::zeige) }, beiBild = ::zeigeStand, beiPause = ::zeigeKnopf,
         beiFehler = { defekt = true; melde("Die Vorschau geht mit diesem Video nicht:\n${it.message ?: it}") })
-    private val hinweis = ctx.text(13f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(ctx.px(8), 0, ctx.px(8), 0); visibility = GONE }
+    private val hinweis = ctx.text(16f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(ctx.px(8), 0, ctx.px(8), 0); visibility = GONE }
     private val balken = SeekBar(ctx)
-    private val stand = ctx.text(12f, HELL, "").apply { gravity = Gravity.CENTER; maxLines = 1 }
-    private val play = ctx.schalter("▶") { spieleOderHalte() }
-    private val zurueck = ctx.schalter("⏮") { springe(-1) }
-    private val vor = ctx.schalter("⏭") { springe(1) }
-    private val groesse: Button = ctx.schalter("Groß") { gross = !gross }
+    private val stand = ctx.text(16f, HELL, "").apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
+    private val play = ctx.zeichenknopf("Abspielen", R.drawable.sym_start, Art.HAUPT, 26) { spieleOderHalte() }
+    private val zurueck = ctx.zeichenknopf("Voriger Ausschnitt", R.drawable.sym_zurueck) { springe(-1) }
+    private val vor = ctx.zeichenknopf("Nächster Ausschnitt", R.drawable.sym_vor) { springe(1) }
+    private val groesse: Knopf = ctx.knopf("Groß", R.drawable.sym_gross) { gross = !gross }.apply { setPadding(ctx.px(3), 0, ctx.px(3), 0); compoundDrawablePadding = ctx.px(4); passendeSchrift() }
+    private val tasten = LinearLayout(ctx).apply { isBaselineAligned = false }
+    private val bedienung = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
     internal val spieler get() = sicht.spieler
 
     init {
@@ -82,13 +87,20 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
             addView(sicht, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(hinweis, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
         }, LayoutParams(MATCH_PARENT, 0, 1f))
-        addView(stand, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(balken, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(LinearLayout(ctx).apply {
-            isBaselineAligned = false
-            setPadding(ctx.px(6), ctx.px(2), ctx.px(2), ctx.px(8))
-            for ((k, breit) in listOf(zurueck to 1f, play to 1.4f, vor to 1f, groesse to 1.8f)) addView(k, LayoutParams(0, ctx.px(36), breit).apply { marginEnd = ctx.px(4) })
-        })
+        for ((i, x) in listOf(zurueck to 1f, play to 1.4f, vor to 1f, groesse to 1.5f).withIndex()) tasten.addView(x.first, LayoutParams(0, MATCH_PARENT, x.second).apply { if (i > 0) marginStart = ctx.px(4) })
+        for (v in listOf(stand, balken, tasten)) bedienung.addView(v)
+        addView(bedienung, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        ordne()
+    }
+
+    /** Groß steht alles in einer Zeile unter dem Video, klein untereinander. */
+    private fun ordne() {
+        val hoch = context.px(KNOPF)
+        bedienung.orientation = if (gross) HORIZONTAL else VERTICAL
+        stand.layoutParams = if (gross) LayoutParams(context.px(150), context.px(24)) else LayoutParams(MATCH_PARENT, context.px(24))
+        balken.layoutParams = if (gross) LayoutParams(0, hoch, 1f) else LayoutParams(MATCH_PARENT, context.px(36))
+        tasten.layoutParams = if (gross) LayoutParams(context.px(250), hoch) else LayoutParams(MATCH_PARENT, hoch)
+        bedienung.setPadding(0, context.px(3), if (gross) context.px(8) else 0, context.px(4))
     }
 
     /** Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. weiter: Sie bleibt auch sonst, wo sie ist, oder geht zum nächsten Ausschnitt. */
@@ -156,7 +168,8 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
 
     private fun zeigeKnopf() {
         val laeuft = spieler?.spielt == true
-        play.text = if (laeuft) "⏸" else "▶"
+        play.bild = if (laeuft) R.drawable.sym_pause else R.drawable.sym_start
+        play.contentDescription = if (laeuft) "Anhalten" else "Abspielen"
         keepScreenOn = laeuft
         for (k in listOf(play, zurueck, vor, balken)) { k.isEnabled = folge != null && !defekt; k.alpha = if (k.isEnabled) 1f else 0.4f }
         auflage.invalidate()

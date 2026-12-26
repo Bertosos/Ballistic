@@ -144,3 +144,18 @@ internal class Leiste<R : Rubrik>(ctx: Context, rubriken: List<R>, an: R?, zurue
         private val R_ZURUECK = app.ballistic.probe.R.drawable.sym_heim // R ist hier die Rubrik
     }
 }
+
+/**
+ * Fenster über dem Player, das ihn ganz verdeckt, mit derselben [Leiste] links. gehe: Ein anderer Bereich ist gewählt, dieses Fenster ist
+ * dann schon zu. Zurück und „Punkte“ führen zum Player.
+ */
+internal open class Bereichsfenster(ctx: Context, bereich: Bereich, gehe: (Bereich) -> Unit) : Dialog(ctx, R.style.Schaltpult_Voll) {
+    val leiste = Leiste(ctx, Bereich.entries, bereich, ::dismiss) { b -> if (b != bereich) { dismiss(); gehe(b) } }
+
+    fun stelle(vararg spalten: Pair<View, Float>) = setContentView(LinearLayout(context).apply {
+        setBackgroundColor(Bausteine.GRUND)
+        haltAbstand()
+        addView(leiste, LinearLayout.LayoutParams(context.px(Leiste.BREITE), MATCH_PARENT))
+        for ((v, breit) in spalten) addView(v, LinearLayout.LayoutParams(0, MATCH_PARENT, breit))
+    })
+}

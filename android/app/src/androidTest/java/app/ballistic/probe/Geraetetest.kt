@@ -1004,7 +1004,7 @@ class Geraetetest : Instrumentation() {
             warte("Zahl der Breakbälle") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 5 Punkten")?.firstOrNull() }
             Thread.sleep(300)
             foto("filter")
-            pruefe("Breakbälle", gesehen { klicke("▶ Durchgehen") }, 4, 5)
+            pruefe("Breakbälle", gesehen { klicke("Durchgehen") }, 4, 5)
             check(zeilen() == listOf("Punkt 4", "Punkt 5")) { "In der Liste stehen ${zeilen()}" }
             steht("2 von 2\nBreakball")
             foto("filter_liste")
@@ -1171,6 +1171,21 @@ class Geraetetest : Instrumentation() {
             foto("gross_fehlender_punkt")
             klicke("Abbrechen")
             warte("Blatt zu") { if (a.hasWindowFocus()) true else null }
+            // Von der Statistik geht es über die Leiste gleich weiter zum Export und zurück zu den Punkten
+            tippe(a, "Statistik")
+            val st = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            Thread.sleep(300)
+            foto("gross_statistik")
+            zahlen += alleKnoepfe(a, "Statistik", st.window!!.decorView)
+            fun leiste(d: android.app.Dialog, k: String) = tippe(mitte(a, alle(d.window!!.decorView).filterIsInstance<Button>().first { it.isShown && name(it) == k }, k))
+            leiste(st, "Export")
+            val ex = warte("Export") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            check(!st.isShowing) { "Die Statistik liegt noch darunter" }
+            Thread.sleep(300)
+            foto("gross_export")
+            zahlen += alleKnoepfe(a, "Export", ex.window!!.decorView)
+            leiste(ex, "Punkte")
+            warte("Zurück bei den Punkten") { if (a.hasWindowFocus() && l.isShown) true else null }
             melde("  Geprüfte Knöpfe: $zahlen")
             check(zahlen.all { it > 15 }) { "Zu wenige Knöpfe geprüft: $zahlen" }
         } finally {
@@ -1231,8 +1246,10 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { schluss = f.bild.getBitmap(W, H)!! }
             pruefeSchluss(schluss, e.film(baelle[1])!!)
             fun knopf(s: String) = mitte(a, warte(s) { alle(f.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.width > 0 && (it.text.toString() == s || it.contentDescription == s) } }, s)
-            tippe(knopf("☆ Beim Speichern dabei"))
-            knopf("★ Beim Speichern dabei")
+            fun dabei(ja: Boolean) = warte("Beim Speichern dabei: $ja") { alle(f.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.text.toString() == "Beim Speichern dabei" && it.isSelected == ja } }
+            dabei(false)
+            tippe(knopf("Beim Speichern dabei"))
+            dabei(true)
             check(Wertung(ctx, e).run { baelle(nurMarkierte = true) == listOf(baelle[1]) && !markiert(baelle[0]) }) { "Markierung nicht gespeichert" }
             tippe(knopf("Voriger knapper Ball"))
             check(f.ball === baelle[0] && !f.fertig) { "Blättern wirkt nicht: ${f.ball.t}" }
@@ -1248,7 +1265,7 @@ class Geraetetest : Instrumentation() {
             warte("Zahl der Punkte") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 2 Punkten")?.firstOrNull() }
             Thread.sleep(300)
             foto("animation_filter")
-            klicke("▶ Durchgehen")
+            klicke("Durchgehen")
             warte("Filter gilt") { if (a.hasWindowFocus() && l.passend == listOf(0, 1)) true else null }
             runOnMainSync { l.markiere(0); l.markiere(1) }
             tippe(a, "Export")
@@ -1258,7 +1275,7 @@ class Geraetetest : Instrumentation() {
             fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().lastOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
             steht("Dazu eine Animation") // „Beim Speichern dabei“ gilt, ohne dass man hier etwas umstellt
             druecke("Alle 2"); steht("Dazu 2 Animationen")
-            druecke("★ Markierte 1"); steht("Dazu eine Animation")
+            druecke("Markierte 1"); steht("Dazu eine Animation")
             Thread.sleep(300)
             foto("animation_export")
             highlights(a, d, l)
@@ -1286,7 +1303,7 @@ class Geraetetest : Instrumentation() {
         }
 
         druecke("Schlag für Schlag")
-        druecke("★ Highlights 2")
+        druecke("Highlights 2")
         gewaehlt(bilder(0, 1))
         check(bilder(0, 1) == bilder(0) + bilder(1) && bilder(0).last().last < bilder(1).first().first) { "Punkte nicht getrennt: ${bilder(0)}, ${bilder(1)}" }
         steht("mit Animation")
@@ -1296,10 +1313,10 @@ class Geraetetest : Instrumentation() {
         Thread.sleep(300)
         foto("highlights")
         druecke("Punkt 2: kein Highlight mehr")
-        steht("★ Highlights 1"); steht("Ohne Animation")
+        steht("Highlights 1"); steht("Ohne Animation")
         check(w.favoriten == listOf(0) && sicht.folge!!.teile == bilder(1)) { "Herausgenommen: ${w.favoriten}, Vorschau ${sicht.folge?.teile}" }
         check(alle(l).mapNotNull { it.contentDescription?.toString() }.toList().let { t -> "1, Highlight" in t && "2, Highlight" !in t }) { "Die Punkteliste zeigt noch den alten Stern" }
-        druecke("▶ Alle 1")
+        druecke("Alle Highlights abspielen")
         gespielt(bilder(0))
         Thread.sleep(300)
         foto("highlights_ohne")
@@ -1856,7 +1873,7 @@ class Geraetetest : Instrumentation() {
             warte("Exportfenster") { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
             val alles = alle(d.window!!.decorView).toList()
             fun druecke(text: String, welcher: Int = 0) =
-                tippe(mitte(a, warte("Knopf $text") { alles.filter { it is Button && it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
+                tippe(mitte(a, warte("Knopf $text") { alles.filter { it is Button && it.isShown && it.width > 0 && (it.text.startsWith(text) || name(it) == text) }.getOrNull(welcher) }.also(::rolleZu), text))
             val sicht = alles.filterIsInstance<Vorschau>().single()
             val tv = alles.filterIsInstance<TextureView>().single()
             fun ruhe(i: Int) {
@@ -1879,10 +1896,16 @@ class Geraetetest : Instrumentation() {
             fun spieleAb(): List<Int> {
                 val gesehen = ArrayList<Int>()
                 val s = sicht.spieler!!
-                tippe(mitte(a, alles.filterIsInstance<Button>().single { it.text == "▶" }, "▶"))
-                warte("Wiedergabe") { if (s.spielt) true else null }
-                val bis = System.currentTimeMillis() + 20_000
-                while (s.spielt && System.currentTimeMillis() < bis) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it }; Thread.sleep(2) }
+                val vorher = s.gezeigt
+                val ort = mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Abspielen" }, "Abspielen")
+                // Bis tippe() zurückkehrt, kann der erste Ausschnitt schon vorbei sein: deshalb ab dem Antippen mitlesen
+                val fertig = AtomicBoolean(false)
+                val mitlesen = Thread { while (!fertig.get()) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it }; Thread.sleep(2) } }.apply { start() }
+                try {
+                    tippe(ort)
+                    warte("Wiedergabe") { if (s.spielt || s.gezeigt != vorher) true else null }
+                    warte("Ende der Wiedergabe") { if (!s.spielt) true else null }
+                } finally { fertig.set(true); mitlesen.join() }
                 gesehen += s.gezeigt
                 return gesehen.dropWhile { it == soll[1].last }.distinct() // dort stand es vom vorigen Mal
             }
@@ -1893,8 +1916,8 @@ class Geraetetest : Instrumentation() {
                 check(g == g.sorted() && g.last() == soll[1].last && soll.all { t -> g.count { it in t } >= 2 }) { "Reihenfolge oder Ende falsch: $g" }
                 ruhe(soll[1].last)
             }
-            druecke("⏮"); ruhe(soll[0].first)
-            druecke("⏭"); ruhe(soll[1].first)
+            druecke("Voriger Ausschnitt"); ruhe(soll[0].first)
+            druecke("Nächster Ausschnitt"); ruhe(soll[1].first)
 
             val klein = tv.width
             druecke("Groß")
@@ -1903,7 +1926,7 @@ class Geraetetest : Instrumentation() {
             foto("vorschau_gross")
             sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             warte("wieder klein") { if (tv.width == klein && d.isShowing) true else null }
-            druecke("⏮"); ruhe(soll[0].first)
+            druecke("Voriger Ausschnitt"); ruhe(soll[0].first)
             druecke("Speichern (")
             val teile = warte("Wahl") { wahl }.teile!!
             check(teile.map { Schnittfolge.bilder(it, e.fps, e.zeitenUs.size) } == soll) { "Gespeichert würde $teile" }
@@ -2022,7 +2045,7 @@ class Geraetetest : Instrumentation() {
             val knoepfe = alle(d.window!!.decorView).filterIsInstance<Button>().toList()
             fun druecke(text: String, welcher: Int = 0) = tippe(mitte(a, warte("Knopf $text") { knoepfe.filter { it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
             foto("export_auswahl")
-            druecke("Schlag für Schlag"); druecke("★ Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
+            druecke("Schlag für Schlag"); druecke("Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
             Thread.sleep(300)
             foto("export_schlag")
             druecke("Speichern (")
