@@ -1936,6 +1936,20 @@ class KernTest {
         assertTrue(r.protokoll.joinToString("\n"), r.protokoll.any { it.startsWith("Kamera bewegt bei 0:00,") })
     }
 
+    /** Ein nachgebautes ONNX-Gerüst: Maße an Ein- und Ausgang ersetzt, Zwischenergebnisse weg, alles andere Byte für Byte wie vorher. */
+    @Test
+    fun `Netzdatei fuer eine andere Bildgroesse`() {
+        fun zahl(z: Long): ByteArray { var r = z; val a = ArrayList<Byte>(); while (r >= 128) { a += (r and 127 or 128).toByte(); r = r shr 7 }; a += r.toByte(); return a.toByteArray() }
+        fun feld(nr: Int, inhalt: ByteArray) = zahl((nr shl 3 or 2).toLong()) + zahl(inhalt.size.toLong()) + inhalt
+        fun wert(name: String, vararg masse: Long) = feld(1, name.toByteArray()) + feld(2, feld(1, byteArrayOf(8, 2) + feld(2, masse.fold(ByteArray(0)) { a, m -> a + feld(1, byteArrayOf(8) + zahl(m)) })))
+        val gewichte = feld(5, ByteArray(5000) { (it * 7).toByte() }); val knoten = feld(1, "Conv".toByteArray())
+        fun datei(h: Long, b: Long, zwischen: Boolean) = byteArrayOf(8, 8) + feld(7, knoten + feld(2, "netz".toByteArray()) + gewichte +
+            feld(11, wert("input", 1, 9, h, b)) + feld(12, wert("heat", 1, 3, h, b)) + (if (zwischen) feld(13, wert("bn_2", 1, 64, h, b)) else ByteArray(0))) + feld(8, byteArrayOf(16, 21))
+        assertArrayEquals(datei(144, 192, false), Netzdatei.mitGroesse(datei(288, 512, true), 192, 144))
+        assertTrue(runCatching { Netzdatei.mitGroesse(datei(288, 512, true), 190, 144) }.isFailure)
+        assertTrue(runCatching { Netzdatei.mitGroesse(datei(288, 512, true).copyOf(3000), 192, 144) }.isFailure)
+    }
+
     /** Jedes Bild ist an seiner Helligkeit zu erkennen; so lässt sich mitschreiben, welche Bilder das Netz wann sieht. */
     @Test
     fun `Netz sieht nur dort erneut hin, wo der Ball kurz fehlt`() {

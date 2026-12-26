@@ -19,6 +19,9 @@ import kotlin.math.min
  */
 fun interface Ballnetz {
     fun rechne(eingabe: ByteArray): ByteArray
+
+    /** Dasselbe Netz für ein kleineres Bild, schneller im selben Verhältnis; null: gibt es hier nicht. Höhe und Breite durch 8 teilbar. */
+    fun fuer(breite: Int, hoehe: Int): Ballnetz? = null
 }
 
 /** Wie oft das Netz jedes Bild sieht. */
@@ -483,6 +486,9 @@ class Auswerter(
     companion object {
         const val B = 512
         const val H = 288
+        /** Ausschnitt für Lücken der Ballspur im selben Maßstab; bisher misst ihn nur der KI-Test. */
+        const val KLEIN_B = 192
+        const val KLEIN_H = 144
         private const val LUECKE_S = 0.33 // so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
         private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
         private const val BLOCK_Y = 26

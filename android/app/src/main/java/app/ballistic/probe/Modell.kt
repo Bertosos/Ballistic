@@ -10,8 +10,10 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.system.Os
+import android.util.Log
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
+import app.ballistic.kern.Netzdatei
 import java.io.Closeable
 import java.io.File
 import java.nio.ByteBuffer
@@ -23,11 +25,20 @@ import java.util.zip.ZipInputStream
  * einer ZIP-Datei. Sie rechnen mit Bytes statt Kommazahlen, damit sie ganz auf dem KI-Chip laufen. Fassungen mit
  * Kommazahlen dort nicht versuchen: Das S23 stürzt dabei im Treiber ab.
  */
-class Modell private constructor(private val sitzung: OrtSession, val chip: String, val schnell: Boolean, val hinweis: String) : Ballnetz, Closeable {
+class Modell private constructor(
+    private val sitzung: OrtSession, val chip: String, val schnell: Boolean, val hinweis: String,
+    /** Bildgröße */ val breite: Int, val hoehe: Int, /** dasselbe Modell für eine andere Größe */ private val andere: (Int, Int) -> Modell,
+) : Ballnetz, Closeable {
     private val env = OrtEnvironment.getEnvironment()
-    private val ein = ByteBuffer.allocateDirect(9 * N).order(ByteOrder.nativeOrder())
-    private val aus = ByteArray(3 * N)
-    private val tensor = OnnxTensor.createTensor(env, ein, longArrayOf(1, 9, Auswerter.H.toLong(), Auswerter.B.toLong()), OnnxJavaType.UINT8)
+    private val ein = ByteBuffer.allocateDirect(9 * breite * hoehe).order(ByteOrder.nativeOrder())
+    private val aus = ByteArray(3 * breite * hoehe)
+    private val tensor = OnnxTensor.createTensor(env, ein, longArrayOf(1, 9, hoehe.toLong(), breite.toLong()), OnnxJavaType.UINT8)
+    private val geschwister = HashMap<Pair<Int, Int>, Modell?>()
+
+    /** Geht es nicht, rechnet der Auswerter eben das ganze Bild. */
+    override fun fuer(breite: Int, hoehe: Int): Ballnetz? = geschwister.getOrPut(breite to hoehe) {
+        runCatching { andere(breite, hoehe) }.onFailure { Log.w("Modell", "$breite x $hoehe geht nicht", it) }.getOrNull()
+    }
 
     /** Das Ergebnis gilt nur bis zum nächsten Aufruf. */
     override fun rechne(eingabe: ByteArray): ByteArray {
@@ -39,6 +50,7 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
     }
 
     override fun close() {
+        geschwister.values.forEach { it?.close() }
         tensor.close()
         sitzung.close()
     }
@@ -51,13 +63,12 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
     }
 
     companion object {
-        private const val N = Auswerter.B * Auswerter.H
         private const val U16 = "wasb_u16.onnx"
         private const val U8 = "wasb_u8.onnx"
         const val BILDER = "testbilder.bin"
         const val BAELLE = "testbaelle.csv"
         const val ZIP = "ballistic-modell-2.zip"
-        private val NAMEN = setOf(U16, U8, BILDER, BAELLE)
+        val NAMEN = setOf(U16, U8, BILDER, BAELLE)
         private const val LANGSAM_MS = 150.0
 
         fun ordner(ctx: Context) = File(ctx.filesDir, "ki-test").apply { mkdirs() }
@@ -108,28 +119,49 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
 
         /**
          * Eine bestimmte Art öffnen. Ein Fehler im Treiber beendet die ganze App; deshalb steht vorher ein Merker im
-         * Speicher. Nach einem Absturz versucht dieselbe App-Version die Art nicht noch einmal.
+         * Speicher. Nach einem Absturz versucht dieselbe App-Version die Art nicht noch einmal. zusatz: weitere Einstellungen für den Chip.
+         * merken: Der KI-Test führt selbst Buch. Stürzt er ab, etwa mit zwei Sitzungen zugleich, soll das die Auswertung nicht umstellen.
          */
-        fun oeffne(ctx: Context, a: Art, hinweis: String = ""): Modell {
+        fun oeffne(ctx: Context, a: Art, hinweis: String = "", breite: Int = Auswerter.B, hoehe: Int = Auswerter.H, zusatz: Map<String, String> = emptyMap(), merken: Boolean = true): Modell {
             val env = OrtEnvironment.getEnvironment()
-            val datei = File(ordner(ctx), a.datei)
-            if (!a.npu) return Modell(OrtSession.SessionOptions().use { it.setIntraOpNumThreads(4); env.createSession(datei.path, it) }, a.titel, false, hinweis)
+            val ganz = breite == Auswerter.B && hoehe == Auswerter.H
+            val datei = if (ganz) File(ordner(ctx), a.datei) else umgeschrieben(ctx, a.datei, breite, hoehe)
+            fun andere(b: Int, h: Int) = oeffne(ctx, a, hinweis, b, h, zusatz, merken)
+            if (!a.npu) return Modell(OrtSession.SessionOptions().use { it.setIntraOpNumThreads(4); env.createSession(datei.path, it) }, a.titel, false, hinweis, breite, hoehe, ::andere)
 
             val prefs = ctx.getSharedPreferences("modell", Context.MODE_PRIVATE)
             val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
-            val merker = "versuch_${a.name}_$version"
-            val letzter = prefs.getLong(merker, 0)
+            val name = a.name + (if (ganz) "" else "_${breite}x$hoehe") + zusatz.entries.joinToString("") { "_${it.key}_${it.value}" }
+            val merker = "versuch_${name}_$version"
+            val letzter = if (merken) prefs.getLong(merker, 0) else 0L
             check(letzter == 0L || !abgestuerztSeit(ctx, letzter)) { "die App ist dabei abgestürzt" }
-            prefs.edit().putLong(merker, System.currentTimeMillis()).commit()
+            if (merken) prefs.edit().putLong(merker, System.currentTimeMillis()).commit()
             try {
                 // Hier suchen Qualcomms Bibliotheken den Teil, der auf dem Chip selbst läuft.
                 Os.setenv("ADSP_LIBRARY_PATH", ctx.applicationInfo.nativeLibraryDir, true)
-                val m = Modell(npuSitzung(env, datei, a, version), a.titel, true, hinweis)
-                runCatching { m.rechne(ByteArray(9 * N)) }.onFailure { m.close(); throw it }
+                val m = Modell(npuSitzung(env, datei, name, a.ganz, NPU_OPTIONEN + zusatz, version), a.titel, true, hinweis, breite, hoehe, ::andere)
+                runCatching { m.rechne(ByteArray(9 * breite * hoehe)) }.onFailure { m.close(); throw it }
                 return m
             } finally {
-                prefs.edit().remove(merker).commit()
+                if (merken) prefs.edit().remove(merker).commit()
             }
+        }
+
+        /** Das Modell für eine andere Bildgröße, neben dem Original aufgehoben. Kommt eine neue ZIP-Datei, verschwindet es mit den übrigen. */
+        private fun umgeschrieben(ctx: Context, name: String, breite: Int, hoehe: Int): File {
+            val datei = File(ordner(ctx), "${breite}x${hoehe}_$name")
+            val neu = Netzdatei.mitGroesse(File(ordner(ctx), name).readBytes(), breite, hoehe)
+            if (!datei.exists() || !datei.readBytes().contentEquals(neu)) { // sonst stehen lassen: Am Datum hängt die Übersetzung für den Chip
+                val halb = File(datei.path + ".neu")
+                halb.writeBytes(neu)
+                check(halb.renameTo(datei)) { "Speichern fehlgeschlagen" }
+            }
+            return datei
+        }
+
+        /** Übersetzte Modelle mit besonderen Einstellungen braucht nur der KI-Test. */
+        fun vergissVersuche(ctx: Context, zusatz: Collection<String>) {
+            ordner(ctx).listFiles { f -> zusatz.any { it in f.name } }.orEmpty().forEach { it.delete() }
         }
 
         /** Unterscheidet einen Absturz davon, dass jemand die App beim Laden einfach geschlossen hat. */
@@ -140,20 +172,21 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
         }
 
         /** Das Übersetzen für den Chip dauert rund 20 s, deshalb das Ergebnis aufheben. Es gilt nur für genau dieses System. */
-        private fun npuSitzung(env: OrtEnvironment, datei: File, a: Art, version: Long): OrtSession {
+        private fun npuSitzung(env: OrtEnvironment, datei: File, name: String, ganz: Boolean, einstellungen: Map<String, String>, version: Long): OrtSession {
             fun optionen() = OrtSession.SessionOptions().apply {
-                addQnn(NPU_OPTIONEN)
-                if (a.ganz) addConfigEntry("session.disable_cpu_ep_fallback", "1")
+                addQnn(einstellungen)
+                if (ganz) addConfigEntry("session.disable_cpu_ep_fallback", "1")
             }
-            if (!a.ganz) return optionen().use { env.createSession(datei.path, it) }
+            if (!ganz) return optionen().use { env.createSession(datei.path, it) }
             val kennung = Integer.toHexString("$version ${datei.length()} ${datei.lastModified()} ${Build.FINGERPRINT}".hashCode())
-            val fertig = File(datei.parentFile, "fertig_${a.name}_$kennung.onnx")
+            val fertig = File(datei.parentFile, "fertig_${name}_$kennung.onnx")
             if (fertig.length() > 0) {
                 runCatching { optionen().use { env.createSession(fertig.path, it) } }.onSuccess { return it }
                 fertig.delete()
             }
-            datei.parentFile!!.listFiles { f -> f.name.startsWith("fertig_${a.name}_") }.orEmpty().forEach { it.delete() }
-            val halb = File(datei.parentFile, "fertig_${a.name}_halb.onnx")
+            val alt = Regex("fertig_${name}_[0-9a-f]+\\.onnx")
+            datei.parentFile!!.listFiles { f -> alt.matches(f.name) }.orEmpty().forEach { it.delete() }
+            val halb = File(datei.parentFile, "halb_$name.onnx")
             val s = optionen().use {
                 it.addConfigEntry("ep.context_enable", "1")
                 it.addConfigEntry("ep.context_embed_mode", "1")
@@ -173,7 +206,7 @@ class Modell private constructor(private val sitzung: OrtSession, val chip: Stri
 
     /** Mittlere Dauer eines Durchlaufs in ms. */
     private fun dauer(): Double {
-        val leer = ByteArray(9 * N)
+        val leer = ByteArray(9 * breite * hoehe)
         val t = System.nanoTime()
         repeat(3) { rechne(leer) }
         return (System.nanoTime() - t) / 3e6
