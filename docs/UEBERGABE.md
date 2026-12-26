@@ -55,7 +55,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.30.0** (Rückmeldungen des Nutzers zu 0.29.0):
+- **v0.30.0** (dem Nutzer geschickt, Gerätetest grün; Rückmeldungen des Nutzers zu 0.29.0):
   - **Ball löst sich beim Aufprall auf** und gibt den Abdruck frei (0,55 s). Vorher flog er nach einer eigenen Kurve weiter, die an wenige Bilder angepasst war: bei 4 von 47 Bällen fast rückwärts, bei 3 schneller als vorher. Auch richtige Kurven wirkten von oben wie ein Knick.
   - **Animation auch zu knappen Aufschlägen**, Titel „KNAPPER AUFSCHLAG“. Dafür gilt ± 15 cm statt ± 10 cm und beide Platzhälften, weil die Aufschlaglinie weiter weg ist. In sechs echten Videos 16 statt 7; mit den 40 anderen Bällen zusammen 56. Aufschläge hinten nahe der Aufschlaglinie sind meist nur auf ± 34 cm genau und bleiben ohne Animation (20 von 25).
     `Ergebnis.kt` leitet den Aufschlag aus der Marke davor ab, deshalb gilt es auch für alte Auswertungen.
