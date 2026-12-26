@@ -41,6 +41,13 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
   - Zur Einordnung: Dasselbe heutige Verfahren, nur am PC statt am S23 gerechnet, ändert 11 Gewinner aus dem Ball und 19 mit Spielstand. Die Änderung ist also kleiner als die übliche Schwankung, ein kleiner echter Verlust ist damit aber nicht ausgeschlossen.
   - Ursache: Im kleinen Ausschnitt findet das Netz nur, was dort liegt. Einen Fleck anderswo, der vorher noch nicht bekannt war, entdeckt es nicht mehr. Bei Punkt 105 fehlen so 7 Treffer unten im Bild.
   - Idee, nicht umgesetzt: Findet der Ausschnitt den fehlenden Ball nicht, dasselbe Fenster noch einmal ganz ansehen. Das kostet Zeit und müsste an den fünf Entwicklungsvideos eingestellt werden. Dieses Video taugt dafür nicht mehr als ehrlicher Test.
+- **e367b5f (0.34.0) ist nicht ausgeliefert.** Entscheidung der Koordination: „Gleiche Qualität“ ist nicht belegt, weil alle gekippten Gewinner von richtig zu falsch gehen. Das neue Sandvideo zählt ab jetzt zu den Entwicklungsdaten; der ehrliche Abschluss braucht ein neues Video.
+  Maßstab: Aufschläge, Punkte und sicher gemeldete Gewinner wie heute, bei den übrigen Gewinnern etwa gleich viele Wechsel in beide Richtungen.
+- **Suche nach einer besseren Regel** (`varianten.py`, `wechsel.py`; läuft, nichts eingebaut). Bisher:
+  - Findet der Ausschnitt nichts, noch einmal ganz ansehen: 88 bis 102 % der heutigen Netzzeit, spart also fast nichts, weil die meisten Lückenfenster ohnehin nichts finden.
+  - Nur der Streifen, ohne Ausschnitt: 85 % bei drei Videos, sonst rund 100 %.
+  - Ausschnitt nur, wenn der Ball davor und danach zu sehen war: 66 bis 88 %. Genähert kippt an sechs Videos kein Gewinner, **echt gerechnet** am neuen Sandvideo aber 1 aus dem Ball und 2 mit Spielstand, alle von richtig zu falsch.
+  - Die Näherung (`genaehert.py`) ist also zu optimistisch: Auch im Ausschnitt selbst rechnet das Netz etwas anders als im ganzen Bild. Fassungen immer echt nachrechnen: `REGEL=<Name> streifenlauf.py <Video>`, dauert mit vorab gerechneten Fenstern nur Minuten.
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
   - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
