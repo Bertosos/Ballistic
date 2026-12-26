@@ -4,9 +4,9 @@ Zweig `claude/punkte`, ab Hauptbranch 4262876 (App 0.33.1). Auftrag und Regeln: 
 
 ## Stand
 
-- **Fertig in Python:** Aufschlagseite und Hälfte je Stück zwischen zwei Schnitten aus Standort, Ball und Reihenfolge. Zahlen unter „Schritt 1“.
-- **In Arbeit:** Gewinner (d).
-- **Offen:** Übertragung nach Kotlin (`Aufschlaege`, dazu `Messdaten.kt` und `Schlaege.kt`, von der Koordination freigegeben: nur Standort durchreichen, Format der Messdaten bleibt).
+- **Fertig in Python und im Kern der App:** Aufschlagseite und Hälfte am Standort (Schritt 1), Punktende und Gewinner (Schritt 2). Kern und Python stimmen an allen sieben Videos überein, bis auf einen Punkt in Halle NTRP.
+- **Geändert** außer den eigenen Dateien: `Schlaege.kt`, `Messdaten.kt`, `shots.py`, `messdaten.py`, `pipeline.py` (Standort durchreichen; erschlossene Aufschläge ohne Tempo und In/Out). Format der Messdaten unverändert.
+- **Offen:** am S23 nicht gelaufen, kein ehrlicher Test an einem unbekannten Video.
 
 Alle sieben Videos sind **Entwicklungsdaten**. Über unbekannte Videos sagt hier nichts etwas aus, bis ein neues Video mit Spielstand da ist.
 
@@ -66,6 +66,68 @@ Alle sieben Videos sind **Entwicklungsdaten**. Über unbekannte Videos sagt hier
 **Verworfen:** Stellen im Ballwechsel in jedem Stück am Standort aussortieren (kostet Punkte, wo Schnitte unbemerkt bleiben). Erschlossene Aufschläge vor einem gemessenen späteren (in Halle NTRP war es dort mehrmals nur Auftippen).
 
 **Noch offen:** Punkte 116 und 128 (Sand 24 min), 31 (Halle NTRP), 86 (ganzes Match).
+
+## Schritt 2: Punktende und Gewinner
+
+**Regel** (`points.judge_rally`, `judge_all`, `Tail`; `Gewinnersuche.beurteile`, `beurteileAlle`, `Nachlauf`):
+- **Nachlauf:** In Videos, die nach jedem Punkt geschnitten sind, kommt der Schnitt fast immer gleich lange nach dem Ende (bei sicher richtigen Punkten meist 1,7 bis 4,5 s). Wie lange üblich ist, zeigen die deutlichen Punkte des Videos selbst. Ein mögliches Ende, das dazu nicht passt, zählt kaum noch.
+- **Fehlender Schlag:** Vergeht vom letzten Schlag bis zum Schnitt mehr als das 1,65-Fache des Üblichen, fehlt wohl noch einer. Dann ist offen, wer gewonnen hat.
+- **Zweifelhafte Schläge** zählen zu 30 % als echt.
+- Diese drei Regeln gelten nur, wenn nach mindestens drei von vier Punkten ein Schnitt folgt. Eigene Aufnahmen und Halle 5 min (56 %) betrifft das nicht.
+- **Netz:** Folgt auf einen vermeintlichen Netzball noch ein Schlag, war es meist keiner (`AFTER_NET` 0,1 statt 0,35). Das gilt in allen Videos.
+
+**Schlussmessung: Kern der App, Messdaten vom S23, ohne Angaben des Nutzers** (0.33.1 → jetzt; r/f = richtig/falsch)
+
+| Video | Punkte | zu viel | erschlossen | Ball | deutlich r/f | mit Spielstand | sicher r/f |
+|---|---|---|---|---|---|---|---|
+| Sand 24 min | 104 → 128 von 130 | 4 → 1 | 14 | 60 von 104 → 76 von 128 | 30/16 → 39/12 | 58 → 76 | 18/6 → 30/7 |
+| Sand 17 min | 86 → 86 von 86 | 1 → 1 | 0 | 73 → 76 von 86 | 50/1 → 50/0 | 78 → 78 | 49/0 → 49/0 |
+| Halle NTRP | 103 → 104 von 105 | 1 → 0 | 1 | 75 von 103 → 80 von 104 | 46/11 → 53/5 | 79 → 85 | 38/3 → 50/3 |
+| Hartplatz | 35 → 36 von 36 | 1 → 1 | 1 | 30 von 35 → 30 von 36 | 18/4 → 15/3 | 26 → 27 | 18/4 → 15/1 |
+| ganzes Match | 106 → 106 von 107 | 1 → 1 | 0 | 89 → 92 von 106 | 57/4 → 59/3 | 96 → 96 | 52/5 → 53/5 |
+| Halle 5 min | 18 → 18 von 18 | 0 → 0 | 0 | 15 → 15 von 17 | 12/0 → 12/0 | 17 → 17 | 9/0 → 9/0 |
+| Halle 9 min | 17 → 17 von 17 | 0 → 0 | 0 | 15 → 16 von 17 | 13/1 → 13/1 | 16 → 16 | 11/0 → 12/0 |
+| **zusammen** | 469 → 495 von 499 | 8 → 4 | 16 | 357 von 468 → 385 von 494 | 226/37 → 241/24 | 370 → 395 | 195/18 → 218/16 |
+
+Aufschläge, wo alle markiert sind: Sand 24 min 110 → 124 von 131, Fehlalarme 10 → 3, dazu 4 mit ungenauer Zeit; Halle 5 min 27 von 27 und Halle 9 min 20 von 21 mit 1 Fehlalarm unverändert.
+
+**Ausgelassenes Match** (fünf Werte 599-mal verstellt, die acht besten an den übrigen Matches, am ausgelassenen gemessen; Vergleich ist Schritt 1, damit nur die Gewinnerregel zählt):
+
+| ausgelassen | Ball vorher | Ball | deutlich falsch vorher | jetzt |
+|---|---|---|---|---|
+| Sand 24 min | 76 | 75,4 | 16 | 13,5 |
+| Sand 17 min | 73 | 74,5 | 1 | 0,5 |
+| Halle NTRP | 75 | 81,5 | 11 | 4,8 |
+| Hartplatz | 31 | 28,2 | 4 | 3,0 |
+| eigene Halle (74, 5, 9 min) | 119 | 122 | 5 | 4 |
+
+Der Gewinn aus der Gewinnerregel ist also vor allem weniger Falsches. Am neuen Sandvideo kommen die zusätzlichen richtigen Gewinner aus den neu gefundenen Punkten.
+
+**Verworfen:**
+- Fehleranteile, Rückschlagquote usw. neu anpassen: hilft den fremden Videos, kostet das ganze Match 2 bis 3 Gewinner.
+- Gewinner je Video dämpfen, wenn sie schlecht zum Spielstand passen: Der Beleg ist zu dünn. Mit den alten Regeln hätte es auch Halle NTRP getroffen, am Sandvideo blieb von 36 „sicheren“ einer.
+- „Der Ball irrt mindestens zu 5 %“ im Spielstand: 2 falsche „sichere“ weniger, dreht aber klare Punkte um, statt einen fehlenden anzunehmen (Kern-Test dazu).
+- Anteil fehlender Schläge je Video ohne Wahrheit lernen: läuft immer an den Anschlag.
+
+**Nebenwirkung:** Am neuen Sandvideo gehören jetzt 376 statt 261 Schläge zu Ballwechseln. Die App sieht dort bei mehr Schlägen die Körperhaltung nach, das kostet am S23 geschätzt rund 13 s. Fünf Schläge liegen neu hinter dem Punktende, ihre Schlagart fehlt dann (131 statt 135 richtig, 42 falsch wie vorher, nur aus vorhandenen Messdaten gerechnet).
+
+## Alte Auswertungen und Angaben des Nutzers
+
+- **Neu rechnen nötig:** `FORMAT` muss steigen (macht die Koordination). Öffnen genügt, neue Ballsuche nicht. Messdaten ohne Spielerkästen rechnen bei den Aufschlägen wie bisher.
+- **Angaben** (nachgestellt an allen sieben Videos, jeder gefundene Punkt mit dem wahren Gewinner bestätigt): Alle Bestätigungen bleiben, keine wird zum doppelten Punkt. „Zählt nicht“ an einem Fehlalarm, den es nicht mehr gibt, wird gegenstandslos.
+- **Ausnahme:** War ein Punkt mit dem nächsten zusammengezogen, hängt die Angabe an der Zeit des ersten Aufschlags. Nach dem Trennen gilt sie für den ersten der beiden, auch wenn der Nutzer den zweiten meinte; der zweite zeigt einen neuen Vorschlag. Am neuen Sandvideo kann das die fünf Paare 8/9, 10/11, 17/18, 47/48 und 81/82 betreffen.
+
+## Nächste Schritte
+
+1. Ehrlicher Test an einem neuen Video mit Spielstand, vorher nichts mehr einstellen.
+2. Zeit erschlossener Aufschläge: bis 1,3 s daneben, der Schlagton könnte helfen.
+3. Gewinner: Am neuen Sandvideo stimmen aus dem Ball nur 76 von 128. Oft fehlt der letzte Schlag in der Ballspur, etwa Volleys am Netz.
+
+## Für `UEBERGABE.md` und `README.md` (macht die Koordination)
+
+- Regeln und Tabelle „Schlussmessung“ oben, dazu „Alle sieben Videos sind Entwicklungsdaten“.
+- Neue Werkzeuge: `punkte_alle.py` (alle Videos in einer Tabelle), `eval_app.py` liest jetzt auch die Hallenvideos. Neue Prüfdaten: `hartplatz_7min_punkte.json`, 20 ergänzte Aufschläge in `sand_24min_punkte.json`.
+- Der Bericht der App nennt erschlossene Aufschläge in einer eigenen Zeile. In der Punkteliste sind sie nicht gekennzeichnet; im Kern steht es in `Aufschlag.erschlossen`.
 
 ## Läufe wiederholen
 
