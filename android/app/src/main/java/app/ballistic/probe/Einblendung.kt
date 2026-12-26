@@ -55,7 +55,7 @@ class Einblendung(ctx: Context, val anzeige: Anzeige, private val bildB: Int, pr
             lupe { if (an) aus() else stelle((ev.x - e.x0) / e.m, (ev.y - e.y0) / e.m, 5f) }
             return true
         }
-    })
+    }).apply { setIsLongpressEnabled(false) } // sonst lässt sich das Bild nicht mehr schieben, wenn der Finger erst 0,5 s still liegt
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
