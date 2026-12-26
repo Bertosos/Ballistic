@@ -1,5 +1,7 @@
 # Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.1)
 
+**Alle vier Stränge sind beendet** (26.12.2026, Wunsch des Nutzers), ihre Sitzungen archiviert. Strang 2 und 3 sind im Hauptbranch, Strang 4 kommt mit v0.35.0, Strang 1 ist nicht übernommen. Neue Arbeit wieder in einem Chat; diese Datei bleibt für Messwerte und Wiedereinstieg.
+
 Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volley besser erkennen, Oberfläche modern und dunkel. Alles Übrige steht in [UEBERGABE.md](UEBERGABE.md).
 
 ## Aufbau
