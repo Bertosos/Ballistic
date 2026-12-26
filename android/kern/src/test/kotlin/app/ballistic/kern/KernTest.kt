@@ -849,6 +849,46 @@ class KernTest {
         assertTrue(Punktetafel.datei(z).trim().lines().run { first().endsWith(";gesehen_angabe") && this[1].endsWith(";1;;;") && this[8].endsWith(";;;;0") })
     }
 
+    /** Fünf Spiele nach den Regeln. Die Hemden sind sich ähnlich, schwanken stark und sind oft gar nicht zu messen, wie auf Sand in Sonne und Schatten. */
+    private fun schlechtZuSehen(saat: Long): List<Punktvorschlag> {
+        val z = java.util.Random(saat)
+        val hemden = listOf(doubleArrayOf(85.0, 131.0, 133.0), doubleArrayOf(110.0, 134.0, 141.0))
+        fun hemd(wer: Int, da: Double) = if (z.nextDouble() > da) null else DoubleArray(3) { hemden[wer][it] + z.nextGaussian() * (if (it == 0) 16 else 6) }
+        val aus = ArrayList<Punktvorschlag>()
+        var vorn = 0; var auf = 1
+        for (spiel in 0 until 5) {
+            val p = intArrayOf(0, 0)
+            while (max(p[0], p[1]) < 4 || abs(p[0] - p[1]) < 2) {
+                val sieger = z.nextInt(2)
+                val ball = if (sieger == vorn) 0.5 + z.nextDouble() * 0.45 else 0.5 - z.nextDouble() * 0.45
+                val v = vorschlag(10.0 * (aus.size + 1), if (p.sum() % 2 == 0) E else V, ball, if (auf == vorn) Seite.VORN else Seite.HINTEN)
+                aus += v.mit(hemd(1 - vorn, 0.85), hemd(vorn, 0.65))
+                p[sieger]++
+            }
+            auf = 1 - auf
+            if (spiel % 2 == 0) vorn = 1 - vorn
+        }
+        return aus
+    }
+
+    @Test
+    fun `Gewinner antippen vertauscht auch niemanden, wo die Kleidung schwer zu messen ist`() {
+        for (saat in listOf(2L, 4L, 9L)) {
+            val p = schlechtZuSehen(saat)
+            fun an(i: Int) = p[i].run { Angabe(t, seite, haelfte) }
+            val bild = an(4).copy(aVorn = true)
+            val zeilen = Punktetafel.zeilen(p, listOf(bild))
+            val vorher = Punktetafel.aVorn(zeilen)!!
+            var kippte = 0
+            for (i in p.indices) for (g in Seite.entries) {
+                val neu = (if (i == 4) emptyList() else listOf(bild)) + (if (i == 4) bild else an(i)).copy(gewinner = g, gesehen = vorher[i])
+                if (Punktetafel.aVorn(Punktetafel.zeilen(p, neu)) != vorher) kippte++
+                assertEquals("Match $saat, Punkt ${i + 1} an $g", vorher, Punktetafel.aVorn(Punktetafel.zeilen(p, Punktetafel.ohneTausch(p, zeilen, neu))))
+            }
+            assertTrue("Match $saat prüft nichts: $kippte", kippte >= 4)
+        }
+    }
+
     @Test
     fun `Neue Bilder berichtigen auch, was beim Antippen zu sehen war`() {
         val p = mitWechsel(true)

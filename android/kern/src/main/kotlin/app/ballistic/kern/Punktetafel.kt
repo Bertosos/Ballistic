@@ -201,16 +201,24 @@ object Punktetafel {
     /** Dauert bei einem ganzen Match länger als alles andere, ändert sich aber nicht, wenn der Nutzer nur einen Gewinner angibt. */
     private fun kleidung(hinten: List<DoubleArray?>, vorn: List<DoubleArray?>, beginnt: List<Boolean>, bilder: List<Boolean?>): Kleidung.Seiten {
         val frage = listOf(hinten, vorn, beginnt, bilder)
-        return gemerkt.firstOrNull { it.first == frage }?.second ?: Kleidung.seiten(hinten, vorn, beginnt, bilder).also { gemerkt = (listOf(frage to it) + gemerkt).take(2) }
+        return gemerkt.firstOrNull { it.first == frage }?.second ?: Kleidung.seiten(hinten, vorn, beginnt, bilder).also { gemerkt = (listOf(frage to it) + gemerkt).take(4) }
     }
 
     /**
-     * Welche Punkte die Kleidung noch nicht so einordnet, wie der Nutzer sie beim Antippen gesehen hat. Nur die muss sie erfahren:
-     * Stimmt sie schon, ändert eine Angabe zum Gewinner nichts an ihr, und sie ist nicht neu zu rechnen.
+     * Die Kleidung ordnet alle Punkte so ein, wie der Nutzer sie auf Bildern gezeigt und beim Antippen gesehen hat. Gesehenes erfährt sie
+     * nur, wo sie es anders sieht: Sonst ändert eine Angabe zum Gewinner nichts an ihr, und sie ist nicht neu zu rechnen. Von einem Punkt
+     * zu wissen, ordnet vielleicht die daneben anders ein, deshalb mehrmals.
      */
-    private fun ungeklaert(kleidung: List<Int?>, bilder: List<Boolean?>, gesehen: List<Boolean?>): List<Int> {
-        val bezug = bilder.indices.firstOrNull { bilder[it] != null && kleidung[it] != null }?.let { (kleidung[it] == 0) == bilder[it] }
-        return gesehen.indices.filter { i -> gesehen[i] != null && bilder[i] == null && (bezug == null || kleidung[i] == null || ((kleidung[i] == 0) == bezug) != gesehen[i]) }
+    private fun kleidung(bilder: List<Boolean?>, gesehen: List<Boolean?>, rechne: (List<Boolean?>) -> Kleidung.Seiten): Kleidung.Seiten {
+        var gezeigt = bilder
+        repeat(3) {
+            val k = rechne(gezeigt)
+            val bezug = bilder.indices.firstOrNull { bilder[it] != null && k.vorn[it] != null }?.let { (k.vorn[it] == 0) == bilder[it] }
+            val fehlt = gesehen.indices.filter { i -> gesehen[i] != null && gezeigt[i] == null && (bezug == null || k.vorn[i] == null || ((k.vorn[i] == 0) == bezug) != gesehen[i]) }
+            if (fehlt.isEmpty()) return k
+            gezeigt = gezeigt.mapIndexed { i, b -> if (i in fehlt) gesehen[i] else b }
+        }
+        return rechne(bilder.mapIndexed { i, b -> b ?: gesehen[i] })
     }
 
     /** Welcher Spieler (siehe [Punktzeile.werVorn]) ist auf den meisten dieser Bilder der erste der beiden Namen? Sie zeigen je Punkt, ob er vorn steht. */
@@ -279,12 +287,7 @@ object Punktetafel {
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
         val beginnt = zaehlen.indices.map { k -> punkte[zaehlen[k]].haelfte == Haelfte.EINSTAND && (k == 0 || punkte[zaehlen[k]].seite == punkte[zaehlen[k - 1]].seite) }
         val bilder = zaehlen.map { sagt[it]?.aVorn }
-        fun kleidung(gezeigt: List<Boolean?>) = kleidung(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, beginnt, gezeigt)
-        val kleidung = kleidung(bilder).let { k ->
-            val gesehen = zaehlen.map { sagt[it]?.gesehen }
-            val fehlt = ungeklaert(k.vorn, bilder, gesehen)
-            if (fehlt.isEmpty()) k else kleidung(bilder.mapIndexed { i, b -> b ?: gesehen[i].takeIf { i in fehlt } })
-        }
+        val kleidung = kleidung(bilder, zaehlen.map { sagt[it]?.gesehen }) { gezeigt -> kleidung(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, beginnt, gezeigt) }
         val gesagt = zaehlen.map { sagt[it]?.wechsel }
         val bild = zaehlen.map { sagt[it]?.vornIstA?.let { a -> if (a) 0 else 1 } }
         val beginn = arrayOfNulls<Satzbeginn>(zaehlen.size)
