@@ -1055,7 +1055,9 @@ class Geraetetest : Instrumentation() {
             val e = l.wertung.erg
             val baelle = e.marken.filter { it.aufsprung }
             check(l.wertung.zeilen.indices.map { l.wertung.knappe(it) } == baelle.map { listOf(it) }) { "Knappe Bälle je Punkt: ${l.wertung.zeilen.indices.map { i -> l.wertung.knappe(i).map { it.t } }}" }
-            a.spieler!!.springe((1.05 * e.fps).roundToInt())
+            val zweiter = (1.05 * e.fps).roundToInt()
+            a.spieler!!.springe(zweiter)
+            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // gelb ist der Knopf schon beim ersten Punkt
             warte("Knopf wird gelb") { suche<Button>(a) { it.text.toString() == "Animation" && it.isSelected } }
             tippe(a, "Animation")
             val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
