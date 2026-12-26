@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
@@ -188,7 +189,9 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ Aufnehmen
     private fun aufnahmeseite() = LinearLayout(this).apply {
-        cams = Spinner(context).apply { background = flaeche(FLAECHE, RAND); setPadding(px(8), 0, px(4), 0); minimumHeight = px(KNOPF); contentDescription = "Kamera"; tooltipText = "Kamera" }
+        cams = Spinner(context).apply {
+            background = LayerDrawable(arrayOf(flaeche(FLAECHE, RAND), symbol(R.drawable.sym_ab, HELL))).apply { setLayerSize(1, px(22), px(22)); setLayerGravity(1, Gravity.END or Gravity.CENTER_VERTICAL); setLayerInsetEnd(1, px(10)) }
+            setPadding(px(8), 0, px(34), 0); minimumHeight = px(KNOPF); contentDescription = "Kamera"; tooltipText = "Kamera" }
         val ev = listOf("automatisch", "−1 EV", "−2 EV")
         var stufe = 0
         belichtung = auswahl(ev) { stufe = it }
