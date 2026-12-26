@@ -12,7 +12,7 @@
 @font-face { font-family: "Atkinson"; font-weight: 700; src: url(../schriften/atkinson-hyperlegible-next-latin-700-normal.woff2); }
 * { box-sizing: border-box; margin: 0; }
 html { background: #55585c; }
-body { padding: 24px; display: flex; flex-wrap: wrap; gap: 28px; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+body { padding: 24px; display: flex; flex-wrap: wrap; gap: 28px; -webkit-font-smoothing: antialiased; }
 .handy { position: relative; overflow: hidden; flex: none; }
 .handy.quer { width: 780px; height: 360px; }
 .handy.hoch { width: 360px; height: 780px; }
@@ -28,6 +28,7 @@ body { padding: 24px; display: flex; flex-wrap: wrap; gap: 28px; font-feature-se
 .quer.breit .app { right: 0; }
 .hoch .app { left: 0; right: 0; top: 32px; bottom: 44px; }
 .uhrzeit { position: absolute; left: 20px; right: 18px; top: 8px; display: flex; justify-content: space-between; font-size: 13px; }
+.handy, .handy * { font-variant-numeric: tabular-nums lining-nums !important; }
 svg { display: block; flex: none; }
 .videobild { width: 100%; height: 100%; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; }

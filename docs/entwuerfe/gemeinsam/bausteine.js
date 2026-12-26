@@ -20,6 +20,6 @@ const H = (() => {
   const protokoll = ['Ballistic Kamera-Test v0.31.1. Tipp: draußen bei Tageslicht testen, Handy auf dem Stativ.', '', '✓ Ballmodell geladen.', '', 'C: High-Speed 120 fps, Auto-Belichtung', '  High-Speed 1920x1080 @ [120,120]', '  Kamera (Sensor): 119,9 Bilder/s, 0 Aussetzer', '  Encoder (Video): 119,9 Bilder/s', '  Temperatur danach: normal'];
   const videos = [{ name: D.video, stand: 'Anna – Ben  6:3 2:3', zahl: `${D.punkte.length} Punkte, ${D.offen} unsicher`, dauer: D.uhrKurz(D.dauer), art: 'ballwechsel' }, { name: 'Halle Donnerstag.mp4', stand: 'Mara – Jonas  4:6 3:1', zahl: '71 Punkte ✓', dauer: '41:07', art: 'drin' }, { name: 'Vereinsabend Teil 1.mp4', stand: 'ohne Namen  2:1', zahl: '24 Punkte, 5 unsicher', dauer: '15:30', art: 'ballwechsel' }];
   const filter = { gewaehlt: D.punkte.filter(p => p.breakball), name: 'Breakball' };
-  const export_ = { dauer: '14:26', teile: 86, von: D.uhrKurz(D.dauer) };
+  const export_ = { dauer: '14:26', mitAnimation: '14:40', teile: 86, von: D.uhrKurz(D.dauer) };
   return { schirm, zeige, kacheln, berichtkopf, berichtpunkte, menue, tests, protokoll, videos, filter, j, export_ };
 })();

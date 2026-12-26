@@ -24,7 +24,7 @@
 .kopf { height: 50px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
 .kopf h1 { font-size: 24px; font-weight: 700; letter-spacing: 0; flex: 1; white-space: nowrap; }
 .matt-t { color: var(--matt); }
-.wahl { display: flex; gap: 0; border: 1.5px solid var(--rand); border-radius: 6px; overflow: hidden; }
+.wahl { flex: none; display: flex; gap: 0; border: 1.5px solid var(--rand); border-radius: 6px; overflow: hidden; }
 .wahl button { flex: 1 1 auto; min-height: 41px; padding: 0 6px; font-weight: 600; font-size: 16px; white-space: nowrap; border-left: 1px solid var(--fein); display: flex; align-items: center; justify-content: center; gap: 5px; }
 .wahl button:first-child { border: 0; }
 .wahl .an { background: var(--gelb); color: var(--aufgelb); }
@@ -102,7 +102,7 @@
 /* Statistik */
 .vgl { padding: 5px 0 0; }
 .vgl > div { display: flex; align-items: baseline; justify-content: space-between; font-size: 16px; }
-.vgl .w { width: 74px; font-size: 20px; font-weight: 500; white-space: nowrap; }
+.vgl .w { flex: none; min-width: 66px; font-size: 20px; font-weight: 500; white-space: nowrap; }
 .vgl .w small { font-size: 14px; color: var(--matt); font-weight: 500; }
 .vgl .w.r { text-align: right; }
 .vgl .besser { font-weight: 700; }
@@ -128,7 +128,7 @@ const wahl = (l, an = 0, o = '') => `<div class="wahl" style="${o}">${l.map((x, 
 const mitTitel = (t, x) => `<div><div class="titelchen">${t}</div>${x}</div>`;
 const leiste = an => `<nav class="leiste"><button class="rueck">${sym('heim', 24)}</button>${[['punkte', 'Punkte'], ['statistik', 'Statistik'], ['export', 'Export'], ['bericht', 'Bericht']].map(([i, t]) => `<button class="${t === an ? 'an' : ''}">${sym(i, 24)}${t}</button>`).join('')}</nav>`;
 const leisteStart = an => `<nav class="leiste">${[['video', 'Videos'], ['kamera', 'Aufnehmen'], ['technik', 'Technik']].map(([i, t]) => `<button class="${t === an ? 'an' : ''}">${sym(i, 26)}${t}</button>`).join('')}</nav>`;
-const F = 'Barlow Condensed', stil = { in: '#157A40', out: '#BC2A24', knapp: '#8F5600', aufFarbe: '#FFF', grund: 'rgba(6,13,10,.92)', schrift: F, rund: .8, urteilBreit: 40, wortBreit: 19, links: 170 };
+const F = 'Barlow Condensed', stil = { in: '#157A40', out: '#BC2A24', knapp: '#8F5600', aufFarbe: '#FFF', grund: 'rgba(6,13,10,.92)', schrift: F, rund: .8, urteilBreit: 46, wortBreit: 20, links: 270 };
 
 /** Einblendungen im Video: Tempo und Minikarte links, Tafel mit Ziffernplatten unten. */
 function anzeige(o = {}) {
@@ -241,26 +241,26 @@ H.schirm('a_21_wer_ist_wer', 'quer', leiste('Punkte') + `<div class="flaeche" st
 // 22 bis 25: Statistik
 const wert = (w, b, r) => { const z = w.zusatz ? `<small>${w.zusatz}</small>` : w.einheit ? '<small>km/h</small>' : ''; return `<span class="w ${r ? 'r' : ''} ${b ? 'besser' : ''}">${r ? `${z} ${w.text}` : `${w.text} ${z}`}</span>`; };
 const vgl = z => { const m = Math.max(...z.werte.map(w => w.menge || 0)) || 1, br = w => w.zahl ? 100 * (w.menge || 0) / m : 100 * (w.menge || 0); return `<div class="vgl"><div>${wert(z.werte[0], z.besser === 0)}<span class="t">${z.titel}</span>${wert(z.werte[1], z.besser === 1, true)}</div><div class="vb">${z.werte.map((w, i) => `<i><u class="${z.besser === i ? 'b' : ''}" style="width:${br(w)}%"></u></i>`).join('')}</div></div>`; };
-const kst = { feld: '#1D3B2D', teiler: '#6E8F7E', gewonnen: '#4CC3F0', verloren: '#F49A4F', matt: '#B9CCBF', hell: '#E6EDE8', rand: '#0B1611', klein: 13, gross: 17, r: 4.4, rand0: 52, grossSchlag: 14.5, kurz: true };
+const kst = { feld: '#1D3B2D', teiler: '#6E8F7E', gewonnen: '#4CC3F0', verloren: '#F49A4F', matt: '#B9CCBF', hell: '#E6EDE8', rand: '#0B1611', klein: 13, gross: 17, r: 4.4, rand0: 52, grossSchlag: 13, kurz: true };
 const legAuf = `<div class="lege"><span>${zeichen('A', 'voll', 15, '#4CC3F0')} Punkt gewonnen</span><span>${zeichen('A', 'leer', 15, '#F49A4F')} verloren</span><span>${zeichen('A', 'kreuz', 14, '#B9CCBF')} Fehler</span></div>`;
 const legSch = `<div class="lege" style="flex-direction:column;flex-wrap:nowrap;gap:5px;justify-content:center;align-items:flex-start;width:86px"><span>${zeichen('V')} Vorhand</span><span>${zeichen('R')} Rückhand</span><span>${zeichen(null)} nicht erkannt</span><i style="height:8px"></i><span>${zeichen('V', 'voll', 14, '#fff')} gewonnen</span><span>${zeichen('V', 'leer', 14, '#fff')} verloren</span><span>${zeichen('V', 'kreuz', 13, '#fff')} Fehler</span></div>`;
 const statkopf = (satz = 0) => `<div style="display:flex;gap:8px;padding:7px 8px 5px 12px;align-items:center">${wahl(['Ganzes Match', 'Satz 1', 'Satz 2'], satz, 'flex:1')}${k('Teilen', { i: 'teilen', g: 17 })}</div>`;
 const statistik = (links, art, wer, dritte, an3, karte, legende, zahl) => leiste('Statistik') + `<div class="flaeche" style="flex-direction:row"><div style="width:326px;border-right:1px solid var(--fein);display:flex;flex-direction:column;overflow:hidden">${links}</div>
-  <div style="flex:1;padding:7px 8px 4px 10px;display:flex;flex-direction:column;gap:5px;min-width:0">${wahl(['Aufschlag', 'Platzierung', 'Position'], art)}<div class="${art ? 'eng4' : ''}" style="display:flex;gap:6px">${wahl(nk, wer, art ? 'flex:1' : 'flex:1')}${wahl(dritte, an3, art ? 'flex:2.3' : 'flex:1.5')}</div><div style="flex:1;display:flex;justify-content:center;align-items:center;gap:6px">${karte}${art ? legende : ''}</div>${art ? '' : legende}<div class="matt-t" style="text-align:center;font-size:14.5px;line-height:1.15">${zahl}</div></div></div>`;
+  <div style="flex:1;padding:7px 8px 4px 10px;display:flex;flex-direction:column;gap:5px;min-width:0">${wahl(['Aufschlag', 'Platzierung', 'Position'], art)}<div class="${art ? 'eng4' : ''}" style="display:flex;gap:6px">${wahl(nk, wer, 'flex:1')}${wahl(dritte, an3, art ? 'flex:2.3' : 'flex:1.5')}</div><div style="flex:1;display:flex;justify-content:center;align-items:center;gap:6px">${karte}${art ? legende : ''}</div>${art ? '' : legende}<div class="matt-t" style="text-align:center;font-size:14.5px;line-height:1.15">${zahl}</div></div></div>`;
 const namen = `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 14px 3px;background:#050B08;font-size:20px;font-weight:700"><span>Anna</span><span style="display:flex;gap:9px;color:var(--gelb)"><span>6:3</span><span>2:3</span></span><span>Ben</span></div>`;
 const tab = (gr, ab = 0) => `<div class="rollt" data-rollt style="padding:0 12px;overflow:hidden;flex:1">${ab ? '' : `<div class="matt-t" style="font-size:15px;text-align:center;padding-top:5px;line-height:1.15">${st.kopf}</div>`}${gr.map(g => `<div class="gruppe">${g.titel}</div>${g.zeilen.map(vgl).join('')}`).join('')}</div>`;
 const aufA = st.auf('A'), schA = st.schlaege('A'), schB = st.schlaege('B');
 H.schirm('a_22_statistik', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(0, 1)), 0, 0, ['Alle', '1.', '2.'], 0, Z.aufschlagkarte(290, 182, aufA, kst), legAuf, `Aufsprung gesehen: ${aufA.length} von ${st.aufGesamt('A')} · Antippen zeigt ihn<br>8/9 heißt: 8 von 9 Punkten gewonnen`));
 const aufB = st.auf('B').filter(x => x.zweiter);
-H.schirm('a_23_statistik_unten', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(3, 5), 1), 0, 1, ['Alle', '1.', '2.'], 2, Z.aufschlagkarte(290, 182, aufB, kst), legAuf, `2. Aufschlag: ${aufB.length} Aufsprünge gesehen · Antippen zeigt ihn<br>8/9 heißt: 8 von 9 Punkten gewonnen`));
+H.schirm('a_23_statistik_unten', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(3, 5), 1), 0, 1, ['Alle', '1.', '2.'], 2, Z.aufschlagkarte(290, 182, aufB, kst), legAuf, `2. Aufschlag: ${aufB.length} gesehen · Antippen zeigt ihn<br>8/9 heißt: 8 von 9 Punkten gewonnen`));
 const plA = schA.filter(x => x.ortSicher), poB = schB.filter(x => x.posSicher);
 const arten = ['Alle', 'Vorhand', 'Rückhand', 'Volley'];
-H.schirm('a_24_platzierung', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(1, 3), 1), 1, 0, arten, 0, Z.schlagkarte(206, 226, plA, false, kst), legSch, `Wohin: ${plA.length} von ${schA.length} Schlägen gesehen, ohne Aufschläge`));
-H.schirm('a_25_position', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(5), 1) + `<p class="matt-t" style="font-size:14.5px;line-height:1.2;padding:0 12px 8px">~ heißt meist geschätzt. Ein Ass zählt erst, wenn du den Punkt als Winner angibst. Volley heißt: vorn am Netz aus der Luft getroffen.</p>`, 2, 1, arten, 0, Z.schlagkarte(206, 226, poB, true, kst), legSch, `Von wo: ${poB.length} von ${schB.length} Schlägen bekannt, ohne Aufschläge`));
+H.schirm('a_24_platzierung', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(1, 3), 1), 1, 0, arten, 0, Z.schlagkarte(206, 226, plA, false, kst), legSch, `Wohin: ${plA.length} von ${schA.length} Schlägen, ohne Aufschläge`));
+H.schirm('a_25_position', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(5), 1) + `<p class="matt-t" style="font-size:14.5px;line-height:1.2;padding:0 12px 8px">~ heißt meist geschätzt. Ein Ass zählt erst, wenn du den Punkt als Winner angibst. Volley heißt: vorn am Netz aus der Luft getroffen.</p>`, 2, 1, arten, 0, Z.schlagkarte(206, 226, poB, true, kst), legSch, `Von wo: ${poB.length} von ${schB.length} Schlägen, ohne Aufschläge`));
 
 // 26 bis 30: Export
 const vorschauknoepfe = (gross) => `<div class="reihe">${k('', { i: 'zurueck' })}${k('', { i: 'start', c: 'haupt', s: 'flex:1.4' })}${k('', { i: 'vor' })}${k(gross ? 'Verkleinern' : 'Groß', { i: gross ? 'klein' : 'gross', g: 18, s: 'flex:1.6' })}</div>`;
-const exportfenster = (art, inhalt, o = {}) => leiste('Export') + `<div class="flaeche flach"><div style="display:flex;gap:8px;padding:7px 8px 6px 12px">${wahl(['Punkt für Punkt', 'Schlag für Schlag', 'Ganzes Video'], art, 'flex:1')}${k(`Speichern (${o.dauer || H.export_.dauer})`, { i: 'speicher', g: 18, c: 'haupt', s: 'width:236px' })}</div>
+const exportfenster = (art, inhalt, o = {}) => leiste('Export') + `<div class="flaeche flach"><div style="display:flex;gap:8px;padding:7px 8px 6px 12px">${wahl(['Punkt für Punkt', 'Schlag für Schlag', 'Ganzes Video'], art, 'flex:1')}${k(`Speichern (${o.dauer || H.export_.mitAnimation})`, { i: 'speicher', g: 18, c: 'haupt', s: 'width:236px' })}</div>
   <div style="display:flex;flex:1;min-height:0"><div style="flex:1;padding:0 12px 0 12px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden">${inhalt}</div><div style="width:252px;padding:0 8px 8px 0;display:flex;flex-direction:column;gap:6px"><div style="height:137px;border-radius:4px;overflow:hidden;position:relative">${bild(Z.szene('drin') + Z.urteil(Z.AUFSPRUNG.drin, 'IN', '1,2 ± 0,1 m', stil) + anzeige({ art: 'drin', p: o.p || D.punkte[0] }))}</div><div style="display:flex;justify-content:space-between;font-size:16px;font-weight:600"><span>${o.stelle || '1 von 86 · Punkt 1'}</span><span>${o.zeit || '0:04 / 14:26'}</span></div><div class="balken" style="flex:none;margin:4px 8px 6px"><i style="width:6%"></i><b style="left:6%"></b></div>${vorschauknoepfe()}<p class="matt-t" style="font-size:15px;line-height:1.2;margin-top:auto">${o.satz || `86 Abschnitte, zusammen ${H.export_.dauer} von ${H.export_.von}.`}</p></div></div></div>`;
 const wahl2 = (an) => wahl(['Alle 86', `${sym('sternvoll', 15)}Highlights 6`, 'Filter', `Nur Punkt ${j.nr}`], an);
 const wie = `<div style="display:flex;gap:10px">${mitTitel('Sekunden vorher', wahl(['0', '1', '2', '3', '4'], 2, 'width:177px'))}${mitTitel('Sekunden danach', wahl(['0', '1', '2', '3', '4'], 2, 'width:177px'))}</div>`;

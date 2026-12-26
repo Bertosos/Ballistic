@@ -28,6 +28,7 @@ const NAMEN = { a: 'a_schaltpult.html', b: 'b_flutlicht.html', c: 'c_hochkant.ht
         if (b.right > R.right + 1 || b.left < R.left - 1) aus.push(`Rand ${wo}`);
         const y = Math.min(b.bottom, 1e9); if (b.top < R.bottom - 1 && y > R.bottom + 1 && !e.closest('[data-rollt]')) aus.push(`unten angeschnitten ${wo}`);
       }
+      for (const b of h.querySelectorAll('button, .wahl, .karte, p')) { const q = b.getBoundingClientRect(); for (let x = b.parentElement; x && x !== h; x = x.parentElement) { const r = x.getBoundingClientRect(); if (getComputedStyle(x).overflowY === 'hidden' && !x.closest('[data-rollt]') && (q.bottom > r.bottom + 1 || q.top < r.top - 1)) { aus.push(`verdeckt ${Math.round(q.bottom - r.bottom)} ${h.id} „${b.textContent.trim().slice(0, 24)}“`); break; } } }
       for (const b of h.querySelectorAll('button')) { const q = b.getBoundingClientRect(); if (q.top < R.bottom && (q.height < 35.5 || q.width < 33)) aus.push(`Tippfläche ${Math.round(q.width)}x${Math.round(q.height)} ${h.id} „${b.textContent.trim().slice(0, 20) || b.getAttribute('aria-label') || 'Symbol'}“`); }
     }
     return aus;
