@@ -4,7 +4,7 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 
 ## Entscheidungen des Nutzers
 
-- Gewählt ist Entwurf **A „Schaltpult“**, wörtlich: „A Schaltpult schaut gut aus“. Bilder: `docs/entwuerfe/a_*.jpg`, Übersicht `a_00_uebersicht.jpg`, Maße in `a_schaltpult.html` (1 CSS-Pixel = 1 dp).
+- Gewählt ist Entwurf **A „Schaltpult“**, wörtlich: „A Schaltpult schaut gut aus“. Bilder (nur auf dem Zweig `claude/oberflaeche`): `docs/entwuerfe/a_*.jpg`, Übersicht `a_00_uebersicht.jpg`, Maße in `a_schaltpult.html` (1 CSS-Pixel = 1 dp).
 - „extra große buttons brauche ich nicht“: keine großen Namensflächen aus B.
 - „größeres Tempo und minimap auch nicht“: Tempo, Minikarte und Spielstand **im Bild bleiben so groß wie heute**, im Player und in gespeicherten Videos. Die Entwürfe zeigen sie größer, das gilt nicht mehr. `Einblendung.kt` ist deshalb unverändert.
 - Matchbogen aus B: vorerst weglassen.

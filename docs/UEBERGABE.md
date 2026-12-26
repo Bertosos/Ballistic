@@ -49,13 +49,21 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.32.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.33.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.33.0** (Strang 3; am S23 noch nicht gelaufen; Fotos des Gerätetests dem Nutzer gezeigt: „Oberfläche passt so“): **Neue dunkle Oberfläche „Schaltpult“.** Aufbau, Regeln der Bausteine, Bauen und Fotos: [strang_3.md](strang_3.md).
+  - **Aussehen:** dunkelgrün mit Gelb, Schrift Barlow Condensed (OFL, `assets/LIZENZ_SCHRIFT.txt`). Links eine feste Leiste, Fragen als `Blatt` am rechten Rand neben dem Video. Farben und Maße nur aus `Bausteine.kt`.
+  - **Start mit drei Seiten:** Videos (Vorschaubild, Namen, Spielstand, zwischengespeichert in `files/uebersicht`), Aufnehmen (große Uhr, Bildrate, gelbe Warnung bei Hitze und wenig Speicher), Technik (Ballmodell, KI-Test, Kamera-Tests, Protokoll). Prozentzahl und Balken beim Auswerten und Speichern, Bericht als eigenes Fenster.
+  - **Karten und Videobild:** Kreis Vorhand, Quadrat Rückhand, Dreieck Aufschlag, Raute nicht erkannt; IN mit Haken, OUT mit Kreuz. Größe von Tempo, Karte und Spielstand im Bild wie bisher, so wollte es der Nutzer.
+  - **Gerätetest:** Knöpfe werden am Namen gefunden, Gewähltes mit `gilt` geprüft. Neu: alle Knöpfe von Player und Punkteliste bei Systemschrift 130 % (mindestens 40 dp, nichts abgeschnitten), Aufnahmeseite mit nachgemachter Kamera, Bericht, Statusleiste nach App-Wechsel und Schriftwechsel. `gradle :app:testDebugUnitTest` baut die Fenster am PC und läuft im Job „build“ mit.
+  - **Behoben:** Nach geänderter Schriftgröße lag die Statusleiste über „Zurück“ und „Filter“. Android führte sie als ausgeblendet, zeichnete sie aber weiter; der Player blendet sie dann einmal ein und wieder aus.
+  - **Noch nicht geprüft, nur am S23 möglich:** Lesbarkeit in der Sonne, die Aufnahmeseite bei echten 120 Bildern/s, ältere Bälle auf der kleinen Karte.
+  - Die Entwürfe (16 MB) liegen nicht im Hauptbranch, sondern nur auf `claude/oberflaeche` unter `docs/entwuerfe/` (Commit b33031c).
 - **v0.32.0** (Strang 2; am S23 noch nicht gelaufen): **Vorhand und Rückhand an der Schulterdrehung.** Einzelheiten, Prüfdaten, verworfene Ideen und wie man die Läufe wiederholt: [strang_2.md](strang_2.md).
   - **Regel** (`strokes.stroke_by_body`, `Look`; Kern `Schlagart.aus`, `Koerper`, `Blick`): Beim Rechtshänder geht zur Vorhand die rechte Schulter nach hinten, zur Rückhand die linke. Das Gelenknetz sieht jetzt **jeden** Schlag im Ballwechsel an, in drei Bildern 0,4 bis 0,2 s vor dem Treffer. Ab 0,15 Körperhöhen Drehung entscheidet sie allein, darunter muss der Ball dazu passen, sonst bleibt es offen. Ist niemand zu erkennen, entscheidet der Ball allein wie bisher. Fehlt der Spielerkasten, wird der Spieler neben dem Ball gesucht.
   - **Ehrlicher Test** am neuen Sandvideo, ein einziger Durchlauf nach dem Festlegen (richtig / falsch / offen, Gelenknetz am PC):

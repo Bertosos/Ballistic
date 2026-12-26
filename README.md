@@ -98,7 +98,7 @@ Die Ansage liest den Stand vor.
    unten das Artefakt `ballistic-kamera-test-apk` herunterladen (ZIP mit `app-debug.apk`).
 2. APK aufs Handy kopieren und installieren („Installation aus unbekannten Quellen“
    für den Dateimanager einmalig erlauben).
-3. Draußen bei Tageslicht, Handy auf Stativ: **„Alle Tests nacheinander“**.
+3. Draußen bei Tageslicht, Handy auf Stativ: links **„Technik“**, dann **„Alle nacheinander“**.
 4. **„Bericht teilen“** und den Text zurückgeben – daraus folgt die
    Architektur-Entscheidung (siehe unten).
 
@@ -106,10 +106,10 @@ Alternativ: Ordner `android/` in Android Studio öffnen und direkt aufs Handy sp
 
 ## Vorhandene Videos am Handy auswerten
 
-1. Einmalig **„Ballmodell laden (ZIP)“** und `ballistic-modell-2.zip` auswählen (die alte `ballistic-ki-test.zip` passt nicht mehr).
-2. **„▶ Video auswerten“**, Video wählen. Die vier Kreise mit ihrer Mitte auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
+1. Einmalig unter **„Technik“** auf **„Ballmodell laden (ZIP)“** und `ballistic-modell-2.zip` auswählen (die alte `ballistic-ki-test.zip` passt nicht mehr).
+2. Unter **„Videos“** auf **„Video auswerten“**, Video wählen. Die vier Kreise mit ihrer Mitte auf die Linienkreuzungen ziehen, **„Linien anpassen“**.
    Die App sagt, wenn die Linien nicht zum Platz passen.
-3. Bei SwingVision-Exporten den Haken **„SwingVision-Einblendung“** setzen, dann **„Auswerten“**.
+3. Bei SwingVision-Exporten den Haken **„SwingVision eingeblendet“** setzen, dann **„Auswerten“**.
 4. Im Player (mit Ton bei 1×, ab v0.5.5): Tempo 0,05× bis 2×, Bild für Bild, Sprung zum nächsten Aufsprung, Platzkarte und In/Out.
    **„Anzeige“** blendet Ballspur, Platzkarte und Platzlinien ein und aus.
 5. **„Export“** speichert das Video mit allem, was gerade eingeblendet ist, samt Ton in der Galerie (Ordner „Ballistic“): ganz, nur die Punkte, nur die Schläge oder nur die mit „☆“ markierten Highlights. Ab v0.13.0 auch gefiltert, etwa alle Breakbälle oder die 5 längsten Ballwechsel. Ab v0.14.0 zeigt eine Vorschau daneben gleich, was ausgewählt ist, ohne zu speichern. Ab v0.17.0 auch die 5 schnellsten Aufschläge, Vorhände oder Rückhände.
@@ -119,16 +119,17 @@ Auswerten und Speichern laufen ab v0.11.0 weiter, wenn der Bildschirm ausgeht; a
 Schneller geht es ab v0.23.0 mit offener App: Der Bildschirm wird dann von selbst dunkel.
 Ab v0.24.0 erkennt die App Vorhand und Rückhand auch an der Körperhaltung, wenn der Ball es nicht verrät. Dann steht ein Fragezeichen dahinter, denn das ist unsicherer.
 Ab v0.24.1 kommt die App auch mit fremden, geschnittenen Videos besser zurecht (60 Bilder/s, wechselndes Licht). Meldet der Bericht, dass die Linien in einem Abschnitt nicht zum Platz passen, das Video bitte neu auswerten.
-Beginnt das Video mitten im Spiel, tippst du ab v0.25.0 oben in der Punkteliste auf **„Anfang 0:0 ✎“** und gibst den Stand je Spieler ein. Spielt jemand immer mit Vorsprung, etwa ab 30:0, setzt du dort den Haken „Jedes Spiel beginnt mit diesem Stand“. **„Wer ist wer? ✎“** daneben ordnet die Spieler neu zu, so oft du willst.
+Beginnt das Video mitten im Spiel, tippst du ab v0.25.0 oben in der Punkteliste auf **„Anfang 0:0“** und gibst den Stand je Spieler ein. Spielt jemand immer mit Vorsprung, etwa ab 30:0, setzt du dort den Haken „Jedes Spiel beginnt mit diesem Stand“. **„Wer ist wer?“** daneben ordnet die Spieler neu zu, so oft du willst.
 Ab v0.26.0 findet die App in geschnittenen Videos mehr Aufschläge und erkennt Vorhand und Rückhand häufiger, auch wenn vom vorderen Spieler unten die Beine fehlen. Schon ausgewertete Videos musst du nur öffnen.
 Ab v0.27.0 fehlen in geschnittenen Videos kaum noch Punkte, und der Gewinner stimmt öfter. Auch dafür genügt Öffnen.
 Ab v0.28.0 erkennt die App Schnitte auch, wenn die Kamera still steht und nur die Spieler springen. Dafür musst du das Video neu auswerten. Fehlt ein Punkt, wählst du beim Hinzufügen getrennt, wer aufschlägt und von wo.
 Ab v0.29.0 gibt es zu knappen Bällen auf der vorderen Platzhälfte eine **Animation** bis zum Abdruck an der Linie: im Player der Knopf **„Animation“**, beim Speichern die Frage „Knappe Bälle als Animation zeigen?“ (alle oder nur die mit „☆“ markierten), in der Punkteliste der Filter „Knapper Ball“. Schon ausgewertete Videos musst du nur öffnen.
-Ab v0.30.0 gibt es die Animation auch zu knappen Aufschlägen, dort auf beiden Platzhälften. Ein Ball mit „★ Beim Speichern dabei“ kommt immer mit ins Video, auch in Clips. Unter „Export → ★ Highlights“ steht eine Liste: **Antippen** spielt den Ballwechsel, **★** nimmt ihn heraus oder wieder dazu.
+Ab v0.30.0 gibt es die Animation auch zu knappen Aufschlägen, dort auf beiden Platzhälften. Ein Ball mit „Beim Speichern dabei“ kommt immer mit ins Video, auch in Clips. Unter „Export → Highlights“ steht eine Liste: **Antippen** spielt den Ballwechsel, **★** nimmt ihn heraus oder wieder dazu.
 Ab v0.31.0 zählt das Auftippen des Balls vor dem Aufschlag nicht mehr als Aufsprung und steht nicht mehr in der Liste der Animationen. Auch dafür genügt Öffnen.
-Ab v0.31.1 bleiben beim Antippen eines Gewinners alle Spieler, wo sie stehen. Die Seiten tauschen nur **⇄**, die Bilder unter „Wer ist wer? ✎“ und „Seitenwechsel“ im Menü ⋮. Ein Bild, das du mit „?“ markierst, kommt nicht noch einmal.
+Ab v0.31.1 bleiben beim Antippen eines Gewinners alle Spieler, wo sie stehen. Die Seiten tauschen nur **⇄**, die Bilder unter „Wer ist wer?“ und „Seitenwechsel“ im Menü ⋮. Ein Bild, das du mit „?“ markierst, kommt nicht noch einmal.
 Ab v0.32.0 erkennt die App Vorhand und Rückhand daran, wie die Schultern beim Ausholen gedreht sind. Es sind deutlich weniger falsch und weniger offen; ein Fragezeichen steht nur noch, wenn sie sich nicht sicher ist. Das Auswerten dauert dafür etwas länger. Schon ausgewertete Videos musst du nur öffnen, das Video muss dafür noch auf dem Handy sein.
-Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
+Ab v0.33.0 hat die App ein neues, dunkles Aussehen. Links steht immer dieselbe Leiste: auf dem Startbildschirm Videos, Aufnehmen und Technik, im Video Punkte, Statistik, Export und Bericht. Fragen erscheinen rechts neben dem Video. Auf den Karten hat jede Schlagart eine eigene Form: Kreis Vorhand, Quadrat Rückhand, Dreieck Aufschlag, Raute nicht erkannt. Beim Aufnehmen warnt ein gelbes Feld, wenn das Handy zu heiß wird oder der Speicher knapp ist.
+Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet
 
