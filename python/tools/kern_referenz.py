@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py, sound.py oder closeup.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py, sound.py, closeup.py oder windows.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa:
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 from ballistic.trajectory import Flight  # noqa: E402
+from ballistic.windows import WindowChooser, strip  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
 CAMS = {"hoch": Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70),
@@ -367,6 +368,44 @@ def head_starts(seed: int) -> list[str]:
     return out
 
 
+def windows(seed: int) -> list[str]:
+    """`fenster`: ausgewürfelte Ballwechsel und Pausen, dazu Bälle, die herumliegen. Bildrate, Breite, Stichprobe, Lücken?, Bilder |
+    Bild,u,v,Stellen im Fenster (Bits), an denen das Netz den Ball dort findet | gerechnete Fenster der Reihe nach | so viele Bilder lagen höchstens bereit.
+    Dazu `streifen`: strip je Kamera."""
+    rng, out = np.random.default_rng(seed), []
+    for q in range(24):
+        fps, wide, every, gaps = [30.0, 29.97, 50.0, 59.94, 25.0, 118.0][q % 6], [1920, 1280][q % 2], [3, 1, 2, 4][q % 4], q % 5 != 4
+        n, i, balls = int(rng.integers(20, 400)), 0, []
+        while i < n:
+            kind, length = rng.random(), int(rng.uniform(0.2, 3) * fps)
+            u, v = rng.uniform([0, 0], [wide, wide * 0.55])
+            du, dv = rng.normal(0, 700 / fps, 2) * wide / 1920
+            for k in range(i, min(n, i + length)):
+                if kind < 0.6 and rng.random() < 0.8:  # fliegt
+                    balls.append((k, u + du * (k - i), v + dv * (k - i), int(rng.choice([7, 7, 3, 5, 1, 4, 0]))))
+                if kind > 0.45 and rng.random() < 0.6:  # liegt
+                    balls.append((k, *(rng.normal([u, v], 0.5)), int(rng.choice([7, 6, 2]))))
+            i += length
+        balls = [(k, round(float(a), 2), round(float(b), 2), m) for k, a, b, m in balls]
+        ran, held = [], 0
+
+        def run(a, where):
+            ran.append(str(a) if where is None else f"{a}:{where[0]:.3f}:{where[1]:.3f}")  # noqa: B023
+            for k in range(3):
+                i = a + k * c.stride  # noqa: B023
+                c.found(i, [(b[1], b[2]) for b in balls if b[0] == i and b[3] >> k & 1])  # noqa: B023
+
+        c = WindowChooser(fps, wide, run, every, gaps)
+        for i in range(n):
+            c.add(i)
+            held = max(held, i + 1 - c.done)
+        c.finish()
+        out.append(f"fenster {fps},{wide},{every},{int(gaps)},{n}|" + ";".join(f"{k},{a},{b},{m}" for k, a, b, m in balls) + f"|{','.join(map(str, ran))}|{held}")
+    for name, cam in CAMS.items():
+        out.append("streifen %s %d %d" % (name, *strip(cam)))
+    return out
+
+
 def marks(values) -> str:
     return "".join("?" if v is None else str(int(v)) for v in values)
 
@@ -537,7 +576,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (windows, 10)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:
