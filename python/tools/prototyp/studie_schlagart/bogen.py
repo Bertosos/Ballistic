@@ -8,11 +8,14 @@ P, fps, W, H = d["probe"], d["fps"], d["w"], d["h"]
 lo, hi = (int(args[3]), int(args[4])) if len(args) > 4 else (0, len(P))
 STEPS = [-0.36, -0.22, -0.12, -0.04, 0.04, 0.14, 0.30]; T, ROWS = 224, 5
 os.makedirs(folder, exist_ok=True)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from haltung import before, frame_times
+TIMES = frame_times(video)  # genaue Bildzeiten; aus der Bildrate gerechnet läge der Sprung oft ein Bild daneben
 def row(k):
     r = P[k]; hit = round(r["t"] * fps); idx = [max(0, hit + round(s * fps)) for s in STEPS]
     first = max(0, idx[0]); n = idx[-1] - first + 1
     sel = "+".join(f"eq(n\\,{i - first})" for i in sorted(set(idx)))
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{max(0, (first - 0.4) / fps):.4f}", "-i", video, "-frames:v", str(len(set(idx))), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{before(TIMES, first):.6f}", "-i", video, "-frames:v", str(len(set(idx))), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     img = np.frombuffer(raw, np.uint8); img = img[: len(img) // (W * H * 3) * W * H * 3].reshape(-1, H, W, 3)
     B = {int(b[0]): b[1:] for b in r["kaesten"]}
     if B:

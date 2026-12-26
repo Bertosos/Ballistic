@@ -66,10 +66,14 @@ def frame_times(video: str) -> np.ndarray:
     return np.array(pts) - float(probe("-show_entries", "format=start_time")[0])
 
 
+def before(times: np.ndarray, i: int) -> float:
+    """Sprungstelle für ffmpeg, damit Bild i das erste ist: genau zwischen ihm und dem Bild davor."""
+    return float(times[i - 1] + times[i]) / 2 if i else 0.0
+
+
 def frames(video: str, wanted: list[int], times: np.ndarray, w: int, h: int) -> np.ndarray:
     pick = "+".join(f"eq(n\\,{i - wanted[0]})" for i in wanted)
-    start = (times[wanted[0] - 1] + times[wanted[0]]) / 2 if wanted[0] else 0  # genau zwischen zwei Bildern
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{start:.6f}", "-i", video, "-frames:v", str(len(wanted)),
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{before(times, wanted[0]):.6f}", "-i", video, "-frames:v", str(len(wanted)),
                           "-vf", f"select='{pick}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8)[: len(raw) // (w * h * 3) * w * h * 3].reshape(-1, h, w, 3)
 

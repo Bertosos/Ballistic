@@ -4,10 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2, numpy as np
 d = json.load(open(sys.argv[1])); video, folder = sys.argv[2], sys.argv[3]; jobs = json.load(open(sys.argv[4]))
 P, fps, W, H = d["probe"], d["fps"], d["w"], d["h"]; os.makedirs(folder, exist_ok=True); F = W / 1920
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from haltung import before, frame_times
+TIMES = frame_times(video)  # genaue Bildzeiten; aus der Bildrate gerechnet läge der Sprung oft ein Bild daneben
 def run(job):
     k, cx, cy, z, a, b = job; r = P[k]; ST = np.linspace(a, b, 15); idx = [max(0, round((r["t"] + s) * fps)) for s in ST]
     first = idx[0]; uniq = sorted(set(idx)); sel = "+".join(f"eq(n\\,{i - first})" for i in uniq)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, (first - 0.4) / fps):.4f}", "-i", video, "-frames:v", str(len(uniq)), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{before(TIMES, first):.6f}", "-i", video, "-frames:v", str(len(uniq)), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     img = np.frombuffer(raw, np.uint8); img = img[: len(img) // (W * H * 3) * W * H * 3].reshape(-1, H, W, 3)
     tw, th = 380, 260; w = int(z * F); h = int(w * th / tw); x0 = int(np.clip(cx * F - w / 2, 0, W - w)); y0 = int(np.clip(cy * F - h / 2, 0, H - h)); out = []
     for s, i in zip(ST, idx):

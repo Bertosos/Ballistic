@@ -91,25 +91,27 @@ Zeitfenster (acht), Schwelle (sechs) und Volleyregel (Flugzeit, Fallhöhe, Netza
 
 ## Wie Zeitfenster, Schwelle und Volleyregel gewählt wurden
 
-**Alles an denselben fünf Videos zugleich.** Was das ausmacht, steht unter „Ein Match ausgelassen“. Die Zahlen in diesem Abschnitt entstanden noch mit den ungenauen Bildzeiten.
+**Alles an denselben fünf Videos zugleich.** Was das ausmacht, steht unter „Ein Match ausgelassen“. Fenster und Schwelle sind mit den genauen Bildzeiten nachgerechnet, Merkmal und Reihenfolge der Bilder nicht.
 
 - **Merkmal:** 42 Größen aus dem Gelenknetz einzeln verglichen (Hände, Ellbogen, Schultern in sechs Zeitfenstern). Die Schulterdrehung trennte bis 0,13 s vor dem Treffer mit 0,98 bis 1,00 (AUC) am besten, die bisher benutzte Hand mit 0,85 bis 0,94.
-- **Zeitfenster:** acht Fenster von 0,47 bis 0,07 s vor dem Treffer verglichen (`fenster.py`). Bis 0,13 s davor kaum ein Unterschied (AUC je Video 0,974 bis 1,000), näher am Treffer im NTRP-Video schlechter. Drei Bilder statt fünf oder neun nur wegen der Rechenzeit.
+- **Zeitfenster:** acht Fenster zu je drei Bildern, von 15 / 12 / 9 bis 8 / 5 / 2 Dreißigstelsekunden vor dem Treffer (`fensterdaten.py`). Die Trennung ist überall ähnlich gut (AUC je Video 0,975 bis 1,000); näher am Treffer gibt es mehr falsche, bei 8 / 5 / 2 sind es 14 statt 7. Drei Bilder statt fünf oder neun nur wegen der Rechenzeit.
 - **Reihenfolge der Bilder:** Vorwärts wie im Video statt rückwärts vom Treffer kostet etwas (486 / 7 / 46 statt 491 / 8 / 40), hält die App aber einfach.
 - **Schwelle** (Studie in Python mit Suche am Ball, „niemand erkannt: Ball“):
 
   | Schwelle | Sand 17 | Halle 5 | Halle 9 | NTRP | Hartplatz | alle |
   |---|---|---|---|---|---|---|
-  | 0,10 | 137 / 2 / 4 | 40 / 0 / 7 | 40 / 0 / 2 | 189 / 4 / 8 | 85 / 2 / 19 | 491 / 8 / 40 |
-  | **0,15** | 137 / 1 / 5 | 38 / 0 / 9 | 40 / 0 / 2 | 188 / 4 / 9 | 83 / 2 / 21 | 486 / 7 / 46 |
-  | 0,20 | 137 / 1 / 5 | 37 / 0 / 10 | 39 / 0 / 3 | 187 / 4 / 10 | 80 / 2 / 24 | 480 / 7 / 52 |
+  | 0,10 | 138 / 1 / 4 | 41 / 1 / 5 | 40 / 0 / 2 | 189 / 4 / 8 | 85 / 2 / 19 | 493 / 8 / 38 |
+  | **0,15** | 138 / 0 / 5 | 37 / 1 / 9 | 40 / 0 / 2 | 189 / 4 / 8 | 85 / 2 / 19 | 489 / 7 / 43 |
+  | 0,20 | 137 / 0 / 6 | 36 / 1 / 10 | 40 / 0 / 2 | 189 / 4 / 8 | 84 / 2 / 20 | 486 / 7 / 46 |
 
 - **Volleyregel:** Der längste echte Volley flog 1,76 s, die Grenze 1,8 liegt also knapp darüber und ist an nur 24 Volleys gewählt. Das ist die schwächste Stelle. `GEFALLEN` 0,3 ist geschätzt.
 
 ## Verworfen oder zurückgestellt
 
+Wo nichts anderes steht, noch mit den ungenauen Bildzeiten gemessen.
+
 - **Ball und Haltung müssen übereinstimmen, sonst offen:** 414 / 10 / 115 statt 442 / 10 / 87 (neun Bilder, Schwelle 0,2, ohne Suche am Ball). Mehr offene, nicht weniger falsche.
-- **Niemand erkannt, dann offen statt Ball:** 476 / 5 / 58. Zwei falsche weniger, dafür zehn richtige weniger.
+- **Niemand erkannt, dann offen statt Ball:** 480 / 5 / 54 statt 489 / 7 / 43 (genaue Bildzeiten). Zwei falsche weniger, dafür neun richtige weniger.
 - **Suche am Ball nur hinten:** 484 / 8 / 47, bringt nichts.
 - **Aufsprung an der Umkehr der Ballbahn im Bild:** entfernte keine zusätzliche Falschmeldung.
 - **Ball beim Treffer in Bodennähe ist kein Volley:** Sparte zwei Falschmeldungen, kostete aber einen echten Volley.
@@ -132,7 +134,7 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
   Die gekennzeichneten Schläge haben das Ergebnis also nicht geschönt. Drei der vier falschen im NTRP-Video sind angeschnittene Spieler.
 - **Volleys** nur unter den gemeldeten Schlägen gesucht. Was der Kern gar nicht meldet, fehlt. Darum hatte die Koordination gebeten.
 - **Volleys in Sand 17 min sind nicht blind:** angesehen nur die zehn Fälle nah am Netz ohne erkannten Aufsprung. Übersehene Volleys fielen dort nicht auf.
-- `versatz_s` ist geschätzt.
+- **Bildzeiten beim Markieren:** Auch `bogen.py`, `lupe.py` und `flug.py` lasen bis zu ein Bild daneben, im NTRP-Video durchweg eins zu früh (0,03 s). Die Bildnummern in den Prüfdaten sind davon nicht betroffen, sie kommen aus der Trefferzeit der App. Vorhand oder Rückhand ändert ein Bild auch nicht. `versatz_s` ist geschätzt, mindestens 0,3 s groß und im NTRP-Video dadurch um rund 0,03 s zu hoch. Beim neuen Sandvideo ist es nicht nachgesehen. Die Skripte lesen jetzt genau.
 
 ## Neues Sandvideo: was schon gemessen ist
 
@@ -151,9 +153,9 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 
 ## Nächste Schritte
 
-1. **Schlusstest am neuen Sandvideo**, einmal, erst nach Zustimmung der Koordination. Bis dahin bleibt an der Regel alles, wie es ist.
+1. **Schlusstest am neuen Sandvideo**, einmal, erst nach Zustimmung der Koordination. **Regel und Schwellen sind dafür endgültig festgelegt:** Bilder 12 / 9 / 6, Drehung 0,15, Volley höchstens 1,8 s Flug, 9,5 m Netzabstand, Fallhöhe 0,3.
 2. **Rechenzeit am S23 messen** lassen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
-3. **Für `UEBERGABE.md` und `README.md`** (macht die Koordination): neue Regel, Tabelle oben, Rechenzeit. Alte Auswertungen brauchen keine neue Ballsuche. Damit sie die neue Regel bekommen, muss `FORMAT` steigen; ohne Video bleiben sie, wie sie sind.
+3. **Für `UEBERGABE.md` und `README.md`** (macht die Koordination): neue Regel, Tabelle oben, Rechenzeit. Alte Auswertungen brauchen keine neue Ballsuche. Damit sie die neue Regel bekommen, muss `FORMAT` steigen; ohne Video bleiben Vorhand und Rückhand, wie sie sind. Die neue Volleyregel gilt auch für sie, dadurch fallen vermeintliche Volleys weg.
 
 ## Läufe wiederholen
 

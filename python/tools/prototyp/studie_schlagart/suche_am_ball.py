@@ -7,6 +7,9 @@ import messdaten as md, cv2
 from ballistic.camera_motion import rotate_points
 from ai_edge_litert.interpreter import Interpreter
 v,mess,video=sys.argv[1:4]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from haltung import before, frame_times
+TIMES = frame_times(video)  # genaue Bildzeiten; aus der Bildrate gerechnet läge der Sprung oft ein Bild daneben
 m=md.read(mess); d,rows=load(v); fps,W,H,N=d["fps"],d["w"],d["h"],d["bilder"]
 net=Interpreter(S+"modell/gelenke.tflite",num_threads=2); net.allocate_tensors(); inp=net.get_input_details()[0]["index"]
 def sel(sh): return [o["index"] for o in net.get_output_details() if tuple(o["shape"])==sh][0]
@@ -40,7 +43,7 @@ for r in ALLE:
     g=guess(e)
     if g is None: out[e["nr"]]=None; continue
     hit=int(np.floor(e["t"]*fps+.5)); idx=[max(0,hit+int(np.floor(q/30*fps+.5))) for q in SEQ]; fr=sorted(set(idx)); first=fr[0]; sl="+".join(f"eq(n\\,{i-first})" for i in fr)
-    raw=subprocess.run(["ffmpeg","-v","error","-threads","2","-ss",f"{max(0,(first-.4)/fps):.4f}","-i",video,"-frames:v",str(len(fr)),"-vf",f"select='{sl}'","-fps_mode","passthrough","-f","rawvideo","-pix_fmt","bgr24","-"],capture_output=True).stdout
+    raw=subprocess.run(["ffmpeg","-v","error","-threads","2","-ss",f"{before(TIMES, first):.6f}","-i",video,"-frames:v",str(len(fr)),"-vf",f"select='{sl}'","-fps_mode","passthrough","-f","rawvideo","-pix_fmt","bgr24","-"],capture_output=True).stdout
     img=np.frombuffer(raw,np.uint8); img=img[:len(img)//(W*H*3)*W*H*3].reshape(-1,H,W,3)
     lm=np.full((21,39,5),np.nan,np.float32); pe=np.zeros(21,np.float32); cx,cy,hh=g; found=False; log=[]
     for q,i in zip(SEQ,idx):

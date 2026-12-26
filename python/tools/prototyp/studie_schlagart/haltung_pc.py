@@ -7,6 +7,9 @@ src, video, out, part, parts = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.ar
 d = json.load(open(src)); fps, W, H, N = d["fps"], d["w"], d["h"], d["bilder"]
 hits = [e for e in d["ereignisse"] if not e["aufsprung"] and not e["aufschlag"] and e["punkt"]]
 OFF = np.arange(-14, 7)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from haltung import before, frame_times
+TIMES = frame_times(video)  # genaue Bildzeiten; aus der Bildrate gerechnet läge der Sprung oft ein Bild daneben
 net = Interpreter(os.environ["BALLISTIC_DATEN"] + "/modell/gelenke.tflite", num_threads=1); net.allocate_tensors()
 inp = net.get_input_details()[0]["index"]; outs = {o["name"]: o["index"] for o in net.get_output_details()}
 def sel(sh): return [o["index"] for o in net.get_output_details() if tuple(o["shape"]) == sh][0]
@@ -33,7 +36,7 @@ for j in range(part, len(hits), parts):
     lm = np.full((len(OFF), 39, 5), np.nan, np.float32); pe = np.zeros(len(OFF), np.float32); bx = np.full((len(OFF), 5), np.nan, np.float32)
     if use:
         fr = sorted({i for i, _, _ in use.values()}); first = fr[0]; s = "+".join(f"eq(n\\,{i - first})" for i in fr)
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, (first - 0.4) / fps):.4f}", "-i", video, "-frames:v", str(len(fr)), "-vf", f"select='{s}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{before(TIMES, first):.6f}", "-i", video, "-frames:v", str(len(fr)), "-vf", f"select='{s}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
         img = np.frombuffer(raw, np.uint8); img = img[: len(img) // (W * H * 3) * W * H * 3].reshape(-1, H, W, 3)
         for q, (i, b, a) in use.items():
             if fr.index(i) >= len(img): continue

@@ -7,10 +7,13 @@ jobs = json.load(open(sys.argv[4]))[int(sys.argv[5])::int(sys.argv[6])]
 P, fps, W, H = d["probe"], d["fps"], d["w"], d["h"]; os.makedirs(folder, exist_ok=True)
 ST = [-0.9, -0.7, -0.52, -0.38, -0.26, -0.14, -0.04, 0.08, 0.2, 0.34, 0.54, 0.8]
 F = W / 1920
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from haltung import before, frame_times
+TIMES = frame_times(video)  # genaue Bildzeiten; aus der Bildrate gerechnet läge der Sprung oft ein Bild daneben
 for job in jobs:
     k, mode = job[0], job[1]; r = P[k]; hit = round(r["t"] * fps); idx = [max(0, hit + round(s * fps)) for s in ST]
     first = idx[0]; uniq = sorted(set(idx)); sel = "+".join(f"eq(n\\,{i - first})" for i in uniq)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, (first - 0.4) / fps):.4f}", "-i", video, "-frames:v", str(len(uniq)), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{before(TIMES, first):.6f}", "-i", video, "-frames:v", str(len(uniq)), "-vf", f"select='{sel}'", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     img = np.frombuffer(raw, np.uint8); img = img[: len(img) // (W * H * 3) * W * H * 3].reshape(-1, H, W, 3)
     B = {int(b[0]): b[1:] for b in r["kaesten"]}
     if mode == "v": tw, th, per, rect = 480, 210, 4, (0, int(0.222 * H), W, int(0.222 * H) + int(W * 210 / 480))
