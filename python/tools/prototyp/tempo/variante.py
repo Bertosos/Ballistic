@@ -3,7 +3,7 @@ _H = os.path.dirname(os.path.abspath(__file__)); DATEN = os.environ.get("BALLIST
 sys.path[:0] = [_H, os.path.join(_H, ".."), os.path.join(_H, "..", "..", "..")]
 import sys; pass
 from nachspiel import *
-FPS={'halle_5min':29.999667833436725,'halle_9min':29.998256320836965,'hartplatz':59.9409924308706,'sand_17min':50.0,'halle_21min':29.970029954599717}
+FPS={'halle_5min':29.999667833436725,'halle_9min':29.998256320836965,'hartplatz':59.9409924308706,'sand_17min':50.0,'halle_21min':29.970029954599717,'sand_neu':50.0}
 PAKET={'halle_21min':'halle_21min_ntrp'}
 def paket(n): return DATEN+f'/paket/{PAKET.get(n,n)}.txt'
 def ablage(name,var,L): schreibe(paket(name),L.kandidaten(),DATEN+f'/var/{name}.{var}.txt')

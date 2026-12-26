@@ -2,23 +2,27 @@
 
 Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
 
-**So noch nicht zusammenführen:** Am S23 ist noch nichts gemessen. Alle Zeitgewinne sind bisher nur gezählte Durchläufe und gerechnete Bildfläche.
+**Stand:** eingebaut, Gerätetest zu fb43891 grün (Lauf 131). Am S23 gemessen sind nur die Zeiten je Durchlauf, noch keine ganze Auswertung.
 
 ## Stand seit der Übernahme (26.12.2026)
 
-- **Gewählter Weg:** erster Durchgang im Bildstreifen; in Lücken die alte Regel (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt.
+- **Gewählter Weg:** erster Durchgang im Bildstreifen mit 192 Zeilen, wenn der Platz hineinpasst, sonst im ganzen Bild; in Lücken die alte Regel (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt.
   Passen nicht alle Bälle aus der Nähe (nächster davor und danach, dazu 0,1 s ringsum) in den Ausschnitt, rechnet das Netz den ganzen Streifen.
   Die Abschnitte „Messwerte“, „Offene Punkte“ und „Nächste Schritte“ weiter unten beschreiben noch die verworfenen Regeln.
-- **Ergebnis gegen heute** (Entwicklungsdaten, am PC, genähert mit `genaehert.py`: Treffer außerhalb von Streifen und Ausschnitt weggelassen; Netzfläche gerechnet, heute = 100 %):
+- **Messlauf am S23** (26.12.2026, App 0.33.0, kühl, ms je Durchlauf): ganzes Bild 14,6 am Anfang und 13,8 am Ende, 224 Zeilen 13,6, 192 Zeilen 12,0, kleiner Ausschnitt 3,0, beide im Wechsel 7,0. Gleicher Ball wie am PC jeweils 12 von 12.
+  8 Bit: 192 Zeilen 4,7, Ausschnitt 1,8, aber nur 10 von 12 Bällen, deshalb nicht eingebaut. Zwei Durchläufe überlappend: ganzes Bild 12,6, Streifen und Ausschnitt 5,7; nicht eingebaut. Chip-Einstellungen bringen nichts.
+  Die Zeit folgt also nicht der Fläche: Der Gewinn kommt aus dem Ausschnitt. Der Streifen mit 224 Zeilen ist deshalb wieder raus. Eine neue Bildgröße lädt beim ersten Mal 7,1 s (192 Zeilen) und 2,2 s (Ausschnitt).
+- **Ergebnis gegen heute, echt gerechnet** (`streifenlauf.py`, `echt.py`; Entwicklungsdaten, am PC; Netzzeit mit den gemessenen Zeiten hochgerechnet):
 
-| Video | Fenster heute → neu | Netzfläche | Aufschläge, Punkte, Gewinner, Schlagarten | Schläge, Aufsprünge |
-|---|---|---|---|---|
-| Halle 5 min | 5309 → 5302 | 46 % | alle wie heute | alle wie heute |
-| Hartplatz | 15184 → 15136 | 45 % | alle wie heute (Schlagarten nicht geprüft) | alle wie heute |
-| Halle 9 min | 9189 → 9173 | 49 % | alle wie heute | alle wie heute |
-| Halle 21 min | 20867 → 20808 | 58 % | alle wie heute (Schlagarten nicht geprüft) | 2 Schläge weg, 1 neu, von 486 |
-| Sand 17 min | 31331 → 31247 | 55 % | alle wie heute | alle wie heute |
+| Video | Durchläufe heute → neu | davon klein | Netzzeit am S23, geschätzt | Aufschläge, Punkte, Gewinner, Schlagarten | Schläge, Aufsprünge |
+|---|---|---|---|---|---|
+| Halle 5 min | 5309 → 5297 | 2271 | 75 → 43 s | alle wie heute | alle wie heute |
+| Hartplatz | 15184 → 15154 | 6601 | 216 → 122 s | alle wie heute | alle wie heute |
+| Halle 9 min | 9189 → 9157 | 3400 | 130 → 79 s | alle wie heute | alle wie heute |
+| Halle 21 min | 20867 → 20841 | 7093 | 296 → 217 s | alle wie heute | 4 von 486 Schlägen weg, 1 neu |
+| Sand 17 min | läuft | | | genähert: alle wie heute | genähert: alle wie heute |
 
+  Halle 21 min mit dem Kern der Koordination (f61a0d9) gegen die Schlagart-Wahrheit: 146 richtig / 28 falsch / 27 offen, vorher wie nachher, kein markierter Schlag fehlt; vermeintliche Schläge, bei denen niemand schlägt, werden 20 statt 23 benannt.
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
   - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
@@ -141,7 +145,7 @@ export BALLISTIC_DATEN=/home/user/daten   # Ordner: videos, paket, modelle, fens
 | jedes Fenster rechnen, rund 45 ms je Bild | `alle_fenster.py $BALLISTIC_DATEN/videos/hartplatz.mp4 $BALLISTIC_DATEN/fenster/hartplatz.pkl 1920 1080 59.9409924308706` |
 | Fensterwahl nachspielen, Messdaten je Variante schreiben | `strom.py <Name>` (Varianten in `VAR`) |
 | Fensterwahl von heute mit Streifen und Ausschnitt nachspielen, genähert, Sekunden | `genaehert.py <Name>` |
-| ganzer neuer Ablauf, echt gerechnet, rund 30 ms je Bild | `streifenlauf.py <Name>` |
+| ganzer neuer Ablauf, echt gerechnet, rund 30 ms je Bild; danach in Messdaten schreiben | `streifenlauf.py <Name>`, `echt.py <Name>` |
 | kleine Ausschnitte echt rechnen | `klein.py <Name> 192 144` |
 | Kern über Messdaten | `kernlauf.sh <Dateien>`; für den Vergleich vorher einmal über `basis/<Name>.txt` (Verweise auf `paket/`) |
 | Tabelle | `zeige.py '*' <Name>` |

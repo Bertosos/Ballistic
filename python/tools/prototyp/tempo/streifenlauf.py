@@ -10,7 +10,7 @@ from ballistic.camera import Camera
 import ballistic.windows as W
 from detectors import MEAN,STD
 from alle_fenster import verfeinere
-VID={'halle_5min':('halle_5min',1920,1080),'hartplatz':('hartplatz',1920,1080),'sand_17min':('sand_17min',1920,1080),'halle_21min':('halle_21min',1280,720),'halle_9min':('halle_9min',1920,1080)}
+VID={'sand_neu':('sand_neu',1920,1080),'halle_5min':('halle_5min',1920,1080),'hartplatz':('hartplatz',1920,1080),'sand_17min':('sand_17min',1920,1080),'halle_21min':('halle_21min',1280,720),'halle_9min':('halle_9min',1920,1080)}
 def kamera(name):
     z=open(paket(name)).read(4000).split('\n'); c=np.array(z[2].split()[1:],float); w,h=(int(x) for x in z[1].split()[2:4])
     return Camera(np.array([[c[0],0,w/2],[0,c[0],h/2],[0,0,1.]]),c[1:10].reshape(3,3),c[10:13],w,h)
