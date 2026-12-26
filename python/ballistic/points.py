@@ -21,8 +21,8 @@ import numpy as np
 
 from .arcs import DirectionHit
 from .camera import Camera
-from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side
-from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, flight_from_player
+from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side, call_ball, half_court
+from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, call_uncertainty, flight_from_player, image_bounce
 from .trajectory import net_height_at
 
 # Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort sind
@@ -33,6 +33,9 @@ RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
 AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
 AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
 AFTER_MORE = 0.3  # und so oft danach noch einmal
+# Kam der letzte Ball von vorn an? Rührt sich der Gegner danach noch, war er so viel seltener ein Fehler, sonst so viel häufiger.
+# An drei Matches geprüft (226 Punkte): Zwischen 1,25 und 1,75 wird jedes davon besser.
+REACTION = 1.5
 SURE = 0.03  # sicherer wird kein einzelnes Merkmal
 UNSURE = 0.3  # m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
 DOUBT = 0.03  # m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
@@ -134,6 +137,10 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         elif s.t - chain[-1].t > BOTH_WAYS:  # Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
             chain += [ShotEvidence((chain[-1].t + s.t) / 2, s.side.other), s]
 
+    last = chain[-1]
+    unseen = last.side is Side.NEAR and last.line is None and not last.net
+    reacted = any(s.side is not last.side for s in shots if s.t > last.t)
+
     def later(m: int, some: float) -> float:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
@@ -141,6 +148,9 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
     ends, alive = [], 1.0  # (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge)
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
+        if s is last and unseen:
+            odds = f / (1 - f) * (1 / REACTION if reacted else REACTION)
+            f = odds / (1 + odds)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
         ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
         ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
@@ -364,6 +374,9 @@ OWN_SIDE = 0.25  # m; so weit vor dem Netz liegt ein Aufsprung sicher auf der ei
 CLEAR = 0.7  # m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
 BOTH_WAYS = 1.5  # s; so lange braucht der Ball mindestens hin und zurück
 MAX_GAP = 5.0  # s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
+EXTEND_GAP = 0.24  # s; so lange darf der Ball beim Verlängern der Spur fehlen
+LANDS_WITHIN = 1.4  # s nach dem Schlag; was später am Netz herunterfällt, kam schon vom Gegner zurück
+AT_NET = 1.0  # m; wer so kurz hinter dem Netz aufkommt, fiel am Netz herunter
 STOP_PX = 200.0  # px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
 
@@ -423,6 +436,51 @@ def ground_contacts(cam: Camera, t: np.ndarray, uv: np.ndarray, lo: float, hi: f
             p = cam.center + (BALL_RADIUS - cam.center[2]) / ray[2] * ray
             out.append((float(t[i]), float(p[0]), float(p[1])))
     return out
+
+
+def extend_track(t: np.ndarray, uv: np.ndarray, balls: Sequence, lo: float, hi: float, px: float) -> np.ndarray:
+    """Ballspur nach einem Schlag (lo bis hi), am Ende mit den einzelnen Treffern des Netzes verlängert. Beim Verknüpfen
+    fehlt oft gerade das Ende: Wo der Ball ins Netz geht oder weit hinten aufspringt, knickt seine Bahn, danach ist er langsam.
+
+    balls: je Bild Array (k, 2) wie uv, ohne Verzeichnung und Kamerabewegung. Außerhalb von lo bis hi ist das Ergebnis leer."""
+    out, inside = np.full_like(uv, np.nan), (t > lo) & (t <= hi)
+    out[inside] = uv[inside]
+    have = [int(i) for i in np.nonzero(~np.isnan(out[:, 0]))[0]]
+    if len(have) < 4:
+        return out
+    while True:
+        f, k = have[-1], np.array(have[-6:])
+        speed = _slope(t[k], out[k])
+        for i in range(f + 1, min(len(uv), len(balls))):
+            g = t[i] - t[f]
+            if g > EXTEND_GAP + 1e-6 or t[i] > hi:
+                return out
+            if not len(balls[i]):
+                continue
+            miss = np.linalg.norm(np.asarray(balls[i], float) - (out[f] + speed * g), axis=1)
+            j = int(np.argmin(miss))
+            if miss[j] < (8 + 90 * g) * px + 1.2 * float(np.linalg.norm(speed)) * g:  # auch ein Knick auf dem Weg ist erlaubt
+                out[i] = balls[i][j]
+                have.append(i)
+                break
+        else:
+            return out
+
+
+def _look_again(cam: Camera, t: np.ndarray, uv: np.ndarray, balls: Sequence, s: ShotEvidence, until: float) -> None:
+    """Ergänzt beim letzten Schlag den Aufsprung oder das Netz, wenn die Ballspur vorher abbricht."""
+    side, hi = 1 if s.side is Side.NEAR else -1, min(until, s.t + LANDS_WITHIN) - 0.02
+    seen = image_bounce(cam, t, extend_track(t, uv, balls, s.t, hi, cam.width / 1920), s.t + 0.15, hi, side)
+    if seen is None:
+        return
+    _, (x, y, _), error_px = seen
+    s.real = True
+    if side * y < AT_NET:
+        s.net = True
+    else:
+        area = half_court(s.side.other)
+        error = call_uncertainty(cam, x, y, area, error_px)
+        s.line = (float(call_ball(x, y, area, error).distance_m), float(error))
 
 
 def _predict(cam: Camera, t: np.ndarray, uv: np.ndarray, h: VideoEvent, until: float, depth: Optional[float]):
@@ -509,8 +567,9 @@ def until_pause(times: Sequence[float]) -> int:
 
 
 def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
-                 start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None) -> list[PointResult]:
-    """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
+                 start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None,
+                 balls: Optional[Sequence] = None) -> list[PointResult]:
+    """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`. balls: siehe `extend_track`."""
     points, shots, out = res.points, res.shots(), []
     for n, p in enumerate(points):
         a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
@@ -518,8 +577,11 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
         own = own[: until_pause([h.t for h, _ in own])]
         b = min(b, own[-1][0].t + MAX_GAP) if own else b
-        out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
-                    for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
+        seen = [shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at) for i, (h, q) in enumerate(own)]
+        last = max((i for i, s in enumerate(seen) if s.real), default=0)
+        if balls is not None and last and seen[last].line is None and not seen[last].net:
+            _look_again(cam, t, uv, balls, seen[last], seen[last + 1].t if last + 1 < len(seen) else b)
+        out.append(seen or [ShotEvidence(a, p.side)])
     ends = [judge_rally(e) for e in out]
     doubt = [P_LONE if len(p.serves) == 1 and e.strokes == 1 else P_PHANTOM for p, e in zip(points, ends)]
     score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed, doubt)

@@ -325,6 +325,77 @@ class Aufschlagsuche(private val kam: Kamera) {
         return aus
     }
 
+    /** Wie weit rechts (x) war der Ball in dieser Zeit, wenn er über der Grundlinie dieser Seite war? null: nicht zu sehen. */
+    private fun quer(s: Reihe, von: Double, bis: Double, seite: Seite): Double? {
+        val y = (if (seite == Seite.HINTEN) 1 else -1) * (Platz.HALBE_LAENGE - VOR_LINIE)
+        val x = s.zwischen(von, bis).filter { !s.u[it].isNaN() }.map { val d = kam.strahl(s.u[it], s.v[it]); d[0] / d[1] * (y - c[1]) + c[0] }
+        return if (x.isEmpty()) null else median(x.toDoubleArray())
+    }
+
+    /** Aufschlag, von dem nur der Schlag bekannt ist. Die Hälfte sagt der Ball beim Treffen, sonst der Return, sonst der Punkt davor. */
+    private fun aufschlagBei(s: Reihe, t: Double, seite: Seite, schlaege: List<Pair<Double, Seite>>, davor: Aufschlag?): Aufschlag {
+        val x = quer(s, t - 0.35, t + 0.12, seite)
+        val return_ = schlaege.firstOrNull { (q, wo) -> wo != seite && q > t + RETURN_AB && q < t + RETURN_BIS }?.first
+        val drueben = if (seite == Seite.VORN) Seite.HINTEN else Seite.VORN
+        val z = return_?.let { quer(s, it - 0.25, it + 0.05, drueben) }
+        val haelfte = when {
+            x != null && abs(x) > NEBEN_MITTE -> haelfte(x, seite)
+            z != null && abs(z) > RETURN_NEBEN_MITTE -> haelfte(-z, seite)
+            else -> if (davor == null || davor.haelfte == Haelfte.VORTEIL) Haelfte.EINSTAND else Haelfte.VORTEIL
+        }
+        val ort = doubleArrayOf(x ?: 0.0, (if (seite == Seite.HINTEN) 1 else -1) * (Platz.HALBE_LAENGE - VOR_LINIE), HOEHE)
+        return Aufschlag(t, seite, haelfte, ort, doubleArrayOf(0.0, 0.0), t, 0.0, MAX_KOSTEN)
+    }
+
+    /**
+     * In Videos, bei denen die Zeit zwischen den Punkten herausgeschnitten ist, kommt der Aufschlag nach jedem Schnitt etwa gleich
+     * spät. Diesen Vorlauf verraten die gefundenen Aufschläge. Fehlt in einem Stück einer, wird er dort gesucht, wo er sein müsste:
+     * erst unter den [stellen], die [waehle] zu unsicher waren, dann beim ersten Schlag dessen, der aufschlagen müsste. Was danach
+     * ohne neuen Schnitt von der anderen Seite kommt oder ein hoher Ball ist, war kein Aufschlag. Sonst bleibt alles, wie es war.
+     */
+    fun nachSchnitten(
+        aufschlaege: List<Aufschlag>, stellen: List<Aufschlag>, s: Reihe, schlaege: List<Pair<Double, Seite>>, schnitte: List<Double>,
+        gilt: (Aufschlag) -> Boolean = { true },
+    ): List<Aufschlag> {
+        if (s.t.isEmpty()) return aufschlaege
+        val sortiert = schnitte.sorted()
+        val stuecke = sortiert.zip(sortiert.drop(1) + s.t.last()).filter { (a, b) -> b - a > MIN_STUECK }
+        val erste = stuecke.map { (a, b) -> aufschlaege.firstOrNull { it.t >= a && it.t < b } }
+        val vorlaeufe = erste.zip(stuecke).mapNotNull { (q, st) -> q?.let { it.t - st.first }?.takeIf { it < MAX_VORLAUF } }
+        if (vorlaeufe.size < max(VORLAEUFE.toDouble(), VORLAUF_ANTEIL * stuecke.size)) return aufschlaege
+        val vorlauf = median(vorlaeufe.toDoubleArray())
+        var aus: List<Aufschlag> = aufschlaege
+        // Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
+        val beginn = erste.zip(stuecke).map { (q, st) ->
+            q?.takeIf { abs(q.t - st.first - vorlauf) <= VORLAUF_SPIEL || schlaege.none { (t, seite) -> seite != q.seite && t > st.first + ANLAUF && t < q.t } }
+        }.toMutableList()
+        fun fehlt(a: Aufschlag) = a.kosten + ANFANG * a.anflug
+        for ((k, stueck) in stuecke.withIndex()) {
+            val (a, b) = stueck
+            if (beginn[k] == null) {
+                val davor = beginn.subList(0, k).lastOrNull { it != null }
+                val danach = beginn.subList(k + 1, beginn.size).firstOrNull { it != null }
+                val einig = davor != null && danach != null && davor.seite == danach.seite // dazwischen wechselt der Aufschläger nicht
+                val seite = if (einig) davor!!.seite else erste[k]?.seite
+                val von = a + max(ANLAUF, vorlauf - VORLAUF_SPIEL); val bis = min(b, a + vorlauf + VORLAUF_SPIEL)
+                beginn[k] = stellen.filter { it.t in von..bis && fehlt(it) <= MAX_KOSTEN && (seite == null || it.seite == seite) && gilt(it) }
+                    .minByOrNull { fehlt(it) + 2 * abs(it.t - a - vorlauf) }
+                if (beginn[k] == null && seite != null) {
+                    val eigene = schlaege.filter { it.first >= a && it.first < b }
+                    beginn[k] = eigene.firstOrNull { (t, wo) ->
+                        wo == seite && t >= (if (einig) a + ANLAUF else von) && t <= bis && eigene.any { (q, wer) -> wer != seite && q > t + RETURN_AB && q < t + RETURN_BIS }
+                    }?.let { (t, _) -> aufschlagBei(s, t, seite, eigene, aus.filter { it.t < a }.maxByOrNull { it.t }) }?.takeIf(gilt)
+                }
+                beginn[k]?.let { q -> q.unterwegs = true; if (aus.none { it === q }) aus = aus + q } // wann genau er getroffen wurde, ist unsicher
+            }
+            val q = beginn[k] ?: continue
+            // Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
+            fun lob(x: Aufschlag) = x.glatt && x.wurf >= SICHERER_WURF && schlaege.any { (t, wo) -> wo != x.seite && t > q.t && t < x.t }
+            aus = aus.filterNot { it.t > q.t && it.t < b && (lob(it) || it.seite != q.seite && it.t < q.t + NAECHSTER) }
+        }
+        return aus.sortedBy { it.t }
+    }
+
     companion object {
         private const val ANFLUGZEIT = 2.5 // s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
         private const val NETZBALL = 1.2 // m; tiefer kommt am Netz nur ein Ball an, der hineingeht oder es streift
@@ -366,6 +437,15 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val NACH_SCHNITT = 2.5 // s; so kurz nach einem Schnitt ist der erste Schlag meist der Aufschlag
         private const val ANFANG = 0.3 // so viel zählt ein Anflug dann noch
         private const val MAX_KOSTEN = 11.0
+        private const val VORLAEUFE = 5 // in so vielen Stücken …
+        private const val VORLAUF_ANTEIL = 0.6 // … und diesem Anteil davon muss kurz nach dem Schnitt ein Aufschlag kommen
+        private const val MAX_VORLAUF = 4.0 // s; so spät höchstens …
+        private const val VORLAUF_SPIEL = 1.1 // … und so weit darf es vom üblichen Vorlauf abweichen
+        private const val MIN_STUECK = 2.5 // s; kürzere Stücke zwischen zwei Schnitten sagen nichts
+        private const val RETURN_AB = 0.6 // s nach dem Aufschlag schlägt der Gegner zurück …
+        private const val RETURN_BIS = 3.0
+        private const val NEBEN_MITTE = 0.3 // m; erst dann verrät der Ball beim Aufschlag …
+        private const val RETURN_NEBEN_MITTE = 1.0 // … oder beim Return die Hälfte
         private const val GLEICHE_LANDUNG = 0.1215 // s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
         private const val K = Flug.K_LUFT * Flug.CD
 

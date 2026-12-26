@@ -332,6 +332,79 @@ def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(
     return out
 
 
+LEADS, LEAD_SHARE = 5, 0.6  # in so vielen Stücken, und diesem Anteil davon, muss kurz nach dem Schnitt ein Aufschlag kommen
+LEAD_MAX, LEAD_SLACK = 4.0, 1.1  # s; so spät höchstens, und so weit darf es vom üblichen Vorlauf abweichen
+MIN_STRETCH = 2.5  # s; kürzere Stücke zwischen zwei Schnitten sagen nichts
+RETURN = (0.6, 3.0)  # s nach dem Aufschlag schlägt der Gegner zurück
+SERVE_SIDE, RETURN_SIDE = 0.3, 1.0  # m neben der Mitte; erst dann verrät der Ball beim Aufschlag oder beim Return die Hälfte
+
+
+def _across(cam: Camera, t: np.ndarray, uv: np.ndarray, lo: float, hi: float, side: Side) -> float:
+    """Wie weit rechts (x) war der Ball in dieser Zeit, wenn er über der Grundlinie dieser Seite war? nan: nicht zu sehen."""
+    k = np.nonzero((t >= lo) & (t <= hi) & ~np.isnan(uv[:, 0]))[0]
+    if not len(k):
+        return np.nan
+    y = (1 if side is Side.FAR else -1) * (HALF_LENGTH - CONTACT_IN)
+    return float(np.median(level_rays(cam, uv[k])[0] * (y - cam.center[1]) + cam.center[0]))
+
+
+def _serve_at(cam: Camera, t: np.ndarray, uv: np.ndarray, hit: float, side: Side, hits, last: Optional[Serve]) -> Serve:
+    """Aufschlag, von dem nur der Schlag bekannt ist. Die Hälfte sagt der Ball beim Treffen, sonst der Return, sonst der Punkt davor."""
+    x = _across(cam, t, uv, hit - 0.35, hit + 0.12, side)
+    half = half_of(x, side) if abs(x) > SERVE_SIDE else None
+    if half is None:
+        back = next((h for h, s in hits if s is not side and hit + RETURN[0] < h < hit + RETURN[1]), None)
+        z = np.nan if back is None else _across(cam, t, uv, back - 0.25, back + 0.05, side.other)
+        half = half_of(-z, side) if abs(z) > RETURN_SIDE else CourtHalf.DEUCE if last is None or last.half is CourtHalf.AD else CourtHalf.AD
+    pos = np.array([0.0 if np.isnan(x) else x, (1 if side is Side.FAR else -1) * (HALF_LENGTH - CONTACT_IN), HEIGHT])
+    return Serve(hit, side, half, pos, np.zeros(2), hit, 0.0, MAX_COST)
+
+
+def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], candidates: list[Serve], hits=(), cuts=(),
+               accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
+    """In Videos, bei denen die Zeit zwischen den Punkten herausgeschnitten ist, kommt der Aufschlag nach jedem Schnitt etwa gleich
+    spät. Diesen Vorlauf verraten die gefundenen Aufschläge. Fehlt in einem Stück einer, wird er dort gesucht, wo er sein müsste:
+    erst unter den Stellen, die choose_serves zu unsicher waren, dann beim ersten Schlag dessen, der aufschlagen müsste. Was danach
+    ohne neuen Schnitt von der anderen Seite kommt oder ein hoher Ball ist, war kein Aufschlag. Sonst bleibt alles, wie es war."""
+    cuts, t = sorted(float(c) for c in cuts), np.asarray(t, float)
+    stretches = [(a, b) for a, b in zip(cuts, [*cuts[1:], float(t[-1])]) if b - a > MIN_STRETCH]
+    first = [next((s for s in serves if a <= s.t < b), None) for a, b in stretches]
+    leads = [s.t - a for s, (a, _) in zip(first, stretches) if s is not None and s.t - a < LEAD_MAX]
+    if len(leads) < max(LEADS, LEAD_SHARE * len(stretches)):
+        return serves
+    lead, out = float(np.median(leads)), list(serves)
+    # Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
+    opening: list[Optional[Serve]] = [
+        s if s is not None and (abs(s.t - a - lead) <= LEAD_SLACK or not any(side is not s.side and a + RUN_UP < h < s.t for h, side in hits)) else None
+        for s, (a, _) in zip(first, stretches)]
+    for k, (a, b) in enumerate(stretches):
+        if opening[k] is None:
+            before = next((s for s in reversed(opening[:k]) if s is not None), None)
+            after = next((s for s in opening[k + 1 :] if s is not None), None)
+            agreed = before is not None and after is not None and before.side is after.side  # dazwischen wechselt der Aufschläger nicht
+            side = before.side if agreed else None if first[k] is None else first[k].side
+            lo, hi = a + max(RUN_UP, lead - LEAD_SLACK), min(b, a + lead + LEAD_SLACK)
+            miss = lambda c: c.cost + OPENING * c.incoming  # noqa: E731
+            found = [c for c in candidates if lo <= c.t <= hi and miss(c) <= MAX_COST and (side is None or c.side is side) and accept(c)]
+            if found:
+                opening[k] = min(found, key=lambda c: miss(c) + 2 * abs(c.t - a - lead))
+            elif side is not None:
+                own = [(h, s) for h, s in hits if a <= h < b]
+                hit = next((h for h, s in own if s is side and (a + RUN_UP if agreed else lo) <= h <= hi
+                            and any(s2 is not side and h + RETURN[0] < h2 < h + RETURN[1] for h2, s2 in own)), None)
+                last = max((s for s in out if s.t < a), key=lambda s: s.t, default=None)
+                new = None if hit is None else _serve_at(cam, t, uv, hit, side, own, last)
+                opening[k] = new if new is not None and accept(new) else None
+            if opening[k] is not None and all(s is not opening[k] for s in out):
+                out.append(opening[k])
+        s = opening[k]
+        if s is not None:
+            # Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
+            lob = lambda c: c.smooth and c.toss >= SURE_TOSS and any(side is not c.side and s.t < h < c.t for h, side in hits)  # noqa: B023, E731
+            out = [c for c in out if not (s.t < c.t < b and (lob(c) or c.side is not s.side and c.t < s.t + NEXT_SERVE))]
+    return sorted(out, key=lambda s: s.t)
+
+
 @dataclass
 class Point:
     """Ein Punkt beginnt mit dem 1. Aufschlag. Weitere Aufschläge von derselben Seite gehören dazu (2. Aufschlag oder

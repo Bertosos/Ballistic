@@ -4,7 +4,7 @@ import pytest
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
 from ballistic.points import find_winners
-from ballistic.serves import Serve, choose_serves, find_serves, group_points, half_of, suspected_cuts
+from ballistic.serves import Serve, after_cuts, choose_serves, find_serves, group_points, half_of, suspected_cuts
 from ballistic.shots import analyze_segments
 from ballistic.synthetic import make_rally, observe, slice_serve
 
@@ -182,6 +182,62 @@ def test_first_shot_after_a_cut_is_the_serve():
     # Der nächste Punkt beginnt auf der anderen Hälfte, auch wenn der Schnitt nur vermutet ist
     at = [(10.0, CourtHalf.DEUCE), (13.7, CourtHalf.AD)]
     assert kept() == [10.0] and kept(suspected=[12.0]) == [10.0, 13.7]
+
+
+def _edited(n=8, lead=1.5, length=10.0):
+    """Stücke von je 10 s, in jedem schlägt hinten 1,5 s nach dem Schnitt auf, der Return kommt 1,2 s danach."""
+    cuts = [length * k + 1.0 for k in range(n)]
+    serves = [Serve(c + lead, Side.FAR, CourtHalf.AD if k % 2 else CourtHalf.DEUCE, np.zeros(3), np.zeros(2), c + lead + 0.6, 150.0, 1.0) for k, c in enumerate(cuts)]
+    hits = [h for c in cuts for h in ((c + lead, Side.FAR), (c + lead + 1.2, Side.NEAR), (c + lead + 2.5, Side.FAR))]
+    t = np.arange(0, cuts[-1] + length, 1 / 30)
+    return cuts, serves, hits, t, np.full((len(t), 2), np.nan)
+
+
+def test_every_piece_between_cuts_starts_with_a_serve():
+    """Herausgeschnitten wird bis kurz vor den Aufschlag. Fehlt er in einem Stück, ist es der erste Schlag dessen, der gerade aufschlägt."""
+    cuts, serves, hits, t, uv = _edited()
+    lost, others = serves[3], [s for k, s in enumerate(serves) if k != 3]
+    after = lambda chosen, spots=(), h=hits, **k: after_cuts(HIGH, t, uv, chosen, [*chosen, *spots], h, cuts, **k)  # noqa: E731
+    assert after(serves) == serves
+    # Der Sucher hatte ihn, war sich aber zu unsicher
+    got = after(others, [lost])
+    assert got == serves
+    lost.cost = 20.0  # passt gar nicht: dann zählt der Schlag, und die Hälfte wechselt gegenüber dem Punkt davor
+    new = after(others, [lost])[3]
+    assert new is not lost and (new.t, new.side, new.half) == (lost.t, Side.FAR, CourtHalf.AD)
+    # Ohne Return war es wohl keiner
+    alone = [h for h in hits if not cuts[3] < h[0] < cuts[4] or h[1] is Side.FAR]
+    assert after(others, h=alone) == others
+    # Ein Knall wäre zu hören gewesen
+    assert after(others, [lost], accept=lambda s: False) == others
+    # Den Scheinaufschlag des Gegners danach ersetzt der richtige
+    fake = Serve(cuts[3] + 2.7, Side.NEAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), cuts[3] + 3.3, 120.0, 3.0)
+    assert [(s.t, s.side) for s in after(sorted([*others, fake], key=lambda s: s.t))] == [(s.t, s.side) for s in serves]
+    # Auch ein hoher Ball später im Ballwechsel ist kein Aufschlag
+    lob = Serve(cuts[5] + 6.0, Side.FAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), cuts[5] + 6.6, 120.0, 3.0, toss=30, smooth=True)
+    assert after(sorted([*serves, lob], key=lambda s: s.t)) == serves
+    # Hat der Gegner nicht geschlagen, war es ein zweiter Aufschlag mit hohem Ballwurf
+    second, fault = sorted([*serves, lob], key=lambda s: s.t), [h for h in hits if not cuts[5] < h[0] < cuts[6]]
+    assert after(second, h=fault) == second
+
+
+def test_the_return_tells_the_half_of_a_missed_serve():
+    cuts, serves, hits, t, uv = _edited()
+    for x, half in ((-3.0, CourtHalf.AD), (3.0, CourtHalf.DEUCE)):  # hinten schlägt über Kreuz auf
+        back = cuts[4] + 2.7
+        k = (t > back - 0.2) & (t < back)
+        uv[k] = HIGH.project([[x, -11.6, 1.0]])[0]
+        got = after_cuts(HIGH, t, uv, serves[:4] + serves[5:], [], hits, cuts)
+        assert got[4].half is half
+
+
+def test_uncut_videos_stay_as_they_are():
+    """Ein paar Schnitte irgendwo sagen nichts über den Vorlauf."""
+    cuts, serves, hits, t, uv = _edited()
+    others = serves[:3] + serves[4:]
+    assert after_cuts(HIGH, t, uv, others, serves, hits, cuts[:4]) is others
+    late = [c - 5.0 for c in cuts[1:]]  # hier kommt der Aufschlag erst 6,5 s nach dem Schnitt
+    assert after_cuts(HIGH, t, uv, others, serves, hits, late) is others
 
 
 def test_nobody_serves_again_from_the_other_half_within_seconds():

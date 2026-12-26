@@ -27,7 +27,7 @@ Details und Messwerte: [MACHBARKEIT.md](MACHBARKEIT.md), Aufnahmeanleitung: [AUF
 
 ## Was es gibt
 
-**Python-Kern** (`python/ballistic/`, nur numpy, 174 Tests grün, Vorlage für den Kotlin-Kern):
+**Python-Kern** (`python/ballistic/`, nur numpy, 185 Tests grün, Vorlage für den Kotlin-Kern):
 `court.py` (Geometrie, In/Out, Aufschlagfelder), `camera.py` (Kamera aus Boden-Homographie),
 `physics.py` (Flug mit Luftwiderstand + Magnus), `trajectory.py` (Aufsprünge/Schläge aus 2D-Spur,
 Aufsprung als 3D-Anker), `rally.py` (Fehler/Punkt/Ass), `scoring.py` (Zählung inkl. Tiebreak, Undo),
@@ -48,13 +48,33 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.26.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.27.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.27.0** (Gerätetest siehe CI; am S23 noch nicht gelaufen): **Fehlende Punkte nach Schnitten und mehr richtige Gewinner.** Alles am PC aus den vorhandenen Messdaten gerechnet, Öffnen genügt, neu auswerten ist nicht nötig.
+  - **Aufschlag nach dem Schnitt** (`serves.after_cuts`, `Aufschlagsuche.nachSchnitten`): In geschnittenen Videos kommt der Aufschlag nach jedem Schnitt fast gleich spät (Median 1,98 s im Turniervideo, 1,64 s im fremden Video aus v0.24.1). Diesen Vorlauf lernt die App aus den gefundenen Aufschlägen.
+    Fehlt in einem Stück einer, sucht sie ihn dort: erst unter den Stellen, die ihr zu unsicher waren, dann beim ersten Schlag dessen, der gerade aufschlägt, falls der Gegner danach zurückschlägt. Die Hälfte sagt der Ball beim Treffen, sonst der Return, sonst der Punkt davor.
+    Danach zählen im selben Stück weder Aufschläge der anderen Seite (35 s lang) noch hohe Bälle, vor denen der Gegner schon geschlagen hat. Ein zweiter Aufschlag mit hohem Ballwurf bleibt. So ergänzte Aufschläge haben **kein Tempo**, weil der Treffmoment unsicher ist.
+    Die Regel gilt nur ab 5 Stücken und wenn in mindestens 60 % davon kurz nach dem Schnitt ein Aufschlag kommt. **Ungeschnittene Videos ändern sich nicht** (5 min, 9 min, ganzes Match: gleiche Punkte).
+  - **Ballspur am Ende des Punkts verlängern** (`points.extend_track`, `_look_again`; `Gewinnersuche.verlaengert`, `siehNochmal`): Beim Verknüpfen fehlt oft gerade das Ende, obwohl das Netz den Ball noch sieht. Nach dem letzten Schlag hängt die App jetzt die einzelnen Treffer an (Lücke höchstens 0,24 s) und sucht darin den Aufsprung.
+    Kommt der Ball binnen 1,4 s weniger als 1 m hinter dem Netz auf, war es ein Netzfehler, sonst gilt der Abstand zur Linie. Später zählt es nicht: Dann ist es meist schon der Ball des Gegners.
+  - **Rührt sich der Gegner noch?** (`REACTION`, `REGUNG` = 1,5): War vom letzten Ball von vorn weder Aufsprung noch Netz zu sehen, war er eher gut, wenn der Gegner danach noch einen (zweifelhaften) Schlag hatte, sonst eher ein Fehler.
+  - **Gemessen:** (Gewinner nur aus dem Ball; „deutlich“ = mindestens 80 %)
+
+    | Video | Punkte v0.26.0 | v0.27.0 | Gewinner v0.26.0 | v0.27.0 | deutlich v0.26.0 | v0.27.0 |
+    |---|---|---|---|---|---|---|
+    | Turniervideo Sand | 77 von 86, 4 zu viel | **86, 0 zu viel** | 60 von 77 | **74 von 86** | 36 von 39 | 50 von 51 |
+    | fremdes Video (v0.24.1) | 34 von 36 | 35 von 36 | 27 von 34 | 28 von 35 | 19 von 24 | 20 von 25 |
+    | ganzes Match, Halle | gleich | gleich | 85 von 105 | 88 von 105 | 58 von 61 | 60 von 64 |
+
+    Das 5- und das 9-min-Video sind Ausschnitte dieses Matches, also **keine eigenen Belege**: 15 von 17 wie bisher und 15 statt 14 von 17.
+    Alle Regeln sind an diesen Videos entstanden, die Zahlen sind also **kein ehrlicher Test**.
+  - **Geprüft und nicht übernommen:** Alle Wahrscheinlichkeiten in `points.py` neu angepasst, je ein Match ausgelassen: 185 statt 186 von 226 richtig, also kein Gewinn (mit angepasster Aufschlägerquote 190, die hängt aber an den Spielern). Ball, der am Netz liegen bleibt: 1 Gewinner mehr, nur in einem Video. Verlängerte Spur bei allen Schlägen statt nur beim letzten: 1 weniger.
+  - **Noch falsch** im Turniervideo: Punkte 13, 15, 16, 23, 30, 42, 44, 57, 71, 78, 81 und 82 von 86. Teils fehlt der letzte Schlag ganz, teils zählt ein Schlag nach dem Ende mit.
 - **v0.26.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Turniervideo auf Sand – verpasste Aufschläge, Gewinner, Vorhand/Rückhand, Anzeige.** Anlass: ein fremdes Video (17:37, 50 fps, zwischen den Punkten hart geschnitten, Punktetafel im Bild), ausgewertet mit v0.24.1 am S23.
   - **Aufschläge:** 77 statt 64 der 86 Punkte gefunden, 4 statt 2 zu viel. (a) Der Ton warf 10 Aufschläge „ohne Knall“ weg, obwohl der Versatz nur bei 38 % der Aufschläge passte. Hier knallt es 2,35-mal je gehörter Sekunde (Halle 0,84), da passt fast jeder Versatz zufällig. Der Ton gilt jetzt erst, wenn die Hälfte der Aufschläge passt (`MIN_SHARE`, `MIN_ANTEIL` 0,5; Halle 59 bis 86 %).
     (b) Der nächste Punkt hing oft als „weiterer Aufschlag“ am vorigen. Liefen nach dem Aufschlag mindestens 4 Schläge im Wechsel und kam dann ein Schnitt oder mehr als 5 s Pause, beginnt ein neuer Punkt (`group_points`, `Aufschlagsuche.punkte`).
@@ -763,9 +783,9 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Empfohlene Reihenfolge:** Kameralage nur bei Bedarf und Auswerten mit dunklem Bildschirm (beides v0.23.0, am S23 zu messen), dann Pose als Lückenfüller mit Kennzeichnung „unsicher“ (v0.24.0, am S23 zu messen). Beim nächsten Video Kamera weiter hinten.
 
 12. **Nächste Schritte ohne neue eigene 120-fps-Aufnahmen** (Vorschläge vom 26.12.2026, Zahlen vom Turniervideo auf Sand):
-   - **Fremder Prüfstein:** ein weiteres Video mit Punktetafel, das bei keiner Regel mitgeredet hat. Alle Zahlen zu v0.26.0 sind Entwicklungsdaten.
-   - **Scheinschlag nach dem Schnitt:** die meisten der 9 noch fehlenden Punkte.
-   - **Gewinner:** 17 von 77 falsch, davon nur 3 als sicher gemeldet. Oft fehlt der letzte Schlag oder Aufsprung.
+   - **Fremder Prüfstein:** ein weiteres Video mit Punktetafel, das bei keiner Regel mitgeredet hat. Alle Zahlen zu v0.26.0 und v0.27.0 sind Entwicklungsdaten.
+   - Erledigt mit v0.27.0: fehlende Punkte nach Schnitten; mehr richtige Gewinner.
+   - **Gewinner, Rest:** 12 von 86 falsch, davon 1 deutlich. Es fehlt der letzte Schlag, oder ein Schlag nach dem Ende zählt mit.
    - **Ball und Haltung zusammen:** die Haltung für alle Schläge rechnen und bei Widerspruch „offen“ melden: 120 / 4 / 19 statt 124 / 8 / 11, also halb so viele falsche. Kostet am S23 grob das Vierfache der heutigen 46 s Haltungsarbeit, nicht gemessen.
    - **Weniger Netz-Durchläufe:** Der KI-Chip braucht drei Viertel der Zeit. Zwischen den Punkten seltener hinsehen, wo sich niemand bewegt; vorher messen, dass kein Aufschlag verloren geht.
 

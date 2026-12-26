@@ -30,6 +30,17 @@ class Ereignis(
     var volley = false; internal set
 }
 
+/** Unsicherheit des Abstands zur nächsten Linie [m]: Fehler im Bild plus halbe Kontaktfläche. */
+internal fun Kamera.unsicherheit(x: Double, y: Double, f: Rechteck, fehlerPx: Double): Double {
+    val e = bodenfehler(x, y)
+    val d = f.abstand(x, y)
+    val ex = fehlerPx * e[0]; val ey = fehlerPx * e[1]
+    return 0.02 + maxOf(
+        max(abs(f.abstand(x + ex, y) - d), abs(f.abstand(x - ex, y) - d)),
+        max(abs(f.abstand(x, y + ey) - d), abs(f.abstand(x, y - ey) - d)),
+    )
+}
+
 /**
  * Ballspur -> Schläge und Aufsprünge mit In/Out (Port von shots.py). Schläge kommen aus der Flugrichtung ([Flugstuecke]), das
  * Tempo aus Treffpunkt, Aufsprung und Flugzeit. Der Aufsprung kommt, je nachdem was zu sehen war, aus zwei 3D-Bahnen
@@ -44,17 +55,6 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
     private val bild = Bildknicke(kam)
     private val gegenprobe = Gegenprobe(kam)
     private val px = kam.hoehe / 720.0
-
-    /** Unsicherheit des Abstands zur nächsten Linie [m]: Fehler im Bild plus halbe Kontaktfläche. */
-    private fun unsicherheit(x: Double, y: Double, f: Rechteck, fehlerPx: Double): Double {
-        val e = kam.bodenfehler(x, y)
-        val d = f.abstand(x, y)
-        val ex = fehlerPx * e[0]; val ey = fehlerPx * e[1]
-        return 0.02 + maxOf(
-            max(abs(f.abstand(x + ex, y) - d), abs(f.abstand(x - ex, y) - d)),
-            max(abs(f.abstand(x, y + ey) - d), abs(f.abstand(x, y - ey) - d)),
-        )
-    }
 
     /** Die Bahn ist bis zum Schläger nur verlängert, nicht gesehen: entlang des Sehstrahls dorthin schieben, wo ein Spieler treffen kann. */
     private fun treffpunkt(p: DoubleArray, s: Int, aufschlag: Boolean, tiefe: Double?): DoubleArray {
@@ -218,7 +218,10 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val aufschlagsuche = Aufschlagsuche(kam)
         val stellen = aufschlagsuche.kandidaten(sauber, schnitte.map { it / fps })
         val gesehen = treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN }
-        fun waehle(gilt: (Aufschlag) -> Boolean) = aufschlagsuche.waehle(stellen, sauber, gesehen, schnitte.map { it / fps }, vermutet.map { it / fps }, gilt)
+        fun waehle(gilt: (Aufschlag) -> Boolean): List<Aufschlag> {
+            val gewaehlt = aufschlagsuche.waehle(stellen, sauber, gesehen, schnitte.map { it / fps }, vermutet.map { it / fps }, gilt)
+            return aufschlagsuche.nachSchnitten(gewaehlt, stellen, sauber, gesehen, schnitte.map { it / fps }, gilt)
+        }
         aufschlaege = waehle { true }
         ton(Schlagton.hoerstellen(stellen.map { it.t }))?.let { hoere(sauber, it, treffer, ::waehle) }
         val zugeordnet = ordneZu(treffer)
@@ -310,7 +313,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 feld = aufschlagfeld(seite, h)
                 name = if (h == Haelfte.EINSTAND) "Aufschlagfeld Einstand" else "Aufschlagfeld Vorteil"
             }
-            val unsicher = unsicherheit(x, y, feld, b.fehlerPx)
+            val unsicher = kam.unsicherheit(x, y, feld, b.fehlerPx)
             if (unsicher < MAX_UNSICHER) aus += Ereignis(true, b.t, b.ort, b.kmh, seite, urteil = Linienurteil(feld.abstand(x, y), unsicher), feld = name, fehlerPx = b.fehlerPx)
         }
         aus.sortBy { it.t }

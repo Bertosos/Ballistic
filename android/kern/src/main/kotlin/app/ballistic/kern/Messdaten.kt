@@ -46,11 +46,10 @@ class Messdaten(
         val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kamera), amSpieler)
         Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
         val zurueck = lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+        fun entzerrt(i: Int, u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
         val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
         for (i in 0 until n) if (gerade.da(i)) {
-            var p = linse.entzerre(gerade.u[i], gerade.v[i])
-            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h)
-            if (daneben.any { i in it }) p = doubleArrayOf(Double.NaN, Double.NaN)
+            val p = if (daneben.any { i in it }) doubleArrayOf(Double.NaN, Double.NaN) else entzerrt(i, gerade.u[i], gerade.v[i])
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
@@ -65,7 +64,8 @@ class Messdaten(
         val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
         val punkte = Aufschlagsuche.punkte(a.aufschlaege, ereignisse.filter { !it.aufsprung && !it.aufschlag }.map { it.t to it.seite }, schnitte.map { it / fps })
-        val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte, schnitte.map { it / fps })
+        val vorschlaege = Gewinnersuche(kamera, doppel) { t, seite -> spielerNah(t, seite, gerade, zurueck) }
+            .finde(gerade, fps, ereignisse, punkte, schnitte.map { it / fps }) { i -> if (daneben.any { i in it }) emptyList() else netz[i].map { entzerrt(i, it[0], it[1]) } }
         fun imPunkt(e: Ereignis) = !e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }
         // Zwischen den Punkten spielen sie sich die Bälle am Netz zu, das sind keine Volleys
         for ((k, e) in ereignisse.withIndex()) if (imPunkt(e)) {

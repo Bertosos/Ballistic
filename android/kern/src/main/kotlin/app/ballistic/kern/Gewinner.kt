@@ -57,7 +57,7 @@ class Punktvorschlag(
 typealias Spielernaehe = (Double, Seite) -> Pair<Double?, Double?>
 
 /** Wer hat den Punkt gewonnen? Vorschlag aus den Schlägen eines Ballwechsels (Port von points.py). */
-class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = { _, _ -> null to null }) {
+class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false, private val naehe: Spielernaehe = { _, _ -> null to null }) {
     private val px = kam.breite / 1920.0
     private val bild = Bildknicke(kam)
     private val oben = netzkante { Platz.netzhoehe(it) }
@@ -123,6 +123,45 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         if (kam.strahl(u, v)[2] < 0) kam.aufHoehe(u, v, Platz.BALLRADIUS) else null
     }
 
+    /**
+     * Ballspur nach einem Schlag (von bis bis), am Ende mit den einzelnen Treffern des Netzes verlängert. Beim Verknüpfen fehlt oft
+     * gerade das Ende: Wo der Ball ins Netz geht oder weit hinten aufspringt, knickt seine Bahn, danach ist er langsam.
+     */
+    private fun verlaengert(b: Ball, baelle: (Int) -> List<DoubleArray>, von: Double, bis: Double): Reihe {
+        val k = b.da(von, bis) { it > von && it <= bis }.toMutableList()
+        val u = k.mapTo(ArrayList()) { b.s.u[it] }; val v = k.mapTo(ArrayList()) { b.s.v[it] }
+        fun tempo(y: List<Double>): Double {
+            val n = min(6, k.size); val t = k.takeLast(n).map { b.t(it) }; val z = y.takeLast(n)
+            val t0 = t.sum() / n; val z0 = z.sum() / n
+            return t.indices.sumOf { (t[it] - t0) * (z[it] - z0) } / t.sumOf { (it - t0) * (it - t0) }
+        }
+        while (k.size >= 4) {
+            val f = k.last(); val du = tempo(u); val dv = tempo(v)
+            val weiter = (f + 1 until b.s.groesse).asSequence().takeWhile { b.t(it) - b.t(f) <= LUECKE + 1e-6 && b.t(it) <= bis }.firstNotNullOfOrNull { i ->
+                val g = b.t(i) - b.t(f)
+                fun fehlt(p: DoubleArray) = hypot2(p[0] - u.last() - du * g, p[1] - v.last() - dv * g)
+                // Auch ein Knick auf dem Weg ist erlaubt
+                baelle(i).minByOrNull { fehlt(it) }?.takeIf { fehlt(it) < (8 + 90 * g) * px + 1.2 * hypot2(du, dv) * g }?.let { i to it }
+            } ?: break
+            k += weiter.first; u += weiter.second[0]; v += weiter.second[1]
+        }
+        return Reihe(DoubleArray(k.size) { b.t(k[it]) }, u.toDoubleArray(), v.toDoubleArray())
+    }
+
+    /** Ergänzt beim letzten Schlag den Aufsprung oder das Netz, wenn die Ballspur vorher abbricht. */
+    private fun siehNochmal(b: Ball, baelle: (Int) -> List<DoubleArray>, q: Schlagbild, bis: Double) {
+        val s = if (q.seite == Seite.VORN) 1 else -1
+        val ende = min(bis, q.t + LANDET_BIS) - 0.02
+        val auf = bild.aufsprung(verlaengert(b, baelle, q.t, ende), q.t + 0.15, ende, s) ?: return
+        val x = auf.ort[0]; val y = auf.ort[1]
+        q.echt = true
+        if (s * y < AM_NETZ) q.netz = true
+        else {
+            val feld = halbfeld(q.seite.andere, doppel)
+            q.linie = doubleArrayOf(feld.abstand(x, y), kam.unsicherheit(x, y, feld, auf.fehlerPx))
+        }
+    }
+
     private class Vorhersage(val landung: DoubleArray, val ueberNetz: Double?, val gesehen: Double)
 
     /** Landung ohne gesehenen Aufsprung. */
@@ -181,9 +220,11 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
 
     /**
      * spur: dieselbe entzerrte Ballspur wie für [Schlagauswertung.werteAus]. schnitte [s]: Herausgeschnitten wird zwischen den Punkten,
-     * hinter einem Schnitt läuft also schon der nächste, auch wenn dessen Aufschlag fehlt.
+     * hinter einem Schnitt läuft also schon der nächste, auch wenn dessen Aufschlag fehlt. baelle: alle Treffer des Netzes in einem Bild,
+     * wie die Spur ohne Verzeichnung und Kamerabewegung.
      */
-    fun finde(spur: Spur, fps: Double, ereignisse: List<Ereignis>, punkte: List<Punktbeginn>, schnitte: List<Double> = emptyList()): List<Punktvorschlag> {
+    fun finde(spur: Spur, fps: Double, ereignisse: List<Ereignis>, punkte: List<Punktbeginn>, schnitte: List<Double> = emptyList(),
+              baelle: ((Int) -> List<DoubleArray>)? = null): List<Punktvorschlag> {
         val b = Ball(spur, fps)
         val schlaege = ereignisse.indices.filter { !ereignisse[it].aufsprung }.map { ereignisse[it] to ereignisse.getOrNull(it + 1)?.takeIf { n -> n.aufsprung } }
         return nebeneinander(punkte.indices.toList()) { n ->
@@ -194,6 +235,9 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
             val eigene = alle.take(bisPause(alle.map { it.first.t }))
             val ende = if (eigene.isEmpty()) bis else min(bis, eigene.last().first.t + MAX_PAUSE)
             val bilder = eigene.mapIndexed { i, (h, q) -> schlagbild(b, h, q, eigene.getOrNull(i + 1)?.first, ende) }
+            val letzter = bilder.indexOfLast { it.echt }
+            if (baelle != null && letzter > 0 && bilder[letzter].let { it.linie == null && !it.netz })
+                siehNochmal(b, baelle, bilder[letzter], bilder.getOrNull(letzter + 1)?.t ?: ende)
             Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, beurteile(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }))
         }
     }
@@ -209,6 +253,11 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         private const val NACH_FEHLER = 0.35 // so oft wird ein Ball noch geschlagen, der schon im Aus war
         private const val NACH_GEWINN = 0.15 // so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
         private const val NACH_MEHR = 0.3 // und so oft danach noch einmal
+        /**
+         * Kam der letzte Ball von vorn an? Rührt sich der Gegner danach noch, war er so viel seltener ein Fehler, sonst so viel häufiger.
+         * An drei Matches geprüft (226 Punkte): Zwischen 1,25 und 1,75 wird jedes davon besser.
+         */
+        private const val REGUNG = 1.5
         private const val SICHER = 0.03 // sicherer wird kein einzelnes Merkmal
         private const val UNSICHER = 0.3 // m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
         private const val ZWEIFEL = 0.03 // m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
@@ -222,6 +271,9 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         private const val MIN_FLUG = 0.25 // s; kürzer gesehene Bahnen beweisen keinen Schlag
         private const val EIGENE_SEITE = 0.25 // m; so weit vor dem Netz liegt ein Aufsprung sicher auf der eigenen Seite
         private const val DRUEBER = 0.7 // m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
+        private const val LUECKE = 0.24 // s; so lange darf der Ball beim Verlängern der Spur fehlen
+        private const val LANDET_BIS = 1.4 // s nach dem Schlag; was später am Netz herunterfällt, kam schon vom Gegner zurück
+        private const val AM_NETZ = 1.0 // m; wer so kurz hinter dem Netz aufkommt, fiel am Netz herunter
         private const val STOPP_PX = 200.0 // px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
         internal const val HIN_UND_ZURUECK = 1.5 // s; so lange braucht der Ball mindestens hin und zurück
@@ -275,6 +327,9 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
                 // Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
                 else if (s.t - kette[0].t > HIN_UND_ZURUECK) { kette += Schlagbild((kette[0].t + s.t) / 2, s.seite.andere); kette += s }
             }
+            val letzter = kette.last()
+            val offen = letzter.seite == Seite.VORN && letzter.linie == null && !letzter.netz
+            val geruehrt = schlaege.any { it.t > letzter.t && it.seite != letzter.seite }
             /** Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen. */
             fun danach(m: Int, etwas: Double): Double {
                 if (m == 0) return 1 - etwas
@@ -286,7 +341,9 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
             val alle = ArrayList<Moeglich>()
             var laeuft = 1.0
             for ((k, s) in kette.withIndex()) {
-                val (f, warum) = fehler(s)
+                val (roh, warum) = fehler(s)
+                val chance = roh / (1 - roh) * if (geruehrt) 1 / REGUNG else REGUNG
+                val f = if (s === letzter && offen) chance / (1 + chance) else roh
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
                 alle += Moeglich(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)

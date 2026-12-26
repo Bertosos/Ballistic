@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 
 import numpy as np
 
@@ -22,7 +23,7 @@ from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
-from ballistic.serves import find_serves  # noqa: E402
+from ballistic.serves import Serve, after_cuts, find_serves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
@@ -200,6 +201,58 @@ def winners(cam: Camera, track: np.ndarray, fps: float, res, seed: int) -> list[
     for p in find_winners(cam, np.arange(len(track)) / fps, track, res, at):
         a, b = p.scored.before
         out.append(f"gewinner {p.t:.4f} {p.end.near:.5f} {p.end.t:.4f} {p.winner.value} {p.scored.game} {a} {b} {p.end.reason.replace(' ', '_')}")
+    # Dasselbe ohne erkannte Aufsprünge und mit einer Spur, die 0,35 s nach jedem Schlag abbricht: Den Rest verraten nur die Treffer im Bild
+    t, short = np.arange(len(track)) / fps, track.copy()
+    for a, b in zip(res.hits, [e.t for e in res.hits[1:]] + [np.inf]):
+        short[(t > a.t + 0.35) & (t < b)] = np.nan
+    balls = [np.zeros((0, 2)) if np.isnan(p[0]) else p[None] for p in track]
+    for p in find_winners(cam, t, short, replace(res, events=res.hits), at, balls=balls):
+        s = p.shots[-1]
+        line = "-" if s.line is None else f"{s.line[0]:.4f},{s.line[1]:.4f}"
+        out.append(f"verlaengert {p.t:.4f} {p.end.near:.5f} {p.end.t:.4f} {int(s.net)} {line}")
+    return out
+
+
+def openings(seed: int) -> list[str]:
+    """`schnittregel`: ausgewürfelte geschnittene Videos. Kamera|Schnitte|Stellen|davon gewählt|erlaubt|Schläge|Bälle|was nach after_cuts bleibt."""
+    rng, cam, out = np.random.default_rng(seed), CAMS["hoch"], []
+    head = " ".join(repr(float(x)) for x in [cam.focal_px, *cam.R.ravel(), *cam.t])
+    for _ in range(300):
+        n, lead, cuts = int(rng.integers(4, 12)), rng.uniform(0.8, 2.5), [0.5]
+        for _ in range(n):
+            cuts.append(round(cuts[-1] + float(rng.choice([rng.uniform(1.0, 3.0), rng.uniform(5, 14), rng.uniform(40, 60)], p=[0.1, 0.8, 0.1])), 2))
+        t = np.round(np.arange(0, cuts[-1], 1 / 30), 4)
+        uv, spots, chosen, hits = np.full((len(t), 2), np.nan), [], [], []
+
+        def ball(at, side):  # so sieht man ihn beim Schlag über der Grundlinie
+            k = np.nonzero((t > at - 0.3) & (t < at + 0.05))[0]
+            uv[k] = np.round(cam.project([[rng.uniform(-3, 3), 11.6 if side is Side.FAR else -11.6, 2.5]])[0] + rng.normal(0, 1, (len(k), 2)), 2)
+
+        side = Side.FAR if rng.random() < 0.5 else Side.NEAR
+        for a, b in zip(cuts, cuts[1:]):
+            side = side.other if rng.random() < 0.1 else side
+            serve = a + lead + rng.normal(0, 0.25)
+            for at, who, kind in ((serve, side, 0), (serve + rng.uniform(1.5, 6), side.other, 1), (serve + rng.uniform(2, 8), side, 2)):
+                if at < b and rng.random() < (0.9, 0.3, 0.3)[kind]:
+                    half = CourtHalf.DEUCE if rng.random() < 0.5 else CourtHalf.AD
+                    cost = rng.uniform(0, 9) if rng.random() < 0.7 else rng.uniform(9, 14)
+                    spots.append(Serve(round(float(at), 3), who, half, np.zeros(3), np.zeros(2), 0.0, 0.0, round(float(cost), 3), int(rng.integers(0, 14)), int(rng.integers(0, 12)), bool(rng.random() < 0.3)))
+                    chosen.append(cost < 9 and rng.random() < 0.85)
+            at, who = serve, side
+            while at < b and rng.random() < 0.9:
+                hits.append((round(float(at), 3), who))
+                if rng.random() < 0.6:
+                    ball(at, who)
+                at, who = at + rng.uniform(0.5, 2.0), who.other if rng.random() < 0.9 else who
+        allowed = [bool(rng.random() < 0.9) for _ in spots]
+        accept = lambda s: next((q for c, q in zip(spots, allowed) if c is s), True)  # noqa: B023, E731
+        order = np.argsort([s.t for s in spots])
+        got = after_cuts(cam, t, uv, [spots[i] for i in order if chosen[i]], spots, hits, cuts, accept)
+        seen = np.nonzero(~np.isnan(uv[:, 0]))[0]
+        out.append(f"schnittregel {head}|{','.join(map(str, cuts))}|"
+                   + ";".join(f"{s.t},{s.side.value},{s.half.value},{s.cost},{s.toss},{s.incoming},{int(s.smooth)},{int(c)},{int(q)}" for s, c, q in zip(spots, chosen, allowed))
+                   + "|" + ";".join(f"{h},{s.value}" for h, s in hits) + f"|{len(t)}|" + ";".join(f"{k},{uv[k, 0]},{uv[k, 1]}" for k in seen)
+                   + "|" + ";".join(f"{s.t},{s.side.value},{s.half.value}" for s in got))
     return out
 
 
@@ -438,7 +491,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

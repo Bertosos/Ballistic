@@ -172,6 +172,20 @@ def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: 
     return f
 
 
+def straight_balls(net: list, lens: Lens, turn, cam, mismatch=()) -> list[np.ndarray]:
+    """Alle Treffer des Netzes je Bild, wie die Ballspur ohne Verzeichnung und Kamerabewegung (für `find_winners`)."""
+    n = [len(b) for b in net]
+    p = np.array([q[:2] for b in net for q in b], float).reshape(-1, 2)
+    if len(p):
+        p = lens.undistort(p)
+        if turn is not None:
+            p = stabilize(p, np.repeat(np.asarray(turn), n, axis=0), cam.focal_px, cam.width, cam.height)
+    out = np.split(p, np.cumsum(n)[:-1])
+    for lo, hi in mismatch:
+        out[lo : hi + 1] = [np.zeros((0, 2))] * len(out[lo : hi + 1])
+    return out
+
+
 def player_reach(players, cal: Calibration, lens: Lens, fps: float, uv: np.ndarray, turn=None):
     """(Zeit, Seite) -> kleinster Abstand Ball - Spieler in Körperhöhen und wie weit er vom Netz steht. uv: entzerrte Spur."""
     boxes = []
@@ -341,7 +355,8 @@ def main() -> None:
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
                            suspected=() if args.cuts else info.get("suspected", []), sound=None if args.no_sound else read_sound(args.video, fps))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
-    winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn))
+    winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn),
+                           balls=straight_balls(det["net"], lens, turn, cal.camera, line_mismatch(det.get("lines", []), len(flat), fps)))
     text = "\n".join(res.log + describe_points(res.points) + describe_winners(winners))
     print(text)
     open(path("bericht.txt"), "w", encoding="utf-8").write(text + "\n")

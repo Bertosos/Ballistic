@@ -174,14 +174,14 @@ def who_stands_where(m: Measurements, points) -> Sides:
 
 
 def winners(m: Measurements, flat: np.ndarray, res) -> list[PointResult]:
-    from pipeline import player_reach
+    from pipeline import player_reach, straight_balls
 
     start = (0, 0)
     if m.points:  # Stand am Anfang des Videos, den der Nutzer eingestellt hat
         first = next((r for r in m.points if r["gewertet"]), None)
         start = tuple(int(x) for x in first["vorher"].split(":")) if first and first["vorher"] else None
     return find_winners(m.camera, np.arange(len(flat)) / m.fps, flat, res, player_reach(m.players, _calibration(m), m.lens, m.fps, flat, m.turn), start,
-                        who_stands_where(m, res.points).changed if m.clothes else None)
+                        who_stands_where(m, res.points).changed if m.clothes else None, straight_balls(m.net, m.lens, m.turn, m.camera, m.mismatch))
 
 
 def compare(points: list[dict], proposed: list[PointResult]) -> list[str]:
