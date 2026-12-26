@@ -59,7 +59,7 @@ Alle sieben Videos sind **Entwicklungsdaten**. Über unbekannte Videos sagt hier
 „Vorher“ ist hier die Python-Vorlage mit dem Stand von 0.33.1. Sie stimmt mit dem Kern überein, nur Halle NTRP hat dort 57 statt 56 „deutliche“. „Ungenau“: richtiger Aufschlag, Zeit mehr als 0,6 s daneben (höchstens 1,3 s).
 
 **Geprüft:**
-- **Im Bild:** Alle neuen Stellen im neuen Sandvideo sind echte Aufschläge bis auf 452,9 s (Schmetterball, der Aufschlag war bei 449,8 s). 20 übersehene stehen jetzt mit genauer Zeit in den Prüfdaten. Der erschlossene in Halle NTRP (863,9 s) ist ein echter 1. Aufschlag bei 865,1 s.
+- **Im Bild:** Alle neuen Stellen im neuen Sandvideo sind echte Aufschläge bis auf 452,9 s (Schmetterball, der Aufschlag war bei 449,8 s). 20 übersehene stehen jetzt mit genauer Zeit in den Prüfdaten. Der erschlossene in Halle NTRP (863,9 s) ist ein echter 1. Aufschlag bei 865,1 s, der am Hartplatz (336,5 s) einer bei rund 337,0 s.
 - **Ausgelassenes Match:** 16 Schwellen 59-mal zufällig verstellt, die meisten um bis zu 40 %, die beste Wahl an drei Matches bestimmt, am vierten gemessen: Sand 24 min im Mittel 126,2 von 130 (1,9 zu viel), Sand 17 min 86, Halle NTRP 103, Hartplatz 36. Schlechteste Fassung überhaupt: 122, 86, 102, 35. Die Regel selbst entstand mit Blick auf alle vier, ein ehrlicher Test ist das also nicht.
 - **Punkte künstlich entfernt** (15 oder 30 %, leer gelassen oder ganz herausgeschnitten): Von den gefundenen übrigen Punkten stimmt die Hälfte bei fast allen (Sand 24 min 99,7 von 100), in leeren Stücken entsteht kein Punkt.
 
@@ -90,6 +90,24 @@ Alle sieben Videos sind **Entwicklungsdaten**. Über unbekannte Videos sagt hier
 | **zusammen** | 469 → 495 von 499 | 8 → 4 | 16 | 357 von 468 → 385 von 494 | 226/37 → 241/24 | 370 → 395 | 195/18 → 218/16 |
 
 Aufschläge, wo alle markiert sind: Sand 24 min 110 → 124 von 131, Fehlalarme 10 → 3, dazu 4 mit ungenauer Zeit; Halle 5 min 27 von 27 und Halle 9 min 20 von 21 mit 1 Fehlalarm unverändert.
+
+**Paarweise** (nur Punkte, die vorher und nachher gefunden werden; f→r = von falsch zu richtig gekippt):
+
+| Video | gemeinsame Punkte | Ball | f→r | r→f | Spielstand | f→r | r→f | neue Punkte: Ball / Spielstand richtig |
+|---|---|---|---|---|---|---|---|---|
+| Sand 24 min | 104 | 60 → 61 | 9 | 8 | 58 → 63 | 15 | 10 | 15 / 13 von 24 |
+| Sand 17 min | 86 | 73 → 76 | 4 | 1 | 78 → 78 | 3 | 3 | – |
+| Halle NTRP | 103 | 75 → 79 | 9 | 5 | 79 → 84 | 9 | 4 | 1 / 1 von 1 |
+| Hartplatz | 35 | 30 → 29 | 0 | 1 | 26 → 26 | 1 | 1 | 1 / 1 von 1 |
+| ganzes Match | 106 | 89 → 92 | 3 | 0 | 96 → 96 | 0 | 0 | – |
+| Halle 5 min | 17 | 15 → 15 | 0 | 0 | 17 → 17 | 0 | 0 | – |
+| Halle 9 min | 17 | 15 → 16 | 1 | 0 | 16 → 16 | 0 | 0 | – |
+
+Am neuen Sandvideo ist die Gewinnerregel an denselben Punkten also kaum besser, der Zuwachs dort sind die neu gefundenen Punkte.
+
+**Eigene Aufnahmen:** Im ganzen Match bleiben mit Spielstand dieselben 10 Gewinner falsch, 5 davon „sicher“ (28, 30, 45, 46, 80). Die Regel zu Schlägen nach dem Punktende hilft dort nicht: Bei 28, 45, 46 und 80 hält die App den letzten erkannten Ball zu Unrecht für einen Fehler, danach kommt kein Schlag mehr; bei 30 ist sie aus dem Ball unsicher, und der Spielstand entscheidet falsch.
+
+**Kern gegen Python:** An sechs Videos gleich (Zeiten, Seiten, Hälften, Wahrscheinlichkeiten, Gewinner). In Halle NTRP weicht Punkt 72 ab (0,67 gegen 0,40), dort liegt ein Schlag bei 856,2 s auf der Kippe. Das war schon mit 0.33.1 so (0,39 gegen 0,19). Es verschiebt den gelernten Nachlauf und damit andere Punkte um höchstens 0,013; mit Spielstand haben deshalb 4 Punkte einen anderen Gewinner.
 
 **Ausgelassenes Match** (fünf Werte 599-mal verstellt, die acht besten an den übrigen Matches, am ausgelassenen gemessen; Vergleich ist Schritt 1, damit nur die Gewinnerregel zählt):
 
