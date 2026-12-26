@@ -808,8 +808,7 @@ class Geraetetest : Instrumentation() {
             warte("Bild 2 gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Bild 2: Anna")?.firstOrNull() }
             Thread.sleep(500)
             foto("wer_ist_wer")
-            klicke("Bild 1: nicht zu erkennen")
-            klicke("Fertig")
+            klicke("Fertig") // Bild 1 bleibt unklar; Bild 2 genügt, um beide zuzuordnen
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(Wertung(ctx, e).zeilen.single().angabe?.aVorn == false) { "Zuordnung nicht gespeichert" }
             m.wertung.zeilen.single().let { z -> check(m.wertung.wer(z, Seite.VORN) == "Ben" && m.wertung.wer(z, Seite.HINTEN) == "Anna") { "Namen falsch zugeordnet" } }
