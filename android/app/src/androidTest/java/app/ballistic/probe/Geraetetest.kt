@@ -115,6 +115,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Player und Punkteliste mit Systemschrift 130 %", ::grosseSchrift)
         pruefe("Statusleiste verdeckt nichts", ::statusleiste)
         pruefe("Bericht", ::bericht)
+        pruefe("Wechsel zwischen den Bereichen ohne Flackern", ::bereichswechsel)
         pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
@@ -1328,6 +1329,121 @@ class Geraetetest : Instrumentation() {
             for (k in listOf("Bericht als Text", "Messdaten als Datei", "Neu auswerten")) mitte(a, alles.filterIsInstance<Button>().single { name(it) == k }, k)
             tippe(mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Zurück" }, "Zurück"))
             warte("Bericht zu") { if (!d.isShowing && a.hasWindowFocus()) true else null }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /**
+     * Von einem Bereich in den nächsten darf der Player keinen Augenblick zu sehen sein. Zweimal gemessen: bei jedem Bild der App, ob ein
+     * fertig gezeichnetes Fenster den Player verdeckt, und in einer Aufnahme des Bildschirms, ob links „Punkte“ aufleuchtet. Die erste
+     * Messung sieht nicht, was Android selbst daraus macht (Einblendungen), die zweite nur die Bilder, die der Emulator aufnimmt.
+     */
+    private fun bereichswechsel() {
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            fun fenster(b: Bereich) = when (b) { Bereich.STATISTIK -> a.statistik; Bereich.EXPORT -> a.exportwahl; Bereich.BERICHT -> a.berichtfenster; Bereich.PUNKTE -> null }
+            fun offen() = Bereich.entries.mapNotNull(::fenster).distinct().filter { it.isShowing }
+            fun ort(b: Bereich, d: android.app.Dialog?) = (if (d == null) a.window.decorView else d.window!!.decorView).let { v -> mitte(a, alle(v).filterIsInstance<Button>().first { it.isShown && name(it) == b.titel }, b.titel) }
+            fun da(b: Bereich) = warte(b.titel) { fenster(b)?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+
+            // Gelbe Kante vor „Punkte“, solange der Bereich gewählt ist
+            val punkte = suche<Leiste<*>>(a)!!.let { alle(it).filterIsInstance<Button>().first { b -> name(b) == "Punkte" } }
+            val ecke = IntArray(2)
+            runOnMainSync { punkte.getLocationOnScreen(ecke) }
+            val kx = ecke[0] + (2.5f * a.resources.displayMetrics.density).roundToInt(); val ky = ecke[1] + punkte.height / 2
+            val schirm = uiAutomation.takeScreenshot()
+            fun gelbeKante(rot: Int, blau: Int) = rot > 190 && blau < 130
+            check(schirm.copy(Bitmap.Config.ARGB_8888, false).getPixel(kx, ky).let { gelbeKante(Color.red(it), Color.blue(it)) }) { "Im Player ist „Punkte“ nicht gelb" }
+
+            tippe(ort(Bereich.STATISTIK, null))
+            da(Bereich.STATISTIK)
+            Thread.sleep(800)
+
+            // Bei jedem Bild: Welche Fenster liegen fertig gezeichnet über dem Player?
+            val gezeichnet = java.util.WeakHashMap<View, Boolean>()
+            val messen = AtomicBoolean(true)
+            var bilder = 0; var luecken = 0; var laengste = 0; var jetzt = 0
+            val takt = object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(t: Long) {
+                    val player = a.window.decorView
+                    val oben = android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it !== player && it.isShown && it.width >= player.width * 9 / 10 }
+                    for (v in oben) if (v !in gezeichnet) { gezeichnet[v] = false; v.viewTreeObserver.registerFrameCommitCallback { v.post { gezeichnet[v] = true } }; v.invalidate() }
+                    bilder++
+                    if (oben.none { gezeichnet[it] == true }) { jetzt++; luecken++; laengste = maxOf(laengste, jetzt) } else jetzt = 0
+                    if (messen.get()) android.view.Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+            runOnMainSync {
+                a.statistik!!.window!!.decorView.let { gezeichnet[it] = true }
+                android.view.Choreographer.getInstance().postFrameCallback(takt)
+            }
+            val film = "/data/local/tmp/wechsel.mp4"
+            befehl("rm -f $film")
+            val dreh = Thread { befehl("screenrecord --size 1248x576 --time-limit 20 --bit-rate 12000000 $film") }.apply { start() }
+            Thread.sleep(2000)
+            val weg = listOf(Bereich.EXPORT, Bereich.BERICHT, Bereich.STATISTIK, Bereich.BERICHT, Bereich.EXPORT, Bereich.STATISTIK)
+            var von = Bereich.STATISTIK
+            for (b in weg) {
+                val alt = da(von)
+                tippe(ort(b, alt))
+                da(b)
+                warte("${von.titel} zu") { if (!alt.isShowing) true else null }
+                check(offen().size == 1) { "Nach $von → $b sind ${offen().size} Fenster offen" }
+                Thread.sleep(400)
+                von = b
+            }
+            Thread.sleep(500)
+            messen.set(false)
+            dreh.join()
+            runOnMainSync { }
+            // Der Film gehört der Shell: über eine Leitung in den Speicher der App holen
+            val datei = File(ctx.cacheDir, "wechsel.mp4")
+            ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("cat $film")).use { q -> datei.outputStream().use { q.copyTo(it) } }
+            befehl("rm -f $film")
+            var aufgenommen = 0; val aufgeblitzt = ArrayList<Double>()
+            try {
+                Dekoder(ctx, Uri.fromFile(datei), null).use { d ->
+                    d.zeiten()
+                    val b = YuvBild(d.breite, d.hoehe)
+                    val x = kx * d.breite / schirm.width; val y = ky * d.hoehe / schirm.height
+                    while (true) {
+                        val o = d.naechstes()
+                        if (o < 0) break
+                        d.kopiere(o, b)
+                        aufgenommen++
+                        b.rgb(x, y).let { if (gelbeKante(it shr 16 and 255, it and 255)) aufgeblitzt += d.zeitUs / 1e6 }
+                    }
+                }
+            } finally { datei.delete() }
+            melde("  ${weg.size} Wechsel: $luecken von $bilder Bildern ohne Fenster über dem Player, höchstens $laengste hintereinander; „Punkte“ gelb in ${aufgeblitzt.size} von $aufgenommen aufgenommenen Bildern $aufgeblitzt")
+            check(bilder > 100 && aufgenommen > 20) { "Zu wenig gesehen: $bilder und $aufgenommen Bilder" }
+            check(luecken == 0 && aufgeblitzt.isEmpty()) { "Der Player blitzt auf: $luecken Bilder ohne Fenster darüber, $aufgeblitzt" }
+
+            // Zurück führt zum Player, darunter liegt nichts mehr, und dort gilt wieder „Punkte“
+            fun beimPlayer(wie: String) {
+                warte("$wie: Player") { if (a.hasWindowFocus() && offen().isEmpty()) true else null }
+                check(alle(suche<Leiste<*>>(a)!!).filterIsInstance<Button>().filter { it.isSelected }.map(::name).toList() == listOf("Punkte") && l.isShown) { "$wie: gewählt ist etwas anderes" }
+            }
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            beimPlayer("Zurück")
+            // Sofort weiter, noch während das alte Fenster darunter liegen könnte: Auch dann bleibt keines übrig
+            tippe(ort(Bereich.EXPORT, null)); val ex = da(Bereich.EXPORT)
+            tippe(ort(Bereich.STATISTIK, ex)); da(Bereich.STATISTIK)
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            beimPlayer("Schnell zurück")
+            // Die Vorschau im neuen Exportfenster geht, auch wenn gerade ein anderes Fenster zuging
+            tippe(ort(Bereich.BERICHT, null)); val be = da(Bereich.BERICHT)
+            tippe(ort(Bereich.EXPORT, be)); val neu = da(Bereich.EXPORT)
+            Thread.sleep(800)
+            val vorschau = alle(neu.window!!.decorView).filterIsInstance<Vorschau>().single()
+            warte("Vorschau läuft") { vorschau.spieler }
+            tippe(mitte(a, alle(vorschau).filterIsInstance<Button>().single { name(it) == "Abspielen" }, "Abspielen"))
+            warte("Vorschau spielt") { if (vorschau.bild > 5) true else null }
+            tippe(ort(Bereich.PUNKTE, neu))
+            beimPlayer("Punkte")
+            warte("Player spielt noch") { a.spieler }
         } finally {
             runOnMainSync { a.finish() }
         }
