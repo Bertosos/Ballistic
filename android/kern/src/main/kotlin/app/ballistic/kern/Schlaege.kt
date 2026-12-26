@@ -125,6 +125,42 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         return tempo(a) > 0 && tempo(b) > 0.5 * tempo(a)
     }
 
+    /**
+     * Hat der Aufschläger vorn den Ball nur aufgetippt? Dann fällt er an der Grundlinie fast senkrecht aus der Hand und springt
+     * fast senkrecht zurück. Diese Bahn wird an die Bilder rund um den Aufsprung gelegt; ein Ball des Gegners kommt schräg und
+     * passt nicht. Hinten ist der Ball dafür zu klein.
+     */
+    internal fun ausDerHand(s: Reihe, tb: Double, ort: DoubleArray): Boolean {
+        if (-ort[1] <= Platz.HALBE_LAENGE - 1.3 || -ort[1] >= Platz.HALBE_LAENGE + 2.5) return false
+        val da = s.zwischen(tb - 0.2, tb + 0.2).filter { !s.u[it].isNaN() && s.t[it] >= tb - 0.2 && s.t[it] <= tb + 0.2 }
+        val (alle, nach) = da.partition { s.t[it] <= tb }
+        var ab = alle.size // ohne Lücke bis zum Aufsprung
+        while (ab > 0 && (if (ab < alle.size) s.t[alle[ab]] else tb) - s.t[alle[ab - 1]] <= 0.1) ab--
+        val k = alle.drop(ab) + nach
+        if (alle.size - ab < 3 || nach.size < 3) return false
+        val gewicht = min(1.0, sqrt(12.0 / k.size))
+        val p = DoubleArray(2)
+        fun fehler(q: DoubleArray): DoubleArray {
+            val r = DoubleArray(2 * k.size + 9)
+            for ((i, bild) in k.withIndex()) {
+                val d = s.t[bild] - tb - q[8]
+                val v = if (d < 0) 2 else 5
+                kam.projiziere(q[0] + q[v] * d, q[1] + q[v + 1] * d, Platz.BALLRADIUS + q[v + 2] * d - Flug.G / 2 * d * d, p)
+                for (a in 0..1) {
+                    val e = (p[a] - (if (a == 0) s.u else s.v)[bild]) / (kam.hoehe / 720.0)
+                    r[2 * i + a] = gewicht * e / sqrt(1 + (e / 6) * (e / 6))
+                }
+            }
+            val n = 2 * k.size
+            r[n] = (q[0] - ort[0]) / 0.5; r[n + 1] = (q[1] - ort[1]) / 0.5
+            for ((i, a) in QUER.withIndex()) r[n + 2 + i] = q[a] / 0.7
+            r[n + 6] = (q[4] + 4.5) / 1.5; r[n + 7] = (q[7] - 3.5) / 1.2; r[n + 8] = q[8] / 0.02
+            return r
+        }
+        val q = levenbergMarquardt(doubleArrayOf(ort[0], ort[1], 0.0, 0.0, -4.5, 0.0, 0.0, 3.5, 0.0)) { fehler(it) }
+        return fehler(q).sumOf { it * it } / (2 * min(k.size, 12)) < 4.0 && QUER.all { abs(q[it]) < 1.0 }
+    }
+
     /** Kennzahlen aus Treffpunkt, Ziel und Flugzeit allein. */
     private fun ballistisch(t: Double, p: DoubleArray, ziel: Ziel, spin: Double): Schlagwerte? {
         val dauer = ziel.t - t
@@ -197,8 +233,9 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             for (b in erg.tests) if (b.ok) {
                 val kmh = kmh(b)
                 if (b.ab == null && faelltWeiter(sauber, b.t)) protokoll += "   %.2f s (Aufsprung verworfen: Ball fällt danach weiter)".de(b.t)
-                else if (kmh in 35.0..160.0) spruenge += b
-                else protokoll += "   %.2f s (Aufsprung verworfen: %.0f km/h, %s)".de(b.t, kmh, if (kmh < 35) "aufgetippt" else "eher Schlag")
+                else if (kmh !in 35.0..160.0) protokoll += "   %.2f s (Aufsprung verworfen: %.0f km/h, %s)".de(b.t, kmh, if (kmh < 35) "aufgetippt" else "eher Schlag")
+                else if (ausDerHand(sauber, b.t, b.ort)) protokoll += "   %.2f s (Aufsprung verworfen: fällt senkrecht aus der Hand, aufgetippt)".de(b.t)
+                else spruenge += b
             }
         }
         fun tiefe(q: Double, seite: Int) = spielerY(q, if (seite > 0) Seite.HINTEN else Seite.VORN)?.let { abs(it) }
@@ -248,7 +285,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
                 ziel = Ziel(b.t, b.ort)
             } else if (h.danach.isNotEmpty()) {
                 val geraten = folgt?.erschlossen == true
-                gesehen = bild.aufsprung(sauber, h.t + 0.15, tNaechster - 0.05, -h.seite)
+                gesehen = bild.aufsprung(sauber, h.t + 0.15, tNaechster - 0.05, -h.seite)?.takeIf { !ausDerHand(sauber, it.t, it.ort) }
                 ziel = gesehen
                 val (ende0, wieder) = ersterFlug(h.danach)
                 val ende = min(sauber.verfolge(ende0, 1, px), wieder)
@@ -334,6 +371,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         private const val AUFSCHLAG_DANACH = 0.45 // … und nach dem Aufschlag sind Wurf oder Aufschlag selbst
         const val SCHLAGTIEFE = 11.5 // m; Standort des Spielers, wenn er nicht zu sehen ist
         private const val ZU_LANG = 1.5 // m; so weit hinter der Aufschlaglinie landet noch ein Aufschlag, danach stimmt meist der Aufsprung nicht
+        private val QUER = intArrayOf(2, 3, 5, 6) // [ausDerHand]: Tempo seitlich und längs, vor und nach dem Aufsprung
         private const val MAX_UNSICHER = 3.0 // m; ungenauere Aufsprünge zählen nur für das Tempo
     }
 }

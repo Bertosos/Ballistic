@@ -2259,6 +2259,29 @@ class KernTest {
     }
 
     @Test
+    fun `Auftippen vor dem Aufschlag ist kein Aufsprung`() {
+        val kam = Kamera.blickAuf(doubleArrayOf(0.1, -18.2, 1.6), doubleArrayOf(0.0, 1.0, 0.0), 73.0, 1920, 1080)
+        val a = Schlagauswertung(kam)
+        fun spur(ort: DoubleArray, an: DoubleArray, ab: DoubleArray, fps: Double, saat: Int = 1, weg: ClosedFloatingPointRange<Double>? = null): Reihe {
+            val z = java.util.Random(saat.toLong()); val n = (2 * fps).toInt()
+            val t = DoubleArray(n) { it / fps + 0.01 }; val u = DoubleArray(n) { Double.NaN }; val v = u.copyOf()
+            for (i in 0 until n) { val d = t[i] - 1; if (abs(d) > 0.3 || weg?.contains(t[i]) == true) continue; val w = if (d < 0) an else ab
+                val p = kam.projiziere(ort[0] + w[0] * d, ort[1] + w[1] * d, Platz.BALLRADIUS + w[2] * d - Flug.G / 2 * d * d)
+                u[i] = p[0] + z.nextGaussian() * 0.75; v[i] = p[1] + z.nextGaussian() * 0.75 }
+            return Reihe(t, u, v)
+        }
+        val ort = doubleArrayOf(-1.6, -11.7, Platz.BALLRADIUS)
+        val hand = doubleArrayOf(0.3, 0.2, -4.6) to doubleArrayOf(0.2, -0.2, 3.4)
+        for (fps in listOf(30.0, 60.0, 120.0)) for (saat in 1..5) {
+            assertTrue(a.ausDerHand(spur(ort, hand.first, hand.second, fps, saat), 1.0, ort))
+            for ((an, ab) in listOf(doubleArrayOf(1.0, -15.0, -6.5) to doubleArrayOf(0.8, -10.0, 4.5), doubleArrayOf(0.5, -8.0, -9.0) to doubleArrayOf(0.4, -5.0, 5.5),
+                doubleArrayOf(-4.0, -13.0, -6.0) to doubleArrayOf(-3.0, -9.0, 4.0))) assertFalse(a.ausDerHand(spur(ort, an, ab, fps, saat), 1.0, ort)) // Bälle des Gegners
+        }
+        assertFalse(a.ausDerHand(spur(ort, hand.first, hand.second, 30.0, weg = 0.88..0.999), 1.0, ort)) // kurz davor verdeckt: im Zweifel ein Aufsprung
+        for (y in listOf(-6.0, 11.7)) doubleArrayOf(-1.6, y, Platz.BALLRADIUS).let { assertFalse(a.ausDerHand(spur(it, hand.first, hand.second, 30.0), 1.0, it)) } // mitten im Feld, hinten
+    }
+
+    @Test
     fun `Fehler im Netz kommt beim Aufrufer an`() {
         val a = Auswerter(60.0, szene.leer, Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), { error("Netz kaputt") })
         val f = runCatching { a.use { repeat(200) { i -> a.bild(a.leeresBild().also { szene.zeichne(it, i / 60.0) }) }; a.fertig() } }.exceptionOrNull()

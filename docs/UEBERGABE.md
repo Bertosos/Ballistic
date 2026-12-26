@@ -48,13 +48,20 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.30.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.31.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.31.0** (Rückmeldung des Nutzers: Im Hallenvideo NTRP 4.0 stand oft das Auftippen vor dem Aufschlag in der Liste der Animationen): **Auftippen ist kein Aufsprung mehr.**
+  - **Ursache:** Die Suche unterstellt, dass jeder Ball vom Gegner kommt. Aus dem Ball, der an der Grundlinie aus der Hand fällt, machte sie einen Schlag mit 40 bis 116 km/h, der knapp vor der Linie landet. Die alte Grenze (unter 35 km/h) griff deshalb selten.
+  - **Regel** (`shots._dropped_by_hand`, `Schlagauswertung.ausDerHand`): Nur vorn, von 1,3 m vor bis 2,5 m hinter der Grundlinie. An die Bilder 0,2 s vor und nach dem Aufsprung wird ein Ball gelegt, der fast senkrecht fällt und fast senkrecht zurückspringt. Passt er (Abweichung unter 4, Drift unter 1,0 m/s), war es Auftippen. Gilt für beide Wege, auf denen Aufsprünge entstehen (3D-Bahn und Knick im Bild). Sind davor oder danach weniger als 3 Bilder zu sehen, bleibt es ein Aufsprung.
+  - **Gemessen an sechs echten Videos:** 29 Aufsprünge fallen weg, 16 davon im NTRP-Video (dort 7 statt 14 Bälle mit Animation). 19 davon an Bildern nachgesehen, alle 19 waren Auftippen; die übrigen 10 liegen in einem Teil des Matches, zu dem hier kein Video mehr da ist. Drift beim Auftippen höchstens 0,8 m/s (einmal 1,0, ohne Bild), bei echten Bällen dort mindestens 1,3 m/s, oder die Bahn passt nicht. Alle Punkte und Gewinner bleiben gleich.
+  - Mit weg sind die erfundenen Tempi des Schlags davor (zum Beispiel „192 km/h“) und die falschen Punkte auf der Minikarte.
+  - Alte Auswertungen rechnet die App beim Öffnen selbst neu (`FORMAT` 24).
+  - **Offen:** Hinten ist der Ball für diese Prüfung zu klein. In der Liste der Animationen stand dort in den sechs Videos kein Auftippen.
 - **v0.30.0** (dem Nutzer geschickt, Gerätetest grün; Rückmeldungen des Nutzers zu 0.29.0):
   - **Ball löst sich beim Aufprall auf** und gibt den Abdruck frei (0,55 s). Vorher flog er nach einer eigenen Kurve weiter, die an wenige Bilder angepasst war: bei 4 von 47 Bällen fast rückwärts, bei 3 schneller als vorher. Auch richtige Kurven wirkten von oben wie ein Knick.
   - **Animation auch zu knappen Aufschlägen**, Titel „KNAPPER AUFSCHLAG“. Dafür gilt ± 15 cm statt ± 10 cm und beide Platzhälften, weil die Aufschlaglinie weiter weg ist. In sechs echten Videos 16 statt 7; mit den 40 anderen Bällen zusammen 56. Aufschläge hinten nahe der Aufschlaglinie sind meist nur auf ± 34 cm genau und bleiben ohne Animation (20 von 25).

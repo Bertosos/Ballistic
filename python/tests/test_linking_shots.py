@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 
 from ballistic.camera import Camera
-from ballistic.court import HALF_LENGTH, Side
+from ballistic.court import BALL_RADIUS, HALF_LENGTH, Side
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments
-from ballistic.shots import analyze_segments, image_bounce
+from ballistic.shots import _dropped_by_hand, analyze_segments, image_bounce
 from ballistic.synthetic import make_rally, observe
 
 CAM = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
@@ -171,6 +171,41 @@ def test_ball_that_keeps_falling_did_not_bounce():
     bounce = falling.copy()
     bounce[11:, 1] = bounce[10, 1] - 600 * (t[11:] - t[10])
     assert not _keeps_falling(t, bounce, 0.35)
+
+
+def _bounce_track(cam, pos, v_in, v_out, fps=30.0, noise=0.5, seed=0, late=0.01):
+    """Bildspur von 0,3 s vor bis 0,3 s nach einem Aufsprung bei t = 1 s."""
+    t = np.arange(int(2 * fps)) / fps + late
+    d = t - 1.0
+    v = np.where(d[:, None] < 0, v_in, v_out)
+    p = np.c_[pos[0] + v[:, 0] * d, pos[1] + v[:, 1] * d, BALL_RADIUS + v[:, 2] * d - 4.905 * d * d]
+    uv = cam.project(p) + np.random.default_rng(seed).normal(0, noise, (len(t), 2)) * cam.height / 720
+    uv[np.abs(d) > 0.3] = np.nan
+    return t, uv
+
+
+@pytest.mark.parametrize("fps", [30.0, 60.0, 120.0])
+def test_ball_tapped_before_the_serve_is_not_a_bounce(fps):
+    """Der Aufschläger tippt den Ball an der Grundlinie auf; die Suche hielt das für einen knappen Ball des Gegners."""
+    pos = np.array([-1.6, -HALF_LENGTH + 0.2, BALL_RADIUS])
+    for seed in range(5):
+        t, uv = _bounce_track(CAM, pos, (0.3, 0.2, -4.6), (0.2, -0.2, 3.4), fps, seed=seed)
+        assert _dropped_by_hand(CAM, t, uv, 1.0, pos)
+        for v_in, v_out in (((1.0, -15.0, -6.5), (0.8, -10.0, 4.5)), ((0.5, -8.0, -9.0), (0.4, -5.0, 5.5)), ((-4.0, -13.0, -6.0), (-3.0, -9.0, 4.0))):
+            t, uv = _bounce_track(CAM, pos, v_in, v_out, fps, seed=seed)
+            assert not _dropped_by_hand(CAM, t, uv, 1.0, pos)
+
+
+def test_tapped_ball_needs_a_clear_view_and_the_baseline():
+    pos = np.array([-1.6, -HALF_LENGTH + 0.2, BALL_RADIUS])
+    t, uv = _bounce_track(CAM, pos, (0.0, 0.0, -4.5), (0.0, 0.0, 3.5))
+    assert _dropped_by_hand(CAM, t, uv, 1.0, pos)
+    hidden = uv.copy()
+    hidden[(t > 0.88) & (t < 1.0)] = np.nan  # kurz davor nichts zu sehen: im Zweifel bleibt es ein Aufsprung
+    assert not _dropped_by_hand(CAM, t, hidden, 1.0, pos)
+    for y in (-6.0, HALF_LENGTH - 0.2):  # mitten im Feld, hinten
+        p = np.array([-1.6, y, BALL_RADIUS])
+        assert not _dropped_by_hand(CAM, *_bounce_track(CAM, p, (0.0, 0.0, -4.5), (0.0, 0.0, 3.5)), 1.0, p)
 
 
 @pytest.mark.parametrize("hide", [0.0, 0.1])
