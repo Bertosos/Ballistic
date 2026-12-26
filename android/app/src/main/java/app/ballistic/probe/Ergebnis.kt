@@ -133,7 +133,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 23 // seit 0.28.0: späte Aufschläge nach Schnitten, einzelne unklare Aufschläge
+        private const val FORMAT = 24 // seit 0.31.0: Auftippen vor dem Aufschlag ist kein Aufsprung
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

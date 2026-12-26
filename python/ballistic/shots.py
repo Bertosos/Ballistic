@@ -26,6 +26,9 @@ HIT_HEIGHT = (0.2, 3.6)  # m
 MAX_HIT_KMH = 260.0
 MIN_BOUNCE_KMH = 35.0  # darunter: Ball vor dem Aufschlag aufgetippt
 MAX_BOUNCE_KMH = 160.0
+# Auftippen vor dem Aufschlag, gemessen an fünf Spielern auf drei Plätzen: Abweichung 0,1-3,7, Drift höchstens 0,8 m/s.
+# Echte Bälle an der Grundlinie: Drift ab 1,3 m/s oder Abweichung ab 8.
+DROP_FIT, DROP_DRIFT = 4.0, 1.0
 
 
 @dataclass
@@ -338,6 +341,37 @@ def _keeps_falling(t: np.ndarray, uv: np.ndarray, tb: float) -> bool:
     return bool(before > 0 and after > 0.5 * before)
 
 
+def _dropped_by_hand(cam: Camera, t: np.ndarray, uv: np.ndarray, tb: float, pos: np.ndarray) -> bool:
+    """Hat der Aufschläger vorn den Ball nur aufgetippt?
+
+    Ein aufgetippter Ball fällt an der Grundlinie fast senkrecht aus der Hand und springt fast senkrecht zurück. Diese Bahn
+    wird an die Bilder rund um den Aufsprung gelegt; ein Ball des Gegners kommt schräg und passt nicht. Aus der Richtung
+    des angenommenen Flugs allein geht es nicht: Die Suche unterstellt einen Schlag und macht aus 20 km/h auch einmal 100.
+    Hinten ist der Ball dafür zu klein."""
+    if not HALF_LENGTH - 1.3 < -float(pos[1]) < HALF_LENGTH + 2.5:
+        return False
+    seen = ~np.isnan(uv[:, 0])
+    before, after = np.nonzero(seen & (t >= tb - 0.2) & (t <= tb))[0], np.nonzero(seen & (t > tb) & (t <= tb + 0.2))[0]
+    holes = np.nonzero(np.diff(np.r_[t[before], tb]) > 0.1)[0]
+    before = before[holes[-1] + 1 :] if len(holes) else before  # ohne Lücke bis zum Aufsprung
+    if len(before) < 3 or len(after) < 3:
+        return False
+    k = np.r_[before, after]
+    dt, seen_uv = t[k] - tb, uv[k]
+    px, weight = cam.height / 720, min(1.0, np.sqrt(12 / len(k)))
+
+    def errors(q: np.ndarray) -> np.ndarray:
+        s = dt - q[8]
+        v = np.where(s[:, None] < 0, q[2:5], q[5:8])
+        p = np.column_stack([q[0] + v[:, 0] * s, q[1] + v[:, 1] * s, BALL_RADIUS + v[:, 2] * s - G / 2 * s * s])
+        r = (cam.project(p) - seen_uv).ravel() / px
+        return np.r_[weight * r / np.sqrt(1 + (r / 6) ** 2), (q[:2] - pos[:2]) / 0.5, q[[2, 3, 5, 6]] / 0.7, (q[4] + 4.5) / 1.5, (q[7] - 3.5) / 1.2, q[8] / 0.02]
+
+    q = _levenberg_marquardt(errors, np.array([pos[0], pos[1], 0, 0, -4.5, 0, 0, 3.5, 0], float))
+    r = errors(q)
+    return float(r @ r) / (2 * min(len(k), 12)) < DROP_FIT and float(np.abs(q[[2, 3, 5, 6]]).max()) < DROP_DRIFT
+
+
 def _on_court(p: np.ndarray, side: int) -> bool:
     """Grob: Aufsprung auf dieser Seite, höchstens ein paar Meter im Aus."""
     return abs(float(p[0])) < 9 and -1 < side * float(p[1]) < HALF_LENGTH + 4
@@ -431,10 +465,12 @@ def analyze_segments(
             kmh = float(np.linalg.norm(c.incoming.v_anchor) * 3.6)
             if c.outgoing is None and _keeps_falling(t, clean, c.t):
                 log(f"   {c.t:6.2f}s  (Aufsprung verworfen: Ball fällt danach weiter)")
-            elif MIN_BOUNCE_KMH <= kmh <= MAX_BOUNCE_KMH:
-                bounces.append((c, kmh))
-            else:
+            elif not MIN_BOUNCE_KMH <= kmh <= MAX_BOUNCE_KMH:
                 log(f"   {c.t:6.2f}s  (Aufsprung verworfen: {kmh:.0f} km/h, {'aufgetippt' if kmh < MIN_BOUNCE_KMH else 'unplausibel, eher Schlag'})")
+            elif _dropped_by_hand(cam, t, clean, c.t, c.pos):
+                log(f"   {c.t:6.2f}s  (Aufsprung verworfen: fällt senkrecht aus der Hand, aufgetippt)")
+            else:
+                bounces.append((c, kmh))
 
     def depth_of(q: float, side: int) -> Optional[float]:
         y = player_y(q, Side.FAR if side > 0 else Side.NEAR) if player_y else None
@@ -492,7 +528,8 @@ def analyze_segments(
             start = p if np.all(np.isfinite(p)) else start
             goal, spin = (b.t, np.asarray(b.pos)), f.spin_cl
         elif h.after:
-            goal = seen = image_bounce(cam, t, clean, h.t + 0.15, t_next - 0.05, -h.side)
+            seen = image_bounce(cam, t, clean, h.t + 0.15, t_next - 0.05, -h.side)
+            goal = seen = None if seen is not None and _dropped_by_hand(cam, t, clean, seen[0], seen[1]) else seen
             end, again = _first_flight(h.after)
             end = min(_follow(t, clean, end, cam.height / 720, 1), again)
             f = flight_from_player(cam, t, clean, h, depth or HIT_DEPTH, serve,
