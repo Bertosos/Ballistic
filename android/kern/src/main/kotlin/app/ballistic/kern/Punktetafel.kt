@@ -461,6 +461,26 @@ object Punktetafel {
 
     private fun offen(t: Double) = Punktende(0.5, t, Punktvorschlag.OFFEN)
 
+    /** Ein übersehener Aufschlag. werVorn: siehe [Punktzeile.werVorn]. */
+    data class Fehlender(val seite: Seite, val haelfte: Haelfte, val werVorn: Int)
+
+    /**
+     * Welcher Aufschlag zur Zeit t am ehesten fehlt: der nächste im laufenden Spiel, von derselben Seite, aber von der anderen
+     * Hälfte. Ist das Spiel aus und fehlt dem folgenden der Anfang, ist es dessen erster; dazwischen wechseln vielleicht die Seiten.
+     */
+    fun fehlender(zeilen: List<Punktzeile>, t: Double): Fehlender {
+        val davor = zeilen.lastOrNull { it.gewertet != null && it.punkt.t < t }
+        val danach = zeilen.firstOrNull { it.gewertet != null && it.punkt.t >= t }
+        fun andere(h: Haelfte) = if (h == Haelfte.EINSTAND) Haelfte.VORTEIL else Haelfte.EINSTAND
+        val g = davor?.gewertet
+        return when {
+            danach != null && (g == null || g.nachher.vorbei && danach.gewertet!!.spiel != g.spiel && danach.fehltDavor > 0) ->
+                Fehlender(danach.punkt.seite, if (g == null) andere(danach.punkt.haelfte) else Haelfte.EINSTAND, danach.werVorn)
+            davor != null -> Fehlender(davor.punkt.seite, andere(davor.punkt.haelfte), davor.werVorn)
+            else -> Fehlender(Seite.HINTEN, Haelfte.EINSTAND, 0)
+        }
+    }
+
     /** Welcher Spieler hat mit diesem Punkt ein Spiel gewonnen? null: Es geht weiter. naechste: der nächste gezählte Punkt. */
     internal fun spielsieger(z: Punktzeile, naechste: Punktzeile?): Int? = spielsieger(z.gewertet!!, z.werVorn, naechste?.gewertet)
 

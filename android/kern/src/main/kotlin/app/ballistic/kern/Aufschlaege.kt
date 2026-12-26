@@ -386,6 +386,9 @@ class Aufschlagsuche(private val kam: Kamera) {
                         wo == seite && t >= (if (einig) a + ANLAUF else von) && t <= bis && eigene.any { (q, wer) -> wer != seite && q > t + RETURN_AB && q < t + RETURN_BIS }
                     }?.let { (t, _) -> aufschlagBei(s, t, seite, eigene, aus.filter { it.t < a }.maxByOrNull { it.t }) }?.takeIf(gilt)
                 }
+                // Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
+                if (beginn[k] == null && einig && erste[k] == null)
+                    beginn[k] = stellen.filter { it.t >= a + ANLAUF && it.t < b && fehlt(it) <= MAX_KOSTEN && it.seite == seite && gilt(it) }.minByOrNull(::fehlt)
                 beginn[k]?.let { q -> q.unterwegs = true; if (aus.none { it === q }) aus = aus + q } // wann genau er getroffen wurde, ist unsicher
             }
             val q = beginn[k] ?: continue
@@ -437,6 +440,11 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val NACH_SCHNITT = 2.5 // s; so kurz nach einem Schnitt ist der erste Schlag meist der Aufschlag
         private const val ANFANG = 0.3 // so viel zählt ein Anflug dann noch
         private const val MAX_KOSTEN = 11.0
+        private const val NACHBARN = 3 // Bilder davor und danach
+        private const val STARK_SOCKEL = 0.002 // Anteil der Pixel
+        private const val BLOCK_SOCKEL = 8.0 // Helligkeitsstufen
+        private const val SPRUNG = 1.4
+        private const val UEBER_KOPF = 3.0 // m
         private const val VORLAEUFE = 5 // in so vielen Stücken …
         private const val VORLAUF_ANTEIL = 0.6 // … und diesem Anteil davon muss kurz nach dem Schnitt ein Aufschlag kommen
         private const val MAX_VORLAUF = 4.0 // s; so spät höchstens …
@@ -479,11 +487,34 @@ class Aufschlagsuche(private val kam: Kamera) {
             val aus = ArrayList<ArrayList<Aufschlag>>()
             for (s in a) {
                 val p = aus.lastOrNull()
-                val dazu = p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER && !ausgespielt(p.last(), s, schlaege, schnitte)
+                val dazu = p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER && !ausgespielt(p.last(), s, schlaege, schnitte) &&
+                    !(p.size >= 2 && schnitte.any { it > p.last().t && it <= s.t }) // ein dritter Aufschlag, und davor ist geschnitten
                 if (dazu) p!! += s else aus += arrayListOf(s)
             }
             return aus.map { Punktbeginn(it) }
         }
+
+        /**
+         * Schnitte bei gleicher Kamera, auch wenn sich im Bild gerade viel bewegt oder nur der kleine Spieler hinten springt: Ein
+         * einziges Bild ändert sich viel stärker als jedes seiner Nachbarn, und zwar im Anteil stark geänderter Pixel (stark) und
+         * am am stärksten geänderten Block (block) zusammen. Beides nur unterhalb von [obenAmPlatz] gemessen, darüber stehen
+         * eingeblendete Spielstände. abstand: Zeit seit dem Bild davor; wo ein paar Bilder ausgelassen sind, springt es ebenso.
+         * In 21 Minuten ohne Schnitt kam das Maß nie über 1,1, an 230 Schnitten in vier Videos fast immer über 1,5.
+         */
+        fun spruenge(stark: DoubleArray, block: DoubleArray, abstand: DoubleArray? = null): List<Int> {
+            fun spitze(x: DoubleArray, k: Int, sockel: Double): Double {
+                var m = 0.0
+                for (j in max(0, k - NACHBARN)..min(x.size - 1, k + NACHBARN)) if (j != k) m = max(m, x[j])
+                return x[k] / (m + sockel)
+            }
+            val ueblich = abstand?.takeIf { it.isNotEmpty() }?.let { median(it) }
+            return stark.indices.filter { k ->
+                spitze(stark, k, STARK_SOCKEL) * spitze(block, k, BLOCK_SOCKEL) > SPRUNG && (ueblich == null || abstand[k].let { it < 1.5 * ueblich || it > 10 * ueblich })
+            }
+        }
+
+        /** Oberste Bildzeile, in der noch ein Spieler hinter der Grundlinie gegenüber zu sehen ist. */
+        fun obenAmPlatz(kam: Kamera): Double = max(0.0, kam.projiziere(0.0, Platz.HALBE_LAENGE, UEBER_KOPF)[1])
 
         /**
          * Versteckte Schnitte bei gleicher Kamera und gleicher Szene: Nur die Spieler springen in einem einzigen Bild an eine

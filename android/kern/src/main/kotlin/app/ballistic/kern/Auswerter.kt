@@ -7,6 +7,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -126,6 +128,11 @@ class Auswerter(
     private val unterschied = ArrayList<Double>()
     private val stark = ArrayList<Double>()
     private val block = ArrayList<Double>()
+    private val starkUnten = ArrayList<Double>() // dasselbe nur dort, wo die Spieler sind, siehe [Aufschlagsuche.spruenge]
+    private val blockUnten = ArrayList<Double>()
+    private val abstaende = ArrayList<Double>() // Zeit seit dem Bild davor
+    private var vorigeZeit = Long.MIN_VALUE
+    private val oben = Aufschlagsuche.obenAmPlatz(kal.kamera) / h // Anteil der Bildhöhe
     private var klein: IntArray? = null
     private var klein2: IntArray? = null
     private val bloecke = DoubleArray((BLOCK_X + 1) * (BLOCK_Y + 1)) // je ein Rand für die Rundung
@@ -143,8 +150,9 @@ class Auswerter(
         { it.punkt(gedreht); bewegung.sichere(it) }, { gedreht = it.punkt(); bewegung.stelleHer(it, gedreht) },
     )
     private val schnittgedaechtnis = Gedaechtnis(
-        listOf(unterschied, stark, block).map { l -> Verlauf(l, { writeDouble(it) }, { readDouble() }) },
-        { d -> d.writeInt(klein?.size ?: 0); klein?.forEach(d::writeInt) }, { d -> klein = IntArray(d.readInt()) { d.readInt() }.takeIf { it.isNotEmpty() } },
+        listOf(unterschied, stark, block, starkUnten, blockUnten, abstaende).map { l -> Verlauf(l, { writeDouble(it) }, { readDouble() }) },
+        { d -> d.writeLong(vorigeZeit); d.writeInt(klein?.size ?: 0); klein?.forEach(d::writeInt) },
+        { d -> vorigeZeit = d.readLong(); klein = IntArray(d.readInt()) { d.readInt() }.takeIf { it.isNotEmpty() } },
     )
 
     init {
@@ -199,7 +207,7 @@ class Auswerter(
             auf(netzfaden) { netzschritt(i, u, e) }
         }
         if (i < bekannt) { u.fertig(); u.fertig(); return } // Schnittsuche und Bewegungserkennung kennen es schon
-        auf(schnittfaden) { vergleiche(b); u.fertig() }
+        auf(schnittfaden) { vergleiche(b, zeit); u.fertig() }
         // Die Bewegungserkennung hält das Bild fest, bis sie die Lage dazu hat
         val lage = if (i % verfolger.takt == 0) auf(lagefaden) { miss(i, b) } else null
         auf(bewegungsfaden) {
@@ -412,7 +420,7 @@ class Auswerter(
     }
 
     /** Änderung zum vorigen Bild auf 320 Spalten verkleinert: Mittel, Anteil stark geänderter Felder und am stärksten geänderter Block. */
-    private fun vergleiche(b: YuvBild) {
+    private fun vergleiche(b: YuvBild, zeit: Long) {
         val s = max(1, w / 320)
         val bz = w / s; val hz = h / s
         val z = klein2 ?: IntArray(bz * hz)
@@ -424,10 +432,12 @@ class Auswerter(
         }
         val f = 255.0 / 219 / (((s + 1) / 2) * ((s + 1) / 2)) // Helligkeit auf 0..255 gestreckt
         var summe = 0L
-        var viele = 0
+        var viele = 0; var vieleUnten = 0
+        val abZeile = ceil(oben * hz).toInt()
         bloecke.fill(0.0)
         klein?.let { k ->
             for (r in 0 until hz) {
+                if (r == abZeile) vieleUnten = viele // bis hier waren sie darüber
                 val y = r * BLOCK_Y / hz.toDouble()
                 val oben = y.toInt(); val gy = min(1.0, (oben + 1 - y) * hz / BLOCK_Y) // so viel der Zeile liegt noch im oberen Block
                 for (c in 0 until bz) {
@@ -445,18 +455,29 @@ class Auswerter(
         unterschied += summe * f / z.size
         stark += viele.toDouble() / z.size
         block += bloecke.max() * f * BLOCK_X * BLOCK_Y / z.size
+        starkUnten += (viele - vieleUnten).toDouble() / z.size
+        var hoechster = 0.0
+        for (i in ceil(oben * BLOCK_Y).toInt() * (BLOCK_X + 1) until bloecke.size) hoechster = max(hoechster, bloecke[i])
+        blockUnten += hoechster * f * BLOCK_X * BLOCK_Y / z.size
+        abstaende += if (vorigeZeit == Long.MIN_VALUE) 0.0 else (zeit - vorigeZeit).toDouble()
+        vorigeZeit = zeit
         klein2 = klein
         klein = z
     }
 
-    /** Schnitt = einzelner Ausreißer im Mittel und im Anteil stark geänderter Felder (siehe find_cuts in pipeline.py). */
+    /**
+     * Schnitt = einzelner Ausreißer im Mittel und im Anteil stark geänderter Felder (siehe find_cuts in pipeline.py). Dazu kommen
+     * die [Aufschlagsuche.spruenge], die davon zu wenig ändern.
+     */
     private fun schnitte(): List<Int> {
         fun um(d: List<Double>, k: Int) = median(d.subList(max(0, k - 15), min(d.size, k + 16)).toDoubleArray())
         val d = unterschied
-        return d.indices.filter { k ->
+        val grob = d.indices.filter { k ->
             val m = um(d, k); val n = um(stark, k)
             d[k] > max(4 * m, m + 1.0) && stark[k] > max(3 * n, n + 0.006) && d[k] >= d.subList(max(0, k - 3), min(d.size, k + 4)).max()
         }
+        val fein = Aufschlagsuche.spruenge(starkUnten.toDoubleArray(), blockUnten.toDoubleArray(), abstaende.toDoubleArray())
+        return (grob + fein.filter { k -> grob.none { abs(it - k) <= 5 } }).sorted()
     }
 
     companion object {

@@ -384,14 +384,15 @@ class KernTest {
         val alle = vorlage("kette")
         assertEquals(300, alle.size)
         for (z in alle) {
-            val (kette, vorn, t, grund, schlaege) = z.split(" ")
-            val falls = z.split(" ").drop(5)
+            val aufschlaege = z.substringBefore(' ').toInt()
+            val (kette, vorn, t, grund, schlaege) = z.split(" ").drop(1)
+            val falls = z.split(" ").drop(6)
             assertEquals(z, 2, falls.size)
             fun paar(s: String) = if (s == "-") null else s.split(",").map { it.toDouble() }.toDoubleArray()
             val e = Gewinnersuche.beurteile(kette.split(";").map { q ->
                 val x = q.split("|")
                 Schlagbild(x[0].toDouble(), seite(x[1]), x[2] == "1", paar(x[3]), x[4] == "1", paar(x[5]), x[6].toDoubleOrNull(), x[7].toDoubleOrNull())
-            })
+            }, aufschlaege)
             assertEquals(z, vorn.toDouble(), e.vorn, 2e-6)
             assertEquals(z, t.toDouble(), e.t, 1e-9)
             assertEquals(z, grund.replace('_', ' '), e.grund)
@@ -647,6 +648,32 @@ class KernTest {
         val f = Punktetafel.zeilen(falsch, listOf(Angabe(55.0, Seite.VORN, E, zaehlt = false)))
         assertEquals(List(6) { 0 } + List(7) { 1 }, f.map { it.werVorn })
         assertEquals("zeit_s;seite;y;u;v\n10.00;hinten;28.0;130.0;129.0\n10.00;vorn;125.0;124.0;139.0", Punktetafel.farben(mitWechsel(true)).lines().take(3).joinToString("\n"))
+    }
+
+    @Test
+    fun `Fehlender Punkt am Spielbeginn nach dem Seitenwechsel`() {
+        val alle = mitWechsel(true)
+        fun fehlt(p: List<Punktvorschlag>, t: Double) = Punktetafel.fehlender(Punktetafel.zeilen(p, emptyList()), t)
+        // Der erste Punkt des zweiten Spiels fehlt: Die beiden stehen schon andersherum, obwohl es der Punkt davor noch anders zeigt
+        val ohne = alle.filterIndexed { i, _ -> i != 5 }
+        val f = fehlt(ohne, alle[5].t)
+        assertEquals(Punktetafel.Fehlender(Seite.HINTEN, E, 1), f)
+        // Dasselbe, wenn der Aufschlag danach von der anderen Seite kommt als davor
+        assertEquals(Punktetafel.Fehlender(Seite.VORN, E, 1), fehlt(alle.filterIndexed { i, _ -> i != 10 }, alle[10].t))
+        // Mitten im Spiel, vor dem ersten und ganz ohne Punkte
+        assertEquals(Punktetafel.Fehlender(Seite.HINTEN, V, 0), fehlt(alle.filterIndexed { i, _ -> i != 3 }, alle[3].t))
+        assertEquals(Punktetafel.Fehlender(Seite.HINTEN, E, 0), fehlt(alle.drop(1), alle[0].t))
+        assertEquals(Punktetafel.Fehlender(Seite.HINTEN, E, 0), fehlt(emptyList(), 5.0))
+        // Mit dem Punkt gibt der Nutzer an, wer aufschlägt. Das gilt für ihn, und die anderen stehen, wie sie standen
+        val vorher = Punktetafel.zeilen(alle, emptyList())
+        for (erster in 0..1) {
+            val z = Punktetafel.zeilen(ohne, listOf(Angabe(alle[0].t, alle[0].seite, alle[0].haelfte, aVorn = erster == 0), Angabe(alle[5].t, f.seite, f.haelfte, eigen = true, aVorn = erster == 1)))
+            assertEquals(vorher.map { it.werVorn }, z.map { it.werVorn })
+            assertTrue(z[5].eigen && z[5].wechsel && z.none { it.fehltDavor > 0 })
+        }
+        // Auch wenn an der Kleidung nichts zu sehen ist
+        val grau = Punktetafel.zeilen(mitWechsel(false).filterIndexed { i, _ -> i != 5 }, listOf(Angabe(alle[0].t, alle[0].seite, alle[0].haelfte, aVorn = true), Angabe(alle[5].t, f.seite, f.haelfte, eigen = true, aVorn = false)))
+        assertEquals(vorher.map { it.werVorn }, grau.map { it.werVorn })
     }
 
     @Test
@@ -1423,6 +1450,37 @@ class KernTest {
         for (i in 180 until 190) block[i] = 60.0 // schnelle Bewegung über mehrere Bilder ist kein Schnitt
         d[250] = 80.0; block[250] = 80.0 // schon als sicherer Schnitt bekannt
         assertEquals(listOf(100), Aufschlagsuche.vermuteteSchnitte(d, block, listOf(250)))
+    }
+
+    /** Nur die Spieler springen, die Kamera steht. Ausgewürfelte Verläufe, auch mit ausgelassenen Bildern. */
+    @Test
+    fun `Schnitt bei stehender Kamera wie in Python`() {
+        fun reihe(s: String) = s.split(",").filter { it.isNotEmpty() }.map { it.toDouble() }.toDoubleArray()
+        var schnitte = 0
+        val alle = vorlage("spruenge")
+        assertEquals(60, alle.size)
+        for (z in alle) {
+            val (stark, block, abstand, soll) = z.split("|")
+            val ist = Aufschlagsuche.spruenge(reihe(stark), reihe(block), if (abstand == "-") null else reihe(abstand))
+            assertEquals(z, reihe(soll).map { it.toInt() }, ist)
+            schnitte += ist.size
+        }
+        assertTrue("$schnitte", schnitte > 40)
+        val oben = vorlage("oben").associate { it.substringBefore(' ') to it.substringAfter(' ').toDouble() }
+        for ((name, soll) in oben) {
+            val kam = szenen().first { it.name.startsWith(name) }.kamera
+            assertEquals(name, soll, Aufschlagsuche.obenAmPlatz(kam), 0.01)
+        }
+        assertEquals(3, oben.size)
+    }
+
+    @Test
+    fun `Ein dritter Aufschlag nach einem Schnitt ist der naechste Punkt`() {
+        fun punkte(vararg t: Double, schnitte: List<Double> = emptyList()) = Aufschlagsuche.punkte(
+            t.map { Aufschlag(it, Seite.HINTEN, Haelfte.EINSTAND, DoubleArray(3), DoubleArray(2), it + 0.6, 120.0, 0.0) }, emptyList(), schnitte).map { it.aufschlaege.size }
+        assertEquals(listOf(3), punkte(1.0, 10.0, 20.0)) // der erste Versuch wurde wiederholt
+        assertEquals(listOf(2, 1), punkte(1.0, 10.0, 20.0, schnitte = listOf(15.0)))
+        assertEquals(listOf(2), punkte(1.0, 10.0, schnitte = listOf(5.0))) // auch vor dem 2. Aufschlag wird geschnitten
     }
 
     @Test

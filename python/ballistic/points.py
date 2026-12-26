@@ -36,6 +36,11 @@ AFTER_MORE = 0.3  # und so oft danach noch einmal
 # Kam der letzte Ball von vorn an? Rührt sich der Gegner danach noch, war er so viel seltener ein Fehler, sonst so viel häufiger.
 # An drei Matches geprüft (226 Punkte): Zwischen 1,25 und 1,75 wird jedes davon besser.
 REACTION = 1.5
+# Mit einem einzelnen Fehlaufschlag endet kein Punkt. Nur ein Aufschlag erkannt, und niemand sah ihn im Aus aufkommen: Dann wurde
+# eher der Ball nach dem Netz übersehen als der 1. Aufschlag. An fünf Videos gewann der Aufschläger 19 von 24 solcher Punkte, mit
+# zwei erkannten Aufschlägen 3 von 12.
+LONE_SERVE = 0.3
+FARTHEST = 2 * HALF_LENGTH  # m hinter dem Netz; weiter fliegt kein Ball, da stimmt die Bahn nicht
 SURE = 0.03  # sicherer wird kein einzelnes Merkmal
 UNSURE = 0.3  # m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
 DOUBT = 0.03  # m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
@@ -75,7 +80,7 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
             return 2 * SURE, "gut"  # vor der Grundlinie zurückgeschlagen: Längs war er sicher drin
         p = _bounded(_phi(-(d + DOUBT) / max(sd, 0.03)))
         return p, "aus" if p > 0.5 else "gut"
-    if s.landing is None:
+    if s.landing is None or s.landing[1] >= FARTHEST:
         return FAULT[s.side.value], "unbekannt"
     sd_x, sd_y, short = LANDING[s.side.value]
     x, y = s.landing[0], s.landing[1] + short
@@ -125,8 +130,8 @@ def was_winner(end: Ending, side: Side) -> Optional[bool]:
     return True if side is Side.FAR else None
 
 
-def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
-    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts."""
+def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
+    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts; serves: so viele waren es."""
     real = [s for i, s in enumerate(shots) if s.real or i == 0]
     chain: list[ShotEvidence] = []
     for s in real:
@@ -150,6 +155,9 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         f, why = fault_probability(s)
         if s is last and unseen:
             odds = f / (1 - f) * (1 / REACTION if reacted else REACTION)
+            f = odds / (1 + odds)
+        if k == 0 and serves < 2 and s.line is None:
+            odds = min(1.0, f / (1 - f)) * LONE_SERVE
             f = odds / (1 + odds)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
         ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
@@ -582,7 +590,7 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         if balls is not None and last and seen[last].line is None and not seen[last].net:
             _look_again(cam, t, uv, balls, seen[last], seen[last + 1].t if last + 1 < len(seen) else b)
         out.append(seen or [ShotEvidence(a, p.side)])
-    ends = [judge_rally(e) for e in out]
+    ends = [judge_rally(e, len(p.serves)) for p, e in zip(points, out)]
     doubt = [P_LONE if len(p.serves) == 1 and e.strokes == 1 else P_PHANTOM for p, e in zip(points, ends)]
     score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed, doubt)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

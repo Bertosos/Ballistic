@@ -238,7 +238,7 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
             val letzter = bilder.indexOfLast { it.echt }
             if (baelle != null && letzter > 0 && bilder[letzter].let { it.linie == null && !it.netz })
                 siehNochmal(b, baelle, bilder[letzter], bilder.getOrNull(letzter + 1)?.t ?: ende)
-            Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, beurteile(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }))
+            Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, beurteile(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }, p.aufschlaege.size))
         }
     }
 
@@ -258,6 +258,13 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
          * An drei Matches geprüft (226 Punkte): Zwischen 1,25 und 1,75 wird jedes davon besser.
          */
         private const val REGUNG = 1.5
+        /**
+         * Mit einem einzelnen Fehlaufschlag endet kein Punkt. Nur ein Aufschlag erkannt, und niemand sah ihn im Aus aufkommen: Dann
+         * wurde eher der Ball nach dem Netz übersehen als der 1. Aufschlag. An fünf Videos gewann der Aufschläger 19 von 24 solcher
+         * Punkte, mit zwei erkannten Aufschlägen 3 von 12.
+         */
+        private const val EINZELN = 0.3
+        private const val WEITESTENS = 2 * Platz.HALBE_LAENGE // m hinter dem Netz; weiter fliegt kein Ball, da stimmt die Bahn nicht
         private const val SICHER = 0.03 // sicherer wird kein einzelnes Merkmal
         private const val UNSICHER = 0.3 // m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
         private const val ZWEIFEL = 0.03 // m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
@@ -302,7 +309,7 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
                 val p = begrenzt(phi(-(d + ZWEIFEL) / max(sd, 0.03)))
                 return p to if (p > 0.5) "aus" else "gut"
             }
-            val l = s.landung ?: return FEHLER.getValue(s.seite) to "unbekannt"
+            val l = s.landung?.takeIf { it[1] < WEITESTENS } ?: return FEHLER.getValue(s.seite) to "unbekannt"
             val (sdX, sdY, kurz) = LANDUNG.getValue(s.seite)
             val y = l[1] + kurz
             var tief = phi((Platz.HALBE_LAENGE - y) / sdY)
@@ -316,8 +323,11 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
             return p to if (p > 0.5) (if (drueber < gut) "Netz" else "aus") + " (vorhergesagt)" else "wohl gut"
         }
 
-        /** schlaege: zeitlich sortiert ab dem letzten Aufschlag des Punkts. Der Punkt endet mit dem ersten Fehler oder einem Ball, der nicht zurückkommt. */
-        fun beurteile(schlaege: List<Schlagbild>): Punktende {
+        /**
+         * schlaege: zeitlich sortiert ab dem letzten Aufschlag des Punkts, aufschlaege: so viele waren es. Der Punkt endet mit dem
+         * ersten Fehler oder einem Ball, der nicht zurückkommt.
+         */
+        fun beurteile(schlaege: List<Schlagbild>, aufschlaege: Int = 2): Punktende {
             val kette = ArrayList<Schlagbild>()
             for ((i, s) in schlaege.withIndex()) {
                 if (!s.echt && i > 0) continue
@@ -343,7 +353,8 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
             for ((k, s) in kette.withIndex()) {
                 val (roh, warum) = fehler(s)
                 val chance = roh / (1 - roh) * if (geruehrt) 1 / REGUNG else REGUNG
-                val f = if (s === letzter && offen) chance / (1 + chance) else roh
+                var f = if (s === letzter && offen) chance / (1 + chance) else roh
+                if (k == 0 && aufschlaege < 2 && s.linie == null) f = (min(1.0, f / (1 - f)) * EINZELN).let { it / (1 + it) }
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
                 alle += Moeglich(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)

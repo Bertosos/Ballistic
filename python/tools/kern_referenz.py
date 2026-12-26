@@ -23,7 +23,7 @@ from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import clothing, sides  # noqa: E402
 from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
-from ballistic.serves import Serve, after_cuts, find_serves  # noqa: E402
+from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cuts  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
@@ -256,6 +256,25 @@ def openings(seed: int) -> list[str]:
     return out
 
 
+def jumps(seed: int) -> list[str]:
+    """`spruenge`: ausgewürfelte Bildänderungen. Anteil stark geänderter Pixel|stärkster Block|Zeit seit dem Bild davor oder -|jump_cuts.
+    Dazu `oben`: court_top je Kamera."""
+    rng, out = np.random.default_rng(seed), ["szene spielstand 1"]
+    row = lambda x: ",".join(f"{v:g}" for v in x)  # noqa: E731
+    for i in range(60):
+        n = int(rng.integers(0, 60)) if i else 0
+        level = rng.uniform(0, 0.02)
+        strong, local = np.round(level * rng.uniform(0.6, 1.2, n), 5), np.round(rng.uniform(5, 120) * rng.uniform(0.6, 1.2, n), 2)
+        step = np.where(rng.random(n) < 0.9, 33333, rng.choice([66666, 100000, 900000], n)).astype(float)
+        for k in rng.choice(n, min(n, 6), replace=False) if n else []:
+            strong[k], local[k] = round(float(strong[k] * rng.uniform(1, 4) + 0.003), 5), round(float(local[k] * rng.uniform(0.8, 3)), 2)
+        timed = i % 2 == 0
+        out.append(f"spruenge {row(strong)}|{row(local)}|{row(step) if timed else '-'}|{row(jump_cuts(strong, local, step if timed else None))}")
+    for name, cam in CAMS.items():
+        out.append(f"oben {name} {court_top(cam):.4f}")
+    return out
+
+
 def scores(seed: int) -> list[str]:
     """Ausgewürfelte Ballwechsel und Spielstände, auch unmögliche: `kette` prüft judge_rally, `stand` fit_score."""
     rng, out = np.random.default_rng(seed), ["szene spielstand 1"]
@@ -267,11 +286,14 @@ def scores(seed: int) -> list[str]:
             t += round(float(rng.uniform(0.8, 1.6)), 2)
             x = [round(float(v), 2) for v in rng.uniform([-1.5, 0.03, 0.0, 0.0, -1.0, 4.0], [2.5, 1.0, 6.0, 15.0, 2.5, 14.0])]
             s = ShotEvidence(t, side, bool(rng.random() < 0.85), maybe((x[0], x[1])), bool(rng.random() < 0.1), maybe((x[2], x[3])), maybe(x[4]), maybe(x[5]))
+            if s.landing and len(out) % 7 == 0:
+                s.landing = (x[2], round(3 * x[3], 2))  # so weit fliegt manchmal eine falsch berechnete Bahn
             shots.append(s)
             side = side.other if rng.random() < 0.85 else side
-        e = judge_rally(shots)
+        serves = 1 + len(out) % 2
+        e = judge_rally(shots, serves)
         g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
-        out.append("kette " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
+        out.append(f"kette {serves} " + ";".join(f"{s.t:.2f}|{s.side.value}|{int(s.real)}|{g(s.line)}|{int(s.net)}|{g(s.landing)}|{g(s.clearance)}|{g(s.limit)}" for s in shots)
                    + f" {e.near:.6f} {e.t:.3f} {e.reason.replace(' ', '_')} {e.strokes}"
                    + "".join(f" {q.t:.3f};{q.reason.replace(' ', '_')};{q.strokes};{q.winner:.6f}" for q in (e.if_near, e.if_far)))
     for _ in range(50):
@@ -491,7 +513,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

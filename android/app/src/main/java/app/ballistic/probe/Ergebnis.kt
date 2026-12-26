@@ -109,7 +109,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 22 // seit 0.27.0: fehlende Punkte nach Schnitten, Gewinner aus einzelnen Balltreffern
+        private const val FORMAT = 23 // seit 0.28.0: späte Aufschläge nach Schnitten, einzelne unklare Aufschläge
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

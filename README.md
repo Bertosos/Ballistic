@@ -122,6 +122,7 @@ Ab v0.24.1 kommt die App auch mit fremden, geschnittenen Videos besser zurecht (
 Beginnt das Video mitten im Spiel, tippst du ab v0.25.0 oben in der Punkteliste auf **„Anfang 0:0 ✎“** und gibst den Stand je Spieler ein. Spielt jemand immer mit Vorsprung, etwa ab 30:0, setzt du dort den Haken „Jedes Spiel beginnt mit diesem Stand“. **„Wer ist wer? ✎“** daneben ordnet die Spieler neu zu, so oft du willst.
 Ab v0.26.0 findet die App in geschnittenen Videos mehr Aufschläge und erkennt Vorhand und Rückhand häufiger, auch wenn vom vorderen Spieler unten die Beine fehlen. Schon ausgewertete Videos musst du nur öffnen.
 Ab v0.27.0 fehlen in geschnittenen Videos kaum noch Punkte, und der Gewinner stimmt öfter. Auch dafür genügt Öffnen.
+Ab v0.28.0 erkennt die App Schnitte auch, wenn die Kamera still steht und nur die Spieler springen. Dafür musst du das Video neu auswerten. Fehlt ein Punkt, wählst du beim Hinzufügen getrennt, wer aufschlägt und von wo.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

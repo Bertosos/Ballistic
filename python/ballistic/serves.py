@@ -332,6 +332,9 @@ def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(
     return out
 
 
+JUMP, JUMP_AROUND = 1.4, 3  # Schwelle; Bilder davor und danach
+JUMP_STRONG, JUMP_LOCAL = 0.002, 8.0  # Sockel: Anteil der Pixel, Helligkeitsstufen
+OVERHEAD = 3.0  # m; so hoch über dem Boden hinter der Grundlinie gegenüber spielt sich noch etwas ab
 LEADS, LEAD_SHARE = 5, 0.6  # in so vielen Stücken, und diesem Anteil davon, muss kurz nach dem Schnitt ein Aufschlag kommen
 LEAD_MAX, LEAD_SLACK = 4.0, 1.1  # s; so spät höchstens, und so weit darf es vom üblichen Vorlauf abweichen
 MIN_STRETCH = 2.5  # s; kürzere Stücke zwischen zwei Schnitten sagen nichts
@@ -395,6 +398,10 @@ def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], 
                 last = max((s for s in out if s.t < a), key=lambda s: s.t, default=None)
                 new = None if hit is None else _serve_at(cam, t, uv, hit, side, own, last)
                 opening[k] = new if new is not None and accept(new) else None
+            if opening[k] is None and agreed and first[k] is None:
+                # Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
+                found = [c for c in candidates if a + RUN_UP <= c.t < b and miss(c) <= MAX_COST and c.side is side and accept(c)]
+                opening[k] = min(found, key=miss, default=None)
             if opening[k] is not None and all(s is not opening[k] for s in out):
                 out.append(opening[k])
         s = opening[k]
@@ -446,11 +453,39 @@ def group_points(serves: list[Serve], hits: Sequence[tuple[float, Side]] = (), c
     out: list[Point] = []
     for s in serves:
         last = out[-1].serves[-1] if out else None
-        if last and last.side is s.side and last.half is s.half and s.t - last.t < NEXT_SERVE and not _played_out(last, s, hits, cuts):
+        third = last and len(out[-1].serves) >= 2 and any(last.t < c <= s.t for c in cuts)  # ein dritter Aufschlag, und davor ist geschnitten
+        if last and last.side is s.side and last.half is s.half and s.t - last.t < NEXT_SERVE and not third and not _played_out(last, s, hits, cuts):
             out[-1].serves.append(s)
         else:
             out.append(Point([s]))
     return out
+
+
+def jump_cuts(strong: np.ndarray, local: np.ndarray, step: np.ndarray | None = None) -> list[int]:
+    """Schnitte bei gleicher Kamera, auch wenn sich im Bild gerade viel bewegt oder nur der kleine Spieler hinten springt: Ein
+    einziges Bild ändert sich viel stärker als jedes seiner Nachbarn, und zwar im Anteil stark geänderter Pixel (strong) und
+    am am stärksten geänderten Block (local) zusammen. Beides nur unterhalb von court_top gemessen, darüber stehen eingeblendete
+    Spielstände. step: Zeit seit dem Bild davor; wo ein paar Bilder ausgelassen sind, springt es ebenso.
+    In 21 Minuten ohne Schnitt kam das Maß nie über 1,1, an 230 Schnitten in vier Videos fast immer über 1,5."""
+    if len(strong) == 0:
+        return []
+
+    def peak(x, floor):
+        x = np.asarray(x, float)
+        p = np.pad(x, JUMP_AROUND)
+        around = np.max([p[JUMP_AROUND + j : JUMP_AROUND + j + len(x)] for j in range(-JUMP_AROUND, JUMP_AROUND + 1) if j], axis=0)
+        return x / (around + floor)
+
+    hit = peak(strong, JUMP_STRONG) * peak(local, JUMP_LOCAL) > JUMP
+    if step is not None:
+        usual = float(np.median(step))
+        hit &= (step < 1.5 * usual) | (step > 10 * usual)
+    return [int(k) for k in np.nonzero(hit)[0]]
+
+
+def court_top(cam: Camera) -> float:
+    """Oberste Bildzeile, in der noch ein Spieler hinter der Grundlinie gegenüber zu sehen ist."""
+    return max(0.0, float(cam.project([0.0, HALF_LENGTH, OVERHEAD])[0, 1]))
 
 
 def suspected_cuts(d: np.ndarray, local: np.ndarray, cuts: list[int]) -> list[int]:

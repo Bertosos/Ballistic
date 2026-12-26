@@ -354,12 +354,15 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     /** Die eingegebenen Namen den beiden Spielern zuordnen, das erste Mal oder noch einmal. nurNeue: nur, wo noch kein Bild zugeordnet ist. */
     fun frageWerIstWer(nurNeue: Boolean = false) = Spielerfrage.werIstWer(context, wertung, if (nurNeue) 2 else 1) { aendere { } }
 
-    /** Ein Aufschlag wurde nicht erkannt. Am wahrscheinlichsten kommt er vom selben Ende wie der davor, aber von der anderen Hälfte. */
+    /**
+     * Ein Aufschlag wurde nicht erkannt. Vorgeschlagen ist der wahrscheinlichste. Wer aufschlägt und von wo, sind zwei Fragen:
+     * Vielleicht wurden gerade davor die Seiten gewechselt.
+     */
     private fun fuegeHinzu(t: Double) {
-        val davor = wertung.zeilen.lastOrNull { it.punkt.t < t }
-        val nachbar = davor ?: wertung.zeilen.firstOrNull()
-        var seite = davor?.punkt?.seite ?: Seite.HINTEN
-        var haelfte = if (davor?.punkt?.haelfte == Haelfte.EINSTAND) Haelfte.VORTEIL else Haelfte.EINSTAND
+        val (f, werAuf) = wertung.fehlender(t)
+        var istA = werAuf
+        var seite = f.seite
+        var haelfte = f.haelfte
         val inhalt = LinearLayout(context).apply { orientation = VERTICAL; setPadding(px(20), px(2), px(20), 0) }
         fun zeige() {
             inhalt.removeAllViews()
@@ -370,9 +373,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
                     for ((was, gilt, tu) in knoepfe) addView(wahl(was, gilt) { tu(); zeige() }, LayoutParams(0, px(42), 1f).apply { marginEnd = px(5) })
                 })
             }
-            frage("Wer schlägt auf?", listOf(Seite.HINTEN, Seite.VORN).map { s ->
-                val name = nachbar?.takeIf { wertung.istA(it, s) != null }?.let { "${wertung.wer(it, s)} (${Punktzeile.wer(s)})" } ?: "Der Spieler ${Punktzeile.wer(s)}"
-                Triple(name, s == seite) { seite = s }
+            val n = wertung.namen?.takeIf { istA != null }
+            if (n != null) frage("Wer schlägt auf?", listOf(true to n.a, false to n.b).map { (ist, name) -> Triple(name, ist == istA) { istA = ist } })
+            frage(if (n != null) "Von wo?" else "Wer schlägt auf?", listOf(Seite.HINTEN, Seite.VORN).map { s ->
+                Triple(if (n == null) "Der Spieler ${Punktzeile.wer(s)}" else if (s == Seite.VORN) "Vorn, nah an der Kamera" else "Hinten", s == seite) { seite = s }
             })
             frage("Bei welchem Stand?", listOf(Triple("0:0, 15:15, 30:0, 40:40 …", haelfte == Haelfte.EINSTAND) { haelfte = Haelfte.EINSTAND }, Triple("15:0, 30:15, 40:0, Vorteil …", haelfte == Haelfte.VORTEIL) { haelfte = Haelfte.VORTEIL }))
         }
@@ -380,11 +384,14 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         AlertDialog.Builder(context).setTitle("Fehlenden Punkt ab ${Ergebnis.uhr(t)} hinzufügen").setView(ScrollView(context).apply { addView(inhalt) }).setPositiveButton("Hinzufügen") { _, _ ->
             val schonDa = wertung.zeilen.indexOfFirst { it.punkt.hatAufschlag(t, seite) }
             if (schonDa >= 0) Toast.makeText(context, "Dieser Aufschlag gehört schon zu Punkt ${schonDa + 1}.", Toast.LENGTH_LONG).show()
-            else aendere { wertung.fuegeHinzu(t, seite, haelfte) }
+            else aendere { wertung.fuegeHinzu(t, seite, haelfte, istA) }
             gewaehlt = if (schonDa >= 0) schonDa else wertung.zeilen.indexOfFirst { it.eigen && it.punkt.t == t }
             baue()
             zeige(gewaehlt)
-        }.setNeutralButton("Stand am Anfang eingeben") { _, _ -> waehleAnfang() }.setNegativeButton("Abbrechen", null).show()
+        }.setNegativeButton("Abbrechen", null).apply {
+            // Wer am Anfang des Videos Punkte nachträgt, will vielleicht nur den Stand eingeben. Später nimmt der Knopf nur Platz weg
+            if (wertung.zeilen.count { it.punkt.t < t } <= 1) setNeutralButton("Stand am Anfang eingeben") { _, _ -> waehleAnfang() }
+        }.show()
     }
 
     private fun waehleAnfang() = Anfangsfrage.frage(context, wertung) { neu -> aendere { wertung.beginneMit(neu) } }

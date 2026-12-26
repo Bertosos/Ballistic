@@ -296,3 +296,22 @@ def test_ball_falling_at_the_net_is_a_fault():
     late = shot(0.0, N)
     _look_again(HIGH, t + 0.7, track, balls, late, 5.0)  # erst 1,7 s nach dem Schlag: Das war der Ball des Gegners
     assert not late.net
+
+
+def test_one_unclear_serve_is_not_called_a_fault():
+    """Mit einem einzelnen Fehlaufschlag endet kein Punkt: Entweder fehlt der zweite, oder der Ball war nach dem Netz nicht mehr zu
+    sehen. Dann bleibt offen, wer gewonnen hat; vorher galt der Fehler als so gut wie sicher."""
+    for serve in (shot(0, F), shot(0, F, net=True), shot(0, F, landing=(1.0, 9.0))):
+        one, two = judge_rally([serve], 1), judge_rally([serve], 2)
+        assert one.near < 0.55 and one.near < two.near - 0.03
+    assert judge_rally([shot(0, F, net=True)], 2).near > 0.9
+    # Wer den Aufschlag im Aus sah, weiß es besser; und nach einem Return zählt der Aufschlag kaum noch
+    assert judge_rally([shot(0, F, line=OUT)], 1).near > 0.9
+    rally = [shot(0, F, line=GOOD), shot(1, N, net=True)]
+    assert judge_rally(rally, 1).near == judge_rally(rally, 2).near
+
+
+def test_impossible_landing_says_nothing():
+    """Aus wenigen Bildern berechnet flog ein Ball angeblich 40 m weit."""
+    assert fault_probability(shot(0, F, landing=(1.0, 40.0))) == fault_probability(shot(0, F))
+    assert "vorhergesagt" in fault_probability(shot(0, F, landing=(1.0, 20.0)))[1]

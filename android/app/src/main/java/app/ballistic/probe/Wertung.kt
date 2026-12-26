@@ -106,7 +106,10 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Endete der Punkt mit einem Winner oder mit einem Fehler des anderen? Damit steht auch der Gewinner fest. null: wie erkannt. */
     fun setzeEnde(z: Punktzeile, winner: Boolean?) = sage(z) { copy(gewinner = if (winner == null) gewinner else z.gewertet?.gewinner, winner = winner) }
 
-    fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte) = aendere(angaben + Angabe(t, seite, haelfte, eigen = true))
+    /** istA: Schlägt der erste der beiden Namen auf? null, solange sie nicht zugeordnet sind. */
+    fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte, istA: Boolean?) =
+        aendere(angaben + Angabe(t, seite, haelfte, eigen = true, aVorn = istA?.let { it == (seite == Seite.VORN) }))
+
     fun loesche(z: Punktzeile) = aendere(angaben.filter { it !== z.angabe })
 
     /** Haben die Spieler vor diesem Punkt die Seiten gewechselt? */
@@ -182,6 +185,12 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** Ist es der erste der beiden Namen, der bei diesem Punkt auf dieser Seite steht? null: noch nicht zugeordnet. */
     fun istA(z: Punktzeile, s: Seite): Boolean? = a?.let { z.spieler(s) == it }
+
+    /** Welcher Aufschlag zur Zeit t am ehesten fehlt, und ob ihn der erste der beiden Namen schlägt; null: noch nicht zugeordnet. */
+    fun fehlender(t: Double): Pair<Punktetafel.Fehlender, Boolean?> {
+        val f = Punktetafel.fehlender(zeilen, t)
+        return f to a?.let { (f.werVorn == it) == (f.seite == Seite.VORN) }
+    }
 
     /** Name des Spielers auf dieser Seite, sonst "vorn" oder "hinten". */
     fun wer(z: Punktzeile, s: Seite): String = istA(z, s)?.let { if (it) namen!!.a else namen!!.b } ?: Punktzeile.wer(s)

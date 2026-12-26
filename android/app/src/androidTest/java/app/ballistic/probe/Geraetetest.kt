@@ -791,6 +791,23 @@ class Geraetetest : Instrumentation() {
             klicke("Fertig")
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir angegeben: Fehler Ben" in m.wertung.bericht()) { "Namen vergessen" }
+            // Fehlender Punkt nach einem Seitenwechsel: Wer aufschlägt und von wo, lässt sich beliebig verbinden
+            b.spieler!!.springe(48)
+            warte("Sprung") { if (b.spieler!!.gezeigt == 48 && suche<Einblendung>(b)!!.bild == 48) true else null }
+            tippe(b, "⋮")
+            warte("Menü") { if (!b.hasWindowFocus()) true else null }
+            klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
+            klicke("Hinzufügen", nur = false)
+            for (k in listOf("✓ Ben", "✓ Vorn, nah an der Kamera")) warte("Vorschlag $k") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(k)?.firstOrNull { it.text?.toString() == k } }
+            waehle("Hinten")
+            Thread.sleep(300)
+            foto("fehlender_punkt_namen")
+            klicke("Hinzufügen")
+            warte("Auswahl geschlossen") { if (b.hasWindowFocus()) true else null }
+            val neu = m.wertung.zeilen.single { it.eigen }
+            check(neu.punkt.seite == Seite.HINTEN && m.wertung.wer(neu, Seite.HINTEN) == "Ben") { "Aufschlag Ben von hinten: ${neu.punkt.seite}, dort steht ${m.wertung.wer(neu, neu.punkt.seite)}" }
+            check(m.wertung.wer(m.wertung.zeilen.single { !it.eigen }, Seite.VORN) == "Ben") { "Der andere Punkt hat sich gedreht" }
+            runOnMainSync { m.wertung.loesche(neu) }
             val ablage = Ergebnis.messdatenAblegen(ctx, video, "Gerätetest.mp4", m.wertung)
             try {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
