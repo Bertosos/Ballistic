@@ -41,7 +41,7 @@ object Statistikbild {
     /** satz: ab 0; null: das ganze Match. */
     fun zeichne(ctx: Context, wertung: Wertung, satz: Int?): Bitmap {
         val fest = ctx.createConfigurationContext(Configuration(ctx.resources.configuration).apply { densityDpi = DPI; fontScale = 1f })
-        val v = baue(ContextThemeWrapper(fest, android.R.style.Theme_DeviceDefault_NoActionBar), wertung, satz)
+        val v = baue(ContextThemeWrapper(fest, R.style.Schaltpult), wertung, satz)
         v.measure(MeasureSpec.makeMeasureSpec(BREITE, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         return Bitmap.createBitmap(BREITE, v.measuredHeight, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }

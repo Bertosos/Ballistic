@@ -55,7 +55,7 @@ object Statistikfenster {
     /** spieleAb: Das Fenster ist zu, das Video soll ab dieser Zeit [s] laufen. */
     fun zeige(ctx: Context, wertung: Wertung, spieleAb: (Double) -> Unit): Dialog = with(ctx) {
         fun px(x: Int) = ctx.px(x)
-        val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dialog = Dialog(ctx, R.style.Schaltpult_Voll)
         val saetze = (wertung.saetze.maxOrNull() ?: 0) + 1
         var satz: Int? = null // null: ganzes Match
         var statistik = wertung.statistik()

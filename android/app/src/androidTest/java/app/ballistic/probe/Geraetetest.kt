@@ -23,6 +23,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
@@ -111,6 +112,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Gewinner antippen vertauscht niemanden", ::gewinnerTauschtNicht)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
+        pruefe("Player und Punkteliste mit Systemschrift 130 %", ::grosseSchrift)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
@@ -406,7 +408,22 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Mitte des Knopfs auf dem Bildschirm; er muss ganz zu sehen und frei von System-Leisten und Kameraloch sein. */
-    private fun mitte(a: Activity, text: String): FloatArray = mitte(a, warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }, text)
+    private fun mitte(a: Activity, text: String): FloatArray = mitte(a, finde(a, text), text)
+
+    /** Was Vorlesen nennt: der eigene Name eines Knopfs, sonst sein Text. */
+    private fun name(b: Button) = (b.contentDescription ?: b.text).toString()
+
+    /** Knopf nach seinem Namen. Trägt ihn keiner, zählt der Text allein, etwa „ganz“ (heißt „Ganzen Ballwechsel abspielen“). */
+    private fun finde(a: Activity, text: String): Button = warte("Knopf $text") {
+        suche<Button>(a) { name(it) == text && it.isShown && it.width > 0 } ?: suche<Button>(a) { it.text.toString() == text && it.isShown && it.width > 0 }
+    }
+
+    /** Der Knopf ist ganz zu sehen, und er ist gewählt (gelb) oder eben nicht. */
+    private fun gilt(a: Activity, text: String, ja: Boolean = true) {
+        val b = finde(a, text)
+        mitte(a, b, text)
+        check(b.isSelected == ja) { "„$text“ ist ${if (ja) "nicht " else ""}gewählt" }
+    }
 
     private fun mitte(a: Activity, b: View, text: String): FloatArray {
         val teil = Rect(); val ganz = Rect(); val frei = Rect()
@@ -486,12 +503,15 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
-    /** Antippen, auch wenn es schon gewählt ist und deshalb einen Haken trägt. */
+    /** Im offenen Blatt antippen; danach muss es gewählt sein. */
     private fun waehle(text: String) {
-        val n = warte("Auswahl $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString()?.removePrefix("✓ ") == text } }
+        val n = warte("Auswahl $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
         check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht wählen" }
         waitForIdleSync()
+        gewaehlt(text)
     }
+
+    private fun gewaehlt(text: String) = warte("$text ist gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text && it.isSelected } }
 
     private fun hakeAn(beschreibung: String) {
         val n = warte("Haken $beschreibung") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(beschreibung)?.firstOrNull { it.isCheckable } }
@@ -516,7 +536,7 @@ class Geraetetest : Instrumentation() {
 
     /**
      * Kurz vor dem Schluss hat der Decoder das Video schon bis zum Ende gelesen. Springt man dann zurück, meldete er manchmal noch
-     * dieses Ende, und „▶“ blieb stehen. Nach jedem Sprung muss das gesuchte Bild kommen.
+     * dieses Ende, und „Abspielen“ blieb stehen. Nach jedem Sprung muss das gesuchte Bild kommen.
      */
     private fun vomEnde() {
         val textur = SurfaceTexture(false); val flaeche = Surface(textur)
@@ -562,8 +582,8 @@ class Geraetetest : Instrumentation() {
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
             warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
-            for (k in listOf("⏮", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
-            tippe(a, "⏭")
+            for (k in listOf("Voriger Aufsprung", "Abspielen", "1×", "Lupe", "Highlight", "Animation", "Anzeige", "Zurück", "Punkte", "Statistik", "Export", "Bericht")) mitte(a, k)
+            tippe(a, "Nächster Aufsprung")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
             bei(i)
@@ -572,7 +592,7 @@ class Geraetetest : Instrumentation() {
                 tippe(a, k)
                 warte("$k: Bild $ziel") { if (sicht.bild == ziel) true else null }
             }
-            tippe(a, "⏭")
+            tippe(a, "Nächster Aufsprung")
             bei(i)
             tippe(a, "+1"); bei(i + 1)
             tippe(a, "+1"); bei(i + 2)
@@ -598,7 +618,7 @@ class Geraetetest : Instrumentation() {
             check(sicht.bild == i + 23 && a.spieler!!.gezeigt == i + 23) { "Lupe springt von Bild ${i + 23} auf ${sicht.bild}" }
             szene.ballBei((i + 23) / FPS.toDouble()).let { q -> check(hypot2(sicht.lupe.mx - q[0], sicht.lupe.my - q[1]) < 5) { "Lupe zeigt auf ${sicht.lupe.mx}, ${sicht.lupe.my} statt auf den Ball ${q.toList()}" } }
             foto("lupe_hier")
-            tippe(a, "⏮")
+            tippe(a, "Voriger Aufsprung")
             warte("Lupe am Aufsprung") { if (sicht.lupe.an && sicht.bild == j) true else null }
             Thread.sleep(300)
             foto("lupe")
@@ -638,7 +658,7 @@ class Geraetetest : Instrumentation() {
             check(!sicht.lupe.an) { "Lupe geht nicht aus" }
             bei(j)
             val t = System.nanoTime()
-            tippe(a, "▶")
+            tippe(a, "Abspielen")
             val verlauf = StringBuilder()
             var naechster = 0L
             try {
@@ -647,7 +667,7 @@ class Geraetetest : Instrumentation() {
                         naechster = System.nanoTime() + 400_000_000
                         a.spieler?.let { verlauf.append(" %.1fs:%d%s".format((System.nanoTime() - t) / 1e9, it.gezeigt, if (it.tonLaeuft) "♪%+.0f".format(it.tonVoraus) else "")) }
                     }
-                    if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null
+                    if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { name(it) == "Abspielen" } != null) true else null
                 }
             } finally {
                 melde("  Abspielen ab Bild $j von ${e.zeitenUs.size} (Zeit:Bild, ♪ = Ton voraus in ms):$verlauf")
@@ -668,7 +688,7 @@ class Geraetetest : Instrumentation() {
         val alle = ArrayList<Double>()
         for (versuch in 1..8) {
             warte("Stille nach dem Ende") { if (!s.tonLaeuft && !s.spielt) true else null }
-            tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
+            tippe(a, "Abspielen") // vom Ende aus beginnt es wieder vorn
             val los = warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt in 6..bilder - 20) true else if (!s.spielt) false else null }
             val verlauf = StringBuilder(); var an = true; var letztes = -1
             while (los && alle.size < 12) {
@@ -715,7 +735,7 @@ class Geraetetest : Instrumentation() {
             val s = a.spieler!!
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
-            for (k in listOf("Anfang 0:0 ✎", "Namen eingeben ✎")) mitte(a, k) // danach rollt der gewählte Punkt sie weg, dann geht es über ⋮
+            for (k in listOf("Anfang 0:0", "Namen eingeben")) mitte(a, k) // danach rollt der gewählte Punkt sie weg, dann geht es über das Menü
             // Antippen spielt den Ballwechsel ab und klappt die Auswahl auf
             val ort = mitte(a, zeile(a, 1), "Zeile 1")
             // Das Testvideo ist nach 1,2 s zu Ende, oft bevor tippe() zurückkehrt: deshalb ab dem Antippen durchgehend mitlesen
@@ -732,20 +752,23 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "Punkt hinten", "Winner vorn", "Fehler hinten", "ganz", "Ende", "Clip", "Als Highlight markieren", "zählt nicht", "Highlight")) gilt(a, k, ja = false)
+            for (k in listOf("Punkte", "Statistik", "Export")) mitte(a, k)
             // Als Highlight markieren: am Punkt in der Liste, mit dem Knopf unter dem Video wieder weg und noch einmal hin
-            tippe(a, "☆")
+            tippe(a, "Als Highlight markieren")
             check(l.wertung.favoriten == listOf(0) && !l.wertung.zeilen.single().bestaetigt) { "Highlight nicht gemerkt" }
             for (an in listOf(false, true)) {
-                tippe(a, if (an) "☆ Highlight" else "★ Highlight")
+                gilt(a, "Highlight", !an)
+                tippe(a, "Highlight")
                 check(l.wertung.zeilen.single().favorit == an) { "Knopf für Highlights wirkt nicht" }
+                gilt(a, "Highlight", an); gilt(a, if (an) "Kein Highlight mehr" else "Als Highlight markieren", an)
             }
             foto("highlight")
             tippe(a, "zählt nicht")
             check(l.wertung.zeilen.single().run { gewertet == null && stand == "zählt nicht" }) { "Punkt zählt noch" }
             tippe(a, "Punkt hinten")
             check(l.wertung.zeilen.single().run { bestaetigt && gewertet!!.gewinner == Seite.HINTEN && stand == "0:15" }) { "Angabe gilt nicht: ${l.wertung.zeilen.single().stand}" }
-            mitte(a, "✓ Punkt hinten")
+            gilt(a, "Punkt hinten")
             // Womit der Punkt endete: antippen, umentscheiden, wieder offen lassen
             for ((k, soll) in listOf("Winner hinten" to Abschluss.WINNER, "Fehler vorn" to Abschluss.FEHLER)) {
                 tippe(a, k)
@@ -753,7 +776,8 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("winner")
-            tippe(a, "✓ Fehler vorn")
+            gilt(a, "Fehler vorn")
+            tippe(a, "Fehler vorn")
             check(l.wertung.zeilen.single().run { angabe!!.winner == null && bestaetigt }) { "Angabe zum Ende bleibt" }
             tippe(a, "Fehler vorn")
             check(l.wertung.tafel().last().zeilen.map { "${it.name} ${it.spiele} ${it.punkte}" } == listOf("vorn 0 0", "hinten 0 15")) { "Anzeigetafel zeigt etwas anderes" }
@@ -762,7 +786,7 @@ class Geraetetest : Instrumentation() {
                 runOnMainSync { s.spiele(false) }
                 s.springe(48)
                 warte("Sprung") { if (s.gezeigt == 48 && suche<Einblendung>(a)!!.bild == 48) true else null }
-                tippe(a, "⋮")
+                tippe(a, "Mehr zur Punkteliste")
                 warte("Menü") { if (!a.hasWindowFocus()) true else null }
                 klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
                 klicke("Hinzufügen", nur = false); waehle(wer); waehle(bei)
@@ -790,7 +814,7 @@ class Geraetetest : Instrumentation() {
             check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" && angabe!!.winner == false }) { "Angabe vergessen" }
             check("von dir angegeben: Fehler vorn" in m.wertung.bericht()) { "Angabe fehlt im Bericht: ${m.wertung.bericht()}" }
             // Namen eingeben und an den Bildern zuordnen
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             klicke("Spielernamen und Linkshänder")
             trageEin("Name Spieler 1", "Anna")
             trageEin("Name Spieler 2", "Ben")
@@ -821,7 +845,7 @@ class Geraetetest : Instrumentation() {
             check(Wertung(ctx, e).run { linkshaender == listOf(false, false) && wer(zeilen.single(), Seite.VORN) == "Ben" }) { "Zuordnung vergessen" }
             // Vertippt: Die Bilder lassen sich jederzeit neu zuordnen, und was bisher galt, ist angekreuzt
             fun annaVorn() = Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Anna"
-            tippe(b, "Wer ist wer? ✎")
+            tippe(b, "Wer ist wer?")
             check(Wertung(ctx, e).unklar.size == 1) { "Unklares Bild nicht gemerkt: ${Wertung(ctx, e).unklar}" }
             klicke("Bild 1: nicht zu erkennen"); klicke("Bild 1: nicht Anna"); klicke("Bild 2: Anna"); klicke("Bild 2: nicht zu erkennen")
             klicke("Fertig")
@@ -831,20 +855,21 @@ class Geraetetest : Instrumentation() {
             // Oder direkt beim Punkt; alles muss auch mit Namen aufs Mal zu sehen sein
             tippe(mitte(b, zeile(b, 1), "Zeile 1"))
             Thread.sleep(500) // bis die Liste gerollt ist
-            mitte(b, "✓ Ben (hinten)"); mitte(b, "Anna (vorn)")
-            tippe(b, "⇄")
+            gilt(b, "Ben (hinten)"); gilt(b, "Anna (vorn)", ja = false)
+            tippe(b, "Vorn steht der andere")
             warte("Rückfrage") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Dann steht im ganzen Spiel Ben vorn und Anna hinten.")?.firstOrNull() }
             Thread.sleep(300)
             foto("vertauschen")
             klicke("Tauschen")
             warte("Rückfrage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(!annaVorn()) { "Vertauschen wirkt nicht" }
-            for (k in listOf("✓ Anna (hinten)", "⇄", "Ben (vorn)", "Winner Anna", "✓ Fehler Ben", "▶ ganz", "zählt nicht")) mitte(b, k)
+            for (k in listOf("Anna (hinten)", "Fehler Ben")) gilt(b, k)
+            for (k in listOf("Vorn steht der andere", "Ben (vorn)", "Winner Anna", "ganz", "zählt nicht")) gilt(b, k, ja = false)
             mitte(b, zeile(b, 1), "Zeile 1")
             Thread.sleep(300)
             foto("namen")
             // Über das Menü geht es auch, wenn die Knöpfe oben weggerollt sind
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             klicke("Bilder neu zuordnen: Wer ist wer?")
             warte("Was gilt, ist angekreuzt") { uiAutomation.rootInActiveWindow?.takeIf { r -> listOf("Bild 1: nicht Anna", "Bild 2: Anna").all { r.findAccessibilityNodeInfosByText(it).isNotEmpty() } } }
             // Auf dem einen Bild, das bleibt, ist Ben: Auch das genügt, um beide zu unterscheiden
@@ -856,11 +881,11 @@ class Geraetetest : Instrumentation() {
             // Fehlender Punkt nach einem Seitenwechsel: Wer aufschlägt und von wo, lässt sich beliebig verbinden
             b.spieler!!.springe(48)
             warte("Sprung") { if (b.spieler!!.gezeigt == 48 && suche<Einblendung>(b)!!.bild == 48) true else null }
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             warte("Menü") { if (!b.hasWindowFocus()) true else null }
             klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
             klicke("Hinzufügen", nur = false)
-            for (k in listOf("✓ Ben", "✓ Vorn, nah an der Kamera")) warte("Vorschlag $k") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(k)?.firstOrNull { it.text?.toString() == k } }
+            for (k in listOf("Ben", "Vorn, nah an der Kamera")) gewaehlt(k)
             waehle("Hinten")
             Thread.sleep(300)
             foto("fehlender_punkt_namen")
@@ -909,10 +934,12 @@ class Geraetetest : Instrumentation() {
             tippe(mitte(a, warte("Zeile 1") { suche<View>(a) { it.contentDescription == "Punkt 1" && it.width > 0 } }, "Zeile 1"))
             Thread.sleep(500) // bis die Liste gerollt ist
             tippe(a, "Ben (vorn)")
-            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "Winner Ben", "Fehler Anna")) mitte(a, k)
+            gilt(a, "Ben (vorn)")
+            for (k in listOf("Anna (hinten)", "Winner Ben", "Fehler Anna")) gilt(a, k, ja = false)
             check(vorn(l.wertung) == List(13) { "Ben" } && l.wertung.zeilen[0].gewertet!!.gewinner == Seite.VORN) { "Nach dem Antippen vorn: ${vorn(l.wertung)}" }
             tippe(a, "Winner Ben")
-            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "✓ Winner Ben")) mitte(a, k)
+            for (k in listOf("Ben (vorn)", "Winner Ben")) gilt(a, k)
+            gilt(a, "Anna (hinten)", ja = false)
             Thread.sleep(300)
             foto("gewinner_ohne_tausch")
             check(vorn(Wertung(ctx, e)) == List(13) { "Ben" }) { "Nach dem Neustart vorn: ${vorn(Wertung(ctx, e))}" }
@@ -981,9 +1008,9 @@ class Geraetetest : Instrumentation() {
             check(zeilen() == listOf("Punkt 4", "Punkt 5")) { "In der Liste stehen ${zeilen()}" }
             steht("2 von 2\nBreakball")
             foto("filter_liste")
-            // Zurück zum ersten, der zweite kommt von selbst; vom Ende aus beginnt ▶ wieder vorn
+            // Zurück zum ersten, der zweite kommt von selbst; vom Ende aus beginnt Abspielen wieder vorn
             pruefe("Voriger", gesehen { tippe(knopf("Voriger passender Punkt")) }, 4, 5)
-            pruefe("▶ am Ende", gesehen { tippe(a, "▶") }, 4, 5)
+            pruefe("Abspielen am Ende", gesehen { tippe(a, "Abspielen") }, 4, 5)
             // Umentschieden: Endet das Spiel schon mit dem vierten Punkt, ist der fünfte kein Breakball mehr. Was offen ist, bleibt stehen
             gesehen { runOnMainSync { l.waehle(4) } }
             gesehen { runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], Seite.HINTEN); l.waehle(4); l.waehle(4) } }
@@ -993,12 +1020,12 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], null) }
             s.springe(bilder(4).last)
             warte("Sprung") { if (s.gezeigt == bilder(4).last) true else null }
-            val frei = gesehen { tippe(a, "▶") }
+            val frei = gesehen { tippe(a, "Abspielen") }
             check(frei.any { it in bilder(4).last + 1 until bilder(5).first } && frei.last() == v.zeitenUs.size - 1) { "Ohne Filter fehlt etwas: $frei" }
 
             // Tiebreak und neuer Satz ab Punkt 3
             fun beginne(was: String) {
-                tippe(a, "⋮")
+                tippe(a, "Mehr zur Punkteliste")
                 klicke("Neuer Satz oder Tiebreak ab Punkt 3")
                 warte("Auswahl") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Was beginnt mit Punkt 3?")?.firstOrNull() }
                 Thread.sleep(300)
@@ -1011,17 +1038,17 @@ class Geraetetest : Instrumentation() {
             klicke("OK") // Der abgebrochene Satz davor steht 0:1
             wieder()
             check(l.wertung.zeilen[2].gewertet!!.vorher.matchTiebreak && l.wertung.satzstaende.size == 2) { "Kein Match-Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
-            steht("✓ Match-Tiebreak bis 10, von dir angegeben")
+            steht("Match-Tiebreak bis 10, von dir angegeben")
             beginne("Tiebreak bis 7, entscheidet den laufenden Satz")
             wieder()
             check(l.wertung.zeilen.map { it.stand }.takeLast(3).all { it.startsWith("TB ") } && l.wertung.satzstaende.size == 1) { "Kein Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
             beginne("Neuer Satz")
             warte("Frage nach dem Ergebnis") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("So ging Satz 1 aus")?.firstOrNull() }
-            fun felder(n: AccessibilityNodeInfo): List<AccessibilityNodeInfo> = if (n.isEditable) listOf(n) else (0 until n.childCount).flatMap { k -> n.getChild(k)?.let(::felder).orEmpty() }
-            val felder = warte("Zwei Zahlen") { uiAutomation.rootInActiveWindow?.let(::felder)?.takeIf { it.size == 2 } }
-            for ((feld, zahl) in felder zip listOf("3", "6")) { // zuerst, wer am Anfang vorn stand
-                feld.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                check(feld.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, zahl) })) { "Zahl $zahl lässt sich nicht eingeben" }
+            fun zahl(beschreibung: String) = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(beschreibung)?.firstOrNull { it.contentDescription?.toString() == beschreibung }
+            // Vorgeschlagen ist, was die App bis dahin gezählt hat
+            for ((wer, von, bis) in listOf(Triple("Zuerst vorn", 0, 3), Triple("Zuerst hinten", 1, 6))) for (n in von..bis) {
+                warte("$wer: $n Spiele") { zahl("$wer Spiele $n") }
+                if (n < bis) klicke("$wer ein Spiel mehr")
             }
             Thread.sleep(300)
             foto("satz_ergebnis")
@@ -1042,7 +1069,7 @@ class Geraetetest : Instrumentation() {
             // Der Spieler hinten beginnt jedes Spiel mit 30:0. Der vorn schlägt auf und verliert die ersten drei Punkte
             fun stand(vorher: String, hinten: String, haken: Boolean, foto: String? = null) {
                 runOnMainSync { alle(l).filterIsInstance<android.widget.ScrollView>().first().scrollTo(0, 0) }
-                tippe(a, "Anfang $vorher ✎")
+                tippe(a, "Anfang $vorher")
                 klicke("Zuerst hinten $hinten")
                 if (haken) hakeAn("Jedes Spiel beginnt mit diesem Stand (Vorsprung)")
                 if (foto != null) { Thread.sleep(300); foto(foto) }
@@ -1075,6 +1102,80 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { a.finish() }
             merker.edit().clear().commit()
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
+        }
+    }
+
+    private fun befehl(s: String) = ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(s)).use { String(it.readBytes()) }
+
+    private fun stelleSchrift(faktor: Float) {
+        befehl("settings put system font_scale $faktor")
+        warte("Schrift $faktor") { if (kotlin.math.abs(ctx.resources.configuration.fontScale - faktor) < 0.01f) true else null }
+    }
+
+    /** Jeder Knopf, den es gerade gibt: groß genug, ganz zu sehen oder heranzurollen, und nichts von seinem Text fehlt. */
+    private fun alleKnoepfe(a: Activity, wo: String, wurzel: View = a.window.decorView): Int {
+        val dp = a.resources.displayMetrics.density
+        val knoepfe = alle(wurzel).filterIsInstance<Button>().filter { it.isShown && it.width > 0 }.toList()
+        for (b in knoepfe) {
+            val was = "$wo, ${name(b)}"
+            check(b.width >= 40 * dp - 1 && b.height >= 40 * dp - 1) { "„$was“ ist nur ${(b.width / dp).roundToInt()} × ${(b.height / dp).roundToInt()} dp groß" }
+            runOnMainSync {
+                b.layout?.let { l ->
+                    check(l.height <= b.height && (0 until l.lineCount).none { l.getEllipsisCount(it) > 0 } && (b.text.isEmpty() || l.getLineEnd(l.lineCount - 1) >= b.text.length)) { "„$was“: Text abgeschnitten" }
+                }
+            }
+            if (generateSequence(b.parent) { it.parent }.any { it is android.widget.ScrollView }) rolleZu(b)
+            mitte(a, b, was)
+        }
+        return knoepfe.size
+    }
+
+    /** Mit großer Systemschrift muss alles bedienbar bleiben. */
+    private fun grosseSchrift() {
+        val vorher = ctx.resources.configuration.fontScale
+        stelleSchrift(1.3f)
+        val a = oeffne(VideoActivity::class.java, video.buildUpon().fragment("langesspiel").build()) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            check(l.wertung.zeilen.size == 13 && l.wertung.namen != null) { "Es fehlt die Auswertung aus der Prüfung davor" }
+            Thread.sleep(500)
+            foto("gross_player")
+            val zahlen = ArrayList<Int>()
+            zahlen += alleKnoepfe(a, "Player")
+            runOnMainSync { l.waehle(4) }
+            warte("Knöpfe zum Punkt") { suche<Button>(a) { it.text.toString() == "zählt nicht" && it.width > 0 } }
+            Thread.sleep(500)
+            foto("gross_punkt")
+            zahlen += alleKnoepfe(a, "Punkt offen")
+            tippe(a, "Punkte")
+            warte("Liste zu") { if (!l.isShown) true else null }
+            Thread.sleep(300)
+            foto("gross_ohne_liste")
+            zahlen += alleKnoepfe(a, "Liste zu")
+            tippe(a, "Punkte")
+            warte("Liste wieder da") { if (l.isShown) true else null }
+            tippe(a, "1×")
+            warte("Auswahl des Tempos") { if (!a.hasWindowFocus()) true else null }
+            Thread.sleep(300)
+            foto("gross_tempo")
+            klicke("0,5×")
+            warte("Tempo gewählt") { if (a.hasWindowFocus() && a.spieler!!.tempo == 0.5) true else null }
+            gilt(a, "0,5×")
+            tippe(a, "Mehr zur Punkteliste")
+            warte("Menü") { if (!a.hasWindowFocus()) true else null }
+            Thread.sleep(300)
+            foto("gross_menue")
+            klicke("Fehlenden Punkt ab ${Ergebnis.uhr(suche<Einblendung>(a)!!.bild / l.wertung.erg.fps)} hinzufügen")
+            klicke("Hinzufügen", nur = false)
+            Thread.sleep(300)
+            foto("gross_fehlender_punkt")
+            klicke("Abbrechen")
+            warte("Blatt zu") { if (a.hasWindowFocus()) true else null }
+            melde("  Geprüfte Knöpfe: $zahlen")
+            check(zahlen.all { it > 15 }) { "Zu wenige Knöpfe geprüft: $zahlen" }
+        } finally {
+            runOnMainSync { a.finish() }
+            stelleSchrift(vorher)
         }
     }
 
@@ -1117,8 +1218,8 @@ class Geraetetest : Instrumentation() {
             check(l.wertung.zeilen.indices.map { l.wertung.knappe(it) } == baelle.map { listOf(it) }) { "Knappe Bälle je Punkt: ${l.wertung.zeilen.indices.map { i -> l.wertung.knappe(i).map { it.t } }}" }
             val zweiter = (1.05 * e.fps).roundToInt()
             a.spieler!!.springe(zweiter)
-            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // gelb ist der Knopf schon beim ersten Punkt
-            warte("Knopf wird gelb") { suche<Button>(a) { it.text.toString() == "Animation" && it.isSelected } }
+            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // den gelben Rand hat der Knopf schon beim ersten Punkt
+            warte("Knopf bekommt den gelben Rand") { suche<Button>(a) { name(it) == "Animation" && (it as? Knopf)?.art == Art.RUFT } }
             tippe(a, "Animation")
             val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             check(f.ball === baelle[1] && e.film(f.ball)!!.titel == "KNAPPER AUFSCHLAG") { "Gezeigt wird der Ball bei ${f.ball.t}, ${e.film(f.ball)?.titel}" }
@@ -1197,7 +1298,7 @@ class Geraetetest : Instrumentation() {
         druecke("Punkt 2: kein Highlight mehr")
         steht("★ Highlights 1"); steht("Ohne Animation")
         check(w.favoriten == listOf(0) && sicht.folge!!.teile == bilder(1)) { "Herausgenommen: ${w.favoriten}, Vorschau ${sicht.folge?.teile}" }
-        check(alle(l).filterIsInstance<TextView>().map { it.text.toString() }.toList().let { t -> t.any { it.startsWith("1 ★") } && t.none { it.startsWith("2 ★") } }) { "Die Punkteliste zeigt noch den alten Stern" }
+        check(alle(l).mapNotNull { it.contentDescription?.toString() }.toList().let { t -> "1, Highlight" in t && "2, Highlight" !in t }) { "Die Punkteliste zeigt noch den alten Stern" }
         druecke("▶ Alle 1")
         gespielt(bilder(0))
         Thread.sleep(300)
@@ -1319,7 +1420,8 @@ class Geraetetest : Instrumentation() {
             val s = warte("Abspieler") { if (a.hasWindowFocus()) a.spieler else null }
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
-            warte("Uhr in Minuten") { suche<TextView>(a) { it.text.startsWith("0:01,0  Bild 61/") } }
+            warte("Uhr in Minuten") { suche<TextView>(a) { it.isShown && it.text.toString() == "0:01,0" } }
+            warte("Nummer des Bilds") { suche<TextView>(a) { it.isShown && it.text.startsWith("Bild 61/") } }
             tippe(a, "Statistik")
             val d = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             val ansichten = alle(d.window!!.decorView).toList()
@@ -1670,7 +1772,7 @@ class Geraetetest : Instrumentation() {
                 val l = Punkteliste(a, w, { }, { 0.0 }, { }, { }) { }
                 for ((name, f) in listOf("liste_ganz" to null, "liste_breakball" to Punktfilter(lagen = setOf(Lage.BREAKBALL)))) {
                     l.filtere(f)
-                    l.measure(View.MeasureSpec.makeMeasureSpec((270 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((700 * dp).toInt(), View.MeasureSpec.EXACTLY))
+                    l.measure(View.MeasureSpec.makeMeasureSpec((256 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((700 * dp).toInt(), View.MeasureSpec.EXACTLY))
                     l.layout(0, 0, l.measuredWidth, l.measuredHeight)
                     foto(name, bild(l.width, l.height) { l.draw(it) })
                 }

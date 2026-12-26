@@ -72,7 +72,7 @@ object Exportfenster {
     fun uhr(s: Double) = s.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
 
     /** Die große Vorschau schließt sich mit „Zurück“ zuerst selbst. */
-    private class Fenster(ctx: Context) : Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+    private class Fenster(ctx: Context) : Dialog(ctx, R.style.Schaltpult_Voll) {
         lateinit var vorschau: Vorschau
 
         @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")

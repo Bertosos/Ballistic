@@ -165,6 +165,23 @@ internal object Bausteine {
     fun LinearLayout.nebeneinander(gewicht: Float) = LinearLayout.LayoutParams(0, WRAP_CONTENT, gewicht)
 }
 
+/** Zahl mit − und + daneben. name: Wessen Zahl es ist, zum Vorlesen. */
+@SuppressLint("ViewConstructor")
+internal class Zaehler(ctx: Context, name: String, wert: Int, hoechstens: Int, geaendert: (Int) -> Unit) : LinearLayout(ctx) {
+    init {
+        var n = wert
+        gravity = Gravity.CENTER_VERTICAL
+        isBaselineAligned = false
+        with(Bausteine) {
+            val zahl = ctx.text(22f, HELL, "$n", fett = true).apply { gravity = Gravity.CENTER; contentDescription = "$name Spiele $n" }
+            fun setze(neu: Int) { n = neu.coerceIn(0, hoechstens); zahl.text = "$n"; zahl.contentDescription = "$name Spiele $n"; geaendert(n) }
+            addView(ctx.zeichenknopf("$name ein Spiel weniger", R.drawable.sym_minus) { setze(n - 1) }, LayoutParams(ctx.px(KNOPF_ENG), ctx.px(KNOPF_ENG)))
+            addView(zahl, LayoutParams(ctx.px(34), WRAP_CONTENT))
+            addView(ctx.zeichenknopf("$name ein Spiel mehr", R.drawable.sym_plus) { setze(n + 1) }, LayoutParams(ctx.px(KNOPF_ENG), ctx.px(KNOPF_ENG)))
+        }
+    }
+}
+
 /** Wie ein [Knopf] aussieht, solange er nicht gilt. */
 internal enum class Art { /** eigene Fläche */ FLACH, /** nur ein Rand */ LINIE, /** das, was meist als Nächstes kommt */ HAUPT, /** gelber Rand: Hier gibt es gerade etwas */ RUFT, /** Rand aus Kreide: von der App erkannt */ ERKANNT, /** in einer gemeinsamen Reihe */ IN_REIHE, /** ohne alles */ NACKT, /** Bereich am linken Rand: gewählt heller mit gelber Kante */ LEISTE }
 
@@ -189,6 +206,10 @@ internal class Knopf(ctx: Context) : Button(ctx, null, 0, 0) {
 
     /** Zeichen und Text am linken Rand statt in der Mitte */
     var linksbuendig = false
+
+    /** Für lange Texte ohne Zeichen: zwei Zeilen, beide mittig */
+    private var zweizeilig = false
+    fun zweizeilig() = apply { zweizeilig = true; maxLines = 2; gravity = Gravity.CENTER }
 
     /** Farbe des Zeichens, solange der Knopf nicht gilt; null: wie der Text */
     var bildfarbe: Int? = null
@@ -257,7 +278,7 @@ internal class Knopf(ctx: Context) : Button(ctx, null, 0, 0) {
         val luft = if (bild == 0 || text.isEmpty()) 0 else compoundDrawablePadding
         c.save()
         if (untereinander) c.translate(0f, max(0f, (height - paddingTop - paddingBottom - b - luft - (l?.height ?: 0)) / 2f))
-        else if (!linksbuendig) c.translate(max(0f, (width - paddingLeft - paddingRight - b - luft - breit) / 2f), 0f)
+        else if (!linksbuendig && !zweizeilig) c.translate(max(0f, (width - paddingLeft - paddingRight - b - luft - breit) / 2f), 0f)
         super.onDraw(c)
         c.restore()
     }

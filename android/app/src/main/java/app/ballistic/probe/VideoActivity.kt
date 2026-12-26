@@ -29,6 +29,7 @@ import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -41,6 +42,17 @@ import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Zwischenstand
+import app.ballistic.probe.Bausteine.GELB
+import app.ballistic.probe.Bausteine.GRAU
+import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.KNOPF_ENG
+import app.ballistic.probe.Bausteine.flaeche
+import app.ballistic.probe.Bausteine.haken
+import app.ballistic.probe.Bausteine.knopf
+import app.ballistic.probe.Bausteine.px
+import app.ballistic.probe.Bausteine.text
+import app.ballistic.probe.Bausteine.zeichenknopf
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -63,7 +75,7 @@ class VideoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.setBackgroundColor(Color.BLACK)
+        window.decorView.setBackgroundColor(Bausteine.TIEF)
         volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten hier immer dem Video
         uri = intent.data ?: return finish()
         val laeuft = Arbeitsdienst.laufend?.takeIf { it.uri == uri }
@@ -137,22 +149,6 @@ class VideoActivity : Activity() {
     }
 
     // ------------------------------------------------------------ kleine Bausteine
-    private fun knopf(text: String, tu: () -> Unit) = Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
-        textSize = 14f
-        letterSpacing = 0f
-        minWidth = 0
-        minimumWidth = 0
-        val p = (8 * resources.displayMetrics.density).toInt()
-        setPadding(p, paddingTop, p, paddingBottom)
-        setOnClickListener { tu() }
-    }
-
-    /** Für Knöpfe, auf denen nur ein Zeichen steht: Vorlesen und langes Drücken nennen den Namen. */
-    private fun Button.erklaert(name: String) = apply { contentDescription = name; tooltipText = name }
-
     /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
     private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
         addView(LinearLayout(context).apply {
@@ -169,7 +165,7 @@ class VideoActivity : Activity() {
         fest.forEach { addView(it) }
     }
 
-    private fun hinweis(s: String) = TextView(this).apply { text = s; setTextColor(Color.WHITE); textSize = 15f; setPadding(20, 8, 20, 8) }
+    private fun hinweis(s: String) = text(17f, HELL, s).apply { setPadding(20, 8, 20, 8) }
 
     private fun imHintergrund(tu: () -> Unit) = Thread {
         try {
@@ -413,60 +409,62 @@ class VideoActivity : Activity() {
         val anzeige = Anzeige(e, wertung.punktbild(), prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
             prefs.getBoolean("zeige_inout", true), prefs.getBoolean("zeige_stand", true), prefs.getBoolean("zeige_nurpunkt", false))
         lateinit var video: TextureView
-        lateinit var lupenKnopf: Button
+        lateinit var lupenKnopf: Knopf
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
             val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
             video.setTransform(Matrix().apply { setScale(l.faktor, l.faktor); postTranslate(p.x0, p.y0) })
             video.invalidate() // sonst bleibt ein angehaltenes Bild stehen, bis das nächste kommt
-            lupenKnopf.setTextColor(if (l.an) Color.rgb(255, 210, 60) else Color.WHITE)
+            lupenKnopf.isSelected = l.an
         }
-        val uhr = hinweis("")
-        val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
-        lateinit var play: Button
+        val bilder = e.zeitenUs.size
+        val uhr = text(20f, HELL, "", fett = true)
+        val bildzahl = text(14f, GRAU, "")
+        val balken = SeekBar(this).apply { max = bilder - 1; contentDescription = "Stelle im Video" }
+        lateinit var play: Knopf
         lateinit var liste: Punkteliste
-        lateinit var stern: Button
-        lateinit var animationsknopf: Button
+        lateinit var stern: Knopf
+        lateinit var animationsknopf: Knopf
         var tempo = 1.0
         var folge: Schnittfolge? = null // nur diese Punkte abspielen, siehe Filter in der Punkteliste
+
+        fun zeigeSpiel(an: Boolean) {
+            play.bild = if (an) R.drawable.sym_pause else R.drawable.sym_start
+            play.contentDescription = if (an) "Anhalten" else "Abspielen"
+        }
 
         /** Der Stern gehört zu dem Ballwechsel, der gerade zu sehen ist. */
         fun zeigeStern() {
             val an = wertung.zeilen.getOrNull(wertung.bei(einblendung.bild / e.fps))?.favorit == true
-            if (stern.isSelected == an && stern.text.isNotEmpty()) return // sonst baut sich die Leiste bei jedem Bild neu auf
             stern.isSelected = an
-            stern.text = if (an) "★ Highlight" else "☆ Highlight"
-            stern.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+            stern.bild = if (an) R.drawable.sym_sternvoll else R.drawable.sym_stern
         }
 
-        /** Gelb, solange im laufenden Punkt ein Ball knapp an der Linie war. */
+        /** Gelber Rand, solange im laufenden Punkt ein Ball knapp an der Linie war. */
         fun zeigeAnimationsknopf() {
-            val an = wertung.knappe(wertung.bei(einblendung.bild / e.fps)).isNotEmpty()
-            if (animationsknopf.isSelected == an) return
-            animationsknopf.isSelected = an
-            animationsknopf.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+            val art = if (wertung.knappe(wertung.bei(einblendung.bild / e.fps)).isNotEmpty()) Art.RUFT else Art.FLACH
+            if (animationsknopf.art != art) animationsknopf.art = art
         }
 
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
-            uhr.text = String.format(Locale.GERMANY, "%s  Bild %d/%d", Ergebnis.uhr(i / e.fps), i + 1, e.zeitenUs.size)
+            uhr.text = Ergebnis.uhr(i / e.fps)
+            bildzahl.text = "Bild ${i + 1}/$bilder"
             liste.stelleZeit(i / e.fps)
             zeigeStern()
             zeigeAnimationsknopf()
         }
 
-        val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo; it.beschraenke(folge) }, beiBild = ::zeigeStand, beiPause = { play.text = "▶" }, beiFehler = ::fehler)
+        val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo; it.beschraenke(folge) }, beiBild = ::zeigeStand, beiPause = { zeigeSpiel(false) }, beiFehler = ::fehler)
         sicht = rahmen
         video = rahmen.video
-        play = knopf("▶") {
-            spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
-        }
-        fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
+        play = zeichenknopf("Abspielen", R.drawable.sym_start, Art.HAUPT, 28) { spieler?.let { it.spiele(!it.spielt); zeigeSpiel(it.spielt) } }
+        fun schritt(d: Int) { spieler?.schritt(d); zeigeSpiel(false) }
         fun sekunde(d: Int) { spieler?.ruecke((d * e.fps).roundToInt()) }
         /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
         fun nah(m: Marke) {
             spieler?.spiele(false)
-            play.text = "▶"
+            zeigeSpiel(false)
             spieler?.springe((m.t * e.fps).roundToInt())
             val kamera = e.kameraBei((m.t * e.fps).roundToInt())
             fun bild(x: Double) = kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
@@ -496,27 +494,35 @@ class VideoActivity : Activity() {
             val m = (if (d > 0) a.firstOrNull { it.t > jetzt + 0.05 } else a.lastOrNull { it.t < jetzt - 0.05 }) ?: return
             if (einblendung.lupe.an) nah(m) else spieler?.springe(((m.t - vorlauf) * e.fps).toInt())
         }
-        lateinit var tempoKnopf: Button
-        tempoKnopf = knopf("1×") {
-            AlertDialog.Builder(this).setTitle("Tempo").setItems(TEMPI.map { tempoText(it) }.toTypedArray()) { _, i ->
-                tempo = TEMPI[i]
-                spieler?.tempo = tempo
-                tempoKnopf.text = tempoText(tempo)
-            }.show()
+        /** Knopf der unteren Reihe: Zeichen über dem Wort */
+        fun unten(s: String, bild: Int, tu: () -> Unit) = knopf(s, bild, tu = tu).apply {
+            untereinander = true
+            compoundDrawablePadding = px(1)
+            setPadding(px(1), 0, px(1), 0)
+            passendeSchrift(15f)
         }
-        lupenKnopf = knopf("Lupe") { lupe() }
+        lateinit var tempoKnopf: Knopf
+        tempoKnopf = unten(tempoText(tempo), R.drawable.sym_uhr) {
+            waehleTempo(tempoKnopf, tempo) {
+                tempo = it
+                spieler?.tempo = it
+                tempoKnopf.text = tempoText(it)
+                tempoKnopf.isSelected = it != 1.0
+            }
+        }.apply { tooltipText = "Tempo" }
+        lupenKnopf = unten("Lupe", R.drawable.sym_lupe) { lupe() }
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
-            override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
+            override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); zeigeSpiel(false) }
             override fun onStopTrackingTouch(b: SeekBar) = liste.stelleZeit(b.progress / e.fps, rollen = true)
         })
         fun spieleAb(t: Double) {
             if (einblendung.lupe.an) einblendung.lupe { aus() }
             spieler?.springe((t * e.fps).roundToInt())
             spieler?.spiele(true)
-            play.text = "⏸"
+            zeigeSpiel(true)
         }
-        fun halte() { spieler?.spiele(false); play.text = "▶" }
+        fun halte() { spieler?.spiele(false); zeigeSpiel(false) }
         /** Der knappe Ball, der gerade zu sehen ist, sonst der nächstgelegene des laufenden Punkts. Gibt es keinen, geht jeder andere, den man gerade sieht. */
         fun animation() {
             val jetzt = einblendung.bild / e.fps
@@ -525,7 +531,7 @@ class VideoActivity : Activity() {
             if (m == null) Toast.makeText(this, if (wertung.baelle(nurMarkierte = false).isEmpty()) "In diesem Video war kein genau gemessener Ball knapp an der Linie." else "In diesem Ballwechsel war kein Ball knapp. Alle findest du in der Punkteliste mit Filter → Knapper Ball.", Toast.LENGTH_LONG).show()
             else { halte(); ballfenster = Ballfenster(this, e, wertung, m).apply { show() } }
         }
-        animationsknopf = knopf("Animation") { animation() }
+        animationsknopf = unten("Animation", R.drawable.sym_knapp) { animation() }
         liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
             halte()
             exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}", wertung.einlagen(Exportfenster.animationen(this, wertung)))
@@ -540,55 +546,124 @@ class VideoActivity : Activity() {
         }
         val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
         liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
-        stern = knopf("") {
+        stern = unten("Highlight", R.drawable.sym_stern) {
             val i = wertung.bei(einblendung.bild / e.fps)
             if (i < 0) Toast.makeText(this, "Hier läuft noch kein Ballwechsel.", Toast.LENGTH_SHORT).show() else liste.markiere(i)
         }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
         zeigeStern()
-        val statistikKnopf = knopf("Statistik") {
-            halte()
-            statistik = Statistikfenster.zeige(this, wertung) { t -> liste.filtere(null); spieleAb(t - 1) }
-        }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
-        val punkteKnopf = knopf("Punkte") {
-            if (!hatPunkte) AlertDialog.Builder(this).setTitle("Noch keine Punkte").setMessage("Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
-                .setPositiveButton("OK", null).show()
-            else {
-                val an = liste.visibility != View.VISIBLE
-                liste.visibility = if (an) View.VISIBLE else View.GONE
-                if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
-                prefs.edit().putBoolean("zeige_punkte", an).apply()
+        // Solange die Liste zu ist, stehen beide Reihen nebeneinander, dann wird das Video höher
+        val schritte = LinearLayout(this).apply {
+            fun taste(k: Knopf) = addView(k.apply { setPadding(px(1), 0, px(1), 0) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (childCount > 0) marginStart = px(4) })
+            taste(zeichenknopf("Voriger Aufsprung", R.drawable.sym_aufzurueck, gross = 28) { aufsprung(-1) })
+            taste(knopf("−1 s") { sekunde(-1) }.apply { passendeSchrift() })
+            taste(knopf("−1") { schritt(-1) }.apply { passendeSchrift() })
+            taste(play)
+            taste(knopf("+1") { schritt(1) }.apply { passendeSchrift() })
+            taste(knopf("+1 s") { sekunde(1) }.apply { passendeSchrift() })
+            taste(zeichenknopf("Nächster Aufsprung", R.drawable.sym_aufvor, gross = 28) { aufsprung(1) })
+        }
+        val werkzeuge = LinearLayout(this).apply {
+            val anzeigeknopf = unten("Anzeige", R.drawable.sym_anzeige) { waehleAnzeige(anzeige, einblendung) }
+            for ((k, breit) in listOf(stern to 1.15f, lupenKnopf to 0.9f, animationsknopf to 1.2f, tempoKnopf to 0.8f, anzeigeknopf to 1f))
+                addView(k, LinearLayout.LayoutParams(0, MATCH_PARENT, breit).apply { if (childCount > 0) marginStart = px(4) })
+        }
+        val tasten = LinearLayout(this).apply {
+            isBaselineAligned = false
+            setPadding(px(4), 0, px(4), px(4))
+            addView(schritte); addView(werkzeuge)
+        }
+        lateinit var leiste: Leiste
+        fun ordne() {
+            val offen = liste.visibility == View.VISIBLE
+            tasten.orientation = if (offen) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            schritte.layoutParams = if (offen) LinearLayout.LayoutParams(MATCH_PARENT, px(TASTE_DP)) else LinearLayout.LayoutParams(0, px(TASTE_DP), 1.2f)
+            werkzeuge.layoutParams = if (offen) LinearLayout.LayoutParams(MATCH_PARENT, px(TASTE_DP)).apply { topMargin = px(4) } else LinearLayout.LayoutParams(0, px(TASTE_DP), 1f).apply { marginStart = px(4) }
+            leiste.zeige(if (offen) Bereich.PUNKTE else null)
+        }
+        leiste = Leiste(this, null, ::finish) { b ->
+            when (b) {
+                Bereich.PUNKTE -> if (!hatPunkte) Blatt.frage(this, "Noch keine Punkte", "Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.", "OK", nein = null)
+                else {
+                    val an = liste.visibility != View.VISIBLE
+                    liste.visibility = if (an) View.VISIBLE else View.GONE
+                    if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
+                    prefs.edit().putBoolean("zeige_punkte", an).apply()
+                    ordne()
+                }
+                Bereich.STATISTIK -> { halte(); statistik = Statistikfenster.zeige(this, wertung) { t -> liste.filtere(null); spieleAb(t - 1) } }
+                Bereich.EXPORT -> {
+                    halte()
+                    exportwahl = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
+                }
+                Bereich.BERICHT -> zeigeBericht(e, wertung)
             }
         }
+        if (!hatPunkte) leiste.knopf(Bereich.STATISTIK).visibility = View.GONE
+        ordne()
+        // Feste Breite: Sonst ordnete sich bei jedem Bild alles neu an
+        val uhrbreite = maxOf(bildzahl.paint.measureText("Bild $bilder/$bilder"), uhr.paint.measureText(Ergebnis.uhr(bilder / e.fps))).toInt() + px(2)
         setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            addView(leiste, LinearLayout.LayoutParams(px(Leiste.BREITE), MATCH_PARENT))
             addView(LinearLayout(context).apply {
-                addView(rahmen, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-                addView(liste, LinearLayout.LayoutParams((LISTE_DP * resources.displayMetrics.density).toInt(), MATCH_PARENT))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
-            addView(zeile(
-                knopf("⏮") { aufsprung(-1) }.erklaert("Voriger Aufsprung"), knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
-                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf, animationsknopf,
-                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
-                knopf("Export") {
-                    halte()
-                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
-                },
-            ))
+                orientation = LinearLayout.VERTICAL
+                addView(rahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    isBaselineAligned = false
+                    setPadding(0, 0, px(8), 0)
+                    addView(balken, LinearLayout.LayoutParams(0, px(KNOPF_ENG), 1f))
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        for (t in listOf(uhr, bildzahl)) addView(t.apply { includeFontPadding = false; gravity = Gravity.END; maxLines = 1 }, LinearLayout.LayoutParams(uhrbreite, WRAP_CONTENT))
+                    }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addView(tasten, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(liste, LinearLayout.LayoutParams(px(LISTE_DP), MATCH_PARENT))
         })
+        zeigeStand(0)
         if (wertung.ungeklaert) liste.frageWerIstWer()
         else if (wertung.neueBilder) { wertung.frageErledigt(); liste.frageWerIstWer(nurNeue = true) }
         else if (frageNamen && wertung.namen == null && e.punkte.any { it.hemdHinten != null || it.hemdVorn != null }) liste.nenne()
     }
 
     private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
-        AlertDialog.Builder(this).setTitle("Einblenden")
-            .setMultiChoiceItems(arrayOf("Spielstand", "Ballspur", "Platzkarte", "Platzlinien", "In/Out", "Platzkarte nur mit dem laufenden Ballwechsel"), booleanArrayOf(a.stand, a.spur, a.karte, a.linien, a.inOut, a.nurPunkt)) { _, i, an ->
-                when (i) { 0 -> a.stand = an; 1 -> a.spur = an; 2 -> a.karte = an; 3 -> a.linien = an; 4 -> a.inOut = an; else -> a.nurPunkt = an }
-                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
-                    .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).putBoolean("zeige_nurpunkt", a.nurPunkt).apply()
-                einblendung.invalidate()
-            }.setPositiveButton("OK", null).show()
+        fun merke() {
+            prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
+                .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).putBoolean("zeige_nurpunkt", a.nurPunkt).apply()
+            einblendung.invalidate()
+        }
+        Blatt(this, "Einblenden").apply {
+            fun zeile(s: String, an: Boolean, setze: (Boolean) -> Unit) = inhalt.addView(haken(s, an) { setze(it); merke() }.apply { minimumHeight = px(KNOPF_ENG); minHeight = px(KNOPF_ENG) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            zeile("Spielstand", a.stand) { a.stand = it }
+            zeile("Ballspur", a.spur) { a.spur = it }
+            zeile("Platzkarte", a.karte) { a.karte = it }
+            zeile("Platzlinien", a.linien) { a.linien = it }
+            zeile("In/Out", a.inOut) { a.inOut = it }
+            zeile("Platzkarte nur mit dem laufenden Ballwechsel", a.nurPunkt) { a.nurPunkt = it }
+            antwort("OK", haupt = true)
+        }.show()
+    }
+
+    /** Kleine Auswahl über dem Knopf: Das Bild, um das es geht, bleibt zu sehen. */
+    private fun waehleTempo(ueber: View, jetzt: Double, gewaehlt: (Double) -> Unit) {
+        lateinit var fenster: PopupWindow
+        val b = px(56); val luft = px(5)
+        val inhalt = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = flaeche(Bausteine.FLAECHE, GELB, 2f)
+            setPadding(px(8), px(5), px(8), px(8))
+            addView(text(16f, GRAU, "Tempo"))
+            for (reihe in TEMPI.chunked(3)) addView(LinearLayout(context).apply {
+                isBaselineAligned = false
+                for ((i, t) in reihe.withIndex()) addView(knopf(tempoText(t)) { fenster.dismiss(); gewaehlt(t) }.apply { isSelected = t == jetzt; setPadding(0, 0, 0, 0); passendeSchrift() },
+                    LinearLayout.LayoutParams(b, px(KNOPF)).apply { if (i > 0) marginStart = luft; topMargin = luft })
+            })
+        }
+        fenster = PopupWindow(inhalt, WRAP_CONTENT, WRAP_CONTENT, true)
+        inhalt.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        fenster.elevation = px(8).toFloat()
+        fenster.showAsDropDown(ueber, (ueber.width - inhalt.measuredWidth) / 2, -ueber.height - inhalt.measuredHeight - luft)
     }
 
     /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]; null: alles. */
@@ -664,7 +739,8 @@ class VideoActivity : Activity() {
         const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
 
         private const val BG_BILDER = 31
-        private const val LISTE_DP = 270
+        private const val LISTE_DP = 256
+        private const val TASTE_DP = 50
         private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 
