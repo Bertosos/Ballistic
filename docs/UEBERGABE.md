@@ -64,6 +64,20 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
   - **Leere Bilder:** Die App nahm auch Kästen, in denen keine Kleidung zu messen war. Im Sandvideo war das genau das eine leere Bild; alle 73 anderen Bilder von vorn zeigen einen Spieler. Solche Kästen kommen jetzt zuletzt.
   - Neue Spalte in `punkte.csv`: `gesehen_angabe`.
   - **Offen:** Im Sandvideo übersieht die Suche die Seitenwechsel vor Punkt 7, 14 und 107 (Farben der beiden Hemden in Sonne und Schatten zu ähnlich gemessen). Eine falsch zugeordnete Kachel (Punkt 11) hat das verstärkt: Die App könnte nachfragen, wenn ein Bild den anderen widerspricht.
+- **Ehrlicher Test von v0.31.1 am neuen Sandvideo** (23:35, 50 Bilder/s, geschnitten; gemessen am 26.12.2026, bevor jemand daran gelernt hat; Rechenkern der App auf den Messdaten vom S23, ohne Angaben des Nutzers):
+
+    | | v0.31.1 |
+    |---|---|
+    | Punkte | **104 von 130** gefunden, 4 zu viel |
+    | Aufschläge | **110 von 131** gefunden, 10 Fehlalarme (alle 120 gemeldeten im Bild nachgesehen) |
+    | Gewinner nur aus dem Ball | **60 von 104**, davon „deutlich“ 30 von 46 |
+    | Gewinner mit Spielstand | 58 von 104, davon als sicher gemeldet 18 von 24 |
+    | Schlagarten | folgt, sobald Strang 2 blind markiert hat |
+
+  - **Deutlich schlechter als an den Videos, an denen die Regeln entstanden sind** (Sand 17 min: 86 von 86 Punkten, 73 von 86 Gewinnern), Punkte wie beim vorigen ehrlichen Test (84 von 105, v0.27.0), Gewinner schwächer (dort 55 von 84).
+  - **Die 26 fehlenden Punkte:** Bei 6 ist der Aufschlag erkannt, aber über einen Schnitt hinweg mit dem nächsten Punkt zusammengezogen (8, 10, 17, 29, 47, 81). Bei 20 fehlt der Aufschlag. Die Fehlalarme sind Rückschläger oder Schläge im Ballwechsel.
+  - **Wahrheit:** `pruefdaten/sand_24min_punkte.json`, aus der Punktetafel gelesen und gegen die eingeblendete Match-Statistik geprüft (63:69 Punkte, Aufschlagpunkte 38 von 74 und 33 von 58, alles gleich). Von 132 Punkten zeigt das Video 2 nicht. Die früher genannten „108 Punkte“ waren die Zahl der App.
+  - **Nachmessen:** `Messlauf` (Kern-Tests) rechnet Messdaten mit dem Kotlin-Kern nach, `python/tools/prototyp/eval_app.py` vergleicht. Gegenprobe an den alten Videos: Sand 86 von 86, deutlich 50 von 51; NTRP 103 von 105. Schlagarten am 17-min-Sandvideo ergeben damit 116 / 9 / 17 statt 124 / 8 / 11, weil in dessen Messdaten bei 24 Schlägen die Körperhaltung fehlt. Für vorher/nachher immer dasselbe Werkzeug nehmen.
 - **v0.31.0** (dem Nutzer geschickt, Gerätetest grün; Rückmeldung des Nutzers: Im Hallenvideo NTRP 4.0 stand oft das Auftippen vor dem Aufschlag in der Liste der Animationen): **Auftippen ist kein Aufsprung mehr.**
   - **Ursache:** Die Suche unterstellt, dass jeder Ball vom Gegner kommt. Aus dem Ball, der an der Grundlinie aus der Hand fällt, machte sie einen Schlag mit 40 bis 116 km/h, der knapp vor der Linie landet. Die alte Grenze (unter 35 km/h) griff deshalb selten.
   - **Regel** (`shots._dropped_by_hand`, `Schlagauswertung.ausDerHand`): Nur vorn, von 1,3 m vor bis 2,5 m hinter der Grundlinie. An die Bilder 0,2 s vor und nach dem Aufsprung wird ein Ball gelegt, der fast senkrecht fällt und fast senkrecht zurückspringt. Passt er (Abweichung unter 4, Drift unter 1,0 m/s), war es Auftippen. Gilt für beide Wege, auf denen Aufsprünge entstehen (3D-Bahn und Knick im Bild). Sind davor oder danach weniger als 3 Bilder zu sehen, bleibt es ein Aufsprung.

@@ -49,7 +49,7 @@ Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volle
 
 - Videos und Gewichte: Release-Entwurf „Testvideo“, Abruf siehe `UEBERGABE.md`, „Testdaten“.
 - Liegt dort `Messdaten-Paket.zip`, enthält es die fertigen Messdaten aller sechs Videos (5 min, 9 min, ganzes Match, Sand 17 min, NTRP 4.0, Hartplatz). Ohne das Paket muss das Ballnetz in der Cloud neu laufen, rund 0,15 s je Bild, also Stunden.
-- **Das neue Sandvideo ist da** (AmateurTennis.tv Open, seit dem 26.12.2026 im Entwurf, dazu die Messdaten als ZIP): 23,6 min, 50 Bilder/s, geschnitten, mit eingeblendeter Punktetafel, 108 Punkte, ausgewertet mit 0.30.0.
+- **Das neue Sandvideo ist da** (AmateurTennis.tv Open, seit dem 26.12.2026 im Entwurf, dazu die Messdaten als ZIP): 23,6 min, 50 Bilder/s, geschnitten, mit eingeblendeter Punktetafel, 130 gespielte Punkte (die App meldet 108), ausgewertet mit 0.30.0. Ausgangswerte von 0.31.1: `UEBERGABE.md`, „Ehrlicher Test von v0.31.1“.
   - Es ist der **ehrliche Test**: zuerst Aufschläge, Punkte, Gewinner und Schlagarten mit der unveränderten Fassung 0.31.1 messen und aufschreiben, erst danach daran lernen. Die Erkennung ist dieselbe wie in 0.31.0. Bisher ist daran nur geprüft, wer vorn steht (`UEBERGABE.md`, v0.31.1).
   - Strang 2 markiert die Schlagarten darin, ohne das Ergebnis der App zu kennen. Strang 1 nimmt den Bericht daraus als Ausgangswert.
   - Beim Start trotzdem im Entwurf nachsehen: Vielleicht liegen inzwischen neuere Messdaten dort, mit bestätigten Gewinnern.
