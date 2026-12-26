@@ -6,17 +6,20 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 
 ## Stand seit der Übernahme (26.12.2026)
 
-- **Die strenge Lückenregel ist raus.** Es gilt wieder die alte (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt am letzten bekannten Ort; Stichprobe `every` 2.
-  Die Abschnitte „Messwerte“ und „Offene Punkte“ weiter unten beschreiben noch die verworfene Regel.
-- **Ergebnis bisher** (Entwicklungsdaten, am PC, Ausschnitt und Streifen genähert, also Treffer außerhalb weggelassen):
+- **Gewählter Weg:** alte Lückenregel (Ball höchstens 0,33 s davor oder danach) im kleinen Ausschnitt am letzten bekannten Ort, erster Durchgang im Bildstreifen. Die strenge Lückenregel **und die Stichprobe in Pausen** sind raus, auch aus dem Code.
+  Die Abschnitte „Messwerte“, „Offene Punkte“ und „Nächste Schritte“ weiter unten beschreiben noch die verworfenen Regeln.
+- **Was welcher Teil spart** (Entwicklungsdaten, am PC, genähert: Treffer außerhalb von Streifen und Ausschnitt weggelassen; Netzfläche gerechnet, heute = 100 %):
 
-| Video | Fenster heute → neu | gerechnete Netzfläche | gegen heute |
+| Video | Fenster heute | nur Streifen + Ausschnitt | dazu Stichprobe (`every` 2) |
 |---|---|---|---|
-| Halle 5 min | 5309 → 4709 | 40 % | 27/27 Aufschläge, 17/17 Punkte, Gewinner und Schlagarten gleich (25/1/21/0); 2 von 106 Schlägen fehlen (276,5 und 277,3 s, keiner davon markiert) |
-| Hartplatz | 15184 → 15100 | 43 % | 47 Aufschläge, 36 Punkte, alle Gewinner gleich; 2 von 171 Schlägen verschoben |
+| Halle 5 min | 5309 | 46 %, kein Ereignis anders | 40 %, 2 von 106 Schlägen fehlen |
+| Hartplatz | 15184 | 43 %, 2 von 171 Schlägen verschoben | 43 %, ebenso |
+| Halle 9 min | 9189 | 49 %, kein Ereignis anders | 37 %, 2 Schläge verschoben, eine Schlagart falsch statt offen |
+| Halle 21 min | 20867 | 55 %, 2 Schläge weg, 1 neu, 4 Aufsprünge mehr | 52 %, **ein echter Punkt (Nr. 32) weg**, sein Aufschlag 11 s zu früh |
 
-  Zum Vergleich die Schwankung ohne diese Änderung: „jedes Bild dreimal“ verschiebt auf dem Hartplatz 13 Schläge und meldet einen Aufschlag mehr.
-  Die beiden Schläge im 5-min-Video fehlen wegen der Stichprobe; mit `every` 1 sind sie da (dann 46 % Fläche).
+  Mit Streifen und Ausschnitt allein sind an diesen vier Videos alle Aufschläge, Punkte und Gewinner dieselben wie heute (27, 47, 21 und 137 Aufschläge).
+  Schwankung ohne jede Änderung am Verfahren, nur jedes Bild dreimal statt wie heute: Halle 21 min 6 Aufschläge weg und 4 neu, 54 Schläge anders; Hartplatz 13 Schläge anders.
+  Sand 17 min und der echte Durchlauf aller fünf Videos (`streifenlauf.py`) laufen noch.
 - **`Netzdatei` ist mit echten Modelldateien geprüft** (`netzdatei_pruefen.py`, 16 und 8 Bit, dazu eine Datei aus `quantize_wasb.py`): lädt in ONNX Runtime in allen Größen, Gewichte unverändert, gleicher Ball 44 von 44 (43 von 43), Original unangetastet.
 - **Messlauf:** Eine gescheiterte Fassung bekommt eine Zeile mit dem Grund. Beendet ein Treiberfehler die App, geht es beim nächsten Start dahinter weiter (`Messreihe` im Kern, 4 Tests). Nach 4 min kommt nur noch die Kontrollmessung. Prüfsumme über die Dateien des Nutzers vorher und nachher.
 - **Chip-Angaben belegt:** `qc_schema.py` aus dem Paket `executorch` 1.7.0 (Qualcomm-Teil): SM8550 = 43, Bauart V73, 8 MB.

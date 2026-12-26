@@ -1921,11 +1921,11 @@ class KernTest {
         assertEquals(24, alle.size)
         for (z in alle) for (unterbrochen in listOf(false, true)) {
             val (kopf, baelle, soll, vorrat) = z.split("|")
-            val (fps, breite, jedes, luecken, n) = kopf.split(",").map { it.toDouble() }
+            val (fps, breite, luecken, n) = kopf.split(",").map { it.toDouble() }
             val je = baelle.split(";").filter { it.isNotEmpty() }.map { b -> b.split(",").map { it.toDouble() } }.groupBy { it[0].toInt() }
             val ist = ArrayList<Pair<Int, DoubleArray?>>()
             lateinit var w: Fensterwahl
-            fun neu() = Fensterwahl(fps, breite.toInt(), jedes.toInt(), luecken > 0) { a, wo ->
+            fun neu() = Fensterwahl(fps, breite.toInt(), luecken > 0) { a, wo ->
                 ist += a to wo
                 for (k in 0..2) for (b in je[a + k * w.abstand].orEmpty()) if (b[3].toInt() shr k and 1 == 1) w.ball(a + k * w.abstand, b[1], b[2])
             }
@@ -2012,38 +2012,34 @@ class KernTest {
 
     /** Jedes Bild ist an seiner Helligkeit zu erkennen; so lässt sich mitschreiben, welche Bilder das Netz wann sieht. */
     @Test
-    fun `Netz sieht nur dort genau hin, wo ein Ball fliegt`() {
+    fun `Netz sieht nur dort erneut hin, wo der Ball kurz fehlt`() {
         val n = Auswerter.B * Auswerter.H
         fun fenster(fps: Double, art: Durchlaeufe, zahl: Int, ball: (List<Int>, Int) -> Boolean): Pair<List<List<Int>>, List<Boolean>> {
             val gesehen = ArrayList<List<Int>>()
             val netz = Ballnetz { e ->
                 val ids = List(3) { k -> val g = e[(3 * k + 1) * n + n / 2 + Auswerter.B / 2].toInt() and 255; (0 until 200).first { YuvBild.rgb(16 + it, 128, 128) and 255 == g } }
                 gesehen += ids
-                ByteArray(3 * n).also { z -> for (k in 0..2) if (ball(ids, k)) z[k * n + n / 2 + 3 * ids[k]] = -1 } // fliegt nach rechts
+                ByteArray(3 * n).also { z -> for (k in 0..2) if (ball(ids, k)) z[k * n + n / 2 + Auswerter.B / 2] = -1 }
             }
             fun bild(b: YuvBild, i: Int) = b.also { it.y.fill((16 + i).toByte()); it.u.fill(-128); it.v.fill(-128) }
             val a = Auswerter(fps, bild(YuvBild(W, H), 0), Kalibrierung(kamera, Linse(0.0, 0.0, W, H), 0.5, 100, 1.0), netz, durchlaeufe = art)
             return a.use { for (i in 0 until zahl) a.bild(bild(a.leeresBild(), i)); gesehen to a.fertig().messdaten!!.netz.map { it.isNotEmpty() } }
         }
         for ((fps, d) in listOf(30.0 to 1, 60.0 to 2)) {
-            // Ball in den Bildern 90 bis 110; Bild 100 erkennt das Netz nur, wenn es das erste des Fensters ist, Bild 105 nie
-            fun ball(ids: List<Int>, k: Int) = ids[k] in 90..110 && ids[k] != 105 && (ids[k] != 100 || k == 0)
-            val (oft, da) = fenster(fps, Durchlaeufe.LUECKEN, 151, ::ball)
-            assertEquals(emptyList<List<Int>>(), oft.filter { (x, y, z) -> z != 150 && (y - x != d || z - y != d) })
+            // Ball in den Bildern 60 bis 80; Bild 70 erkennt das Netz nur, wenn es das erste des Fensters ist, Bild 75 nie
+            fun ball(ids: List<Int>, k: Int) = ids[k] in 60..80 && ids[k] != 75 && (ids[k] != 70 || k == 0)
+            val (oft, da) = fenster(fps, Durchlaeufe.LUECKEN, 121, ::ball)
+            assertEquals(emptyList<List<Int>>(), oft.filter { (x, y, z) -> z != 120 && (y - x != d || z - y != d) })
             assertEquals(oft.size, oft.toSet().size)
-            assertEquals(((90..110) - 105).toList(), da.indices.filter { da[it] })
-            assertEquals(3, oft.count { 105 in it }) // vergeblich, aber alle Möglichkeiten versucht
-            assertTrue((82..118).all { i -> oft.any { i in it } }) // rund um den Ball alles
-            assertEquals(9, oft.count { it[0] < 54 }) // weit weg davon nur jedes zweite von 18 Fenstern
-            val (einmal, nur) = fenster(fps, Durchlaeufe.EINMAL, 151, ::ball)
-            assertTrue("${einmal.size} und ${oft.size} Fenster", einmal.size < oft.size)
-            val nah = rundeGanz(0.35 * fps) + 2 * d; fun fern(a: Int) = a + 2 * d < 90 - nah || a > 110 + nah
-            val gesamt = (0..151 - 3 * d).count { it % (3 * d) < d && fern(it) }; val davon = einmal.count { fern(it[0]) && it[2] < 150 }
-            assertTrue("$davon von $gesamt", gesamt >= 15 && davon <= gesamt / 2 + d) // abseits vom Ball nur die Stichprobe
-            val weit = 10 * d; val dazu = oft - einmal.toSet()
-            assertTrue("$dazu", dazu.isNotEmpty() && dazu.all { it[2] >= 90 - weit && it[0] <= 110 + weit }) // nachgesehen nur 0,33 s um den Ball
-            assertEquals(19, nur.count { it }) // auch Bild 100 fehlt
-            assertEquals(151 - 2 * d, fenster(fps, Durchlaeufe.DREIMAL, 151, ::ball).first.size)
+            assertEquals((0..120).toSet(), oft.flatten().toSet())
+            assertEquals(((60..80) - 75).toList(), da.indices.filter { da[it] })
+            assertEquals(3, oft.count { 75 in it }) // vergeblich, aber alle Möglichkeiten versucht
+            assertEquals(1, oft.count { 20 in it }) // weit weg vom Ball
+            assertTrue("${oft.size} Fenster", oft.size <= 121 * 2 / 3)
+            val (einmal, nur) = fenster(fps, Durchlaeufe.EINMAL, 121, ::ball)
+            assertEquals(121 / 3, einmal.size) // für das letzte Bild allein lohnt es nicht
+            assertEquals(19, nur.count { it }) // auch Bild 70 fehlt
+            assertEquals(121 - 2 * d, fenster(fps, Durchlaeufe.DREIMAL, 121, ::ball).first.size)
         }
     }
 

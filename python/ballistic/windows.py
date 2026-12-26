@@ -1,16 +1,12 @@
-"""Welche Bilder sieht sich das Ballnetz an? Spart Durchläufe, wo kein Ball fliegt.
+"""Welche Bilder sieht sich das Ballnetz an, und welchen Teil davon?
 
 Das Netz nimmt Fenster aus drei Bildern im Abstand `stride` und findet den Ball in jedem davon. Einmal über alles sind das N/3
-Fenster. Zwei Dinge kosten mehr oder weniger, als sie bringen:
+Fenster. Fehlt der Ball danach in einzelnen Bildern, findet ihn das Netz oft in anderer Gesellschaft (versetztes Fenster).
+Nachgesehen wird, wo kurz davor oder danach (`GAP_S`) ein Ball war. Das kostet noch einmal rund zwei Drittel so viele Durchläufe,
+aber dabei ist bekannt, wo der Ball sein müsste: Dem Netz genügt ein kleiner Ausschnitt um diese Stelle, ein Fünftel des Bildes.
 
-- Pausen: Zwischen den Ballwechseln ist kein Ball zu sehen. Dort genügt eine Stichprobe, jedes `every`-te Fenster. Zeigt eines einen
-  Ball, der nicht nur daliegt, kommen alle Fenster im Umkreis von `AROUND_S` dazu, auch die davor. So wächst der gerechnete Bereich
-  an jedem Fund weiter, bis der Ball weg ist.
-- Lücken: Fehlt der Ball in einzelnen Bildern, findet ihn das Netz oft in anderer Gesellschaft (versetztes Fenster). Nachgesehen wird,
-  wo kurz davor oder danach (`GAP_S`) ein Ball war. Strengere Regeln (nur bewegte Bälle, nur kurz nach dem Ende einer Bahn) sparen
-  weitere 9 bis 20 % der Durchläufe, kosteten aber echte Punkte: einen in 17 min Sand, vier in 21 min Halle.
-
-Bei einer Lücke ist bekannt, wo der Ball sein müsste. Dafür genügt dem Netz ein kleiner Ausschnitt um diese Stelle, ein Fünftel des Bildes.
+Zwei Wege, Durchläufe ganz zu sparen, kosteten echte Punkte und sind deshalb nicht dabei: strengere Regeln für die Lücken (nur bewegte
+Bälle, nur kurz nach dem Ende einer Bahn) und in den Pausen nur jedes zweite Fenster. Zahlen in docs/strang_1.md.
 
 Alles wird entschieden, während die Bilder kommen, und hängt nur von ihrer Reihenfolge ab. Vorlage für `Fensterwahl.kt`.
 """
@@ -21,8 +17,6 @@ import math
 from .court import HALF_LENGTH
 
 GAP_S = 0.33  # so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
-AROUND_S = 0.35  # um jeden Fund herum wird alles gerechnet
-LIES_PX, LIES_FROM_S, LIES_TO_S = 4.0, 0.4, 1.2  # War vor so langer Zeit an derselben Stelle ein Ball, liegt er dort
 SMALL = 192, 144  # Ausschnitt für Lücken im 512 Spalten breiten Netzbild
 ROOM = [(s - 40) * 1920 / 512 for s in SMALL]  # so weit dürfen die erwarteten Orte darin auseinanderliegen
 
@@ -47,18 +41,14 @@ class WindowChooser:
     found(i, Punkte) für jedes Bild mit Treffern. where: Mitte (u, v) des Ausschnitts, der genügt; None: das ganze Bild. done: Bilder
     davor braucht kein Fenster mehr."""
 
-    def __init__(self, fps: float, width: int, run, every: int = 2, gaps: bool = True):
-        self.fps, self.run, self.every, self.gaps = fps, run, max(1, every), gaps
+    def __init__(self, fps: float, width: int, run, gaps: bool = True):
+        self.run, self.gaps = run, gaps
         self.stride = max(1, round(fps / 30))
         self.px = width / 1920
-        self.gap, self.around = round(GAP_S * fps), round(AROUND_S * fps)
-        # So lange bleiben Bilder liegen. In Lücken muss die Spur davor und danach bekannt sein; weiter zurück weckt auch kein Fund mehr.
-        # Mehr Vorrat (für beides nacheinander) kostete nur Speicher und nach einem Abbruch doppelte Arbeit.
-        self.wait = self.gap + 2 * self.stride if gaps else self.around + 4 * self.stride
-        self.n = self.once = self.done = self.checked = 0  # once: so weit reicht der erste Durchgang, checked: so weit sind die Lücken geprüft
+        self.gap = round(GAP_S * fps)
+        self.wait = self.gap + 2 * self.stride if gaps else 0  # in Lücken muss die Spur davor und danach bekannt sein
+        self.n = self.once = self.done = 0  # once: so weit reicht der erste Durchgang
         self.hits: dict[int, list] = {}
-        self.ran: set[int] = set()  # gerechnete Fenster
-        self.skipped: list[int] = []  # Fenster des ersten Durchgangs, die noch dazukommen könnten
         self.count = 0
 
     @property
@@ -75,71 +65,29 @@ class WindowChooser:
         if self.n - self.once < 3 * self.stride:
             return
         for o in range(self.stride):
-            self._first(self.once + o)
+            self._run(self.once + o)
         self.once = self.n
-        self._wake()
         self._gaps(self.once - self.wait)
 
     def finish(self) -> None:
         self._gaps(self.n - 2 * self.stride)
         self.done = self.n
 
-    # ---- erster Durchgang
-
-    def _first(self, a: int) -> None:
-        nr = a // (3 * self.stride) * self.stride + a % (3 * self.stride)  # laufende Nummer des Fensters
-        if nr % self.every:
-            self.skipped.append(a)
-        else:
-            self._run(a)
-
     def _run(self, a: int, where=None) -> None:
-        self.ran.add(a)
         self.count += 1
         self.run(a, where)
-
-    def _flies(self, a: int) -> bool:
-        """Ist im Fenster ab a ein Ball, der nicht nur daliegt?"""
-        return any(not self._lies(i, p) for i in range(a, a + 3 * self.stride, self.stride) for p in self.hits.get(i, ()))
-
-    def _lies(self, i: int, p) -> bool:
-        d = LIES_PX * self.px
-        lo, hi = i - round(LIES_TO_S * self.fps), i - round(LIES_FROM_S * self.fps)
-        return any(abs(p[0] - q[0]) < d and abs(p[1] - q[1]) < d for j in range(max(0, lo), hi + 1) for q in self.hits.get(j, ()))
-
-    def _wake(self) -> None:
-        """Ausgelassene Fenster nachholen, solange in ihrer Nähe ein Ball fliegt."""
-        self.skipped = [a for a in self.skipped if a >= self.checked]
-        reach = self.around + 2 * self.stride
-        again = bool(self.skipped)
-        while again:
-            again = False
-            near = [a for a in sorted(self.ran) if a >= self.checked - reach and self._first_pass(a) and self._flies(a)]
-            for a in [a for a in self.skipped if any(abs(a - b) <= reach for b in near)]:
-                self.skipped.remove(a)
-                self._run(a)
-                again = True
-
-    def _first_pass(self, a: int) -> bool:
-        return a % (3 * self.stride) < self.stride
 
     # ---- Lücken
 
     def _gaps(self, to: int) -> None:
-        while self.checked < to:
-            a = self.checked
-            self.checked += 1
-            if not self.gaps or self._first_pass(a):
+        while self.done < to:
+            a = self.done
+            self.done += 1
+            if not self.gaps or a % (3 * self.stride) < self.stride:  # schon im ersten Durchgang gerechnet
                 continue
             ids = range(a, a + 3 * self.stride, self.stride)
             if any(self._worth(i) for i in ids):
                 self._run(a, self._where(ids))
-        self.done = max(self.done, self.checked)
-
-    def _seen(self, i: int) -> bool:
-        """Hat der erste Durchgang Bild i angesehen? Sonst fehlt dort nichts, es war nur nicht dran."""
-        block = i // (3 * self.stride) * 3 * self.stride
-        return block + (i - block) % self.stride in self.ran
 
     def _next(self, i: int, d: int):
         return next((i + d * k for k in range(1, self.gap + 1) if i + d * k in self.hits), None)
@@ -170,4 +118,4 @@ class WindowChooser:
         return (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
 
     def _worth(self, i: int) -> bool:
-        return i not in self.hits and self._seen(i) and (self._next(i, -1) is not None or self._next(i, 1) is not None)
+        return i < self.once and i not in self.hits and (self._next(i, -1) is not None or self._next(i, 1) is not None)

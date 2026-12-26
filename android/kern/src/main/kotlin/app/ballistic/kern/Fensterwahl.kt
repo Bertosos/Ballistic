@@ -2,29 +2,23 @@ package app.ballistic.kern
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.util.TreeSet
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Welche Bilder sieht sich das Ballnetz an? Port von windows.py, dort erklärt: In den Pausen genügt eine Stichprobe, rund um jeden
- * fliegenden Ball kommt alles dazu. Fehlt der Ball kurz vor oder nach einem Fund, lohnt ein zweiter Blick in anderer Gesellschaft.
+ * Welche Bilder sieht sich das Ballnetz an, und welchen Teil davon? Port von windows.py, dort erklärt: einmal über alles, und wo der
+ * Ball kurz vor oder nach einem Fund fehlt, ein zweiter Blick in anderer Gesellschaft, dann aber nur auf einen kleinen Ausschnitt.
  * Entschieden wird allein nach der Reihenfolge der Bilder, das Ergebnis hängt also nicht davon ab, wie schnell das Handy ist.
  *
  * rechne: das Netz auf die Bilder a, a + [abstand], a + 2 [abstand] ansetzen und jeden Fund mit [ball] melden. Dazu die Mitte des
  * Ausschnitts, der dafür genügt; null: das ganze Bild.
  */
-internal class Fensterwahl(
-    private val fps: Double, breite: Int, /** im ersten Durchgang jedes wievielte Fenster */ private val stichprobe: Int, private val luecken: Boolean,
-    private val rechne: (Int, DoubleArray?) -> Unit,
-) {
+internal class Fensterwahl(fps: Double, breite: Int, private val luecken: Boolean, private val rechne: (Int, DoubleArray?) -> Unit) {
     val abstand = max(1, rundeGanz(fps / 30)) // Bildabstand im Fenster wie im Trainingsmaterial
     private val block = 3 * abstand
     private val px = breite / 1920.0
     private val weit = rundeGanz(LUECKE_S * fps)
-    private val umkreis = rundeGanz(UMKREIS_S * fps)
-    private val warten = if (luecken) weit + 2 * abstand else umkreis + 4 * abstand // weiter zurück weckt auch kein Fund mehr
+    private val warten = if (luecken) weit + 2 * abstand else 0 // in Lücken muss die Spur davor und danach bekannt sein
 
     /** So viele Bilder hält das Netz höchstens gleichzeitig fest. */
     val vorrat get() = warten + block
@@ -34,8 +28,6 @@ internal class Fensterwahl(
     /** Bilder davor braucht kein Fenster mehr. */
     var geprueft = 0; private set
     private val baelle = HashMap<Int, ArrayList<DoubleArray>>()
-    private val gerechnet = TreeSet<Int>()
-    private val ausgelassen = TreeSet<Int>() // Fenster des ersten Durchgangs, die noch dazukommen könnten
     private var vergessen = 0
 
     fun ball(i: Int, u: Double, v: Double) { baelle.getOrPut(i) { ArrayList(2) } += doubleArrayOf(u, v) }
@@ -44,12 +36,8 @@ internal class Fensterwahl(
     fun bild(i: Int) {
         n = i + 1
         if (n - einmal < block) return
-        for (o in 0 until abstand) {
-            val a = einmal + o
-            if ((a / block * abstand + o) % stichprobe == 0) los(a) else ausgelassen += a
-        }
+        for (o in 0 until abstand) rechne(einmal + o, null)
         einmal = n
-        wecke()
         pruefe(einmal - warten)
     }
 
@@ -60,48 +48,15 @@ internal class Fensterwahl(
         return einmal
     }
 
-    private fun los(a: Int, mitte: DoubleArray? = null) { gerechnet += a; rechne(a, mitte) }
-
-    // ---- erster Durchgang
-
-    private fun erster(a: Int) = a % block < abstand
-
-    /** Ist im Fenster ab a ein Ball, der nicht nur daliegt? */
-    private fun fliegt(a: Int) = (0..2).any { k -> baelle[a + k * abstand]?.any { !liegt(a + k * abstand, it) } == true }
-
-    private fun liegt(i: Int, p: DoubleArray): Boolean {
-        val d = LIEGT_PX * px
-        return (max(0, i - rundeGanz(LIEGT_BIS_S * fps))..i - rundeGanz(LIEGT_AB_S * fps)).any { j -> baelle[j]?.any { abs(p[0] - it[0]) < d && abs(p[1] - it[1]) < d } == true }
-    }
-
-    /** Ausgelassene Fenster nachholen, solange in ihrer Nähe ein Ball fliegt. */
-    private fun wecke() {
-        while (ausgelassen.isNotEmpty() && ausgelassen.first() < geprueft) ausgelassen.pollFirst()
-        val r = umkreis + 2 * abstand
-        var weiter = ausgelassen.isNotEmpty()
-        while (weiter) {
-            val nah = gerechnet.tailSet(geprueft - r).filter { erster(it) && fliegt(it) }
-            val dazu = ausgelassen.filter { a -> nah.any { abs(a - it) <= r } }
-            for (a in dazu) { ausgelassen -= a; los(a) }
-            weiter = dazu.isNotEmpty()
-        }
-    }
-
-    // ---- Lücken
-
     private fun pruefe(bis: Int) {
         while (geprueft < bis) {
             val a = geprueft++
-            if (!luecken || erster(a)) continue
+            if (!luecken || a % block < abstand) continue // schon im ersten Durchgang gerechnet
             val ids = List(3) { a + it * abstand }
-            if (ids.none(::lohnt)) continue
-            los(a, wo(ids))
+            if (ids.any(::lohnt)) rechne(a, wo(ids))
         }
         vergiss()
     }
-
-    /** Hat der erste Durchgang Bild i angesehen? Sonst fehlt dort nichts, es war nur nicht dran. */
-    private fun gesehen(i: Int) = i / block * block + i % block % abstand in gerechnet
 
     private fun naechster(i: Int, d: Int): Int? = (1..weit).firstOrNull { i + d * it in baelle }?.let { i + d * it }
 
@@ -128,35 +83,30 @@ internal class Fensterwahl(
         return doubleArrayOf((kasten[0] + kasten[2]) / 2, (kasten[1] + kasten[3]) / 2)
     }
 
-    private fun lohnt(i: Int) = i !in baelle && gesehen(i) && (naechster(i, -1) != null || naechster(i, 1) != null)
+    private fun lohnt(i: Int) = i < einmal && i !in baelle && (naechster(i, -1) != null || naechster(i, 1) != null)
 
     // ---- Gedächtnis
 
     /** Was so lange her ist, dass keine Regel mehr danach fragt. */
     private fun vergiss() {
-        val ab = geprueft - rundeGanz(LIEGT_BIS_S * fps) - umkreis - 2 * block - weit
+        val ab = geprueft - weit - block
         if (ab < vergessen + 64) return // nicht bei jedem Bild
         vergessen = ab
         baelle.keys.removeAll { it < ab }
-        gerechnet.headSet(ab).clear()
     }
 
     fun sichere(d: DataOutputStream) {
         d.writeInt(n); d.writeInt(einmal); d.writeInt(geprueft)
         d.writeInt(baelle.size); for ((i, l) in baelle) { d.writeInt(i); d.punkte(l) }
-        for (m in listOf(gerechnet, ausgelassen)) { d.writeInt(m.size); m.forEach(d::writeInt) }
     }
 
     fun stelleHer(d: DataInputStream) {
         n = d.readInt(); einmal = d.readInt(); geprueft = d.readInt()
         repeat(d.readInt()) { baelle[d.readInt()] = ArrayList(d.punkte()) }
-        for (m in listOf(gerechnet, ausgelassen)) repeat(d.readInt()) { m += d.readInt() }
     }
 
     private companion object {
         const val PLATZ_X = (Auswerter.KLEIN_B - 40) * 1920.0 / 512; const val PLATZ_Y = (Auswerter.KLEIN_H - 40) * 1920.0 / 512 // so weit dürfen die erwarteten Orte darin auseinanderliegen
         const val LUECKE_S = 0.33 // so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
-        const val UMKREIS_S = 0.35 // um jeden Fund herum wird alles gerechnet
-        const val LIEGT_PX = 4.0; const val LIEGT_AB_S = 0.4; const val LIEGT_BIS_S = 1.2 // War vor so langer Zeit an derselben Stelle ein Ball, liegt er dort
     }
 }

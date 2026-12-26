@@ -26,7 +26,7 @@ def lohn(name,varianten):
     for v,kw in varianten.items():
         L=strom(d,name,**kw); K=L.kandidaten(); ablage_diff(name,v,KB,K); erst=sum(a%(3*L.ab)<L.ab for a in L.gelaufen)
         print(f'  {v:9s} {L.zahl:6d} = {L.zahl/B.zahl:.0%} von heute (erster Durchgang {erst/E.zahl:.0%} der Basis, Lücken {L.zahl-erst}); Spurbilder {zahl(K)}',flush=True)
-VAR={'s1':dict(every=1),'s3':dict(every=3)}
+VAR={'s':{}}
 def zusatz(name):
     """Streifen und kleiner Ausschnitt: Treffer außerhalb weglassen (genähert), wo gerechnet die echten Treffer des Ausschnitts nehmen."""
     from ballistic.camera import Camera
@@ -35,8 +35,8 @@ def zusatz(name):
     n,ab,erg=lade(name); fps=FPS[name]; KB=luecken((n,ab,erg),fps).kandidaten(); f=DATEN+f'/fenster/{name}.klein192x144.pkl'; kl=pickle.load(open(f,'rb')) if os.path.exists(f) else None
     drin=lambda t:[p for p in t if top<=p[1]*s+oy<top+H]
     if kl: # nur der kleine Ausschnitt, echt gerechnet
-        e2={a:(kl[a] if a in kl else v) for a,v in erg.items()}; L=strom((n,ab,e2),name,every=3); ablage_diff(name,'k3',KB,L.kandidaten())
-    e3={a:[(m,drin(t)) for m,t in ((kl[a] if kl and a in kl else v))] for a,v in erg.items()}; L=strom((n,ab,e3),name,every=3); ablage_diff(name,'n3',KB,L.kandidaten())
+        e2={a:(kl[a] if a in kl else v) for a,v in erg.items()}; L=strom((n,ab,e2),name); ablage_diff(name,'k3',KB,L.kandidaten())
+    e3={a:[(m,drin(t)) for m,t in ((kl[a] if kl and a in kl else v))] for a,v in erg.items()}; L=strom((n,ab,e3),name); ablage_diff(name,'n3',KB,L.kandidaten())
     klein=sum(v is not None for v in L.wo.values()); print(f'  {name}: Streifen ab {top}, {H} Zeilen; {L.zahl-klein} Fenster im Streifen, {klein} klein; Netzfläche {((L.zahl-klein)*H/288+klein*192*144/147456)/luecken((n,ab,erg),fps).zahl:.0%} von heute',flush=True)
 if __name__=='__main__':
     for n in sys.argv[1:]: lohn(n,VAR); zusatz(n)

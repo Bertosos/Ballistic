@@ -29,28 +29,24 @@ def play(fps, n, ball, **kw):
 
 
 @pytest.mark.parametrize("fps", [30.0, 50.0, 60.0, 120.0])
-def test_empty_video_is_only_sampled(fps):
+def test_empty_video_is_looked_at_once(fps):
     c, ran = play(fps, 900, lambda i, k, a: None)
-    assert len(ran) == pytest.approx(900 / 6, abs=2)
+    seen = [a + k * c.stride for a in ran for k in range(3)]
+    assert len(seen) == len(set(seen)) and set(range(900 - 3 * c.stride + 1)) <= set(seen)
 
 
 @pytest.mark.parametrize("fps", [30.0, 50.0, 60.0])
-def test_everything_around_a_flight_is_looked_at(fps):
+def test_second_looks_only_near_a_ball(fps):
     first, last = round(10 * fps), round(11 * fps)
     c, ran = play(fps, round(20 * fps), lambda i, k, a: (300 + 600 * i / fps % 1500, 400.0) if first <= i <= last else None)
-    seen = {a + k * c.stride for a in ran for k in range(3)}
-    assert set(range(first - round(0.3 * fps), last + round(0.3 * fps))) <= seen
-    first_pass = [a for a in ran if a % (3 * c.stride) < c.stride]
-    assert len(first_pass) < 0.56 * 20 * fps / 3  # der Rest bleibt Stichprobe, jedes zweite Fenster
-    again = [a for a in ran if a not in first_pass]
-    assert again and all(first - c.gap <= a + 2 * c.stride and a <= last + c.gap for a in again)  # nachgesehen nur nahe am Ball
+    again = [a for a in ran if a % (3 * c.stride) >= c.stride]
+    assert again and all(first - c.gap <= a + 2 * c.stride and a <= last + c.gap for a in again)
+    assert set(range(first - c.gap, last + c.gap)) <= {a + k * c.stride for a in again for k in range(3)} | set(range(first, last + 1))
 
 
-def test_a_ball_lying_around_wakes_nobody():
-    _, lying = play(30.0, 900, lambda i, k, a: (500.0, 600.0))
-    _, flying = play(30.0, 900, lambda i, k, a: (500.0 + 20 * (i % 60), 600.0))
-    assert len(flying) == 300  # alles
-    assert len(lying) <= 155  # jedes zweite Fenster und der Anfang, bis er als liegend gilt
+def test_a_ball_lying_around_needs_no_second_look():
+    _, ran = play(30.0, 900, lambda i, k, a: (500.0, 600.0))
+    assert all(a % 3 == 0 for a in ran)
 
 
 def test_gap_in_a_flight_gets_two_more_looks_in_a_small_cut_out():

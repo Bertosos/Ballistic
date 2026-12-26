@@ -369,12 +369,12 @@ def head_starts(seed: int) -> list[str]:
 
 
 def windows(seed: int) -> list[str]:
-    """`fenster`: ausgewürfelte Ballwechsel und Pausen, dazu Bälle, die herumliegen. Bildrate, Breite, Stichprobe, Lücken?, Bilder |
+    """`fenster`: ausgewürfelte Ballwechsel und Pausen, dazu Bälle, die herumliegen. Bildrate, Breite, Lücken?, Bilder |
     Bild,u,v,Stellen im Fenster (Bits), an denen das Netz den Ball dort findet | gerechnete Fenster der Reihe nach | so viele Bilder lagen höchstens bereit.
     Dazu `streifen`: strip je Kamera."""
     rng, out = np.random.default_rng(seed), []
     for q in range(24):
-        fps, wide, every, gaps = [30.0, 29.97, 50.0, 59.94, 25.0, 118.0][q % 6], [1920, 1280][q % 2], [3, 1, 2, 4][q % 4], q % 5 != 4
+        fps, wide, gaps = [30.0, 29.97, 50.0, 59.94, 25.0, 118.0][q % 6], [1920, 1280][q % 2], q % 5 != 4
         n, i, balls = int(rng.integers(20, 400)), 0, []
         while i < n:
             kind, length = rng.random(), int(rng.uniform(0.2, 3) * fps)
@@ -395,12 +395,12 @@ def windows(seed: int) -> list[str]:
                 i = a + k * c.stride  # noqa: B023
                 c.found(i, [(b[1], b[2]) for b in balls if b[0] == i and b[3] >> k & 1])  # noqa: B023
 
-        c = WindowChooser(fps, wide, run, every, gaps)
+        c = WindowChooser(fps, wide, run, gaps)
         for i in range(n):
             c.add(i)
             held = max(held, i + 1 - c.done)
         c.finish()
-        out.append(f"fenster {fps},{wide},{every},{int(gaps)},{n}|" + ";".join(f"{k},{a},{b},{m}" for k, a, b, m in balls) + f"|{','.join(map(str, ran))}|{held}")
+        out.append(f"fenster {fps},{wide},{int(gaps)},{n}|" + ";".join(f"{k},{a},{b},{m}" for k, a, b, m in balls) + f"|{','.join(map(str, ran))}|{held}")
     for name, cam in CAMS.items():
         out.append("streifen %s %d %d" % (name, *strip(cam)))
     return out

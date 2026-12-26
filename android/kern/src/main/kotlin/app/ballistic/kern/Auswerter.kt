@@ -43,7 +43,7 @@ class Streifen(val ab: Int, val hoehe: Int) {
     }
 }
 
-/** Wie oft das Netz jedes Bild sieht. In den Pausen zwischen den Ballwechseln genügt außer bei [DREIMAL] eine Stichprobe, siehe [Fensterwahl]. */
+/** Wie oft das Netz jedes Bild sieht. */
 enum class Durchlaeufe {
     EINMAL,
     /** Einmal; Bilder ohne Ball noch bis zu zweimal in anderer Gesellschaft, wenn der Ball kurz davor oder danach zu sehen ist. */
@@ -104,7 +104,7 @@ class Auswerter(
     }
 
     // nur im Netz-Thread
-    private val wahl = if (durchlaeufe == Durchlaeufe.DREIMAL) null else Fensterwahl(fps, w, STICHPROBE, durchlaeufe == Durchlaeufe.LUECKEN) { a, mitte -> rechne(List(3) { a + it * abstand }, mitte) }
+    private val wahl = if (durchlaeufe == Durchlaeufe.DREIMAL) null else Fensterwahl(fps, w, durchlaeufe == Durchlaeufe.LUECKEN) { a, mitte -> rechne(List(3) { a + it * abstand }, mitte) }
     private val platz = Semaphore((wahl?.vorrat ?: (5 * abstand)) + 8) // so viele Bilder höchstens gleichzeitig im Speicher
     private val freieBilder = ArrayList<YuvBild>()
     private val kleinfaden = Executors.newSingleThreadExecutor() // reicht jedes Bild verkleinert an den Netz-Thread weiter
@@ -528,7 +528,6 @@ class Auswerter(
         /** Ausschnitt für Lücken der Ballspur im selben Maßstab, siehe [Fensterwahl] */
         const val KLEIN_B = 192
         const val KLEIN_H = 144
-        private const val STICHPROBE = 2 // in den Pausen jedes zweite Fenster
         private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
         private const val BLOCK_Y = 26
     }
