@@ -1,7 +1,6 @@
 package app.ballistic.probe
 
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.content.Context
 import android.media.AudioManager
 import android.util.TypedValue
@@ -75,13 +74,15 @@ object Exportfenster {
     private class Fenster(ctx: Context, gehe: (Bereich) -> Unit) : Bereichsfenster(ctx, Bereich.EXPORT, gehe) {
         lateinit var vorschau: Vorschau
 
+        override fun verdeckt() = vorschau.halte()
+
         @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
         @SuppressLint("GestureBackNavigation")
         override fun onBackPressed() { if (vorschau.gross) vorschau.gross = false else super.onBackPressed() }
     }
 
     /** punkt: Nummer des Punkts, der gerade zu sehen ist, oder -1. beiAenderung: Ein Highlight kam dazu oder fiel weg. */
-    internal fun zeige(ctx: Context, e: Ergebnis, w: Wertung, bisher: Anzeige, punkt: Int, beiAenderung: () -> Unit = {}, gehe: (Bereich) -> Unit = {}, speichere: (Wahl) -> Unit): Dialog = with(ctx) {
+    internal fun zeige(ctx: Context, e: Ergebnis, w: Wertung, bisher: Anzeige, punkt: Int, beiAenderung: () -> Unit = {}, gehe: (Bereich) -> Unit = {}, speichere: (Wahl) -> Unit): Bereichsfenster = with(ctx) {
         val merker = merker(ctx)
         val dialog = Fenster(ctx, gehe)
         dialog.volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten der Vorschau

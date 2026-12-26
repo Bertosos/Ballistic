@@ -146,11 +146,40 @@ internal class Leiste<R : Rubrik>(ctx: Context, rubriken: List<R>, an: R?, zurue
 }
 
 /**
- * Fenster über dem Player, das ihn ganz verdeckt, mit derselben [Leiste] links. gehe: Ein anderer Bereich ist gewählt, dieses Fenster ist
- * dann schon zu. Zurück und „Punkte“ führen zum Player.
+ * Fenster über dem Player, das ihn ganz verdeckt, mit derselben [Leiste] links. gehe öffnet einen anderen Bereich und schließt dieses
+ * Fenster erst, wenn das neue gezeichnet ist (siehe [deckt]): Sonst wäre dazwischen kurz der Player zu sehen. Zurück und „Punkte“ führen
+ * zum Player.
  */
-internal open class Bereichsfenster(ctx: Context, bereich: Bereich, gehe: (Bereich) -> Unit) : Dialog(ctx, R.style.Schaltpult_Voll) {
-    val leiste = Leiste(ctx, Bereich.entries, bereich, ::dismiss) { b -> if (b != bereich) { dismiss(); gehe(b) } }
+internal open class Bereichsfenster(ctx: Context, bereich: Bereich, gehe: (Bereich) -> Unit) : Dialog(ctx, R.style.Schaltpult_Fenster) {
+    private var verlassen = false // ein zweiter Tipper, bevor das neue Fenster da ist, soll nicht noch eins öffnen
+    val leiste: Leiste<Bereich> = Leiste(ctx, Bereich.entries, bereich, ::dismiss) { b -> if (b != bereich && !verlassen) { verlassen = true; wechsle(b, gehe) } }
+
+    private fun wechsle(b: Bereich, gehe: (Bereich) -> Unit) {
+        raeumeDarunter()
+        leiste.zeige(b)
+        verdeckt()
+        gehe(b)
+    }
+
+    /** Gleich liegt ein anderes Fenster darüber: anhalten, was hier läuft. */
+    protected open fun verdeckt() = Unit
+
+    private var darunter: (() -> Unit)? = null
+
+    /** raeume läuft einmal, sobald dieses Fenster alles darunter verdeckt, spätestens bevor es zugeht. */
+    fun deckt(raeume: () -> Unit) {
+        darunter = raeume
+        val v = window!!.decorView
+        v.viewTreeObserver.registerFrameCommitCallback { v.postDelayed(::raeumeDarunter, NOCH_MS) }
+        v.invalidate()
+    }
+
+    private fun raeumeDarunter() { darunter?.let { darunter = null; it() } }
+
+    override fun dismiss() {
+        raeumeDarunter()
+        super.dismiss()
+    }
 
     fun stelle(vararg spalten: Pair<View, Float>) = setContentView(LinearLayout(context).apply {
         setBackgroundColor(Bausteine.GRUND)
@@ -158,4 +187,6 @@ internal open class Bereichsfenster(ctx: Context, bereich: Bereich, gehe: (Berei
         addView(leiste, LinearLayout.LayoutParams(context.px(Leiste.BREITE), MATCH_PARENT))
         for ((v, breit) in spalten) addView(v, LinearLayout.LayoutParams(0, MATCH_PARENT, breit))
     })
+
+    private companion object { const val NOCH_MS = 200L } // vom fertigen Bild, bis Android es sicher zeigt
 }

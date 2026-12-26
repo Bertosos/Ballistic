@@ -1186,7 +1186,7 @@ class Geraetetest : Instrumentation() {
             fun leiste(d: android.app.Dialog, k: String) = tippe(mitte(a, alle(d.window!!.decorView).filterIsInstance<Button>().first { it.isShown && name(it) == k }, k))
             leiste(st, "Export")
             val ex = warte("Export") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
-            check(!st.isShowing) { "Die Statistik liegt noch darunter" }
+            warte("Die Statistik darunter ist zu", 2000) { if (!st.isShowing) true else null }
             Thread.sleep(300)
             foto("gross_export")
             zahlen += alleKnoepfe(a, "Export", ex.window!!.decorView)
