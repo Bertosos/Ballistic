@@ -12,7 +12,7 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 
 /**
- * Findet Schultern, Hüfte und Hände eines Spielers in seinem Kasten: das Gelenknetz aus MediaPipe Pose Landmarker „full“ auf dem
+ * Findet die Körperpunkte eines Spielers in seinem Kasten: das Gelenknetz aus MediaPipe Pose Landmarker „full“ auf dem
  * Prozessor. Es liegt nicht im Repo, app/build.gradle.kts lädt es beim Bauen in die App.
  */
 class Gelenknetz(ctx: Context) : Closeable {
@@ -28,15 +28,15 @@ class Gelenknetz(ctx: Context) : Closeable {
     var netzNs = 0L; private set
     var laeufe = 0; private set
 
-    /** Siehe [Koerper.haende]; null: kein Mensch zu erkennen. */
-    fun haende(b: YuvBild, k: Kasten): DoubleArray? {
+    /** Körperpunkte im Quadrat um den Kasten, siehe [Koerper.drehung]; null: kein Mensch zu erkennen. Gilt bis zum nächsten Aufruf. */
+    fun punkte(b: YuvBild, k: Kasten): FloatArray? {
         val t0 = System.nanoTime()
         Koerper.ausschnitt(b, k, ein.asFloatBuffer())
         val t1 = System.nanoTime()
         ein.rewind()
         netz.runForMultipleInputsOutputs(arrayOf(ein), aus)
         ausschnittNs += t1 - t0; netzNs += System.nanoTime() - t1; laeufe++
-        return if (mensch[0][0] < 0.5f) null else Koerper.haende(punkte[0])
+        return if (mensch[0][0] < 0.5f) null else punkte[0]
     }
 
     override fun close() = netz.close()
