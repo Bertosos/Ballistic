@@ -151,7 +151,7 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 
 - **0.31.1** lief mit der Haltung vom S23, die neue Regel mit dem Gelenknetz am PC. Derselbe Kern ohne Drehungen ergibt genau die Zahlen von 0.31.1.
 - **Gegen die Entwicklungsdaten** (489 / 7 / 43 von 539): richtig 80 statt 91 %, falsch 2,1 statt 1,3 %, offen 18 statt 8 %. Von den benannten Schlägen stimmen 97 statt 99 %, bei 0.31.1 waren es hier 76 %. Die Entwicklungsdaten waren also zu gut, vor allem bei den offenen.
-- **Woher die offenen kommen:** Hinten war bei 36 von 119 Schlägen niemand zu erkennen, in den Entwicklungsvideos bei 21 von 282. Nur 33 der 44 offenen erklären sich so, die übrigen 11 waren zu wenig gedreht.
+- **Woher die offenen kommen:** Hinten war bei 36 von 119 Schlägen niemand zu erkennen, in den Entwicklungsvideos bei 21 von 282. Auf beiden Seiten zusammen war bei 33 der 44 offenen niemand zu erkennen, die übrigen 11 waren zu wenig gedreht.
 - **War die Drehung deutlich**, stimmten 178 von 180.
 - **Falsch:** 107,2 / 309,1 / 341,5 s vorn, 590,7 / 740,6 s hinten. Bei dreien war niemand zu erkennen und der Ball falsch.
 
