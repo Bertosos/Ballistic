@@ -4,6 +4,7 @@ Das Netz nimmt Fenster aus drei Bildern im Abstand `stride` und findet den Ball 
 Fenster. Fehlt der Ball danach in einzelnen Bildern, findet ihn das Netz oft in anderer Gesellschaft (versetztes Fenster).
 Nachgesehen wird, wo kurz davor oder danach (`GAP_S`) ein Ball war. Das kostet noch einmal rund zwei Drittel so viele Durchläufe,
 aber dabei ist bekannt, wo der Ball sein müsste: Dem Netz genügt ein kleiner Ausschnitt um diese Stelle, ein Fünftel des Bildes.
+Sind mehrere Bälle in der Nähe, die nicht zusammen hineinpassen, sieht es alles an: Um den falschen herum fehlte sonst der echte.
 
 Zwei Wege, Durchläufe ganz zu sparen, kosteten echte Punkte und sind deshalb nicht dabei: strengere Regeln für die Lücken (nur bewegte
 Bälle, nur kurz nach dem Ende einer Bahn) und in den Pausen nur jedes zweite Fenster. Zahlen in docs/strang_1.md.
@@ -17,8 +18,9 @@ import math
 from .court import HALF_LENGTH
 
 GAP_S = 0.33  # so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
+AROUND_S = 0.1  # so weit ringsum müssen alle Bälle in den Ausschnitt passen
 SMALL = 192, 144  # Ausschnitt für Lücken im 512 Spalten breiten Netzbild
-ROOM = [(s - 40) * 1920 / 512 for s in SMALL]  # so weit dürfen die erwarteten Orte darin auseinanderliegen
+ROOM = [(s - 40) * 1920 / 512 for s in SMALL]  # so weit dürfen die Bälle darin auseinanderliegen
 
 STRIPS = 192, 224  # Zeilen des Netzbilds, für die es eigene Fassungen des Netzes gibt; durch 8 teilbar, weil es dreimal halbiert
 HIGH, ABOVE = 6.0, 20  # [m] über dem Netz; so viele Zeilen darüber beginnt der Streifen
@@ -45,7 +47,7 @@ class WindowChooser:
         self.run, self.gaps = run, gaps
         self.stride = max(1, round(fps / 30))
         self.px = width / 1920
-        self.gap = round(GAP_S * fps)
+        self.gap, self.around = round(GAP_S * fps), round(AROUND_S * fps)
         self.wait = self.gap + 2 * self.stride if gaps else 0  # in Lücken muss die Spur davor und danach bekannt sein
         self.n = self.once = self.done = 0  # once: so weit reicht der erste Durchgang
         self.hits: dict[int, list] = {}
@@ -93,28 +95,15 @@ class WindowChooser:
         return next((i + d * k for k in range(1, self.gap + 1) if i + d * k in self.hits), None)
 
     def _where(self, ids):
-        """Mitte des Ausschnitts, in dem der Ball in diesen Bildern sein müsste; None: Dafür ist er zu weit unterwegs."""
+        """Mitte des Ausschnitts, in dem der Ball in diesen Bildern sein müsste. Es zählen alle Bälle davor, danach und ringsum: Liegt am
+        Rand noch einer, ist nicht zu entscheiden, welcher fehlt. None: Sie passen nicht alle hinein."""
         spots = []
         for i in ids:
-            if i in self.hits:
-                continue
-            before, after = self._next(i, -1), self._next(i, 1)
-            if before is not None and after is not None:
-                _, p, q = min(((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, p, q) for p in self.hits[before] for q in self.hits[after])
-                w = (i - before) / (after - before)
-                spots.append((p[0] + w * (q[0] - p[0]), p[1] + w * (q[1] - p[1])))
-            elif before is not None or after is not None:
-                spots.append(self.hits[before if before is not None else after][0])  # weit kommt er in der kurzen Zeit nicht
+            near = [i] if i in self.hits else [j for j in (self._next(i, -1), self._next(i, 1), *range(i - self.around, i + self.around + 1)) if j in self.hits]
+            spots += [p for j in near for p in self.hits[j]]
         lo, hi = [min(p[c] for p in spots) for c in (0, 1)], [max(p[c] for p in spots) for c in (0, 1)]
-        room = [ROOM[c] * self.px for c in (0, 1)]
-        if any(b - a > r for a, b, r in zip(lo, hi, room)):
+        if any(b - a > ROOM[c] * self.px for c, (a, b) in enumerate(zip(lo, hi))):
             return None
-        for i in ids:  # Wo der Ball schon gefunden ist, soll er möglichst auch zu sehen sein
-            mid = [(a + b) / 2 for a, b in zip(lo, hi)]
-            for p in sorted(self.hits.get(i, ()), key=lambda p: (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2)[:1]:
-                lo2, hi2 = [min(a, p[c]) for c, a in enumerate(lo)], [max(b, p[c]) for c, b in enumerate(hi)]
-                if all(b - a <= r for a, b, r in zip(lo2, hi2, room)):
-                    lo, hi = lo2, hi2
         return (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
 
     def _worth(self, i: int) -> bool:

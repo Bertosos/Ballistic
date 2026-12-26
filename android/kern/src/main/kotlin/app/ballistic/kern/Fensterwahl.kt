@@ -18,6 +18,7 @@ internal class Fensterwahl(fps: Double, breite: Int, private val luecken: Boolea
     private val block = 3 * abstand
     private val px = breite / 1920.0
     private val weit = rundeGanz(LUECKE_S * fps)
+    private val umkreis = rundeGanz(UMKREIS_S * fps)
     private val warten = if (luecken) weit + 2 * abstand else 0 // in Lücken muss die Spur davor und danach bekannt sein
 
     /** So viele Bilder hält das Netz höchstens gleichzeitig fest. */
@@ -60,27 +61,15 @@ internal class Fensterwahl(fps: Double, breite: Int, private val luecken: Boolea
 
     private fun naechster(i: Int, d: Int): Int? = (1..weit).firstOrNull { i + d * it in baelle }?.let { i + d * it }
 
-    private fun weg(p: DoubleArray, q: DoubleArray) = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1])
-
-    /** Mitte des Ausschnitts, in dem der Ball in diesen Bildern sein müsste; null: Dafür ist er zu weit unterwegs. */
+    /**
+     * Mitte des Ausschnitts, in dem der Ball in diesen Bildern sein müsste. Es zählen alle Bälle davor, danach und ringsum: Liegt am Rand
+     * noch einer, ist nicht zu entscheiden, welcher fehlt. null: Sie passen nicht alle hinein.
+     */
     private fun wo(ids: List<Int>): DoubleArray? {
-        val kasten = doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE)
-        fun mit(p: DoubleArray) = doubleArrayOf(min(kasten[0], p[0]), min(kasten[1], p[1]), max(kasten[2], p[0]), max(kasten[3], p[1]))
-        fun passt(k: DoubleArray) = k[2] - k[0] <= PLATZ_X * px && k[3] - k[1] <= PLATZ_Y * px
-        for (i in ids) if (i !in baelle) {
-            val vor = naechster(i, -1); val nach = naechster(i, 1)
-            if (vor != null && nach != null) {
-                val (p, q) = baelle.getValue(vor).flatMap { p -> baelle.getValue(nach).map { p to it } }.minBy { (p, q) -> weg(p, q) }
-                val w = (i - vor).toDouble() / (nach - vor)
-                mit(doubleArrayOf(p[0] + w * (q[0] - p[0]), p[1] + w * (q[1] - p[1]))).copyInto(kasten)
-            } else (vor ?: nach)?.let { mit(baelle.getValue(it)[0]).copyInto(kasten) }
-        }
-        if (!passt(kasten)) return null
-        for (i in ids) { // Wo der Ball schon gefunden ist, soll er möglichst auch zu sehen sein
-            val m = doubleArrayOf((kasten[0] + kasten[2]) / 2, (kasten[1] + kasten[3]) / 2)
-            baelle[i]?.minBy { weg(it, m) }?.let(::mit)?.takeIf(::passt)?.copyInto(kasten)
-        }
-        return doubleArrayOf((kasten[0] + kasten[2]) / 2, (kasten[1] + kasten[3]) / 2)
+        var x0 = Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
+        fun mit(i: Int?) { for (p in baelle[i ?: return] ?: return) { x0 = min(x0, p[0]); y0 = min(y0, p[1]); x1 = max(x1, p[0]); y1 = max(y1, p[1]) } }
+        for (i in ids) if (i in baelle) mit(i) else { mit(naechster(i, -1)); mit(naechster(i, 1)); for (j in i - umkreis..i + umkreis) mit(j) }
+        return if (x1 - x0 > PLATZ_X * px || y1 - y0 > PLATZ_Y * px) null else doubleArrayOf((x0 + x1) / 2, (y0 + y1) / 2)
     }
 
     private fun lohnt(i: Int) = i < einmal && i !in baelle && (naechster(i, -1) != null || naechster(i, 1) != null)
@@ -106,7 +95,8 @@ internal class Fensterwahl(fps: Double, breite: Int, private val luecken: Boolea
     }
 
     private companion object {
-        const val PLATZ_X = (Auswerter.KLEIN_B - 40) * 1920.0 / 512; const val PLATZ_Y = (Auswerter.KLEIN_H - 40) * 1920.0 / 512 // so weit dürfen die erwarteten Orte darin auseinanderliegen
+        const val PLATZ_X = (Auswerter.KLEIN_B - 40) * 1920.0 / 512; const val PLATZ_Y = (Auswerter.KLEIN_H - 40) * 1920.0 / 512 // so weit dürfen die Bälle darin auseinanderliegen
         const val LUECKE_S = 0.33 // so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
+        const val UMKREIS_S = 0.1 // so weit ringsum müssen alle Bälle in den Ausschnitt passen
     }
 }

@@ -63,6 +63,20 @@ def test_gap_in_a_flight_gets_two_more_looks_in_a_small_cut_out():
     assert max(SMALL) <= 288
 
 
+def test_two_balls_far_apart_need_the_whole_picture():
+    """Am Rand liegt ein Ball, der in keinem Bild fehlt; der echte fehlt in Bild 130. Um den liegenden herum wäre er nicht zu sehen."""
+    def ran(lying):
+        c = WindowChooser(30.0, 1920, lambda a, where: (out.__setitem__(a, where), [c.found(i, [p for p in ([lying] if i % 2 else []) + ([(900.0 + i, 400.0)] if 100 <= i <= 160 and not 129 <= i <= 131 else [])]) for i in range(a, a + 3)]))
+        out = {}
+        for i in range(240):
+            c.add(i)
+        c.finish()
+        return [out[a] for a in out if a % 3 and a <= 130 <= a + 2]
+
+    assert ran((1666.0, 601.0)) == [None, None]
+    assert None not in ran((1000.0, 450.0))
+
+
 def test_no_second_look_without_gaps():
     _, ran = play(30.0, 240, lambda i, k, a: (300.0 + 12 * i, 400.0) if 100 <= i <= 160 and i != 130 else None, gaps=False)
     assert all(a % 3 == 0 for a in ran)

@@ -6,20 +6,23 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 
 ## Stand seit der Übernahme (26.12.2026)
 
-- **Gewählter Weg:** alte Lückenregel (Ball höchstens 0,33 s davor oder danach) im kleinen Ausschnitt am letzten bekannten Ort, erster Durchgang im Bildstreifen. Die strenge Lückenregel **und die Stichprobe in Pausen** sind raus, auch aus dem Code.
+- **Gewählter Weg:** erster Durchgang im Bildstreifen; in Lücken die alte Regel (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt.
+  Passen nicht alle Bälle aus der Nähe (nächster davor und danach, dazu 0,1 s ringsum) in den Ausschnitt, rechnet das Netz den ganzen Streifen.
   Die Abschnitte „Messwerte“, „Offene Punkte“ und „Nächste Schritte“ weiter unten beschreiben noch die verworfenen Regeln.
-- **Was welcher Teil spart** (Entwicklungsdaten, am PC, genähert: Treffer außerhalb von Streifen und Ausschnitt weggelassen; Netzfläche gerechnet, heute = 100 %):
+- **Ergebnis gegen heute** (Entwicklungsdaten, am PC, genähert mit `genaehert.py`: Treffer außerhalb von Streifen und Ausschnitt weggelassen; Netzfläche gerechnet, heute = 100 %):
 
-| Video | Fenster heute | nur Streifen + Ausschnitt | dazu Stichprobe (`every` 2) |
-|---|---|---|---|
-| Halle 5 min | 5309 | 46 %, kein Ereignis anders | 40 %, 2 von 106 Schlägen fehlen |
-| Hartplatz | 15184 | 43 %, 2 von 171 Schlägen verschoben | 43 %, ebenso |
-| Halle 9 min | 9189 | 49 %, kein Ereignis anders | 37 %, 2 Schläge verschoben, eine Schlagart falsch statt offen |
-| Halle 21 min | 20867 | 55 %, 2 Schläge weg, 1 neu, 4 Aufsprünge mehr | 52 %, **ein echter Punkt (Nr. 32) weg**, sein Aufschlag 11 s zu früh |
+| Video | Fenster heute → neu | Netzfläche | Aufschläge, Punkte, Gewinner, Schlagarten | Schläge, Aufsprünge |
+|---|---|---|---|---|
+| Halle 5 min | 5309 → 5302 | 46 % | alle wie heute | alle wie heute |
+| Hartplatz | 15184 → 15136 | 45 % | alle wie heute (Schlagarten nicht geprüft) | alle wie heute |
+| Halle 9 min | 9189 → 9173 | 49 % | alle wie heute | alle wie heute |
+| Halle 21 min | 20867 → 20808 | 58 % | alle wie heute (Schlagarten nicht geprüft) | 2 Schläge weg, 1 neu, von 486 |
+| Sand 17 min | 31331 → 31247 | 55 % | alle wie heute | alle wie heute |
 
-  Mit Streifen und Ausschnitt allein sind an diesen vier Videos alle Aufschläge, Punkte und Gewinner dieselben wie heute (27, 47, 21 und 137 Aufschläge).
-  Schwankung ohne jede Änderung am Verfahren, nur jedes Bild dreimal statt wie heute: Halle 21 min 6 Aufschläge weg und 4 neu, 54 Schläge anders; Hartplatz 13 Schläge anders.
-  Sand 17 min und der echte Durchlauf aller fünf Videos (`streifenlauf.py`) laufen noch.
+- **Verworfen, weil dabei etwas verloren ging:**
+  - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
+  - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
+- **Schwankung ohne Änderung am Verfahren** (jedes Bild dreimal statt wie heute): Halle 21 min 6 Aufschläge weg, 4 neu, 54 Schläge anders; Sand 2 weg, 2 neu, 32 Schläge anders; Hartplatz 1 neu, 13 Schläge anders.
 - **`Netzdatei` ist mit echten Modelldateien geprüft** (`netzdatei_pruefen.py`, 16 und 8 Bit, dazu eine Datei aus `quantize_wasb.py`): lädt in ONNX Runtime in allen Größen, Gewichte unverändert, gleicher Ball 44 von 44 (43 von 43), Original unangetastet.
 - **Messlauf:** Eine gescheiterte Fassung bekommt eine Zeile mit dem Grund. Beendet ein Treiberfehler die App, geht es beim nächsten Start dahinter weiter (`Messreihe` im Kern, 4 Tests). Nach 4 min kommt nur noch die Kontrollmessung. Prüfsumme über die Dateien des Nutzers vorher und nachher.
 - **Chip-Angaben belegt:** `qc_schema.py` aus dem Paket `executorch` 1.7.0 (Qualcomm-Teil): SM8550 = 43, Bauart V73, 8 MB.
@@ -137,6 +140,8 @@ export BALLISTIC_DATEN=/home/user/daten   # Ordner: videos, paket, modelle, fens
 | Verkleinern in C übersetzen | `gcc -O3 -march=native -shared -fPIC -o $BALLISTIC_DATEN/ein.so ein.c -lm` |
 | jedes Fenster rechnen, rund 45 ms je Bild | `alle_fenster.py $BALLISTIC_DATEN/videos/hartplatz.mp4 $BALLISTIC_DATEN/fenster/hartplatz.pkl 1920 1080 59.9409924308706` |
 | Fensterwahl nachspielen, Messdaten je Variante schreiben | `strom.py <Name>` (Varianten in `VAR`) |
+| Fensterwahl von heute mit Streifen und Ausschnitt nachspielen, genähert, Sekunden | `genaehert.py <Name>` |
+| ganzer neuer Ablauf, echt gerechnet, rund 30 ms je Bild | `streifenlauf.py <Name>` |
 | kleine Ausschnitte echt rechnen | `klein.py <Name> 192 144` |
 | Kern über Messdaten | `kernlauf.sh <Dateien>`; für den Vergleich vorher einmal über `basis/<Name>.txt` (Verweise auf `paket/`) |
 | Tabelle | `zeige.py '*' <Name>` |
