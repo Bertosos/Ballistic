@@ -1,6 +1,8 @@
 package app.ballistic.kern
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.expm1
 import kotlin.math.ln
 import kotlin.math.max
@@ -33,7 +35,17 @@ class Aufschlag(
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
     var hochwurf = false // Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
     internal var passtAb: (Double) -> Boolean = { false } // Passt die gesehene Bahn auch, wenn schon zu dieser Zeit getroffen wurde?
+    var erschlossen = false; internal set // Weder Flugbahn noch Schlag gemessen, nur aus Standort und Return erschlossen: kein Tempo, kein In/Out
+
+    /** Derselbe Aufschlag von der anderen Hälfte. */
+    internal fun mit(haelfte: Haelfte) = Aufschlag(t, seite, haelfte, ort, landung, tLandung, kmh, kosten).also {
+        it.gehoert = gehoert; it.wurf = wurf; it.anflug = anflug; it.glatt = glatt; it.unterwegs = unterwegs; it.amNetz = amNetz; it.hochwurf = hochwurf
+        it.passtAb = passtAb; it.erschlossen = erschlossen
+    }
 }
+
+/** (von, bis, Seite) -> wo der Spieler dieser Seite in der Zeit quer stand: x der Füße [m]; null: nicht zu sehen. */
+typealias Standort = (Double, Double, Seite) -> Double?
 
 /**
  * Ein Punkt beginnt mit dem 1. Aufschlag. Weitere Aufschläge von derselben Seite gehören dazu (2. Aufschlag oder
@@ -352,10 +364,11 @@ class Aufschlagsuche(private val kam: Kamera) {
      * spät. Diesen Vorlauf verraten die gefundenen Aufschläge. Fehlt in einem Stück einer, wird er dort gesucht, wo er sein müsste:
      * erst unter den [stellen], die [waehle] zu unsicher waren, dann beim ersten Schlag dessen, der aufschlagen müsste. Was danach
      * ohne neuen Schnitt von der anderen Seite kommt oder ein hoher Ball ist, war kein Aufschlag. Sonst bleibt alles, wie es war.
+     * stand: Wo stehen die Spieler? Damit steht je Stück fest, wer von welcher Hälfte aufschlägt, auch wenn der Ball fehlt.
      */
     fun nachSchnitten(
         aufschlaege: List<Aufschlag>, stellen: List<Aufschlag>, s: Reihe, schlaege: List<Pair<Double, Seite>>, schnitte: List<Double>,
-        gilt: (Aufschlag) -> Boolean = { true },
+        stand: Standort? = null, gilt: (Aufschlag) -> Boolean = { true },
     ): List<Aufschlag> {
         if (s.t.isEmpty()) return aufschlaege
         val sortiert = schnitte.sorted()
@@ -365,19 +378,26 @@ class Aufschlagsuche(private val kam: Kamera) {
         if (vorlaeufe.size < max(VORLAEUFE.toDouble(), VORLAUF_ANTEIL * stuecke.size)) return aufschlaege
         val vorlauf = median(vorlaeufe.toDoubleArray())
         var aus: List<Aufschlag> = aufschlaege
+        val wer = werSchlaegtAuf(stuecke, aufschlaege, stellen, schlaege, vorlauf, stand)
         // Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
         val beginn = erste.zip(stuecke).map { (q, st) ->
             q?.takeIf { abs(q.t - st.first - vorlauf) <= VORLAUF_SPIEL || schlaege.none { (t, seite) -> seite != q.seite && t > st.first + ANLAUF && t < q.t } }
         }.toMutableList()
+        for ((k, z) in wer.withIndex()) if (z != null && beginn[k]?.seite != z.seite) { // Der Rückschläger war es nicht
+            // Stehen beide vor einem späteren Aufschlag noch wie am Anfang, war vorher kein Ballwechsel, nur Ball auftippen
+            val (a, b) = stuecke[k]
+            beginn[k] = aufschlaege.firstOrNull { it.t >= a && it.t < b && it.seite == z.seite && wartend(stand!!, it, a, z.klar) }
+        }
         fun fehlt(a: Aufschlag) = a.kosten + ANFANG * a.anflug
         for ((k, stueck) in stuecke.withIndex()) {
             val (a, b) = stueck
+            val w = wer[k]
+            val von = a + max(ANLAUF, vorlauf - VORLAUF_SPIEL); val bis = min(b, a + vorlauf + VORLAUF_SPIEL)
             if (beginn[k] == null) {
                 val davor = beginn.subList(0, k).lastOrNull { it != null }
                 val danach = beginn.subList(k + 1, beginn.size).firstOrNull { it != null }
-                val einig = davor != null && danach != null && davor.seite == danach.seite // dazwischen wechselt der Aufschläger nicht
-                val seite = if (einig) davor!!.seite else erste[k]?.seite
-                val von = a + max(ANLAUF, vorlauf - VORLAUF_SPIEL); val bis = min(b, a + vorlauf + VORLAUF_SPIEL)
+                val einig = w != null || davor != null && danach != null && davor.seite == danach.seite // dazwischen wechselt der Aufschläger nicht
+                val seite = if (w != null) w.seite else if (einig) davor!!.seite else erste[k]?.seite
                 beginn[k] = stellen.filter { it.t in von..bis && fehlt(it) <= MAX_KOSTEN && (seite == null || it.seite == seite) && gilt(it) }
                     .minByOrNull { fehlt(it) + 2 * abs(it.t - a - vorlauf) }
                 if (beginn[k] == null && seite != null) {
@@ -387,16 +407,130 @@ class Aufschlagsuche(private val kam: Kamera) {
                     }?.let { (t, _) -> aufschlagBei(s, t, seite, eigene, aus.filter { it.t < a }.maxByOrNull { it.t }) }?.takeIf(gilt)
                 }
                 // Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
-                if (beginn[k] == null && einig && erste[k] == null)
-                    beginn[k] = stellen.filter { it.t >= a + ANLAUF && it.t < b && fehlt(it) <= MAX_KOSTEN && it.seite == seite && gilt(it) }.minByOrNull(::fehlt)
+                if (beginn[k] == null && einig && (erste[k] == null || w != null))
+                    beginn[k] = stellen.filter { it.t >= a + ANLAUF && it.t < b && fehlt(it) <= MAX_KOSTEN && it.seite == seite && gilt(it) && (w == null || wartend(stand!!, it, a, w.klar)) }
+                        .minByOrNull(::fehlt)
+                if (beginn[k] == null && w != null) schlaege.firstOrNull { (t, wo) -> t > a + ANLAUF + RETURN_AB && t < b && wo != seite }?.let { (t, _) ->
+                    // Wer aufschlägt, ist sicher, der Schlag selbst aber nicht zu sehen: vor dem Return, sonst nach dem üblichen Vorlauf
+                    val um = if (abs(t - BIS_RETURN - a - vorlauf) <= VORLAUF_SPIEL) t - BIS_RETURN else a + vorlauf
+                    beginn[k] = aufschlagBei(s, max(a + ANLAUF, um), w.seite, schlaege, aus.filter { it.t < a }.maxByOrNull { it.t }).also { it.erschlossen = true }
+                }
                 beginn[k]?.let { q -> q.unterwegs = true; if (aus.none { it === q }) aus = aus + q } // wann genau er getroffen wurde, ist unsicher
             }
-            val q = beginn[k] ?: continue
+            var q = beginn[k] ?: continue
+            if (w != null) {
+                // In einem langen Stück stecken vielleicht unbemerkte Schnitte, dann stammt der Standort noch von davor
+                aus = aus.filterNot { it.t >= a && it.t < q.t || b - a < NAECHSTER && it.t > q.t && it.t < b && imBallwechsel(stand!!, it, a) }
+                val haelfte = if (q.kmh == 0.0) w.wohl else w.klar // wo der Ball die Hälfte nicht gezeigt hat, entscheidet auch die Reihenfolge
+                if (haelfte != null && q.haelfte != haelfte && q.t <= bis) {
+                    val alt = q
+                    q = alt.mit(haelfte)
+                    beginn[k] = q
+                    aus = aus.map { if (it === alt) q else it }
+                }
+            }
             // Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
             fun lob(x: Aufschlag) = x.glatt && x.wurf >= SICHERER_WURF && schlaege.any { (t, wo) -> wo != x.seite && t > q.t && t < x.t }
             aus = aus.filterNot { it.t > q.t && it.t < b && (lob(it) || it.seite != q.seite && it.t < q.t + NAECHSTER) }
         }
         return aus.sortedBy { it.t }
+    }
+
+    /** klar: Hälfte, die der Standort selbst zeigt. wohl: auch, wenn sie sich nur aus der Reihenfolge der Punkte ergibt. */
+    private class Wer(val seite: Seite, val klar: Haelfte?, val wohl: Haelfte?)
+
+    /** Wer schlägt in jedem Stück auf, und von welcher Hälfte? Aus Standort, Ball und der Reihenfolge der Punkte; null: nicht sicher genug. */
+    private fun werSchlaegtAuf(stuecke: List<Pair<Double, Double>>, aufschlaege: List<Aufschlag>, stellen: List<Aufschlag>,
+                               schlaege: List<Pair<Double, Seite>>, vorlauf: Double, stand: Standort?): List<Wer?> {
+        val nichts = List<Wer?>(stuecke.size) { null }
+        if (stand == null) return nichts
+        val steht = stuecke.map { (a, b) -> passtZumStand(stand, a + 0.05, min(b, a + max(vorlauf - 0.1, 0.5))) }
+        if (steht.count { e -> e.any { it != 0.0 } } < STAND_BEKANNT * stuecke.size) return nichts // alte Messdaten ohne Spieler: Der Ball allein entscheidet wie bisher
+        val gesehen = steht.zip(stuecke).map { (e, st) ->
+            val (a, b) = st
+            val von = a + max(ANLAUF, vorlauf - VORLAUF_SPIEL); val bis = min(b, a + vorlauf + VORLAUF_SPIEL)
+            val sicher = aufschlaege.firstOrNull { it.t in von..bis }
+            val q = sicher ?: stellen.filter { it.t in von..bis && it.kosten + ANFANG * it.anflug <= MAX_KOSTEN }.minByOrNull { it.kosten }
+            val schlag = schlaege.firstOrNull { it.first >= von && it.first < b } // der Aufschlag oder, wenn der fehlt, der Return
+            DoubleArray(4) { i ->
+                var x = e[i]
+                if (q != null) {
+                    if (seite(i) == q.seite) x += if (sicher != null) SAH_AUFSCHLAG else SAH_VIELLEICHT
+                    if (seite(i) == q.seite && haelfte(i) == q.haelfte && abs(q.ort[0]) > NEBEN_MITTE) x += SAH_HAELFTE
+                }
+                if (schlag != null && (seite(i) == schlag.second) == (schlag.first <= bis - RETURN_AB)) x += SAH_BALLWECHSEL
+                x
+            }
+        }
+        return reihenfolge(gesehen).zip(steht).map { (p, e) ->
+            val seite = if (p[0] + p[1] >= p[2] + p[3]) Seite.VORN else Seite.HINTEN
+            val o = if (seite == Seite.VORN) 0 else 2
+            val i = if (p[o] >= p[o + 1]) o else o + 1
+            val andere = 2 * o + 1 - i
+            val wohl = haelfte(i).takeIf { p[i] >= KLAR }
+            // Die Reihenfolge allein genügt nicht: Ein Punkt kann fehlen
+            if (p[o] + p[o + 1] >= KLAR) Wer(seite, wohl.takeIf { e[i] >= e[andere] + HAELFTE_KLAR }, wohl) else null
+        }
+    }
+
+    /**
+     * Wie gut passt der Standort beider Spieler zu jeder Aufschlagseite und Hälfte (vorn Einstand, vorn Vorteil, hinten Einstand, hinten Vorteil)?
+     * Logarithmus der Wahrscheinlichkeit, 0: nichts zu sehen. Der Aufschläger steht nah an der Mitte, der Rückschläger weit außen.
+     */
+    private fun passtZumStand(stand: Standort, von: Double, bis: Double): DoubleArray {
+        val aus = DoubleArray(4)
+        for (wo in Seite.entries) {
+            val x = stand(von, bis, wo)?.takeIf { abs(it) <= GANZ_AUSSEN } ?: continue
+            for (i in 0..3) { // hinten ist die Einstandseite links im Bild, beim Aufschlagen wie beim Zurückschlagen
+                val weg = if ((wo == Seite.VORN) == (haelfte(i) == Haelfte.EINSTAND)) x else -x
+                val (m, sd) = if (wo == seite(i)) AUFSCHLAEGER_X else RUECKSCHLAEGER_X
+                aus[i] += ln((1 - FREMD) * exp(-0.5 * (weg - m) / sd * (weg - m) / sd) / (sd * sqrt(2 * PI)) + FREMD / (2 * GANZ_AUSSEN))
+            }
+        }
+        return aus
+    }
+
+    /** Aufschlagseite und Hälfte aller Stücke gemeinsam: je Stück die Wahrscheinlichkeit jeder Möglichkeit (vorwärts und rückwärts gerechnet). */
+    private fun reihenfolge(gesehen: List<DoubleArray>): List<DoubleArray> {
+        fun schritt(a: Int, b: Int) = when {
+            seite(a) == seite(b) -> if (haelfte(a) != haelfte(b)) ANDERE_HAELFTE else GLEICHE_HAELFTE
+            haelfte(b) == Haelfte.EINSTAND -> SEITE_NEU
+            else -> SEITE_NEU_VORTEIL
+        }
+        fun anteil(d: DoubleArray) = d.sum().let { s -> DoubleArray(4) { d[it] / s } }
+        val eigen = gesehen.map { e -> val top = e.max(); anteil(DoubleArray(4) { exp(e[it] - top) }) }
+        val vor = ArrayList<DoubleArray>()
+        for (e in eigen) vor += if (vor.isEmpty()) e else vor.last().let { v -> anteil(DoubleArray(4) { z -> e[z] * (0..3).sumOf { v[it] * schritt(it, z) } }) }
+        var zurueck = DoubleArray(4) { 1.0 }
+        val aus = ArrayList<DoubleArray>()
+        for (k in eigen.indices.reversed()) {
+            val z = zurueck
+            aus += anteil(DoubleArray(4) { vor[k][it] * z[it] })
+            zurueck = anteil(DoubleArray(4) { y -> (0..3).sumOf { schritt(y, it) * eigen[k][it] * z[it] } })
+        }
+        return aus.asReversed()
+    }
+
+    private fun davorStand(stand: Standort, q: Aufschlag, schnitt: Double) =
+        if (q.t - STEHT_BIS - schnitt > 0.3) passtZumStand(stand, max(q.t - STEHT_AB, schnitt + 0.05), q.t - STEHT_BIS) else DoubleArray(4)
+
+    /** Stehen beide vor q noch wie beim Aufschlag, und zwar auf der Seite dieser Hälfte? */
+    private fun wartend(stand: Standort, q: Aufschlag, schnitt: Double, haelfte: Haelfte?): Boolean {
+        val e = davorStand(stand, q, schnitt)
+        return e.any { it != 0.0 } && (0..3).filter { seite(it) == q.seite && (haelfte == null || haelfte(it) == haelfte) }.maxOf { e[it] } >= WARTEND
+    }
+
+    private fun imBallwechsel(stand: Standort, q: Aufschlag, schnitt: Double) =
+        davorStand(stand, q, schnitt).let { e -> (0..3).filter { seite(it) == q.seite }.maxOf { e[it] } } < UNTERWEGS
+
+    /** Die Hälfte jedes Aufschlags am Standort beider Spieler prüfen: Der Ball verrät sie nicht immer, etwa wenn nahe der Mitte aufgeschlagen wird. */
+    fun haelftenAmStand(aufschlaege: List<Aufschlag>, stand: Standort?, schnitte: List<Double>): List<Aufschlag> {
+        if (stand == null) return aufschlaege
+        return aufschlaege.map { q ->
+            val e = davorStand(stand, q, schnitte.filter { it <= q.t }.maxOrNull() ?: 0.0)
+            val i = (0..3).first { seite(it) == q.seite && haelfte(it) == q.haelfte }; val andere = i xor 1
+            if (e[andere] > e[i] + HAELFTE_KLAR && e[andere] >= -HAELFTE_KLAR) q.mit(haelfte(andere)) else q
+        }
     }
 
     companion object {
@@ -454,6 +588,30 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val RETURN_BIS = 3.0
         private const val NEBEN_MITTE = 0.3 // m; erst dann verrät der Ball beim Aufschlag …
         private const val RETURN_NEBEN_MITTE = 1.0 // … oder beim Return die Hälfte
+        private const val BIS_RETURN = 1.2 // s vom Aufschlag bis zum Return
+
+        // Standort beim Aufschlag, |x| [m] vor dem Treffen (Mitte, Streuung), an vier geschnittenen Videos gemessen; siehe serves.py
+        private val AUFSCHLAEGER_X = 1.3 to 0.6
+        private val RUECKSCHLAEGER_X = 3.4 to 0.5
+        private const val FREMD = 0.1 // so oft ist es jemand anderes, oder er steht woanders
+        private const val GANZ_AUSSEN = 5.5 // m; weiter außen wartet niemand auf den Aufschlag
+        private const val STAND_BEKANNT = 0.5 // in so vielen Stücken muss mindestens ein Spieler zu sehen sein
+        private const val SAH_AUFSCHLAG = 2.5 // so viel zählt der Ball: Aufschlag, …
+        private const val SAH_VIELLEICHT = 1.0 // … unsichere Stelle, …
+        private const val SAH_BALLWECHSEL = 0.7 // … wer danach schlägt, …
+        private const val SAH_HAELFTE = 1.0 // … und die Hälfte
+        private const val ANDERE_HAELFTE = 0.8 // von einem Stück zum nächsten bei gleicher Aufschlagseite …
+        private const val GLEICHE_HAELFTE = 0.15 // … beim 2. Aufschlag oder im neuen Spiel
+        private const val SEITE_NEU = 0.1 // die Aufschlagseite wechselt mit einem neuen Spiel, das auf der Einstandseite beginnt …
+        private const val SEITE_NEU_VORTEIL = 0.04 // … im Tiebreak auch auf der anderen
+        private const val KLAR = 0.9 // so wahrscheinlich müssen Seite und Hälfte sein, damit sie gelten
+        private const val HAELFTE_KLAR = 3.0 // um so viel besser muss der Standort zur anderen Hälfte passen
+        private const val STEHT_AB = 1.5 // s vor dem Aufschlag stehen beide an ihrem Platz …
+        private const val STEHT_BIS = 0.2
+        private const val WARTEND = -1.6 // so gut muss der Standort dafür passen
+        private const val UNTERWEGS = -5.4 // So schlecht passt er nur im Ballwechsel. Dafür müssen beide zu sehen sein, einer allein kommt nie unter -4,7
+        private fun seite(i: Int) = if (i < 2) Seite.VORN else Seite.HINTEN
+        private fun haelfte(i: Int) = if (i % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL
         private const val GLEICHE_LANDUNG = 0.1215 // s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
         private const val K = Flug.K_LUFT * Flug.CD
 

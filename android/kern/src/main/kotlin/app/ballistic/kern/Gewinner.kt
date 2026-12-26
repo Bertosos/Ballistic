@@ -3,6 +3,7 @@ package app.ballistic.kern
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -227,10 +228,12 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
               baelle: ((Int) -> List<DoubleArray>)? = null): List<Punktvorschlag> {
         val b = Ball(spur, fps)
         val schlaege = ereignisse.indices.filter { !ereignisse[it].aufsprung }.map { ereignisse[it] to ereignisse.getOrNull(it + 1)?.takeIf { n -> n.aufsprung } }
-        return nebeneinander(punkte.indices.toList()) { n ->
+        val belege = nebeneinander(punkte.indices.toList()) { n ->
             val p = punkte[n]
             val von = p.aufschlaege.last().t
-            val bis = min(punkte.getOrNull(n + 1)?.t ?: ((spur.u.size - 1) / fps), schnitte.filter { it > von }.minOrNull() ?: Double.POSITIVE_INFINITY)
+            val naechster = punkte.getOrNull(n + 1)?.t ?: ((spur.u.size - 1) / fps)
+            val schnitt = schnitte.filter { it > von }.minOrNull()
+            val bis = min(naechster, schnitt ?: Double.POSITIVE_INFINITY)
             val alle = schlaege.filter { (h, _) -> h.t >= von - 0.05 && h.t < bis - 0.05 }
             val eigene = alle.take(bisPause(alle.map { it.first.t }))
             val ende = if (eigene.isEmpty()) bis else min(bis, eigene.last().first.t + MAX_PAUSE)
@@ -238,7 +241,20 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
             val letzter = bilder.indexOfLast { it.echt }
             if (baelle != null && letzter > 0 && bilder[letzter].let { it.linie == null && !it.netz })
                 siehNochmal(b, baelle, bilder[letzter], bilder.getOrNull(letzter + 1)?.t ?: ende)
-            Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, beurteile(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }, p.aufschlaege.size))
+            Ballwechsel(bilder.ifEmpty { listOf(Schlagbild(von, p.seite)) }, p.aufschlaege.size, schnitt?.takeIf { it <= naechster })
+        }
+        return punkte.zip(beurteileAlle(belege)).map { (p, ende) -> Punktvorschlag(p.aufschlaege.map { it.t }, p.seite, p.haelfte, ende) }
+    }
+
+    /** schlaege ab dem letzten Aufschlag, aufschlaege: so viele waren es. schnitt: der erste danach [s], falls er vor dem nächsten Punkt kommt. */
+    class Ballwechsel(val schlaege: List<Schlagbild>, val aufschlaege: Int, val schnitt: Double?)
+
+    /** Der Schnitt nach dem Punkt. ueblich: so viele Sekunden nach dem Ende wird in diesem Video geschnitten. */
+    class Nachlauf(val schnitt: Double, val ueblich: Double) {
+        /** Wie gut passt ein Ende zur Zeit t? 1: genau wie üblich. */
+        fun passt(t: Double): Double {
+            val x = ln(max(schnitt - t, 0.2) / ueblich) / NACHLAUF_SD
+            return NACHLAUF_SOCKEL + exp(-0.5 * x * x)
         }
     }
 
@@ -251,6 +267,8 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
         private const val AUFSCHLAEGER = 0.6 // so oft gewinnt er den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
         private const val GUT_ZURUECK = 0.85 // so oft kommt ein guter Ball zurück
         private const val NACH_FEHLER = 0.35 // so oft wird ein Ball noch geschlagen, der schon im Aus war
+        /** Nach einem Ball ins Netz viel seltener: Beim Gegner kommt er nicht an. Folgt doch ein Schlag, war es meist kein Netzball. */
+        private const val NACH_NETZ = 0.1
         private const val NACH_GEWINN = 0.15 // so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
         private const val NACH_MEHR = 0.3 // und so oft danach noch einmal
         /**
@@ -264,6 +282,15 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
          * Punkte, mit zwei erkannten Aufschlägen 3 von 12.
          */
         private const val EINZELN = 0.3
+        // In Videos, die zwischen den Punkten geschnitten sind, kommt der Schnitt fast immer gleich lange nach dem Ende (in vier Videos meist
+        // nach 1,7 bis 4,5 s). Liegt ein mögliches Ende weit davor oder dicht dran, war es wohl keines.
+        private const val NACHLAUF_SD = 0.35 // Streuung (logarithmisch)
+        private const val NACHLAUF_SOCKEL = 0.05 // so viel zählt ein Ende mindestens noch, das gar nicht passt
+        private const val NACHLAUF_PUNKTE = 5 // so viele deutliche Punkte müssen den üblichen Nachlauf zeigen, …
+        private const val NACHLAUF_ANTEIL = 0.75 // … und nach diesem Anteil aller Punkte muss geschnitten sein
+        private const val UNGESEHEN = 1.65 // Vergeht vom letzten Schlag bis zum Schnitt so viel mehr als üblich, fehlt wohl noch einer: Dann ist offen, wer gewonnen hat
+        private const val ZWEIFELHAFT = 0.3 // so oft waren auch die zweifelhaften Schläge echt
+        private const val DEUTLICH = 0.8 // ab dieser Wahrscheinlichkeit gilt ein Gewinner nur aus dem Ball als deutlich
         private const val WEITESTENS = 2 * Platz.HALBE_LAENGE // m hinter dem Netz; weiter fliegt kein Ball, da stimmt die Bahn nicht
         private const val SICHER = 0.03 // sicherer wird kein einzelnes Merkmal
         private const val UNSICHER = 0.3 // m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
@@ -323,20 +350,27 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
             return p to if (p > 0.5) (if (drueber < gut) "Netz" else "aus") + " (vorhergesagt)" else "wohl gut"
         }
 
-        /**
-         * schlaege: zeitlich sortiert ab dem letzten Aufschlag des Punkts, aufschlaege: so viele waren es. Der Punkt endet mit dem
-         * ersten Fehler oder einem Ball, der nicht zurückkommt.
-         */
-        fun beurteile(schlaege: List<Schlagbild>, aufschlaege: Int = 2): Punktende {
+        private class Moeglich(val gewicht: Double, val gewinner: Seite, val winner: Boolean, val t: Double, val grund: String, val schlaege: Int) {
+            fun mal(x: Double) = Moeglich(gewicht * x, gewinner, winner, t, grund, schlaege)
+        }
+
+        /** Die Schläge des Ballwechsels, abwechselnd von beiden Seiten. auchZweifelhafte: auch die, bei denen nicht sicher jemand geschlagen hat. */
+        private fun kette(schlaege: List<Schlagbild>, auchZweifelhafte: Boolean): List<Schlagbild> {
             val kette = ArrayList<Schlagbild>()
             for ((i, s) in schlaege.withIndex()) {
-                if (!s.echt && i > 0) continue
+                if (!auchZweifelhafte && !s.echt && i > 0) continue
                 if (kette.isEmpty() || kette.last().seite != s.seite) kette += s
                 // zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
                 else if (kette.size > 1) kette[kette.size - 1] = s
                 // Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
                 else if (s.t - kette[0].t > HIN_UND_ZURUECK) { kette += Schlagbild((kette[0].t + s.t) / 2, s.seite.andere); kette += s }
             }
+            return kette
+        }
+
+        /** Alle möglichen Enden und das Gewicht dafür, dass nach dem letzten Schlag noch einer fehlt. */
+        private fun enden(schlaege: List<Schlagbild>, aufschlaege: Int, nachlauf: Nachlauf?, auchZweifelhafte: Boolean): Pair<List<Moeglich>, Double> {
+            val kette = kette(schlaege, auchZweifelhafte)
             val letzter = kette.last()
             val offen = letzter.seite == Seite.VORN && letzter.linie == null && !letzter.netz
             val geruehrt = schlaege.any { it.t > letzter.t && it.seite != letzter.seite }
@@ -347,7 +381,6 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
                 repeat(m - 1) { p *= NACH_MEHR }
                 return p
             }
-            class Moeglich(val gewicht: Double, val gewinner: Seite, val winner: Boolean, val t: Double, val grund: String, val schlaege: Int)
             val alle = ArrayList<Moeglich>()
             var laeuft = 1.0
             for ((k, s) in kette.withIndex()) {
@@ -357,9 +390,27 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
                 if (k == 0 && aufschlaege < 2 && s.linie == null) f = (min(1.0, f / (1 - f)) * EINZELN).let { it / (1 + it) }
                 val m = kette.size - 1 - k
                 val wer = if (s.seite == Seite.VORN) "vorn" else "hinten"
-                alle += Moeglich(laeuft * f * danach(m, NACH_FEHLER), s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
-                alle += Moeglich(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN), s.seite, true, s.t, "Ball von $wer kommt nicht zurück", k + 1)
+                val passt = nachlauf?.passt(s.t) ?: 1.0
+                // Kein Schlag danach macht den Netzball nicht sicherer, einer danach aber viel unwahrscheinlicher
+                val nachFehler = if (s.netz && m > 0) NACH_NETZ else NACH_FEHLER
+                alle += Moeglich(laeuft * f * danach(m, nachFehler) * passt, s.seite.andere, false, s.t, if (f > 0.5) "Fehler $wer: $warum" else "Fehler $wer vermutet, nicht gesehen", k + 1)
+                alle += Moeglich(laeuft * (1 - f) * (1 - GUT_ZURUECK) * danach(m, NACH_GEWINN) * passt, s.seite, true, s.t, "Ball von $wer kommt nicht zurück", k + 1)
                 laeuft *= (1 - f) * GUT_ZURUECK
+            }
+            return alle to if (nachlauf != null && nachlauf.schnitt - letzter.t > UNGESEHEN * nachlauf.ueblich) laeuft else 0.0
+        }
+
+        /**
+         * schlaege: zeitlich sortiert ab dem letzten Aufschlag des Punkts, aufschlaege: so viele waren es. Der Punkt endet mit dem
+         * ersten Fehler oder einem Ball, der nicht zurückkommt. nachlauf: Schnitt danach, falls zwischen den Punkten geschnitten ist. Dann
+         * verrät er, ob ein mögliches Ende zu früh kommt und ob am Schluss noch Schläge fehlen.
+         */
+        fun beurteile(schlaege: List<Schlagbild>, aufschlaege: Int = 2, nachlauf: Nachlauf? = null): Punktende {
+            var (alle, fehlt) = enden(schlaege, aufschlaege, nachlauf, false)
+            if (nachlauf != null) {
+                val (mehr, fehltDort) = enden(schlaege, aufschlaege, nachlauf, true)
+                alle = alle.map { it.mal(1 - ZWEIFELHAFT) } + mehr.map { it.mal(ZWEIFELHAFT) }
+                fehlt = (1 - ZWEIFELHAFT) * fehlt + ZWEIFELHAFT * fehltDort
             }
             /** Erst Winner oder Fehler, dann der wahrscheinlichste Schlag dazu. */
             fun falls(sieger: Seite): Ausgang {
@@ -368,9 +419,18 @@ class Gewinnersuche(private val kam: Kamera, private val doppel: Boolean = false
                 val b = seine.filter { it.winner == winner > 0.5 }.maxBy { it.gewicht }
                 return Ausgang(b.t, b.grund, b.schlaege, winner)
             }
-            val vorn = alle.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } / alle.sumOf { it.gewicht }
+            val vorn = (alle.filter { it.gewinner == Seite.VORN }.sumOf { it.gewicht } + fehlt / 2) / (alle.sumOf { it.gewicht } + fehlt)
             val sonst = if (schlaege[0].seite == Seite.VORN) AUFSCHLAEGER else 1 - AUFSCHLAEGER
             return Punktende(vorn * sonst / (vorn * sonst + (1 - vorn) * (1 - sonst)), falls(Seite.VORN), falls(Seite.HINTEN))
+        }
+
+        /** Wie lange nach dem Ende geschnitten wird, zeigen die deutlichen Punkte. Wo oft kein Schnitt folgt, etwa in eigenen Aufnahmen, sagt er nichts. */
+        fun beurteileAlle(punkte: List<Ballwechsel>): List<Punktende> {
+            val enden = punkte.map { beurteile(it.schlaege, it.aufschlaege) }
+            val nachlaeufe = enden.zip(punkte).mapNotNull { (e, p) -> p.schnitt?.takeIf { max(e.vorn, 1 - e.vorn) >= DEUTLICH }?.let { it - e.t } }
+            if (nachlaeufe.size < NACHLAUF_PUNKTE || punkte.count { it.schnitt != null } < NACHLAUF_ANTEIL * punkte.size) return enden
+            val ueblich = max(0.5, median(nachlaeufe.toDoubleArray()))
+            return enden.zip(punkte).map { (e, p) -> if (p.schnitt == null) e else beurteile(p.schlaege, p.aufschlaege, Nachlauf(p.schnitt, ueblich)) }
         }
     }
 }

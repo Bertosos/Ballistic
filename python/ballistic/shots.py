@@ -507,6 +507,8 @@ def analyze_segments(
         out.sound, out.serves, dropped = _hear_serves(cam, t, clean, out.serves, sound, found, choose)
         log("Ton: passt nicht zu den Aufschlägen, bleibt außen vor" if out.sound is None else
             f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms){f', {dropped} ohne Knall verworfen' if dropped else ''}")
+    if any(s.inferred for s in out.serves):
+        log("Aufschlag nur aus Standort und Return erschlossen, ohne Tempo und In/Out: " + ", ".join(f"{s.t:.1f} s" for s in out.serves if s.inferred))
     served = _place_serves(found, out.serves)
     boxes: dict[float, CourtHalf] = {}  # Zeit des Aufschlags -> Aufschlagfeld
 
