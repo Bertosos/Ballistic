@@ -26,7 +26,7 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 
 ## Stand
 
-**Alle Fenster sind umgebaut.** Es fehlt der grüne Gerätetest, siehe „Nächste Schritte“.
+**Alle Fenster sind umgebaut, der Gerätetest ist grün** (43ff0ed, Lauf 51967948542, alle 22 Prüfungen).
 
 | Datei | Inhalt |
 |---|---|
@@ -82,8 +82,14 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 - Schneller am PC: `gradle :app:testDebugUnitTest` (rund 40 s) baut die Fenster mit Robolectric, prüft Knöpfe (40 dp, nichts abgeschnitten) bei Schrift 1,15 und 1,3 und legt Bilder nach `android/app/build/outputs/fensterbilder/`. Video und System-Leisten fehlen dort. In GitHub Actions läuft das noch nicht mit.
 - Entwürfe neu fotografieren: `node docs/entwuerfe/fotografieren.js a`.
 
+## Noch nicht geprüft
+
+- Am S23 selbst: Lesbarkeit in der Sonne, Formen auf der Minikarte, Tippen mit dem Finger.
+- Die Seite „Aufnehmen“ während einer laufenden Aufnahme (Uhr, Bildrate, Temperatur, Stoppen). Im Gerätetest wird sie nur im Ruhezustand angesehen, die Aufnahme in Teilen ohne Oberfläche.
+- Das Berichtfenster: nur am PC aufgebaut, im Gerätetest nicht geöffnet.
+- Auf einem Foto mit Schrift 130 % (`foto_gross_punkt`) liegt die Statusleiste über dem Player, auf demselben Foto aus Lauf 51964123629 nicht. Ursache nicht untersucht.
+
 ## Nächste Schritte
 
-1. Gerätetest grün bekommen, Fotos ansehen, Mängel beheben.
-2. Fotos an die Koordination melden (Commit und Lauf-Nummer).
-3. Abschlussbericht mit dem, was in `UEBERGABE.md` und `README.md` gehört. Alte Auswertungen müssen nicht neu gerechnet werden.
+1. Fotos an den Nutzer, das macht die Koordination. Danach Rückmeldungen einarbeiten.
+2. Beim Zusammenführen: `werteVideoAus`, `setzeFort`, `fuehreAus`, `Ergebnis.kt` und der Erklärsatz zu Vorhand und Rückhand sind unverändert.
