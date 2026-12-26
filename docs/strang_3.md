@@ -26,7 +26,7 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 
 ## Stand
 
-**Alle Fenster sind umgebaut, der Gerätetest ist grün** (43ff0ed, Lauf 51967948542, alle 22 Prüfungen).
+**Alle Fenster sind umgebaut, der Gerätetest ist grün** (823fd64, Lauf 51972364164, alle 25 Prüfungen). Der Nutzer hat das Aussehen freigegeben: „Oberfläche passt so“. Nichts mehr daran ändern.
 
 | Datei | Inhalt |
 |---|---|
@@ -79,17 +79,20 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 - In `android/`: `ANDROID_HOME=/opt/android-sdk gradle :app:assembleDebug :app:assembleDebugAndroidTest` (rund 2 min).
 - In der Cloud gibt es kein `/dev/kvm`, also keinen Emulator. Der Gerätetest läuft in GitHub Actions („Android-Apps“) bei jedem Push, der `android/` ändert.
 - Fotos stehen im Log des Jobs `geraetetest` als `FOTO foto_<name>.jpg <base64>`: `gh api repos/bertosos/ballistic/actions/runs/<Lauf>/jobs`, dann `gh api repos/bertosos/ballistic/actions/jobs/<Job>/logs` und die Zeilen mit `FOTO (foto_\S+) (\S+)` entschlüsseln.
-- Schneller am PC: `gradle :app:testDebugUnitTest` (rund 40 s) baut die Fenster mit Robolectric, prüft Knöpfe (40 dp, nichts abgeschnitten) bei Schrift 1,15 und 1,3 und legt Bilder nach `android/app/build/outputs/fensterbilder/`. Video und System-Leisten fehlen dort. In GitHub Actions läuft das noch nicht mit.
+- Schneller am PC: `gradle :app:testDebugUnitTest` (rund 40 s) baut die Fenster mit Robolectric, prüft Knöpfe (40 dp, nichts abgeschnitten) bei Schrift 1,15 und 1,3 und legt Bilder nach `android/app/build/outputs/fensterbilder/`. Video und System-Leisten fehlen dort. In GitHub Actions läuft das im Job „build“ mit.
 - Entwürfe neu fotografieren: `node docs/entwuerfe/fotografieren.js a`.
+
+## Statusleiste über dem Player
+
+Öffnet man den Player gleich nach dem Umstellen der Schriftgröße, führt Android die Statusleiste manchmal als ausgeblendet und zeichnet sie trotzdem weiter (in 3 von 5 Läufen vor der Behebung). `hide` allein wirkt dann nicht, `show` und gleich `hide` schon. Das macht `Statusleiste.kt`, nur nach einer solchen Umstellung. Der Gerätetest misst nach jedem Wechsel (`nichtsDarueber`). Im grünen Lauf trat der Fehler bei der ersten Messung gar nicht auf: Dass die Behebung greift, zeigt bisher nur der Versuch im Lauf 51970389038.
 
 ## Noch nicht geprüft
 
 - Am S23 selbst: Lesbarkeit in der Sonne, Formen auf der Minikarte, Tippen mit dem Finger.
-- Die Seite „Aufnehmen“ während einer laufenden Aufnahme (Uhr, Bildrate, Temperatur, Stoppen). Im Gerätetest wird sie nur im Ruhezustand angesehen, die Aufnahme in Teilen ohne Oberfläche.
-- Das Berichtfenster: nur am PC aufgebaut, im Gerätetest nicht geöffnet.
-- Auf einem Foto mit Schrift 130 % (`foto_gross_punkt`) liegt die Statusleiste über dem Player, auf demselben Foto aus Lauf 51964123629 nicht. Ursache nicht untersucht.
+- Eine echte Aufnahme mit 120 Bildern je Sekunde. Die Seite „Aufnehmen“ prüft der Gerätetest mit nachgemachter Kamera (`MainActivity.Rekorder`).
 
 ## Nächste Schritte
 
-1. Fotos an den Nutzer, das macht die Koordination. Danach Rückmeldungen einarbeiten.
-2. Beim Zusammenführen: `werteVideoAus`, `setzeFort`, `fuehreAus`, `Ergebnis.kt` und der Erklärsatz zu Vorhand und Rückhand sind unverändert.
+1. Die Koordination führt zusammen und baut die APK. Den neuen Hauptbranch erst holen, wenn sie es sagt, danach Gerätetest und wieder melden.
+2. `werteVideoAus`, `setzeFort`, `fuehreAus`, `Ergebnis.kt` und der Erklärsatz zu Vorhand und Rückhand sind unverändert.
+3. Ist „Aufnahme in zwei Teilen mit Ton“ einmal rot, weder Test noch Aufnahme ändern, sondern die Lauf-Nummer an die Koordination melden.
