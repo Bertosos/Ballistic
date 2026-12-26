@@ -1363,15 +1363,19 @@ class Geraetetest : Instrumentation() {
 
             // Bei jedem Bild: Welche Fenster liegen fertig gezeichnet über dem Player?
             val gezeichnet = java.util.WeakHashMap<View, Boolean>()
+            val seit = java.util.WeakHashMap<View, Long>(); val wann = ArrayList<String>() // nur fürs Protokoll
             val messen = AtomicBoolean(true)
             var bilder = 0; var luecken = 0; var laengste = 0; var jetzt = 0
             val takt = object : android.view.Choreographer.FrameCallback {
                 override fun doFrame(t: Long) {
                     val player = a.window.decorView
                     val oben = android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it !== player && it.isShown && it.width >= player.width * 9 / 10 }
-                    for (v in oben) if (v !in gezeichnet) { gezeichnet[v] = false; v.viewTreeObserver.registerFrameCommitCallback { v.post { gezeichnet[v] = true } }; v.invalidate() }
+                    for (v in oben) if (v !in gezeichnet) { gezeichnet[v] = false; seit[v] = t; v.viewTreeObserver.registerFrameCommitCallback { v.post { gezeichnet[v] = true } }; v.invalidate() }
                     bilder++
-                    if (oben.none { gezeichnet[it] == true }) { jetzt++; luecken++; laengste = maxOf(laengste, jetzt) } else jetzt = 0
+                    if (oben.none { gezeichnet[it] == true }) {
+                        jetzt++; luecken++; laengste = maxOf(laengste, jetzt)
+                        wann += "Bild $bilder: ${oben.size} Fenster, zu sehen seit ${oben.map { (t - (seit[it] ?: t)) / 1_000_000 }} ms"
+                    } else jetzt = 0
                     if (messen.get()) android.view.Choreographer.getInstance().postFrameCallback(this)
                 }
             }
@@ -1418,6 +1422,7 @@ class Geraetetest : Instrumentation() {
                 }
             } finally { datei.delete() }
             melde("  ${weg.size} Wechsel: $luecken von $bilder Bildern ohne Fenster über dem Player, höchstens $laengste hintereinander; „Punkte“ gelb in ${aufgeblitzt.size} von $aufgenommen aufgenommenen Bildern $aufgeblitzt")
+            wann.take(10).forEach { melde("  Lücke bei $it") }
             check(bilder > 100 && aufgenommen > 20) { "Zu wenig gesehen: $bilder und $aufgenommen Bilder" }
             check(luecken == 0 && aufgeblitzt.isEmpty()) { "Der Player blitzt auf: $luecken Bilder ohne Fenster darüber, $aufgeblitzt" }
 

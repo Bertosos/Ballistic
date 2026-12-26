@@ -166,12 +166,15 @@ internal open class Bereichsfenster(ctx: Context, bereich: Bereich, gehe: (Berei
 
     private var darunter: (() -> Unit)? = null
 
-    /** raeume läuft einmal, sobald dieses Fenster alles darunter verdeckt, spätestens bevor es zugeht. */
+    /**
+     * raeume läuft einmal, sobald dieses Fenster alles darunter verdeckt, spätestens bevor es zugeht. Das gilt erst ab dem zweiten
+     * fertigen Bild: Auf einem langsamen Gerät kann das erste noch unterwegs sein, wenn [NOCH_MS] um sind.
+     */
     fun deckt(raeume: () -> Unit) {
         darunter = raeume
         val v = window!!.decorView
-        v.viewTreeObserver.registerFrameCommitCallback { v.postDelayed(::raeumeDarunter, NOCH_MS) }
-        v.invalidate()
+        fun nachBild(tu: () -> Unit) { v.viewTreeObserver.registerFrameCommitCallback { v.post(tu) }; v.invalidate() }
+        nachBild { nachBild { v.postDelayed(::raeumeDarunter, NOCH_MS) } }
     }
 
     private fun raeumeDarunter() { darunter?.let { darunter = null; it() } }
