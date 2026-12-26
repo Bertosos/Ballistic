@@ -91,13 +91,16 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
         }
         val deckt = (255 * urteil).toInt()
         gross.passe(film.urteil, 190 * p)
-        val breit = gross.measureText(film.urteil) + 44 * p
+        val zeichen = 38 * p // Haken oder Kreuz vor dem Wort, wie im Player
+        val breit = gross.measureText(film.urteil) + 44 * p + zeichen
         voll.color = when (film.urteil) { "IN" -> Color.rgb(40, 160, 80); "OUT" -> Color.rgb(225, 60, 50); else -> Color.rgb(214, 140, 20) }
         voll.alpha = deckt
         c.drawRoundRect(RectF(f.left, f.top, f.left + breit, f.bottom), 14 * p, 14 * p, voll)
         gross.alpha = deckt
         klein.alpha = deckt
-        c.drawText(film.urteil, f.left + breit / 2, gross.mitte(), gross)
+        voll.color = Color.argb(deckt, 255, 255, 255)
+        zeichneUrteil(c, film.urteil, f.left + 34 * p, f.centerY(), 12 * p, voll)
+        c.drawText(film.urteil, f.left + (breit + zeichen) / 2, gross.mitte(), gross)
         klein.passe(film.text, b - breit - 32 * p)
         c.drawText(film.text, f.left + breit + 16 * p, klein.mitte(), klein)
     }

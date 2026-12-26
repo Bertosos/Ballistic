@@ -113,6 +113,9 @@ class Geraetetest : Instrumentation() {
         pruefe("Gewinner antippen vertauscht niemanden", ::gewinnerTauschtNicht)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
         pruefe("Player und Punkteliste mit Systemschrift 130 %", ::grosseSchrift)
+        pruefe("Statusleiste verdeckt nichts", ::statusleiste)
+        pruefe("Bericht", ::bericht)
+        pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
@@ -1140,6 +1143,7 @@ class Geraetetest : Instrumentation() {
             check(l.wertung.zeilen.size == 13 && l.wertung.namen != null) { "Es fehlt die Auswertung aus der Prüfung davor" }
             Thread.sleep(500)
             foto("gross_player")
+            nichtsDarueber(a, "Nach dem Umstellen der Schrift")
             val zahlen = ArrayList<Int>()
             zahlen += alleKnoepfe(a, "Player")
             runOnMainSync { l.waehle(4) }
@@ -1193,6 +1197,189 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { a.finish() }
             stelleSchrift(vorher)
         }
+    }
+
+    @Volatile private var vorn: Activity? = null
+
+    /** Ändert sich die Schriftgröße, baut Android das Fenster neu auf: Hier steht immer das, was gerade vorn ist. */
+    override fun callActivityOnResume(activity: Activity) {
+        super.callActivityOnResume(activity)
+        vorn = activity
+    }
+
+    /** So viele helle Bildpunkte liegen oben über Leiste und Punkteliste, die nicht von der App stammen, etwa Uhr und Akku. */
+    private fun fremdes(a: Activity): Int {
+        val dp = a.resources.displayMetrics.density
+        val flaechen = listOfNotNull(suche<Leiste<*>>(a), suche<Punkteliste>(a) { it.isShown })
+        val hoehe = (30 * dp).toInt()
+        var n = 0
+        for (v in flaechen) {
+            lateinit var soll: Bitmap
+            val ort = IntArray(2)
+            runOnMainSync {
+                soll = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
+                v.getLocationOnScreen(ort)
+            }
+            val ist = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+            fun hell(b: Bitmap, x: Int, y: Int) = b.getPixel(x, y).let { minOf(Color.red(it), Color.green(it), Color.blue(it)) }
+            for (y in 2 until hoehe step 2) for (x in 3 until v.width - 3 step 2) {
+                if (hell(ist, ort[0] + x, ort[1] + y) < 190) continue
+                // Kanten zeichnet der Bildschirm etwas anders als die Bitmap: In der Nähe darf es nirgends hell sein
+                if ((-2..2).none { dy -> (-2..2).any { dx -> hell(soll, (x + dx).coerceIn(0, v.width - 1), (y + dy).coerceIn(0, v.height - 1)) > 110 } }) n++
+            }
+        }
+        return n
+    }
+
+    private fun nichtsDarueber(a: Activity, wann: String) {
+        Thread.sleep(1500) // so lange darf sie noch ausblenden
+        val n = fremdes(a)
+        melde("  $wann: $n fremde Bildpunkte")
+        if (n <= 25) return
+        for (z in befehl("dumpsys window windows").split(Regex("(?=  Window #)")).filter { " StatusBar}" in it || "VideoActivity}" in it }) melde("  " + z.lines().filter { l -> listOf("Window #", "mAttrs", "fl=", "Visib", "isOnScreen", "Insets", "requested").any { it in l } }.joinToString(" | ") { it.trim() }.take(1800))
+        melde("  Insets: " + befehl("dumpsys window displays").lines().filter { "statusBars" in it }.joinToString(" | ") { it.trim() }.take(2500))
+        fun nach(was: String, tu: android.view.WindowInsetsController.() -> Unit) {
+            runOnMainSync { a.window.insetsController!!.tu() }
+            Thread.sleep(1500)
+            melde("  $was: ${fremdes(a)} fremde Bildpunkte")
+        }
+        nach("hide") { hide(WindowInsets.Type.statusBars()) }
+        nach("show, hide") { show(WindowInsets.Type.statusBars()); hide(WindowInsets.Type.statusBars()) }
+        foto("statusleiste")
+        error("$wann: Etwas liegt über den Knöpfen, $n helle Bildpunkte")
+    }
+
+    /** Die Statusleiste bleibt weg, auch nach allem, was sie zeigt: andere App, Benachrichtigungen, geänderte Schriftgröße. */
+    private fun statusleiste() {
+        val start = "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${ctx.packageName}/.MainActivity"
+        val haupt = startActivitySync(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val fehler = ArrayList<String>()
+        val schrift = ctx.resources.configuration.fontScale
+        fun pruefe(wann: String) = runCatching { nichtsDarueber(vorn!!, wann) }.onFailure { fehler += it.message!! }
+        fun da(was: String) = warte(was) { (vorn as? VideoActivity)?.takeIf { it.hasWindowFocus() && !it.isDestroyed && it.spieler != null } }
+        try {
+            runOnMainSync { haupt.startActivity(Intent(haupt, VideoActivity::class.java).setData(video.buildUpon().fragment("langesspiel").build())) }
+            da("Player")
+            pruefe("Frisch geöffnet")
+            foto("leiste_frisch")
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            warte("App verdeckt") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(1000)
+            befehl(start); da("Zurück vom Startbildschirm des Handys")
+            pruefe("Zurück vom Startbildschirm des Handys")
+            befehl("am start -a android.settings.SETTINGS")
+            warte("Einstellungen davor") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(2000)
+            befehl(start); da("Zurück aus einer anderen App")
+            pruefe("Zurück aus einer anderen App")
+            foto("leiste_andere_app")
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            warte("Benachrichtigungen offen") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(1500)
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            da("Benachrichtigungen zu")
+            pruefe("Benachrichtigungen auf und zu")
+            for (f in listOf(1.3f, schrift)) {
+                val vorher = vorn
+                stelleSchrift(f)
+                warte("Neu aufgebaut") { if (vorn !== vorher) true else null }
+                da("Player nach Schrift $f")
+                pruefe("Schrift auf $f bei offenem Player")
+            }
+            foto("leiste_schrift")
+            check(fehler.isEmpty()) { fehler.joinToString("; ") }
+        } finally {
+            befehl("am force-stop com.android.settings")
+            stelleSchrift(schrift)
+            runOnMainSync { vorn?.finish(); haupt.finish() }
+        }
+    }
+
+    private fun bericht() {
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            warte("Player") { if (a.hasWindowFocus() && a.spieler != null) true else null }
+            tippe(a, "Bericht")
+            val d = warte("Bericht") { a.berichtfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            val alles = alle(d.window!!.decorView).toList()
+            val texte = alles.filterIsInstance<TextView>().map { it.text.toString() }
+            Thread.sleep(300)
+            foto("bericht")
+            // Oben der Name, die Punkte als Tabelle: Nummer, Zeit, Stand, was geschah
+            check(texte.first { it !in Bereich.entries.map { b -> b.titel } && it.isNotEmpty() } == "Gerätetest" && alles.filterIsInstance<android.widget.ScrollView>().first().scrollY == 0) { "Der Bericht beginnt nicht oben" }
+            val i = texte.indexOf("1.")
+            check(i > 0 && texte[i + 2] == "15:0" && texte[i + 3].startsWith("Punkt Ben")) { "Tabelle: ${texte.drop(maxOf(0, i)).take(5)}" }
+            check(texte.any { "Ausgewertet in" in it } && texte.any { "Linkshänder: " in it }) { "Im Bericht fehlt etwas" }
+            // Leiste 5, als Text, Messdaten, Neu auswerten
+            alleKnoepfe(a, "Bericht", d.window!!.decorView).let { check(it == 8) { "$it statt 8 Knöpfe im Bericht" } }
+            for (k in listOf("Bericht als Text", "Messdaten als Datei", "Neu auswerten")) mitte(a, alles.filterIsInstance<Button>().single { name(it) == k }, k)
+            tippe(mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Zurück" }, "Zurück"))
+            warte("Bericht zu") { if (!d.isShowing && a.hasWindowFocus()) true else null }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /** Die Seite „Aufnehmen“ mit nachgemachter Kamera, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. */
+    private fun aufnahmeseite() {
+        val vorher = ctx.resources.configuration.fontScale
+        try {
+            for (schrift in listOf(vorher, 1.3f)) {
+                val wie = if (schrift == vorher) "" else "_gross"
+                if (schrift != vorher) stelleSchrift(schrift)
+                val stand = java.util.concurrent.atomic.AtomicReference(FpsTest.Stand(0, 1, null, "normal", 84))
+                val teile = AtomicInteger(1); val schluss = java.util.concurrent.CountDownLatch(1)
+                var belichtung = Double.NaN
+                val a = oeffne(MainActivity::class.java, null) as MainActivity
+                a.rekorder = object : MainActivity.Rekorder {
+                    override fun nimmAuf(kamera: String, korrektur: Double) { belichtung = korrektur; schluss.await() }
+                    override fun stand() = stand.get()
+                    override fun trenne() { teile.incrementAndGet() }
+                    override fun stoppe() = schluss.countDown()
+                }
+                try {
+                    warte("Fenster") { if (a.hasWindowFocus()) true else null }
+                    fun steht(s: String) = warte(s) { suche<TextView>(a) { it.isShown && it.text.toString() == s } }
+                    fun uhr(s: String) = warte("Uhr $s") { suche<Platten>(a) { it.isShown && it.width > 0 && it.text == s } }
+                    tippe(a, "Aufnehmen")
+                    steht("Bereit"); uhr("00:00")
+                    tippe(a, "−1 EV")
+                    tippe(a, "Aufnahme starten")
+                    steht("Aufnahme läuft · Teil 1")
+                    check(belichtung == -1.0) { "Belichtung $belichtung" }
+                    // Während der Aufnahme lässt sich nichts verstellen, nur stoppen
+                    for (k in listOf("automatisch", "−1 EV", "−2 EV", "Video auswerten")) check(!suche<Button>(a) { name(it) == k }!!.isEnabled) { "„$k“ geht während der Aufnahme" }
+                    check(finde(a, "Aufnahme stoppen").isEnabled) { "Stoppen geht nicht" }
+                    stand.set(FpsTest.Stand(768, 3, 119.94, "leicht warm", 71)); uhr("12:48")
+                    steht("Aufnahme läuft · Teil 3"); steht("119,9 Bilder/s · Temperatur leicht warm · 71 GB frei")
+                    Thread.sleep(300); foto("aufnahme_laeuft$wie")
+                    sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_VOLUME_UP)
+                    check(teile.get() == 2) { "Lauter-Taste: ${teile.get() - 1} neue Teile" }
+                    stand.set(FpsTest.Stand(3759, 14, 97.3, "HEISS (Drosselung)", 38, heiss = true)); uhr("1:02:39")
+                    steht("97,3 Bilder/s · Temperatur zu hoch · 38 GB frei"); steht("Zu heiß, Android bremst. Handy in den Schatten!")
+                    Thread.sleep(300); foto("aufnahme_heiss$wie")
+                    alleKnoepfe(a, "Aufnahme läuft, Schrift $schrift").let { check(it == 7) { "$it statt 7 Knöpfe" } } // Leiste 3, Belichtung 3, Stoppen
+                    for (t in alle(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown && it.width > 0 }) runOnMainSync {
+                        t.layout?.let { l -> check(l.height <= t.height && (0 until l.lineCount).none { l.getEllipsisCount(it) > 0 } && (l.lineCount == 0 || l.getLineEnd(minOf(l.lineCount, t.maxLines) - 1) >= t.text.length)) { "Abgeschnitten: „${t.text}“" } }
+                    }
+                    check(suche<Platten>(a) { it.isShown && it.text == "1:02:39" }!!.height > 60 * a.resources.displayMetrics.density) { "Die Uhr ist zu klein" }
+                    stand.set(FpsTest.Stand(3800, 14, 119.9, "normal", 3)); uhr("1:03:20")
+                    steht("119,9 Bilder/s · Temperatur normal · 3 GB frei"); steht("Speicher fast voll. Unter 2 GB endet die Aufnahme.")
+                    // Eine andere Seite ansehen und zurück: Die Aufnahme läuft weiter
+                    tippe(a, "Videos"); tippe(a, "Aufnehmen")
+                    check(schluss.count == 1L) { "Der Seitenwechsel hat die Aufnahme beendet" }
+                    tippe(a, "Aufnahme stoppen")
+                    warte("gestoppt") { if (schluss.count == 0L) true else null }
+                    steht("Bereit"); uhr("00:00")
+                    warte("wieder frei") { suche<Button>(a) { name(it) == "automatisch" && it.isEnabled } }
+                    gilt(a, "−1 EV")
+                    finde(a, "Aufnahme starten")
+                } finally {
+                    schluss.countDown()
+                    runOnMainSync { a.finish() }
+                }
+            }
+        } finally { stelleSchrift(vorher) }
     }
 
     /** Zwei erfundene Aufschläge knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
@@ -2181,6 +2368,7 @@ class Geraetetest : Instrumentation() {
             melder.activeNotifications.single().notification.contentIntent.send(ctx, 0, null, null, null, null, darf.toBundle())
         }
         warte("Player nach dem Antippen") { if (a.hasWindowFocus() && a.spieler != null && melder.activeNotifications.isEmpty()) true else null }
+        nichtsDarueber(a, "Über die Benachrichtigung zurück")
         runOnMainSync { a.finish() }
     }
 

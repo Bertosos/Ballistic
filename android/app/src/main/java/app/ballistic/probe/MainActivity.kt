@@ -31,7 +31,6 @@ import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
 import app.ballistic.probe.Bausteine.HOCH
 import app.ballistic.probe.Bausteine.KNOPF
-import app.ballistic.probe.Bausteine.KNOPF_ENG
 import app.ballistic.probe.Bausteine.RAND
 import app.ballistic.probe.Bausteine.auswahl
 import app.ballistic.probe.Bausteine.flaeche
@@ -51,6 +50,21 @@ import java.util.concurrent.Executors
  *  - Wie schnell läuft die Ballerkennung auf Prozessor und KI-Chip? (ModelBench)
  */
 class MainActivity : Activity() {
+    /** Was die Seite „Aufnehmen“ von der Kamera braucht; der Gerätetest setzt eine nachgemachte ein. */
+    internal interface Rekorder {
+        /** Kehrt erst zurück, wenn die Aufnahme zu Ende ist. */
+        fun nimmAuf(kamera: String, korrektur: Double)
+        fun stand(): FpsTest.Stand?
+        fun trenne()
+        fun stoppe()
+    }
+
+    internal var rekorder: Rekorder = object : Rekorder {
+        override fun nimmAuf(kamera: String, korrektur: Double) = tester().record(kamera, korrektur)
+        override fun stand() = tester?.stand()
+        override fun trenne() = tester().trenne()
+        override fun stoppe() = tester().stopRecording.set(true)
+    }
 
     private lateinit var out: TextView
     private lateinit var scroll: ScrollView
@@ -68,6 +82,7 @@ class MainActivity : Activity() {
     private lateinit var uhr: Platten
     private lateinit var aufnahmestand: TextView
     private lateinit var messwerte: TextView
+    private lateinit var warnfeld: TextView
     private lateinit var belichtung: LinearLayout
     private val meldungen = ArrayDeque<String>() // die letzten Zeilen aus dem Protokoll, für die Seite „Aufnehmen“
     private val leser = Executors.newSingleThreadExecutor()
@@ -197,7 +212,7 @@ class MainActivity : Activity() {
         belichtung = auswahl(ev) { stufe = it }
         recordButton = knopf("Aufnahme starten", R.drawable.sym_kamera, Art.HAUPT) {
             if (recording) {
-                tester().stopRecording.set(true)
+                rekorder.stoppe()
             } else if (!busy) {
                 val korrektur = -stufe.toDouble()
                 val kamera = selectedCamera()
@@ -205,7 +220,7 @@ class MainActivity : Activity() {
                     recording = true
                     runOnUiThread { setBusy(true); verfolge() } // jetzt lässt sie sich stoppen
                     try {
-                        tester().record(kamera, korrektur)
+                        rekorder.nimmAuf(kamera, korrektur)
                     } finally {
                         recording = false
                         runOnUiThread { zeigeAufnahme(null) }
@@ -234,6 +249,7 @@ class MainActivity : Activity() {
         addView(View(context).apply { setBackgroundColor(FEIN) }, LinearLayout.LayoutParams(maxOf(1, px(1)), MATCH_PARENT))
         aufnahmestand = text(20f, HELL, "", fett = true).apply { gravity = Gravity.CENTER; compoundDrawablePadding = px(8) }
         uhr = Platten(context, HELL, einzeln = true)
+        warnfeld = text(18f, Bausteine.AUF_GELB, "", fett = true).apply { gravity = Gravity.CENTER; background = flaeche(GELB); setPadding(px(8), px(4), px(8), px(4)); includeFontPadding = false }
         messwerte = text(17f, HELL, "").apply { gravity = Gravity.CENTER; maxLines = 3 }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -242,6 +258,7 @@ class MainActivity : Activity() {
             addView(aufnahmestand, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(uhr, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = px(6); bottomMargin = px(6) })
             addView(messwerte, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(warnfeld, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4) })
             addView(recordButton, LinearLayout.LayoutParams(MATCH_PARENT, px(60)).apply { topMargin = px(8) })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
     }
@@ -252,8 +269,16 @@ class MainActivity : Activity() {
         aufnahmestand.setCompoundDrawables(if (laeuft) symbol(R.drawable.punkt, Bausteine.HELLROT, 14) else null, null, null, null)
         uhr.text = (s?.sekunden ?: 0).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%02d:%02d".format(it / 60, it % 60) }
         uhr.alpha = if (laeuft) 1f else 0.45f
-        messwerte.text = if (s != null) (s.rate?.let { "%.1f Bilder/s · ".format(java.util.Locale.GERMANY, it) } ?: "") + "Temperatur ${s.waerme} · ${s.freiGb} GB frei"
+        val warnung = when {
+            s == null -> null
+            s.heiss -> "Zu heiß, Android bremst. Handy in den Schatten!"
+            s.freiGb < KNAPP_GB -> "Speicher fast voll. Unter 2 GB endet die Aufnahme."
+            else -> null
+        }
+        messwerte.text = if (s != null) (s.rate?.let { "%.1f Bilder/s · ".format(java.util.Locale.GERMANY, it) } ?: "") + "Temperatur ${if (s.heiss) "zu hoch" else s.waerme} · ${s.freiGb} GB frei"
         else meldungen.joinToString("\n").ifEmpty { "Handy quer aufs Stativ, hinter die Grundlinie und möglichst hoch." }
+        warnfeld.text = warnung.orEmpty()
+        warnfeld.visibility = if (warnung == null) View.GONE else View.VISIBLE
         recordButton.text = if (laeuft) "Aufnahme stoppen" else "Aufnahme starten"
         recordButton.bild = if (laeuft) R.drawable.sym_stopp else R.drawable.sym_kamera
         recordButton.art = if (laeuft) Art.STOPP else Art.HAUPT
@@ -261,7 +286,7 @@ class MainActivity : Activity() {
 
     private fun verfolge() {
         if (!recording || isDestroyed) return
-        zeigeAufnahme(tester?.stand())
+        zeigeAufnahme(rekorder.stand())
         uhr.postDelayed(::verfolge, 500)
     }
 
@@ -288,8 +313,8 @@ class MainActivity : Activity() {
                         log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
                     }
                 })
-                for (mode in FpsTest.Mode.entries) addView(taste(mode.title, Art.LINIE) { background { tester().run(selectedCamera(), mode, 10) } }.apply { linksbuendig = true; maxLines = 2; setPadding(px(10), 0, px(6), 0) },
-                    LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF_ENG)).apply { topMargin = px(5) })
+                for (mode in FpsTest.Mode.entries) addView(taste(mode.title, Art.LINIE) { background { tester().run(selectedCamera(), mode, 10) } }.apply { linksbuendig = true; maxLines = 2; setPadding(px(10), px(5), px(6), px(5)) },
+                    LinearLayout.LayoutParams(MATCH_PARENT, px(58)).apply { topMargin = px(5) }) // zwei Zeilen mit Luft
             })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         addView(View(context).apply { setBackgroundColor(FEIN) }, LinearLayout.LayoutParams(maxOf(1, px(1)), MATCH_PARENT))
@@ -355,7 +380,7 @@ class MainActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_VOLUME_UP || !recording) return super.onKeyDown(keyCode, event)
         if (event.repeatCount == 0) {
-            tester().trenne()
+            rekorder.trenne()
             log("  – neuer Teil –")
         }
         return true
@@ -415,6 +440,7 @@ class MainActivity : Activity() {
     private companion object {
         val RECHTE = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         const val LEISTE_DP = 84
+        const val KNAPP_GB = 5
         const val PICK_MODELS = 2
         const val PICK_VIDEO = 3
     }

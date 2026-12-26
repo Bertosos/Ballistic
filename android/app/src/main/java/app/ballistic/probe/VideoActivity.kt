@@ -66,6 +66,7 @@ class VideoActivity : Activity() {
     internal val spieler get() = sicht?.spieler
     internal var statistik: Dialog? = null
     internal var exportwahl: Dialog? = null
+    internal var berichtfenster: Dialog? = null
     internal var ballfenster: Ballfenster? = null
     internal val nachgezogen get() = sicht?.nachgezogen
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
@@ -609,7 +610,7 @@ class VideoActivity : Activity() {
                 Bereich.STATISTIK -> if (hatPunkte) statistik = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }
                 else melde("Noch keine Punkte", "Ohne Punkteliste gibt es keine Statistik.")
                 Bereich.EXPORT -> exportwahl = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
-                Bereich.BERICHT -> Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }
+                Bereich.BERICHT -> berichtfenster = Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }
             }
         }
         leiste = Leiste(this, Bereich.entries, null, ::finish) { b -> if (b == Bereich.PUNKTE && hatPunkte) zeigeListe(liste.visibility != View.VISIBLE) else gehe(b) }

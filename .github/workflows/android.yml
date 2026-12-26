@@ -32,7 +32,7 @@ jobs:
           key: robolectric-${{ hashFiles('android/ballistic/build.gradle.kts') }}
           restore-keys: robolectric-
       - name: Rechenkern, Zählung und Oberfläche testen
-        run: ./gradlew --no-daemon :kern:test :core:test :ballistic:testDebugUnitTest
+        run: ./gradlew --no-daemon :kern:test :core:test :ballistic:testDebugUnitTest :app:testDebugUnitTest
       - name: APKs bauen
         run: ./gradlew --no-daemon :ballistic:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: APK prüfen (kein Internet, keine Telemetrie, NPU-Bibliotheken dabei)
@@ -62,6 +62,13 @@ jobs:
           name: geraetetest-apk
           path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
+      - name: Fensterbilder der Kamera-App
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamera-fensterbilder
+          path: android/app/build/outputs/fensterbilder
+          if-no-files-found: ignore
       - name: Bilder der Zähl-App
         if: always()
         uses: actions/upload-artifact@v4

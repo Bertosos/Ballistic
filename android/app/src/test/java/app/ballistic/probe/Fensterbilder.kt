@@ -152,6 +152,19 @@ class Fensterbilder {
         bild("start", v)
         tippe(v, "Aufnehmen"); bild("aufnehmen", v)
         tippe(v, "Technik"); bild("technik", v)
+        // Mitten in der Aufnahme, mit erfundenen Werten
+        val ende = java.util.concurrent.CountDownLatch(1)
+        m.rekorder = object : MainActivity.Rekorder {
+            override fun nimmAuf(kamera: String, korrektur: Double) = ende.await()
+            override fun stand() = FpsTest.Stand(3759, 14, 97.3, "HEISS (Drosselung)", 38, heiss = true)
+            override fun trenne() = Unit
+            override fun stoppe() = ende.countDown()
+        }
+        tippe(v, "Aufnehmen"); tippe(v, "Aufnahme starten")
+        repeat(10) { Thread.sleep(50); ruhe() }
+        bild("aufnahme_heiss", v)
+        for (t in alle(v).filterIsInstance<android.widget.TextView>().filter { it.isShown }) t.layout?.let { l -> if (l.height > t.height || (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } || l.lineCount > 0 && l.getLineEnd(minOf(l.lineCount, t.maxLines) - 1) < t.text.length) maengel += "Aufnahme, Schrift $schrift: abgeschnitten „${t.text}“" }
+        ende.countDown()
         m.finish()
 
         // Fenster, zu denen im echten Leben ein Video gehört

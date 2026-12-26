@@ -62,7 +62,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
     @Volatile private var teile: Teilschreiber? = null
 
     /** Was der Bildschirm während der Aufnahme zeigt. */
-    class Stand(val sekunden: Int, val teil: Int, /** gemessen, null: noch nicht */ val rate: Double?, val waerme: String, val freiGb: Long)
+    class Stand(val sekunden: Int, val teil: Int, /** gemessen, null: noch nicht */ val rate: Double?, val waerme: String, val freiGb: Long, /** Android drosselt schon, siehe [PowerManager.THERMAL_STATUS_SEVERE] */ val heiss: Boolean = false)
 
     @Volatile private var seit = 0L // ms, 0: Es läuft keine Aufnahme
     @Volatile private var bilder: Stamps? = null
@@ -71,7 +71,8 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
     fun stand(): Stand? {
         val ab = seit.takeIf { it > 0 } ?: return null
         val t = bilder?.t?.let { l -> synchronized(l) { l.takeLast(121) } }.orEmpty()
-        return Stand(((System.currentTimeMillis() - ab) / 1000).toInt(), teile?.teile ?: 0, if (t.size > 30) (t.size - 1) * 1e9 / (t.last() - t.first()) else null, thermal(), freiGb())
+        return Stand(((System.currentTimeMillis() - ab) / 1000).toInt(), teile?.teile ?: 0, if (t.size > 30) (t.size - 1) * 1e9 / (t.last() - t.first()) else null, thermal(), freiGb(),
+            ctx.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
     }
 
     private val mgr = ctx.getSystemService(CameraManager::class.java)
