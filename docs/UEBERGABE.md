@@ -5,6 +5,7 @@ Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: 
 (`claude/awesome-pascal-w65lxt`, bis v0.5.3) sowie Zähl-App und zweite Ereigniserkennung (`claude/relaxed-hypatia-7ulnse`).
 Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
 **Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 im Hauptbranch, Tempo ist beendet und nicht übernommen, „Punkte und Gewinner“ ist fertig und kommt mit v0.35.0. Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
+**Nächstes Thema** (nur Ideen, wartet auf den Nutzer): Kamera hoch aufhängen, Linien selbst finden, „Ding“ wenn es passt: [EINRICHTEN.md](EINRICHTEN.md).
 
 ## Ziel
 
