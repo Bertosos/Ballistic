@@ -92,7 +92,7 @@ internal class Platzzeichner(private val m: Mischer) {
         farbe("koernung", (if (farben.sand) floatArrayOf(5f, 6f, 6f) else floatArrayOf(1.5f, 2f, 4.5f)).map { it * TIEFE }.toFloatArray())
         val b = e.ball
         if (b == null) GLES20.glUniform4f(ort("ball"), 0f, 0f, 0f, 0f)
-        else GLES20.glUniform4f(ort("ball"), (b[0] - film.x).toFloat(), (b[1] - film.y).toFloat(), b[2].toFloat(), e.schatten.toFloat())
+        else GLES20.glUniform4f(ort("ball"), (b[0] - film.x).toFloat(), (b[1] - film.y).toFloat(), b[2].toFloat(), e.dicht.toFloat())
         GLES20.glUniform4f(ort("abdruck"), cos(film.richtung).toFloat(), sin(film.richtung).toFloat(), film.mass[0].toFloat(), film.mass[1].toFloat())
         GLES20.glUniform4f(ort("staerke"), e.abdruck.toFloat(), e.ring.toFloat(), film.unsicherM.toFloat(), e.deckkraft.toFloat())
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -118,7 +118,7 @@ internal class Platzzeichner(private val m: Mischer) {
         if (e.spur <= 0 || e.spurBis - e.spurVon < 0.01) return
         val p = ArrayList<FloatArray>(); val a = ArrayList<Float>(); val breit = ArrayList<Float>()
         for (i in 0..SPUR) {
-            val q = film.ort(e.spurVon + (e.spurBis - e.spurVon) * i / SPUR)?.let { stelle(it, e, l) }?.takeIf { abs(it[0]) < 4000 && abs(it[1]) < 4000 } ?: continue
+            val q = stelle(film.ort(e.spurVon + (e.spurBis - e.spurVon) * i / SPUR), e, l)?.takeIf { abs(it[0]) < 4000 && abs(it[1]) < 4000 } ?: continue
             p += q
             a += (e.spur * Math.pow(i / SPUR.toDouble(), 1.3)).toFloat()
             breit += (1.1 * Platz.BALLRADIUS * e.kamera.f * m.b / e.kamera.breite / q[2]).toFloat().coerceIn(1f, 60f * m.h / 720)

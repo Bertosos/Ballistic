@@ -1018,8 +1018,7 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Im Testvideo gibt es genau einen Punkt: einen Aufschlag von vorn, der nicht zurückkommt. */
-    /** Zwei erfundene Bälle knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
+    /** Zwei erfundene Aufschläge knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
     private fun animation() {
         val v = ergebnis ?: error("keine Auswertung")
         val uri = video.buildUpon().fragment("animation").build()
@@ -1040,7 +1039,16 @@ class Geraetetest : Instrumentation() {
         datei.writeText(JSONObject(neu).apply { getJSONArray("marken").let { m -> for (i in 0 until m.length()) m.getJSONObject(i).run { remove("abstand"); remove("unsicher") } } }.toString())
         Ergebnis.lade(ctx, uri)!!.let { e -> check(e.marken.filter(e::knapp).map { it.abstandM } == listOf(0.12, -0.1) && e.marken.all { !it.aufsprung || e.film(it) != null }) { "Ältere Auswertung: ${e.marken.map { it.abstandM }}" } }
         datei.writeText(neu)
-        ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().commit()
+        // Hinten zählen nur Aufschläge, und nur bis 15 cm
+        for ((mitAufschlag, genau) in listOf(true to 0.14, true to 0.16, false to 0.05)) {
+            val x = DoubleArray(u.size) { Double.NaN }; val y = x.copyOf()
+            val f = Flugbahn(0.5, doubleArrayOf(-0.12, 5.9, Platz.BALLRADIUS), doubleArrayOf(-3.5, 33.0, -8.0), 0.0, 0.21, 0.5, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0)))
+            for (i in x.indices) if (i / v.fps in 0.21..0.5) f.zustand(i / v.fps).let { o -> v.kameraBei(i).projiziere(o[0], o[1], o[2]).let { v.linse.verzerre(it[0], it[1]) }.let { x[i] = it[0]; y[i] = it[1] } }
+            val ball = Marke(true, 0.5, -0.12, 5.9, 0.0, "IN", "", "IN", 2.0, Seite.HINTEN, abstandM = 0.12, unsicherM = genau)
+            val e = Ergebnis(uri, "Hinten", v.breite, v.hoehe, v.fps, v.zeitenUs, x, y, v.kamera, v.linse, listOf(Marke(false, 0.2, 0.0, -12.0, 2.7, "", "", "", 0.0, Seite.VORN, mitAufschlag, 150.0), ball), "Test\n\n", v.lagen)
+            check(e.film(ball)?.titel == (if (mitAufschlag && genau < 0.15) "KNAPPER AUFSCHLAG" else null) && e.knapp(ball) == (e.film(ball) != null)) { "Ball hinten, Aufschlag $mitAufschlag, ± $genau m: ${e.film(ball)?.titel}" }
+        }
+        ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().putInt("vorlauf", 0).putInt("nachlauf", 0).commit()
         val a = oeffne(VideoActivity::class.java, uri) as VideoActivity
         try {
             val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
@@ -1051,7 +1059,7 @@ class Geraetetest : Instrumentation() {
             warte("Knopf wird gelb") { suche<Button>(a) { it.text.toString() == "Animation" && it.isSelected } }
             tippe(a, "Animation")
             val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
-            check(f.ball === baelle[1]) { "Gezeigt wird der Ball bei ${f.ball.t}" }
+            check(f.ball === baelle[1] && e.film(f.ball)!!.titel == "KNAPPER AUFSCHLAG") { "Gezeigt wird der Ball bei ${f.ball.t}, ${e.film(f.ball)?.titel}" }
             for ((ms, name) in listOf(1000L to "echt", 1500L to "platz", 1700L to "fahrt")) { Thread.sleep(ms); foto("animation_$name") }
             warte("Urteil", 60_000) { if (f.fertig) true else null }
             Thread.sleep(300)
@@ -1079,20 +1087,80 @@ class Geraetetest : Instrumentation() {
             foto("animation_filter")
             klicke("▶ Durchgehen")
             warte("Filter gilt") { if (a.hasWindowFocus() && l.passend == listOf(0, 1)) true else null }
+            runOnMainSync { l.markiere(0); l.markiere(1) }
             tippe(a, "Export")
             val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             fun steht(s: String) = warte(s) { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.isShown && s in it.text } }
             // „Alle 2“ steht auch bei den Ballwechseln weiter oben
             fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().lastOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
+            steht("Dazu eine Animation") // „Beim Speichern dabei“ gilt, ohne dass man hier etwas umstellt
             druecke("Alle 2"); steht("Dazu 2 Animationen")
             druecke("★ Markierte 1"); steht("Dazu eine Animation")
             Thread.sleep(300)
             foto("animation_export")
-            druecke("Abbrechen")
+            highlights(a, d, l)
             gespeicherteAnimation(e, baelle[1])
         } finally {
             runOnMainSync { a.ballfenster?.dismiss(); a.finish() }
         }
+    }
+
+    /** Highlights im Speichern-Fenster einzeln ansehen, herausnehmen, wieder dazunehmen und speichern. Im Video steckt dann auch die Animation zum markierten Ball in Punkt 2. */
+    private fun highlights(a: VideoActivity, d: android.app.Dialog, l: Punkteliste) {
+        val w = l.wertung; val e = w.erg
+        fun alles() = alle(d.window!!.decorView).filter { it.isShown && it.width > 0 }
+        fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alles().firstOrNull { it is Button && it.text.startsWith(s) || it.contentDescription?.toString() == s } }.also(::rolleZu), s))
+        fun steht(s: String) = warte(s) { alles().filterIsInstance<TextView>().firstOrNull { s in it.text } }
+        fun bilder(vararg p: Int) = Schnittfolge.aus(Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, Exportfenster.regel(ctx), p.toList()), e.fps, e.zeitenUs.size)!!.teile
+        val sicht = alles().filterIsInstance<Vorschau>().single()
+        fun gewaehlt(soll: List<IntRange>) = warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
+        fun gespielt(soll: List<IntRange>) {
+            gewaehlt(soll)
+            warte("bis zum Ende gespielt") { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
+            warte("letztes Bild") { if (sicht.bild == soll.last().last) true else null }
+        }
+
+        druecke("★ Highlights 2")
+        gewaehlt(bilder(0, 1))
+        check(bilder(0) != bilder(1)) { "Beide Punkte gleich: ${bilder(0)}" }
+        steht("mit Animation")
+        alles().filterIsInstance<TextView>().filter { "mit Animation" in it.text }.map { it.text.toString() }.toList().let { check(it == listOf("Punkt 2 · 0:00 · mit Animation")) { "Animation bei $it" } }
+        druecke("Highlight Punkt 2")
+        gespielt(bilder(1))
+        Thread.sleep(300)
+        foto("highlights")
+        druecke("Punkt 2: kein Highlight mehr")
+        steht("★ Highlights 1"); steht("Ohne Animation")
+        check(w.favoriten == listOf(0) && sicht.folge!!.teile == bilder(1)) { "Herausgenommen: ${w.favoriten}, Vorschau ${sicht.folge?.teile}" }
+        check(alle(l).filterIsInstance<TextView>().map { it.text.toString() }.toList().let { t -> t.any { it.startsWith("1 ★") } && t.none { it.startsWith("2 ★") } }) { "Die Punkteliste zeigt noch den alten Stern" }
+        druecke("▶ Alle 1")
+        gespielt(bilder(0))
+        Thread.sleep(300)
+        foto("highlights_ohne")
+        druecke("Punkt 1: kein Highlight mehr")
+        steht("Kein Highlight mehr dabei")
+        druecke("Punkt 1: wieder als Highlight")
+        gewaehlt(bilder(0))
+        druecke("Punkt 2: wieder als Highlight")
+        gewaehlt(bilder(0, 1))
+        Thread.sleep(300)
+        check(sicht.bild == bilder(0).last().last) { "Die Vorschau sprang auf Bild ${sicht.bild}" }
+
+        steht("Dazu eine Animation")
+        val soll = bilder(0, 1).sumOf { it.last - it.first + 1 } / e.fps + KnapperBall.DAUER
+        druecke("Speichern (")
+        warte("Highlights gespeichert", 120_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
+        val tabelle = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val uri = ctx.contentResolver.query(tabelle, arrayOf(MediaStore.Video.Media._ID), "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Animation_Highlights%"), null)!!.use {
+            check(it.count == 1 && it.moveToFirst()) { "${it.count} Videos mit Highlights in der Galerie" }
+            ContentUris.withAppendedId(tabelle, it.getLong(0))
+        }
+        try {
+            val dauer = Dekoder(ctx, uri, null).use { it.zeiten() }.let { (it.last() - it.first()) / 1e6 + 1 / e.fps }
+            melde("  Highlights mit Animation: %.2f s, davon %.2f s Animation".format(dauer, KnapperBall.DAUER))
+            check(kotlin.math.abs(dauer - soll) < 0.1) { "%.2f s gespeichert statt %.2f s: Fehlt die Animation?".format(dauer, soll) }
+        } finally { ctx.contentResolver.delete(uri, null, null) }
+        klicke("OK")
     }
 
     /** Letztes Bild der Animation: Abdruck in der Mitte, die Linie daneben, das Urteil im Schild. */

@@ -511,21 +511,21 @@ def edited(name: str, fps: float, seed: int) -> list[str]:
 def closeups() -> list[str]:
     """Knappe Bälle: Urteil, und was in der Animation wann zu sehen ist."""
     out = []
-    for name, x, y, v, spin, distance, uncertainty, call, follows in (
-        ("tief", 4.21, -9.32, (2.5, -19.5, -5.5), 0.1, -0.095, 0.041, "OUT", True), ("hoch", -4.148, -10.48, (-1.5, -16.0, -6.0), 0.2, -0.033, 0.039, "ZU KNAPP", True),
-        ("halle", -1.15, -11.8, (0.5, -30.0, -7.0), 0.0, 0.085, 0.061, "IN", False), ("tief", 0.6, -11.935, (0.4, -28.0, -6.0), 0.1, -0.05, 0.045, "OUT", True),
+    for name, x, y, v, spin, distance, uncertainty, call, serve in (
+        ("tief", 4.21, -9.32, (2.5, -19.5, -5.5), 0.1, -0.095, 0.041, "OUT", False), ("hoch", -4.148, -10.48, (-1.5, -16.0, -6.0), 0.2, -0.033, 0.039, "ZU KNAPP", False),
+        ("halle", -1.15, -11.8, (0.5, -30.0, -7.0), 0.0, 0.085, 0.061, "IN", False), ("tief", 0.6, -11.935, (0.4, -28.0, -6.0), 0.1, -0.05, 0.045, "OUT", False),
         ("hoch", 2.0, -5.1, (3.0, -25.0, -7.0), -0.1, 1.3, 0.05, "IN", True),
+        ("tief", -0.12, 5.9, (-3.5, 33.0, -8.0), 0.1, 0.12, 0.077, "IN", True), ("halle", 3.1, -6.47, (3.5, -36.0, -8.5), 0.1, -0.07, 0.145, "ZU KNAPP", True),  # Aufschläge
     ):
         p = np.array([x, y, 0.0334])
-        after = Flight(10.0, p, np.array([v[0] * 0.7, v[1] * 0.6, -v[2] * 0.7]), 0.05, 10.0, 10.4) if follows else None
-        c = CloseUp(Flight(10.0, p, np.array(v), spin, 9.7, 10.0), after, CAMS[name], distance, uncertainty, call)
+        c = CloseUp(Flight(10.0, p, np.array(v), spin, 9.7, 10.0), CAMS[name], distance, uncertainty, call, serve)
         cam = CAMS[name]
-        head = [cam.focal_px, *cam.R.ravel(), *cam.t, x, y, *v, spin, distance, uncertainty, float(follows), c.direction, *c.mark, c.gap]
+        head = [cam.focal_px, *cam.R.ravel(), *cam.t, x, y, *v, spin, distance, uncertainty, float(serve), c.direction, *c.mark, c.gap]
         out.append(f"nahaufnahme {' '.join(f'{q:.7g}' for q in head)}|{call}|{c.title}|{c.call}|{c.detail}")
         for s in np.linspace(0, DURATION - 0.01, 40):
             q = c.at(s)
             none = [float("nan")]
-            row = [s, *(none if q.video_t is None else [q.video_t]), q.drawn, *q.R.ravel(), *q.C, q.lens, *(none * 3 if q.ball is None else q.ball), q.shadow, *q.trail, q.mark, q.ring, q.sign]
+            row = [s, *(none if q.video_t is None else [q.video_t]), q.drawn, *q.R.ravel(), *q.C, q.lens, *(none * 3 if q.ball is None else q.ball), q.solid, *q.trail, q.mark, q.ring, q.sign]
             out.append("einstellung " + " ".join("-" if np.isnan(z) else f"{z:.6f}" for z in row))
     return out
 

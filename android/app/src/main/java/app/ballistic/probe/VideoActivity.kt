@@ -528,7 +528,7 @@ class VideoActivity : Activity() {
         animationsknopf = knopf("Animation") { animation() }
         liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
             halte()
-            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}", wertung.einlagen(Exportfenster.animationen(this)))
+            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}", wertung.einlagen(Exportfenster.animationen(this, wertung)))
         }, beiAuswahl = { nur ->
             folge = nur?.let { Schnittfolge.aus(Schnitt.ohnePausen(wertung.zeilen, e.ball, e.dauer, Exportfenster.regel(this), it), e.fps, e.zeitenUs.size) }
             spieler?.beschraenke(folge)
@@ -572,7 +572,7 @@ class VideoActivity : Activity() {
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") {
                     halte()
-                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
+                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
                 },
             ))
         })

@@ -124,6 +124,7 @@ Ab v0.26.0 findet die App in geschnittenen Videos mehr Aufschläge und erkennt V
 Ab v0.27.0 fehlen in geschnittenen Videos kaum noch Punkte, und der Gewinner stimmt öfter. Auch dafür genügt Öffnen.
 Ab v0.28.0 erkennt die App Schnitte auch, wenn die Kamera still steht und nur die Spieler springen. Dafür musst du das Video neu auswerten. Fehlt ein Punkt, wählst du beim Hinzufügen getrennt, wer aufschlägt und von wo.
 Ab v0.29.0 gibt es zu knappen Bällen auf der vorderen Platzhälfte eine **Animation** bis zum Abdruck an der Linie: im Player der Knopf **„Animation“**, beim Speichern die Frage „Knappe Bälle als Animation zeigen?“ (alle oder nur die mit „☆“ markierten), in der Punkteliste der Filter „Knapper Ball“. Schon ausgewertete Videos musst du nur öffnen.
+Ab v0.30.0 gibt es die Animation auch zu knappen Aufschlägen, dort auf beiden Platzhälften. Ein Ball mit „★ Beim Speichern dabei“ kommt immer mit ins Video, auch in Clips. Unter „Export → ★ Highlights“ steht eine Liste: **Antippen** spielt den Ballwechsel, **★** nimmt ihn heraus oder wieder dazu.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

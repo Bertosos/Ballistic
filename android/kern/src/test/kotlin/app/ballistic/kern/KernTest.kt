@@ -2181,18 +2181,17 @@ class KernTest {
                 val k = Kamera(w[0], w.copyOfRange(1, 10), w.copyOfRange(10, 13), 1920, 1080)
                 val p = doubleArrayOf(w[13], w[14], 0.0334)
                 fun flug(v: DoubleArray, spin: Double, von: Double, bis: Double) = Flugbahn(10.0, p, v, spin, von, bis, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0)))
-                val nach = if (w[21] > 0) flug(doubleArrayOf(w[15] * 0.7, w[16] * 0.6, -w[17] * 0.7), 0.05, 10.0, 10.4) else null
-                film = KnapperBall(flug(w.copyOfRange(15, 18), w[18], 9.7, 10.0), nach, k, w[19], w[20], q[1])
+                film = KnapperBall(flug(w.copyOfRange(15, 18), w[18], 9.7, 10.0), k, w[19], w[20], q[1], aufschlag = w[21] > 0)
                 assertEquals(q.subList(2, 5), listOf(film.titel, film.urteil, film.text))
                 assertArrayEquals(w.copyOfRange(22, 26), doubleArrayOf(film.richtung, *film.mass, film.luecke), 1e-6)
                 continue
             }
             val e = film!!.bei(w[0])
-            val ist = doubleArrayOf(e.videoS ?: Double.NaN, e.deckkraft, *e.kamera.r, *e.kamera.zentrum, e.linse, *(e.ball ?: DoubleArray(3) { Double.NaN }), e.schatten, e.spurVon, e.spurBis, e.spur, e.abdruck, e.ring, e.urteil)
+            val ist = doubleArrayOf(e.videoS ?: Double.NaN, e.deckkraft, *e.kamera.r, *e.kamera.zentrum, e.linse, *(e.ball ?: DoubleArray(3) { Double.NaN }), e.dicht, e.spurVon, e.spurBis, e.spur, e.abdruck, e.ring, e.urteil)
             assertArrayEquals("bei ${w[0]} s", w.copyOfRange(1, w.size), ist, 2e-4)
             bilder++
         }
-        assertEquals(200, bilder)
+        assertEquals(280, bilder)
     }
 
     @Test
@@ -2215,10 +2214,10 @@ class KernTest {
             }
             return u to v
         }
-        fun film(von: Double = 4.4, bis: Double = 5.8, gesehen: (Double) -> Boolean = { true }) = spur(gesehen).let { (u, v) -> KnapperBall.aus(u, v, fps, kamera, linse, lagen, 5.0, 4.2, -9.0, von, bis, -0.085, 0.04, "OUT") }
+        fun film(von: Double = 4.4, gesehen: (Double) -> Boolean = { true }) = spur(gesehen).let { (u, v) -> KnapperBall.aus(u, v, fps, kamera, linse, lagen, 5.0, 4.2, -9.0, von, -0.085, 0.04, "OUT", false) }
         val f = film()!!
         for (t in listOf(4.7, 4.9, 5.0)) assertArrayEquals(vor.zustand(t).copyOf(3), f.ort(t), 0.03)
-        assertArrayEquals(nach.zustand(5.2).copyOf(3), f.ort(5.2), 0.03)
+        assertArrayEquals(p, f.ort(5.2), 1e-9) // was danach kommt, ändert nichts mehr
         assertEquals(Math.atan2(-20.0, 2.0), f.richtung, 0.01)
         // Beim Übergang liegt der gezeichnete Ball genau auf dem echten: gleiche Kamera, gleiche Linse
         val e = f.bei(1.5)
@@ -2227,14 +2226,14 @@ class KernTest {
         assertArrayEquals(soll, e.kamera.projiziere(e.ball!![0], e.ball!![1], e.ball!![2]), 3.0)
         assertNull(film(gesehen = { it > 4.95 })) // davor zu selten zu sehen
         assertNull(film(von = 4.93))
-        assertNull(film(bis = 5.06)!!.ort(5.1)) // danach unbekannt: Der Ball verschwindet, die Animation gibt es trotzdem
-        assertNotNull(film(bis = 5.06)!!.ort(4.9))
+        assertNotNull(film(gesehen = { it <= 5.0 })) // danach nicht mehr zu sehen
     }
 
     @Test
     fun `Knappe Bälle finden und nach dem Ballwechsel zeigen`() {
-        assertTrue(KnapperBall.knapp(Seite.VORN, -0.3, 0.1) && !KnapperBall.knapp(Seite.VORN, 0.31, 0.05) && !KnapperBall.knapp(Seite.HINTEN, 0.05, 0.05))
-        assertTrue(KnapperBall.genau(Seite.VORN, 0.1) && !KnapperBall.genau(Seite.VORN, 0.11))
+        assertTrue(KnapperBall.knapp(Seite.VORN, -0.3, 0.1, false) && !KnapperBall.knapp(Seite.VORN, 0.31, 0.05, false) && !KnapperBall.knapp(Seite.HINTEN, 0.05, 0.05, false))
+        assertTrue(KnapperBall.genau(Seite.VORN, 0.1, false) && !KnapperBall.genau(Seite.VORN, 0.11, false))
+        for (s in Seite.entries) assertTrue(KnapperBall.knapp(s, -0.08, 0.15, true) && !KnapperBall.knapp(s, 0.0, 0.16, true) && !KnapperBall.knapp(s, 0.31, 0.05, true))
         fun knapp(t: Double) = Ballkontakt(true, t, Seite.VORN, 4.0, -9.0, knapp = true)
         val z = Punktetafel.zeilen(listOf(bis(24.0, E, 0.1, 10.0, 20.0), bis(43.0, E, 0.1, 40.0), bis(61.0, E, 0.1, 60.0)), emptyList())
         val ball = listOf(

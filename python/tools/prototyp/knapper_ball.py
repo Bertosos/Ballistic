@@ -68,19 +68,15 @@ class Scene:
         e = min(bounces, key=lambda e: abs(e.t + self.t0 - t))
         self.w, self.cam, self.area = w, w.camera, e.area
         times, seen = np.arange(len(uv)) / w.fps, ~np.isnan(uv[:, 0])
-        edge = [0.0, len(uv) / w.fps] + [h.t for h in res.hits]
-        lo, hi = max(s for s in edge if s < e.t), min(s for s in edge if s > e.t)
-
-        def flight(a, b):
-            k = seen & (times > a) & (times < b)
-            return fit_anchored(self.cam, times[k], uv[k], e.t, [e.pos[0], e.pos[1], BALL_RADIUS]) if k.sum() >= 5 else None
-
-        before = flight(max(lo + 0.03, e.t - 0.45), e.t - 0.004)
+        edge = [0.0] + [h.t for h in res.hits]
+        lo = max(s for s in edge if s < e.t)
+        k = seen & (times > max(lo + 0.03, e.t - 0.45)) & (times < e.t - 0.004)
+        before = fit_anchored(self.cam, times[k], uv[k], e.t, [e.pos[0], e.pos[1], BALL_RADIUS]) if k.sum() >= 5 else None
         if before is None:
             raise SystemExit("zu wenige Ballbilder vor dem Aufsprung")
         word = "ZU KNAPP" if e.call.is_close else "IN" if e.call.is_in else "OUT"
         self.last = round((e.t - LEAD) * w.fps)
-        self.film = CloseUp(before, flight(e.t + 0.004, min(hi - 0.03, e.t + 0.35)), self.camera_at(self.last), e.call.distance_m, e.call.uncertainty_m, word)
+        self.film = CloseUp(before, self.camera_at(self.last), e.call.distance_m, e.call.uncertainty_m, word, "Aufschlag" in e.area)
         self.scale, self.f = self.cam.width / W, self.cam.focal_px
         self.frames = self._real_frames(video, round((e.t - START) * w.fps))
         self.tex = [noise(k) for k in (1, 2, 3)]
@@ -169,7 +165,7 @@ class Scene:
         a, b = X - film.x, Y - film.y
         if s.ball is not None:  # Schatten: weich, senkrecht unter dem Ball
             r = BALL_RADIUS * (1 + s.ball[2] * 1.5)
-            B = B * (1 - 0.55 * s.shadow / (1 + s.ball[2] * 1.2) * np.exp(-1.1 * ((X - s.ball[0]) ** 2 + (Y - s.ball[1]) ** 2) / r**2))[..., None]
+            B = B * (1 - 0.55 * s.solid / (1 + s.ball[2] * 1.2) * np.exp(-1.1 * ((X - s.ball[0]) ** 2 + (Y - s.ball[1]) ** 2) / r**2))[..., None]
         co, si = np.cos(film.direction), np.sin(film.direction)
         e = (np.hypot((a * co + b * si) / film.mark[0], (b * co - a * si) / film.mark[1]) * 2 - 1) * film.mark[1] / 2
         B = B * (1 - 0.72 * s.mark * np.clip(0.5 - e / np.maximum(px * 1.5, 0.0022), 0, 1))[..., None]
@@ -227,7 +223,7 @@ class Scene:
         q = np.hypot(a, b)
         n = np.stack([a, b, -np.sqrt(np.clip(1 - q * q, 0, 1))], -1) @ s.R
         colour = np.array([215, 225, 55.0]) * (np.clip(n @ [-0.35, -0.45, 0.82], 0, 1) * 0.75 + 0.35)[..., None]
-        k = np.clip((1 - q) * r + 0.5, 0, 1)[..., None]
+        k = np.clip((1 - q) * r + 0.5, 0, 1)[..., None] * s.solid
         B = B.copy()
         B[y0:y1, x0:x1] = B[y0:y1, x0:x1] * (1 - k) + colour * k
         return B
@@ -237,7 +233,9 @@ class Scene:
         layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
         big, small = ImageFont.truetype("DejaVuSans-Bold.ttf", 40), ImageFont.truetype("DejaVuSans.ttf", 22)
-        film, w = self.film, int(430 + 170 * shown)
+        film = self.film
+        first = max(430, int(d.textlength(film.title, font=big)) + 50)
+        w = int(first + (max(600, first) - first) * shown)
         x, y = (W - w) // 2, H - 112
         d.rounded_rectangle((x, y, x + w, y + 80), 14, fill=(10, 22, 44, 235), outline=(120, 150, 200, 120), width=2)
         if shown <= 0:

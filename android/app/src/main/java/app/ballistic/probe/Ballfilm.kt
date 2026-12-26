@@ -56,12 +56,14 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
     }
 
     private fun ball(c: Canvas, q: Einstellung) {
+        if (q.dicht <= 0) return
         val (x, y, weit) = zeichner.stelle(q.ball ?: return, q, e.linse) ?: return
         val r = maxOf(2.2f * m.h / 720, (Platz.BALLRADIUS * q.kamera.f * m.b / q.kamera.breite / weit).toFloat())
         if (x < -r || y < -r || x > m.b + r || y > m.h + r) return
         val k = q.kamera.r
         fun licht(z: Int) = (0.5 * (k[z] * LICHT[0] + k[z + 1] * LICHT[1] + k[z + 2] * LICHT[2])).toFloat() * r
         voll.shader = RadialGradient(x + licht(0), y + licht(3), 1.45f * r, intArrayOf(Color.rgb(236, 247, 72), Color.rgb(196, 206, 50), Color.rgb(76, 80, 20)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        voll.color = Color.argb((255 * q.dicht).toInt(), 255, 255, 255)
         c.drawCircle(x, y, r, voll)
         voll.shader = null
     }
@@ -69,17 +71,19 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
     /** urteil: 0 nur die Überschrift, 1 das Urteil. */
     private fun schild(c: Canvas, urteil: Float) {
         val p = m.h / 720f
-        val b = (430 + 170 * urteil) * p
+        fun Paint.voll(s: String): Float { textScaleX = 1f; return measureText(s) }
+        gross.textSize = 40 * p
+        klein.textSize = 28 * p
+        val schmal = maxOf(430 * p, gross.voll(film.titel) + 50 * p)
+        val b = schmal + (maxOf(600 * p, schmal) - schmal) * urteil
         val f = RectF((m.b - b) / 2, m.h - 112 * p, (m.b + b) / 2, m.h - 32 * p)
         voll.color = Color.argb(235, 10, 22, 44)
         c.drawRoundRect(f, 14 * p, 14 * p, voll)
         rand.strokeWidth = 2 * p
         c.drawRoundRect(f, 14 * p, 14 * p, rand)
-        gross.textSize = 40 * p
-        klein.textSize = 28 * p
         fun Paint.mitte() = f.centerY() - (ascent() + descent()) / 2
         /** Mit einer breiten Schriftart des Handys wird der Text schmaler statt das Schild größer. */
-        fun Paint.passe(s: String, platz: Float) { textScaleX = 1f; textScaleX = minOf(1f, platz / measureText(s)) }
+        fun Paint.passe(s: String, platz: Float) { textScaleX = minOf(1f, platz / voll(s)) }
         if (urteil <= 0) {
             gross.alpha = 255
             gross.passe(film.titel, b - 40 * p)

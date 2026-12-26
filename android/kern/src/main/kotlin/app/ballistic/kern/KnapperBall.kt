@@ -20,7 +20,7 @@ class Einstellung(
     /** Zeit im Video; null: nur noch gezeichnet */ val videoS: Double?,
     /** des gezeichneten Platzes, 0 bis 1 */ val deckkraft: Double,
     val kamera: Kamera, /** wie stark die Verzeichnung des Objektivs noch gilt, 0 bis 1 */ val linse: Double,
-    /** Ort des gezeichneten Balls; null: keiner */ val ball: DoubleArray?, /** verblasst nach dem Aufsprung */ val schatten: Double,
+    /** Ort des gezeichneten Balls; null: keiner */ val ball: DoubleArray?, /** Deckkraft von Ball und Schatten; nach dem Aufprall löst sich der Ball auf */ val dicht: Double,
     /** Ballspur [s im Video] und ihre Deckkraft */ val spurVon: Double, val spurBis: Double, val spur: Double,
     val abdruck: Double, val ring: Double, /** 0: Überschrift, 1: Urteil */ val urteil: Double,
 )
@@ -28,9 +28,10 @@ class Einstellung(
 /**
  * Ein Aufsprung nahe an einer Linie als kurze Animation (Port von closeup.py): echtes Bild in Zeitlupe, derselbe Blick auf einen
  * gezeichneten Platz, Fahrt zur Linie, Aufsprung, Abdruck, Urteil. Gemessen sind Kamera, Flug, Ort und Unsicherheit, geschätzt ist die
- * Form des Abdrucks. vor, nach: Flug durch den Aufsprung. start: die Kamera, wie sie im Bild beim Übergang stand. gemeldet: das Urteil wie überall in der App.
+ * Form des Abdrucks. Beim Aufprall löst sich der Ball auf: Der Flug danach ist oft zu kurz zu sehen, und von oben wirkt auch der richtige wie ein Knick.
+ * vor: Flug bis zum Aufsprung. start: die Kamera, wie sie im Bild beim Übergang stand. gemeldet: das Urteil wie überall in der App.
  */
-class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val start: Kamera, val abstandM: Double, val unsicherM: Double, gemeldet: String) {
+class KnapperBall(val vor: Flugbahn, private val start: Kamera, val abstandM: Double, val unsicherM: Double, gemeldet: String, aufschlag: Boolean = false) {
     val t = vor.t0
     val x = vor.p0[0]
     val y = vor.p0[1]
@@ -42,7 +43,7 @@ class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val st
 
     /** Berührt der gezeichnete Abdruck die Linie, wäre OUT ein Widerspruch zum Bild. */
     val urteil = if (gemeldet == "OUT" && luecke < 0.005) "ZU KNAPP" else gemeldet
-    val titel = if (abs(abstandM) <= NAHE) "KNAPPER BALL" else "AUFSPRUNG"
+    val titel = if (abs(abstandM) <= NAHE) "KNAPPER ${if (aufschlag) "AUFSCHLAG" else "BALL"}" else if (aufschlag) "AUFSCHLAG" else "AUFSPRUNG"
     val text = "± ${laenge(unsicherM)}".let { u -> if (urteil == "IN") "${laenge(abstandM)} im Feld, $u" else if (urteil == "OUT") "${laenge(luecke)} Abstand, $u" else "Messung auf $u genau" }
 
     private val ziel = doubleArrayOf(x, y, 0.0)
@@ -56,16 +57,19 @@ class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val st
         her = eins(d)
     }
 
-    /** Wo der Ball zur Zeit s im Video war; null: Der Flug danach ist nicht bekannt. */
-    fun ort(s: Double): DoubleArray? = (if (s <= t) vor else nach)?.zustand(s)?.copyOf(3)
+    /** Fliegt der Ball von der Kamera weg, liegt er unter der Blickrichtung zum Aufsprung und fiele aus dem Bild: Dann geht der Blick dazwischen. */
+    private val mit = if (vor.v0[0] * her[0] + vor.v0[1] * her[1] < 0) 0.7 else 0.0
+
+    /** Wo der Ball zur Zeit s im Video war; nach dem Aufsprung bleibt er dort. */
+    fun ort(s: Double): DoubleArray = vor.zustand(min(s, t)).copyOf(3)
 
     /** Kamera auf dem Weg vom echten Standort (a = 0) über den Abdruck (a = 1) und noch näher heran (b = 1). */
-    private fun fahrt(a: Double, b: Double): Kamera {
+    private fun fahrt(a: Double, b: Double, ball: DoubleArray): Kamera {
         val e = sanft(a)
         val winkel = acos((0..2).sumOf { her[it] * hin[it] }.coerceIn(-1.0, 1.0))
         val weite = exp((1 - e) * ln(fern) + e * ln(WEIT * start.f / start.breite)) * (NAH / WEIT).pow(sanft(b))
         val ort = DoubleArray(3) { ziel[it] + (sin((1 - e) * winkel) * her[it] + sin(e * winkel) * hin[it]) / sin(winkel) * weite }
-        val voraus = eins(DoubleArray(3) { ziel[it] - ort[it] + if (it == 2) 0.03 * (1 - b) else 0.0 })
+        val voraus = eins(DoubleArray(3) { ziel[it] + (if (it == 2) 0.03 * (1 - b) else 0.0) + mit * (ball[it] - vor.p0[it]) - ort[it] })
         val rechts = eins(kreuz(voraus, doubleArrayOf(0.0, 0.0, 1.0)))
         val soll = rechts + kreuz(voraus, rechts) + voraus
         val s = start.r
@@ -92,18 +96,20 @@ class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val st
         val a = min(1.0, q / FAHRT)
         val danach = q - FAHRT
         val ab = t - VORHER + 0.03
-        val v = if (danach < 0) ab + (t - ab) * (1 - (1 - a).pow(1.6)) else t + 0.16 * min(1.6, danach / HERAN).pow(1.15)
-        val seit = max(0.0, v - t)
-        val (von, bis, staerke) = spur(min(v, t), 0.3 * (1 - 0.55 * sanft(a)), 0.55 * max(0.0, 1 - seit / 0.05))
+        val v = ab + (t - ab) * (1 - (1 - a).pow(1.6))
+        val seit = max(0.0, danach)
+        val ball = ort(v)
+        val (von, bis, staerke) = spur(v, 0.3 * (1 - 0.55 * sanft(a)), 0.55 * max(0.0, 1 - seit / AUFGELOEST))
         return Einstellung(
-            null, 1.0, fahrt(a, (danach / (HERAN + 0.4)).coerceIn(0.0, 1.0)), 1 - sanft(1.35 * a), ort(v), max(0.0, 1 - seit / 0.15), von, bis, staerke,
-            min(1.0, seit / 0.006), sanft((danach - 1.0) / 0.5), ((danach - 0.75) / 0.3).coerceIn(0.0, 1.0),
+            null, 1.0, fahrt(a, (danach / (HERAN + 0.4)).coerceIn(0.0, 1.0), ball), 1 - sanft(1.35 * a), ball, 1 - sanft(seit / AUFGELOEST), von, bis, staerke,
+            min(1.0, seit / 0.1), sanft((danach - 1.0) / 0.5), ((danach - 0.75) / 0.3).coerceIn(0.0, 1.0),
         )
     }
 
     companion object {
         const val NAHE = 0.30 // m; so nah an der Linie ist ein Ball knapp
         private const val GENAU = 0.10 // m; nur so genau gemessene Aufsprünge werden gezeigt
+        private const val AUFSCHLAG_GENAU = 0.15 // m; Die Aufschlaglinie ist weiter weg als die Grundlinie, dort misst die App gröber
 
         // s je Abschnitt
         private const val ECHT = 1.5; private const val BLENDE = 0.55; private const val FAHRT = 2.3; private const val HERAN = 1.1; private const val HALT = 2.0
@@ -111,12 +117,13 @@ class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val st
         private const val BEGINN = 0.93 // s vor dem Aufsprung beginnt das echte Bild
         const val VORHER = 0.22 // s vor dem Aufsprung wechselt es zum gezeichneten
         private const val SPUR = 0.35 // s
+        private const val AUFGELOEST = 0.55 // s nach dem Aufprall ist der Ball weg
         private const val BREIT = 0.045 // m; Abdruck, geschätzt
         private const val WEIT = 2.11; private const val NAH = 1.14 // m Platz im Bild, erst über dem Abdruck, dann ganz nah
 
-        /** Hinten ist die Messung meist zu grob, und die Fahrt dorthin würde mehr versprechen, als sie hält. */
-        fun genau(seite: Seite, unsicherM: Double) = seite == Seite.VORN && unsicherM <= GENAU
-        fun knapp(seite: Seite, abstandM: Double, unsicherM: Double) = genau(seite, unsicherM) && abs(abstandM) <= NAHE
+        /** Hinten ist die Messung meist zu grob, und die Fahrt dorthin würde mehr versprechen, als sie hält. Aufschläge zählen auch dort. */
+        fun genau(seite: Seite, unsicherM: Double, aufschlag: Boolean) = if (aufschlag) unsicherM <= AUFSCHLAG_GENAU else seite == Seite.VORN && unsicherM <= GENAU
+        fun knapp(seite: Seite, abstandM: Double, unsicherM: Double, aufschlag: Boolean) = genau(seite, unsicherM, aufschlag) && abs(abstandM) <= NAHE
 
         /** Länge und Breite des Abdrucks [m] je nach Tempo [m/s]. Faustformel, nicht gemessen: Der Ball rutscht rund 4 ms über den Boden. */
         fun abdruck(tempo: Double) = doubleArrayOf(BREIT + 0.6 * 0.004 * tempo, BREIT)
@@ -135,27 +142,24 @@ class KnapperBall(val vor: Flugbahn, private val nach: Flugbahn?, private val st
         private fun kreuz(a: DoubleArray, b: DoubleArray) = doubleArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
         /**
-         * Aus der gespeicherten Auswertung. u, v: Ballspur im Bild, NaN: nicht gesehen. lagen: Kameradrehung je Bild. von, bis: Schläge davor und
-         * danach [s]. null: Der Ball war vor dem Aufsprung zu selten zu sehen.
+         * Aus der gespeicherten Auswertung. u, v: Ballspur im Bild, NaN: nicht gesehen. lagen: Kameradrehung je Bild. von: Schlag davor [s].
+         * null: Der Ball war vor dem Aufsprung zu selten zu sehen.
          */
         fun aus(
             u: DoubleArray, v: DoubleArray, fps: Double, kamera: Kamera, linse: Linse, lagen: List<DoubleArray>?, t: Double, x: Double, y: Double,
-            von: Double, bis: Double, abstandM: Double, unsicherM: Double, urteil: String,
+            von: Double, abstandM: Double, unsicherM: Double, urteil: String, aufschlag: Boolean,
         ): KnapperBall? {
-            val suche = Flugsuche(kamera)
-            fun flug(a: Double, b: Double): Flugbahn? {
-                val k = (max(0, (a * fps).toInt())..min(u.size - 1, (b * fps).toInt() + 1)).filter { it / fps > a && it / fps < b && !u[it].isNaN() }
-                if (k.size < 5) return null
-                val p = k.map { i ->
-                    val q = linse.entzerre(u[i], v[i])
-                    if (lagen == null) q else Drehung.punkt(q[0], q[1], Drehung.matrix(Drehung.minus(lagen[i])), kamera.f, kamera.breite, kamera.hoehe)
-                }
-                val r = Reihe(DoubleArray(k.size) { k[it] / fps }, DoubleArray(k.size) { p[it][0] }, DoubleArray(k.size) { p[it][1] })
-                return suche.passeAn(r, t, doubleArrayOf(x, y, Platz.BALLRADIUS))?.takeIf { it.fehlerPx < MAX_FEHLER * kamera.breite }
+            val a = max(von + 0.03, t - 0.45); val b = t - 0.004
+            val k = (max(0, (a * fps).toInt())..min(u.size - 1, (b * fps).toInt() + 1)).filter { it / fps > a && it / fps < b && !u[it].isNaN() }
+            if (k.size < 5) return null
+            val p = k.map { i ->
+                val q = linse.entzerre(u[i], v[i])
+                if (lagen == null) q else Drehung.punkt(q[0], q[1], Drehung.matrix(Drehung.minus(lagen[i])), kamera.f, kamera.breite, kamera.hoehe)
             }
-            val vor = flug(max(von + 0.03, t - 0.45), t - 0.004) ?: return null
+            val r = Reihe(DoubleArray(k.size) { k[it] / fps }, DoubleArray(k.size) { p[it][0] }, DoubleArray(k.size) { p[it][1] })
+            val vor = Flugsuche(kamera).passeAn(r, t, doubleArrayOf(x, y, Platz.BALLRADIUS))?.takeIf { it.fehlerPx < MAX_FEHLER * kamera.breite } ?: return null
             val bild = ((t - VORHER) * fps).let(::rundeGanz).coerceIn(0, max(0, u.size - 1))
-            return KnapperBall(vor, flug(t + 0.004, min(bis - 0.03, t + 0.35)), if (lagen == null) kamera else kamera.gedreht(lagen[min(bild, lagen.size - 1)]), abstandM, unsicherM, urteil)
+            return KnapperBall(vor, if (lagen == null) kamera else kamera.gedreht(lagen[min(bild, lagen.size - 1)]), abstandM, unsicherM, urteil, aufschlag)
         }
 
         private const val MAX_FEHLER = 0.006 // der Bildbreite; darüber gehören die Bilder nicht zu diesem Flug

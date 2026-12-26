@@ -138,8 +138,8 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         speichere()
     }
 
-    /** Alle knappen Bälle des Videos oder nur die markierten; markieren kann man auch andere. */
-    fun baelle(nurMarkierte: Boolean): List<Marke> = erg.marken.filter { if (nurMarkierte) erg.film(it) != null && markiert(it) else erg.knapp(it) }
+    /** Alle knappen Bälle des Videos samt den markierten oder nur die markierten; markieren kann man auch andere. */
+    fun baelle(nurMarkierte: Boolean): List<Marke> = erg.marken.filter { !nurMarkierte && erg.knapp(it) || erg.film(it) != null && markiert(it) }
 
     private var knappe: Pair<List<Punktzeile>, List<List<Marke>>>? = null
 

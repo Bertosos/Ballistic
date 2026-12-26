@@ -63,18 +63,20 @@ class Ergebnis(
 
     /** Zu den genau gemessenen Aufsprüngen die Animation; es fehlen die, vor denen der Ball zu selten zu sehen war. */
     private val filme: Map<Marke, KnapperBall> by lazy {
-        val schlaege = marken.filter { !it.aufsprung }.map { it.t }
         marken.mapNotNull { m ->
             val d = m.abstandM ?: return@mapNotNull null
-            val u = m.unsicherM?.takeIf { KnapperBall.genau(m.wo, it) } ?: return@mapNotNull null
-            KnapperBall.aus(this.u, v, fps, kamera, linse, lagen, m.t, m.x, m.y, schlaege.lastOrNull { it < m.t } ?: 0.0, schlaege.firstOrNull { it > m.t } ?: dauer, d, u, m.urteil)?.let { m to it }
+            val u = m.unsicherM?.takeIf { KnapperBall.genau(m.wo, it, ausAufschlag(m)) } ?: return@mapNotNull null
+            KnapperBall.aus(this.u, v, fps, kamera, linse, lagen, m.t, m.x, m.y, marken.lastOrNull { !it.aufsprung && it.t < m.t }?.t ?: 0.0, d, u, m.urteil, ausAufschlag(m))?.let { m to it }
         }.toMap()
     }
 
     fun film(m: Marke): KnapperBall? = filme[m]
 
+    /** Erster Aufsprung nach einem Aufschlag, auf der anderen Seite: Für ihn gilt das Aufschlagfeld. */
+    private fun ausAufschlag(m: Marke) = marken.lastOrNull { it.t < m.t }.let { it != null && it.aufschlag && it.wo != m.wo }
+
     /** Knapp an der Linie, und es gibt eine Animation dazu. */
-    fun knapp(m: Marke) = m in filme && KnapperBall.knapp(m.wo, m.abstandM!!, m.unsicherM!!)
+    fun knapp(m: Marke) = m in filme && KnapperBall.knapp(m.wo, m.abstandM!!, m.unsicherM!!, ausAufschlag(m))
 
     /** Schläge und Aufsprünge für Statistik und Schnitt, in derselben Reihenfolge wie [marken]. */
     val ball: List<Ballkontakt> by lazy {
