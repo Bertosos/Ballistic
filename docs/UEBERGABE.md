@@ -72,10 +72,13 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
     | Aufschläge | **110 von 131** gefunden, 10 Fehlalarme (alle 120 gemeldeten im Bild nachgesehen) |
     | Gewinner nur aus dem Ball | **60 von 104**, davon „deutlich“ 30 von 46 |
     | Gewinner mit Spielstand | 58 von 104, davon als sicher gemeldet 18 von 24 |
-    | Schlagarten | folgt, sobald Strang 2 blind markiert hat |
+    | Vorhand/Rückhand | **135 richtig, 42 falsch, 63 offen** von 240 (vorn 88 / 20 / 13, hinten 47 / 22 / 50) |
+    | Volley | 3 von 4 erkannt, 1 zu viel (zu wenige für eine Aussage) |
 
   - **Deutlich schlechter als an den Videos, an denen die Regeln entstanden sind** (Sand 17 min: 86 von 86 Punkten, 73 von 86 Gewinnern), Punkte wie beim vorigen ehrlichen Test (84 von 105, v0.27.0), Gewinner schwächer (dort 55 von 84).
   - **Die 26 fehlenden Punkte:** Bei 6 ist der Aufschlag erkannt, aber über einen Schnitt hinweg mit dem nächsten Punkt zusammengezogen (8, 10, 17, 29, 47, 81). Bei 20 fehlt der Aufschlag. Die Fehlalarme sind Rückschläger oder Schläge im Ballwechsel.
+  - **Vorhand/Rückhand:** Jeder vierte benannte Schlag ist falsch, am 17-min-Sandvideo war es jeder sechzehnte. Beide Wege sind betroffen: aus dem Ball 80 richtig, 27 falsch; aus der Körperhaltung 55 richtig, 15 falsch. Von 15 gemeldeten Schlägen, bei denen niemand schlägt, benennt die App 10.
+    Markiert hat Strang 2 alle 261 im Ballwechsel gemeldeten Schläge, nur mit Zeit und Seite vor Augen (`pruefdaten/sand_24min_schlagart.json`, Zweig `claude/schlagarten`, Commit d8ebb62). Gegenprobe der Koordination an 24 davon, blind und vor allem dort, wo die App abweicht: alle bestätigt, einer erst nach genauerem Hinsehen.
   - **Wahrheit:** `pruefdaten/sand_24min_punkte.json`, aus der Punktetafel gelesen und gegen die eingeblendete Match-Statistik geprüft (63:69 Punkte, Aufschlagpunkte 38 von 74 und 33 von 58, alles gleich). Von 132 Punkten zeigt das Video 2 nicht. Die früher genannten „108 Punkte“ waren die Zahl der App.
   - **Nachmessen:** `Messlauf` (Kern-Tests) rechnet Messdaten mit dem Kotlin-Kern nach, `python/tools/prototyp/eval_app.py` vergleicht. Gegenprobe an den alten Videos: Sand 86 von 86, deutlich 50 von 51; NTRP 103 von 105. Schlagarten am 17-min-Sandvideo ergeben damit 116 / 9 / 17 statt 124 / 8 / 11, weil in dessen Messdaten bei 24 Schlägen die Körperhaltung fehlt. Für vorher/nachher immer dasselbe Werkzeug nehmen.
 - **v0.31.0** (dem Nutzer geschickt, Gerätetest grün; Rückmeldung des Nutzers: Im Hallenvideo NTRP 4.0 stand oft das Auftippen vor dem Aufschlag in der Liste der Animationen): **Auftippen ist kein Aufsprung mehr.**
