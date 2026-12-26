@@ -10,6 +10,9 @@ import kotlin.math.min
  * Treffer? Der vordere Spieler ist von hinten zu sehen, der hintere schaut zur Kamera. Gemessen wird der Abstand zur Mitte des
  * Spielerkastens. Sagt beides nichts, bleibt die Schlagart offen.
  *
+ * Bis 0.31 entschied zuerst der Ball und sonst die Schlaghand. So bleibt es bei alten Auswertungen, deren Schultern niemand angesehen hat,
+ * etwa weil das Video weg ist.
+ *
  * Volley, auch ein Schmetterball: Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht
  * nah am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
  */
@@ -32,9 +35,19 @@ enum class Schlagart(val text: String) {
         fun aus(rechts: Boolean?, haltung: Haltung?, linkshaender: Boolean): Schlagart? {
             fun art(rechts: Boolean) = if (rechts != linkshaender) VORHAND else RUECKHAND
             val ball = rechts?.let(::art)
-            val drehung = haltung?.drehung?.takeIf { !it.isNaN() } ?: return ball
+            val drehung = haltung?.drehung ?: return ball ?: haltung?.haende?.let { Koerper.art(it, linkshaender) }
+            if (drehung.isNaN()) return ball
             val koerper = art(drehung > 0)
             return if (abs(drehung) >= Koerper.MIN_DREHUNG || ball == koerper) koerper else null
+        }
+
+        /**
+         * Steht die Art auf schwachen Füßen? Kaum gedreht und nur vom Ball gestützt, angesehen und niemand erkannt, oder nur an den Händen
+         * erkannt. Wurde nicht nach den Schultern gesehen, gilt der Ball wie bis 0.31 als sicher.
+         */
+        fun unsicher(rechts: Boolean?, haltung: Haltung?): Boolean {
+            val drehung = haltung?.drehung ?: return rechts == null
+            return drehung.isNaN() || abs(drehung) < Koerper.MIN_DREHUNG
         }
 
         /**

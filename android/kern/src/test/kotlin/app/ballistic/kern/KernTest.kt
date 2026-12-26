@@ -522,14 +522,17 @@ class KernTest {
         fun wert(x: String) = if (x == "-") null else x.toDouble()
         val drehungen = vorlage("drehung"); assertEquals(200, drehungen.size)
         for (z in drehungen) {
-            val (seite, je, rechts, soll, arten) = z.split("|")
+            val (seite, je, rechts, soll, haende) = z.split("|"); val (arten, unsicher) = z.split("|").drop(5)
             val s = Seite.entries.first { it.name.equals(if (seite == "near") "VORN" else "HINTEN", true) }
             val k = Kasten(0.0, 0.0, 1.0, 1.0); val l = je.split(";").map(::wert)
             val b = Blick(1.0, s, List(l.size) { it to k })
             l.forEachIndexed { i, d -> b.sieh(i) { d?.let { FloatArray(Koerper.WERTE).also { n -> n[62] = (it / 1.5 * 256).toFloat() } } } }
-            assertEquals(z, wert(soll) ?: Double.NaN, b.haltung().drehung, 1e-6)
+            assertEquals(z, wert(soll) ?: Double.NaN, b.haltung()!!.drehung!!, 1e-6)
             val r = when (rechts) { "-" -> null; else -> rechts == "1" }
-            assertEquals(z, arten, listOf(false, true).joinToString(",") { Schlagart.aus(r, Haltung(1.0, s, wert(soll) ?: Double.NaN), it)?.name?.lowercase() ?: "-" })
+            val (hr, hl) = haende.split(",").map { wert(it) ?: Double.NaN }
+            fun haltung(h: Haende?) = Haltung(1.0, s, wert(soll) ?: if (h == null) Double.NaN else null, h) // Hände gibt es nur, wo niemand nach den Schultern gesehen hat
+            assertEquals(z, arten, listOf(null, Haende(hr, hl)).flatMap { h -> listOf(false, true).map { Schlagart.aus(r, haltung(h), it)?.name?.lowercase() ?: "-" } }.joinToString(","))
+            assertEquals(z, unsicher, listOf(null, Haende(hr, hl)).joinToString(",") { if (Schlagart.unsicher(r, haltung(it))) "1" else "0" })
         }
         val fuesse = vorlage("fuesse"); assertEquals(200, fuesse.size)
         for (z in fuesse) {
@@ -2224,6 +2227,7 @@ class KernTest {
             Triple(Double.NaN, listOf(Schlagart.VORHAND, Schlagart.RUECKHAND, null), listOf(Schlagart.RUECKHAND, Schlagart.VORHAND, null)),
         )) for ((soll, hand) in listOf(rechts to false, links to true)) assertEquals("$d $hand", soll, listOf(true, false, null).map { Schlagart.aus(it, Haltung(1.0, Seite.VORN, d), hand) })
         assertEquals(Schlagart.RUECKHAND, Schlagart.aus(false, null, false)) // noch nicht angesehen
+        assertEquals(listOf(false, false, true), listOf(true, false, null).map { Schlagart.unsicher(it, null) })
 
         // 12, 9 und 6 Bilder vor dem Treffer bei 30 Bildern je Sekunde, bei 60 dieselben Zeiten; fehlt der Kasten, gilt der nächste
         val k = Kasten(100.0, 50.0, 40.0, 100.0)
@@ -2236,10 +2240,14 @@ class KernTest {
 
         // Vorn liegt die Schulter hinten, die näher an der Kamera ist; ein Ausreißer zählt nicht, ein einzelnes Bild genügt nicht
         fun netz(d: Double) = FloatArray(Koerper.WERTE).also { it[5 * 12 + 2] = (d / 1.5 * 256).toFloat() }
-        fun haltung(s: Seite, je: List<Double?>) = Blick(1.0, s, List(je.size) { it to k }).run { je.forEachIndexed { i, d -> sieh(i) { q -> assertTrue(q === k); d?.let(::netz) } }; haltung().drehung }
+        fun haltung(s: Seite, je: List<Double?>) = Blick(1.0, s, List(je.size) { it to k }).run { je.forEachIndexed { i, d -> sieh(i) { q -> assertTrue(q === k); d?.let(::netz) } }; haltung()!!.drehung!! }
         assertEquals(0.5, haltung(Seite.VORN, listOf(-0.5, 0.9, -0.6)), 1e-6)
         assertEquals(-0.55, haltung(Seite.HINTEN, listOf(-0.5, null, -0.6)), 1e-6)
         assertTrue(haltung(Seite.VORN, listOf(null, 0.5, null)).isNaN())
+        // Endet das Video früher, ist der Schlag nicht angesehen; das ist etwas anderes, als niemanden zu erkennen
+        fun teil(vararg je: Double?) = Blick(1.0, Seite.HINTEN, List(3) { it to k }).run { je.forEachIndexed { i, d -> sieh(i) { d?.let(::netz) } }; haltung() }
+        for (h in listOf(teil(), teil(0.5), teil(null, null), teil(0.5, null))) assertNull(h)
+        assertEquals(0.5, teil(0.5, 0.5)!!.drehung!!, 1e-6)
     }
 
     /** Ohne Kasten sucht der Blick den Spieler neben dem Ball, wie `test_look_uses_the_box_and_searches_at_the_ball_without_one` in Python. */
@@ -2261,10 +2269,10 @@ class KernTest {
             return b to rufe
         }
         val (b, rufe) = sieh(Koerper.mensch(560.0, 395.0, 110.0), 100.0) // Ball rechts neben ihm, Größe nur ungefähr bekannt
-        assertEquals(0.4, b.haltung().drehung, 1e-5)
+        assertEquals(0.4, b.haltung()!!.drehung!!, 1e-5)
         assertTrue("${rufe.size} Läufe", rufe.size <= 6)
         rufe.last().let { assertEquals(500.0, it.x, 0.01); assertEquals(350.0, it.y, 0.01); assertEquals(100.0, it.h, 0.01) } // beim nächsten Bild gleich an der Stelle
-        for ((stelle, h) in listOf(Koerper.mensch(560.0, 395.0, 250.0) to 100.0, Koerper.mensch(560.0, 395.0, 110.0) to 300.0, null to 100.0)) assertTrue(sieh(stelle, h).first.haltung().drehung.isNaN())
+        for ((stelle, h) in listOf(Koerper.mensch(560.0, 395.0, 250.0) to 100.0, Koerper.mensch(560.0, 395.0, 110.0) to 300.0, null to 100.0)) assertTrue(sieh(stelle, h).first.haltung()!!.drehung!!.isNaN())
 
         // Neben dem Ball ist ein Mensch so groß, wie die Kamera es sagt; ohne brauchbaren Treffpunkt steht er an der Grundlinie
         val kam = szenen().first().kamera
@@ -2292,21 +2300,29 @@ class KernTest {
         }
     }
 
-    /** Angesehen wird jeder Schlag im Ballwechsel, aber nur einmal: Das Ergebnis steht danach in den Messdaten. */
-    @Test
-    fun `Schläge im Ballwechsel werden angesehen, und nur einmal`() {
-        val s = szenen().first { it.aufschlaege.size >= 3 } // mehrere Punkte mit Ballwechsel
+    /** Messdaten mit mehreren Ballwechseln, in denen die Spieler rund um jeden Schlag zu sehen sind, und beide Spielerkästen. */
+    private fun ballwechsel(s: Vorlage, imBild: ClosedFloatingPointRange<Double>): Pair<Messdaten, Bewegt> {
         val n = s.spur.size
         fun mensch(x: Double, y: Double) = s.kamera.projiziere(x, y, 0.0).let { f -> val h = f[1] - s.kamera.projiziere(x, y, 1.8)[1]; Kasten(f[0] - 0.2 * h, f[1] - h, 0.4 * h, h) }
         fun messdaten(leute: List<Bewegt>) = Messdaten(s.fps, 1920, 1080, s.kamera, Linse(0.0, 0.0, 1920, 1080), false, List(n) { i -> listOfNotNull(s.spur[i].takeIf { !it[0].isNaN() }) }, leute, s.schnitte, s.vermutet, null, emptyList(), emptyList())
-        // Zu sehen sind die Spieler erst kurz nach jedem Schlag: Für die Seite des Balls davor ist das zu spät, für die Haltung gilt der nächste Kasten
         val treffer = messdaten(List(n) { Bewegt.NICHTS }).werteAus().ereignisse.filter { !it.aufsprung }.map { rundeGanz(it.t * s.fps) }
         val leute = Bewegt(emptyList(), listOf(mensch(0.5, -12.5), mensch(-0.5, 12.5)), emptyList())
-        val m = messdaten(List(n) { i -> if (treffer.any { i in it + rundeGanz(0.27 * s.fps)..it + rundeGanz(0.35 * s.fps) }) leute else Bewegt.NICHTS })
+        val m = messdaten(List(n) { i -> if (treffer.any { i in it + rundeGanz(imBild.start * s.fps)..it + rundeGanz(imBild.endInclusive * s.fps) }) leute else Bewegt.NICHTS })
+        return m to leute
+    }
+
+    private fun imBallwechsel(r: Auswerter.Ergebnis) = r.ereignisse.filter { e -> !e.aufsprung && !e.aufschlag && r.vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 } }
+
+    /** Angesehen wird jeder Schlag im Ballwechsel, aber nur einmal: Das Ergebnis steht danach in den Messdaten. */
+    @Test
+    fun `Schläge im Ballwechsel werden angesehen, und nur einmal`() {
+        val s = szenen().first { it.aufschlaege.size >= 3 }
+        // Zu sehen sind die Spieler erst kurz nach jedem Schlag: Für die Seite des Balls davor ist das zu spät, für die Haltung gilt der nächste Kasten
+        val (m, leute) = ballwechsel(s, 0.27..0.35)
         val ohne = m.werteAus()
         var gefragt = emptyList<Blick>()
         val r = m.werteAus(sieh = { b -> gefragt = b; b.mapIndexed { i, q -> Haltung(q.t, q.seite, if (i == 1) Double.NaN else 0.123456 + 0.1 * i) } })
-        val schlaege = r.ereignisse.filter { e -> !e.aufsprung && !e.aufschlag && r.vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 } }
+        val schlaege = imBallwechsel(r)
         assertTrue("${gefragt.size} angesehen", gefragt.size >= 2)
         assertEquals(schlaege.map { it.t to it.seite }, gefragt.map { it.t to it.seite })
         for (b in gefragt) assertTrue(b.bilder.all { (i, k) -> (k == null || k === leute.spieler[if (b.seite == Seite.VORN) 0 else 1]) && i < b.t * s.fps })
@@ -2317,10 +2333,54 @@ class KernTest {
         assertEquals(r.messdaten!!.text(), g.text())
         val w = g.werteAus(sieh = { error("${it.size} noch einmal angesehen") })
         assertEquals(r.ereignisse.map { it.haltung?.drehung }, w.ereignisse.map { it.haltung?.drehung })
-        // Bis 0.31 stand dort die Lage der Hände: Die zählt nicht mehr, alle werden neu angesehen
-        val frueher = Messdaten.lies(r.messdaten!!.text().replace(Regex("\nschultern .*"), "\nhaltung 12345,1,200,-100 23456,0,,").lineSequence())
-        assertEquals(m.text(), frueher.text())
         assertEquals(m.text(), ohne.messdaten!!.text()) // ging es nicht, bleibt alles, wie es war, und beim nächsten Mal wird wieder gefragt
+    }
+
+    /** Messdaten bis 0.31 kennen bei manchen Schlägen die Hände statt der Schultern. Ist das Video weg, darf keine Schlagart anders werden. */
+    @Test
+    fun `Alte Auswertung ohne Video bleibt wie mit 0_31, mit Video zählen die Schultern`() {
+        val s = szenen().first { it.aufschlaege.size >= 3 }
+        val laeufe = listOf(-0.3..0.3, 0.27..0.35).map { im -> // einmal verrät der Ball etwas, einmal nicht
+            val text = ballwechsel(s, im).first.text()
+            val schlaege = imBallwechsel(Messdaten.lies(text.lineSequence()).werteAus())
+            assertTrue("${schlaege.size} Schläge", schlaege.size >= 4)
+            val werte = listOf(200 to -200, -150 to 40, 50 to 100, null to 300, null to null)
+            fun ort(e: Ereignis) = "${Math.round(e.t * 1e4)},${if (e.seite == Seite.VORN) 1 else 0}"
+            val zeile = "haltung " + schlaege.withIndex().joinToString(" ") { (i, e) -> werte[i % 5].let { (r, l) -> "${ort(e)},${r ?: ""},${l ?: ""}" } }
+            val alt = Messdaten.lies(text.replace("\nbilder ", "\n$zeile\nbilder ").lineSequence())
+            assertTrue(zeile in alt.text().lines())
+
+            // Die Regel von 0.31: zuerst der Ball, sonst die Schlaghand außerhalb der Zweifelzone
+            fun frueher(i: Int, rechts: Boolean?, links: Boolean): Schlagart? {
+                if (rechts != null) return if (rechts != links) Schlagart.VORHAND else Schlagart.RUECKHAND
+                val hand = (if (links) werte[i % 5].second?.let { -it } else werte[i % 5].first) ?: return null
+                return if (hand >= 80) Schlagart.VORHAND else if (hand <= -20) Schlagart.RUECKHAND else null
+            }
+            fun wieFrueher(r: Auswerter.Ergebnis, welche: (Int) -> Boolean = { true }) = imBallwechsel(r).forEachIndexed { i, e -> if (welche(i)) {
+                for (links in listOf(false, true)) assertEquals("Schlag $i, links $links", frueher(i, e.rechts, links), Schlagart.aus(e.rechts, e.haltung, links))
+            } }
+            var gefragt = 0
+            val ohne = alt.werteAus(sieh = { gefragt = it.size; emptyList() })
+            wieFrueher(ohne)
+            imBallwechsel(ohne).forEach { assertEquals(it.rechts == null, Schlagart.unsicher(it.rechts, it.haltung)) }
+            assertEquals(schlaege.size, gefragt); assertEquals(alt.text(), ohne.messdaten!!.text()) // nächstes Mal wird wieder gefragt
+
+            // Mit Video: Schlag 0 deutlich gedreht, bei Schlag 1 niemand zu erkennen, die übrigen nicht angesehen
+            val mit = alt.werteAus(sieh = { b -> listOf(Haltung(b[0].t, b[0].seite, -0.5), Haltung(b[1].t, b[1].seite, Double.NaN)) })
+            wieFrueher(mit) { it > 1 }
+            val neu = imBallwechsel(mit)
+            assertEquals(listOf(false, true).map { Schlagart.aus(neu[1].rechts, null, it) }, listOf(false, true).map { Schlagart.aus(neu[1].rechts, neu[1].haltung, it) }) // nur der Ball
+            assertEquals(listOf(Schlagart.RUECKHAND, Schlagart.VORHAND), listOf(false, true).map { Schlagart.aus(neu[0].rechts, neu[0].haltung, it) })
+            assertEquals(listOf(false, true), neu.take(2).map { Schlagart.unsicher(it.rechts, it.haltung) })
+            val gelesen = Messdaten.lies(mit.messdaten!!.text().lineSequence())
+            assertEquals(mit.messdaten!!.text(), gelesen.text())
+            assertEquals(listOf("haltung" to schlaege.size - 2, "schultern" to 2), gelesen.text().lines().filter { it.startsWith("haltung") || it.startsWith("schultern") }.map { it.substringBefore(' ') to it.split(" ").size - 1 })
+            val nochmal = gelesen.werteAus(sieh = { gefragt = it.size; emptyList() })
+            assertEquals(schlaege.size - 2, gefragt)
+            wieFrueher(nochmal) { it > 1 }
+            schlaege.count { it.rechts != null }
+        }
+        assertTrue("$laeufe", laeufe[0] > 0 && laeufe[1] == 0)
     }
 
     @Test

@@ -27,7 +27,7 @@ class Messdaten(
     val lagen = lagen?.let { runde(it, 1e6) }
 
     val knalle = knalle?.gerundet()
-    val haltungen = haltungen.map { Haltung(Math.round(it.t * 1e4) / 1e4, it.seite, runde(it.drehung)) }
+    val haltungen = haltungen.map { Haltung(Math.round(it.t * 1e4) / 1e4, it.seite, it.drehung?.let(::runde), it.haende?.run { Haende(runde(rechts), runde(links)) }) }.sortedWith(compareBy({ it.t }, { it.seite }))
     private fun runde(x: Double) = if (x.isNaN()) x else Math.round(x * 1e3) / 1e3
 
     /** Dieselben Messdaten mit dem, was erst die Auswertung am Ton und an der Körperhaltung nachgesehen hat. */
@@ -37,7 +37,7 @@ class Messdaten(
 
     /**
      * hoere: an diesen Stellen (in der Zeit der Ballspur) in den Ton des Videos hineinhören; null: ging nicht, dann zählt, was schon da ist.
-     * sieh: bei diesen Schlägen die Körperhaltung ansehen; was fehlt, muss der Ball verraten.
+     * sieh: bei diesen Schlägen die Körperhaltung ansehen; für die, die im Ergebnis fehlen, gilt weiter, was schon da ist.
      */
     fun werteAus(hoere: (List<Stueck>) -> Knalle? = { null }, sieh: (List<Blick>) -> List<Haltung> = { emptyList() }): Auswerter.Ergebnis {
         val n = netz.size
@@ -78,14 +78,18 @@ class Messdaten(
         }
         val schlaege = ereignisse.filter(::imPunkt)
         fun zu(l: List<Haltung>, e: Ereignis) = l.filter { it.seite == e.seite && Math.abs(it.t - e.t) < DERSELBE_S }.minByOrNull { Math.abs(it.t - e.t) }
-        val neu = schlaege.filter { zu(haltungen, it) == null }.mapNotNull { e ->
+        val neu = schlaege.filter { zu(haltungen, it)?.drehung == null }.mapNotNull { e ->
             Koerper.blick(e.t, e.seite, fps, n, Koerper.amBall(kamera, roh, e.t, fps, e.seite, e.ort[1]) { entzerrt(it, roh.u[it], roh.v[it]) }) { schlaegt(it, e.seite) }
         }
-        val gesehen = if (neu.isEmpty()) haltungen else haltungen + sieh(neu)
-        val aus = if (gehoert === knalle && gesehen.size == haltungen.size) this else mit(gehoert, gesehen)
+        val gesehen = if (neu.isEmpty()) emptyList() else sieh(neu).filter { it.drehung != null }
+        val aus = if (gehoert === knalle && gesehen.isEmpty()) this else mit(gehoert, ergaenzt(gesehen))
         for (e in schlaege) e.haltung = zu(aus.haltungen, e)
         return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, aus)
     }
+
+    /** Was neu angesehen ist, ersetzt die Hände einer alten Auswertung. */
+    private fun ergaenzt(neu: List<Haltung>) =
+        haltungen.filter { h -> h.drehung != null || neu.none { it.seite == h.seite && Math.abs(it.t - h.t) < DERSELBE_S } } + neu
 
     /** Zeit zum Schlag e [s] und Höhe des Balls über den Füßen des Spielers in Körperhöhen, seit dem Schlag des Gegners. */
     private fun hoehen(ball: Spur, e: Ereignis, flug: Double, netzabstand: Double): List<Pair<Double, Double>> {
@@ -195,9 +199,13 @@ class Messdaten(
         knalle?.let { k -> append("knalle ab${Math.round(k.ab * 10)}"); for (i in k.t.indices) append(" ${Math.round(k.t[i] * 1e4)},${Math.round(k.anstieg[i] * 10)}"); append('\n')
             k.gehoert?.let { l -> append("gehoert"); for (s in l) append(" ${Math.round(s.start * 1e4)},${Math.round(s.endInclusive * 1e4)}"); append('\n') }
         }
-        if (haltungen.isNotEmpty()) {
-            append("schultern"); for (q in haltungen) append(" ${Math.round(q.t * 1e4)},${if (q.seite == Seite.VORN) 1 else 0},${if (q.drehung.isNaN()) "" else Math.round(q.drehung * 1e3)}"); append('\n')
+        fun haltung(name: String, werte: (Haltung) -> List<Double>?) {
+            val l = haltungen.mapNotNull { q -> werte(q)?.let { q to it } }
+            if (l.isEmpty()) return
+            append(name); for ((q, w) in l) append(" ${Math.round(q.t * 1e4)},${if (q.seite == Seite.VORN) 1 else 0},${w.joinToString(",") { if (it.isNaN()) "" else "${Math.round(it * 1e3)}" }}"); append('\n')
         }
+        haltung("haltung") { q -> q.haende?.run { listOf(rechts, links) } } // bis 0.31
+        haltung("schultern") { q -> q.drehung?.let { listOf(it) } }
         append("bilder ${netz.size}\n")
         for (i in netz.indices) {
             liste(netz[i], 1000.0); append(';')
@@ -249,11 +257,11 @@ class Messdaten(
                 // 0.21.0 merkte sich nur die lauten
                 Knalle(DoubleArray(l.size) { l[it][0].toLong() / 1e4 }, DoubleArray(l.size) { l[it][1].toLong() / 10.0 }, ab?.drop(2)?.toInt()?.div(10.0) ?: Schlagton.LAUT, gehoert)
             }
-            if (t[0] == "haltung") t = z.next().trim().split(" ") // bis 0.31 die Lage der Hände; wird neu angesehen
-            val haltungen = if (t[0] != "schultern") emptyList() else t.drop(1).map { s ->
-                val (wann, vorn, d) = s.split(",")
-                Haltung(wann.toLong() / 1e4, if (vorn == "1") Seite.VORN else Seite.HINTEN, if (d.isEmpty()) Double.NaN else d.toLong() / 1e3)
+            fun haltung(name: String, werte: (List<Double>) -> Pair<Double?, Haende?>) = if (t[0] != name) emptyList() else t.drop(1).map { it.split(",") }.map { q ->
+                val (drehung, haende) = werte(q.drop(2).map { if (it.isEmpty()) Double.NaN else it.toLong() / 1e3 })
+                Haltung(q[0].toLong() / 1e4, if (q[1] == "1") Seite.VORN else Seite.HINTEN, drehung, haende)
             }.also { t = z.next().trim().split(" ") }
+            val haltungen = haltung("haltung") { null to Haende(it[0], it[1]) } + haltung("schultern") { it[0] to null }
             require(t[0] == "bilder") { "bilder fehlt" }
             val n = t[1].toInt()
             fun liste(s: String, fein: Double) = if (s.isEmpty()) emptyList() else s.split(" ").map { p -> p.split(",").map { it.toLong() / fein }.toDoubleArray() }

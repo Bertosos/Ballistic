@@ -25,7 +25,7 @@ class Haltungssuche(private val ctx: Context, private val uri: Uri, private val 
     /** Eine Zeile für den Bericht; leer, wenn es nichts anzusehen gab. */
     var bericht = ""; private set
 
-    /** Geht es nicht, etwa weil das Video weg ist, entscheidet allein der Ball; alles andere stimmt trotzdem. */
+    /** Geht es nicht, etwa weil das Video weg ist, gilt die Regel bis 0.31, siehe [Schlagart]; alles andere stimmt trotzdem. */
     fun sieh(blicke: List<Blick>): List<Haltung> = runCatching {
         if (d != null) sieh(d, blicke) else Dekoder(ctx, uri, null).use { sieh(it, blicke) }
     }.getOrElse {
@@ -66,7 +66,7 @@ class Haltungssuche(private val ctx: Context, private val uri: Uri, private val 
             rechner.shutdownNow()
             rechner.awaitTermination(10, TimeUnit.SECONDS) // danach wird das Netz geschlossen
         }
-        val aus = blicke.map { it.haltung() }
+        val aus = blicke.mapNotNull { it.haltung() } // die übrigen sind nicht angesehen, etwa weil das Video früher endet
         val laeufe = maxOf(1, netz.laeufe)
         bericht = String.format(Locale.GERMANY, "%s%d Schläge angesehen, %d davon entschieden; %d Bilder in %.0f s, je Bild Ausschnitt %.1f, Netz %.1f ms, davon %.0f s auf das Netz gewartet", ANFANG,
             aus.size, aus.count { Schlagart.aus(null, it, false) != null }, netz.laeufe, (System.nanoTime() - start) / 1e9, netz.ausschnittNs / 1e6 / laeufe, netz.netzNs / 1e6 / laeufe, warten / 1e9)

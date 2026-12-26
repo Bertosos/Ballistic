@@ -4,8 +4,8 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import Side
-from ballistic.strokes import (Look, ball_box, ball_on_right, body_offset, feet_depth, fell_below_feet, is_volley, reaching_box, shoulder_turn, stroke,
-                               stroke_by_body)
+from ballistic.strokes import (Look, ball_box, ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, reaching_box,
+                               shoulder_turn, stroke, stroke_by_body, stroke_by_hands)
 
 FPS = 30.0
 HIT = 20 / FPS
@@ -84,6 +84,20 @@ def test_shoulders_decide_and_the_ball_helps_where_they_are_unclear():
     assert [stroke_by_body(0.1, r) for r in (True, False, None)] == [fore, None, None]  # kaum gedreht: Beide müssen passen
     assert [stroke_by_body(None, r) for r in (True, False, None)] == [fore, back, None]  # niemand erkannt: nur der Ball
     assert [stroke_by_body(t, r, left_handed=True) for t, r in ((0.5, None), (-0.5, None), (-0.1, False), (-0.1, True), (None, True))] == [back, fore, fore, None, back]
+
+
+def test_without_shoulders_the_old_rule_with_the_hands_holds():
+    fore, back = "vorhand", "rueckhand"
+    assert [stroke_by_hands(r, 0.0) for r in (0.2, 0.07, 0.0, -0.1, None)] == [fore, None, None, back, None]
+    assert [stroke_by_hands(0.0, l, left_handed=True) for l in (-0.2, 0.0, 0.2, None)] == [fore, None, back, None]
+    assert [stroke_by_body(None, r, hands=(-0.1, 0.0)) for r in (True, False, None)] == [fore, back, back]  # der Ball geht vor
+    assert stroke_by_body(None, None, True, (0.0, -0.2)) == fore
+    assert [stroke_by_body(t, None, hands=(-0.1, 0.0)) for t in (0.5, 0.1)] == [fore, None]  # sind die Schultern bekannt, zählen die Hände nicht
+
+
+def test_unsure_when_only_one_weak_sign_decides():
+    assert [is_unsure(t, True, True) for t in (0.5, 0.1, -0.1, -0.5, None)] == [False, True, True, False, True]
+    assert [is_unsure(None, False, r) for r in (True, False, None)] == [False, False, True]  # nicht angesehen: wie in App 0.31
 
 
 def test_player_next_to_the_ball():

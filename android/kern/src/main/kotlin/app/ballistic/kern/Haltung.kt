@@ -8,10 +8,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Wie weit beim Ausholen die rechte Schulter weiter hinten war als die linke, vom Spieler aus, in Körperhöhen. NaN: angesehen, aber
- * niemand zu erkennen.
+ * drehung: Wie weit war beim Ausholen die rechte Schulter weiter hinten als die linke, vom Spieler aus, in Körperhöhen? NaN: angesehen,
+ * aber niemand zu erkennen; null: noch nicht angesehen, dafür gibt es die [haende] einer Auswertung bis 0.31.
  */
-class Haltung(val t: Double, val seite: Seite, val drehung: Double)
+class Haltung(val t: Double, val seite: Seite, val drehung: Double?, val haende: Haende? = null)
+
+/** Abstand der Hände von der Körpermitte kurz vor dem Treffer in Körperhöhen, positiv = rechts, vom Spieler aus. NaN: nicht zu erkennen. */
+class Haende(val rechts: Double, val links: Double)
 
 /**
  * Diese Bilder soll sich das Gelenknetz für den Schlag zur Zeit t ansehen, in dieser Reihenfolge, jeweils mit dem Kasten des Spielers.
@@ -21,9 +24,11 @@ class Blick(val t: Double, val seite: Seite, val bilder: List<Pair<Int, Kasten?>
     private val drehungen = DoubleArray(bilder.size) { Double.NaN }
     private var stelle = amBall
     private var gefunden = false
+    private var gesehen = 0
 
     /** Das k-te Bild ansehen. netz: Ausgabe des Gelenknetzes für das Quadrat um diesen Kasten, siehe [Koerper.ausschnitt]; null: kein Mensch zu erkennen. */
     fun sieh(k: Int, netz: (Kasten) -> FloatArray?) {
+        gesehen++
         val p = bilder[k].second?.let(netz)
         drehungen[k] = if (p != null) Koerper.drehung(p) else suche(netz)
     }
@@ -47,10 +52,11 @@ class Blick(val t: Double, val seite: Seite, val bilder: List<Pair<Int, Kasten?>
         return Double.NaN
     }
 
-    /** Einzelne Bilder liegen daneben, deshalb der Median. */
-    fun haltung(): Haltung {
+    /** Einzelne Bilder liegen daneben, deshalb der Median. null: Es fehlen noch Bilder, um zu sagen, dass niemand zu erkennen ist. */
+    fun haltung(): Haltung? {
         val da = drehungen.filter { !it.isNaN() }
-        return Haltung(t, seite, if (da.size < Koerper.MINDESTENS) Double.NaN else median(da.toDoubleArray()) * if (seite == Seite.VORN) -1 else 1)
+        if (da.size < Koerper.MINDESTENS) return if (gesehen < bilder.size) null else Haltung(t, seite, Double.NaN)
+        return Haltung(t, seite, median(da.toDoubleArray()) * if (seite == Seite.VORN) -1 else 1)
     }
 }
 
@@ -67,6 +73,10 @@ object Koerper {
     private const val KASTEN_NAH = 16.0 / 30 // s; so weit darf der nächste Kasten vom Bild entfernt sein
     internal const val MINDESTENS = 2 // Bilder mit erkanntem Menschen
     internal const val MIN_DREHUNG = 0.15 // Körperhöhen; an 539 von Hand bestimmten Schlägen aus fünf Videos gewählt, von 0,1 bis 0,2 kaum ein Unterschied
+
+    // Körperhöhen; Regel bis 0.31 für Auswertungen, die nur die Hände kennen
+    private const val GRENZE = 0.03
+    private const val ZWEIFEL = 0.05
 
     private const val BALL_NAH = 0.25 // s; so nah am Treffer muss der Ball zu sehen sein, damit der Spieler neben ihm gesucht wird
     private const val AN_DER_LINIE = 12.5 // m vom Netz, wenn der Treffpunkt unbekannt ist
@@ -121,6 +131,12 @@ object Koerper {
 
     /** Tiefe der rechten minus Tiefe der linken Schulter in Höhen des Kastens, positiv = weiter weg von der Kamera. */
     fun drehung(netz: FloatArray): Double = (netz[5 * 12 + 2].toDouble() - netz[5 * 11 + 2]) * AUSSCHNITT / KANTE
+
+    /** Holt die Schlaghand auf ihrer Seite aus oder vor dem Körper auf der anderen? null: zu nah an der Körpermitte oder nicht zu erkennen. */
+    internal fun art(h: Haende, linkshaender: Boolean): Schlagart? {
+        val hand = if (linkshaender) -h.links else h.rechts // positiv = auf der Vorhandseite
+        return if (hand.isNaN() || abs(hand - GRENZE) < ZWEIFEL) null else if (hand > GRENZE) Schlagart.VORHAND else Schlagart.RUECKHAND
+    }
 
     /** Quadrat um den Spieler als Eingabe für das Netz: Rot, Grün, Blau von 0 bis 1; neben dem Bild schwarz. */
     fun ausschnitt(b: YuvBild, k: Kasten, aus: FloatBuffer) {

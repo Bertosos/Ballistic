@@ -34,7 +34,7 @@ fun main(alle: Array<String>) {
             val punkt = e.vorschlaege.any { q.t > it.aufschlaege.last() && q.t < it.ende.t + 0.05 }
             fun art(links: Boolean) = when (Schlagart.aus(q.rechts, q.haltung, links)) { null -> "null"; Schlagart.VORHAND -> "\"vorhand\""; Schlagart.RUECKHAND -> "\"rueckhand\"" }
             "{\"t\": ${z(q.t)}, \"seite\": \"${name(q.seite)}\", \"aufsprung\": ${q.aufsprung}, \"aufschlag\": ${q.aufschlag}, \"punkt\": $punkt" +
-                (if (q.aufsprung || q.aufschlag || blind) "" else ", \"art\": ${art(false)}, \"art_links\": ${art(true)}, \"rechts\": ${q.rechts}, \"drehung\": ${q.haltung?.let { z(it.drehung) }}, \"volley\": ${q.volley}") + "}"
+                (if (q.aufsprung || q.aufschlag || blind) "" else ", \"art\": ${art(false)}, \"art_links\": ${art(true)}, \"rechts\": ${q.rechts}, \"drehung\": ${q.haltung?.drehung?.let(::z)}, \"volley\": ${q.volley}") + "}"
         })
         w.println("]}")
     }

@@ -7,7 +7,8 @@ passen, und ist niemand zu erkennen, entscheidet er allein: Der vordere Spieler 
 bei der Vorhand rechts vom Körper. Der hintere schaut zur Kamera, dort ist es umgekehrt. Gemessen wird der Abstand Ball - Mitte des
 Spielerkastens in Körperhöhen in den letzten Bildern mit Ball vor dem Treffer. Oft kreuzt der Ball dabei noch vor dem Körper zur anderen
 Seite, deshalb zählt, wo er gleich darauf wäre. Nach dem Treffer zählt nichts mehr, da ist der Ball schon unterwegs. Sagt beides nichts,
-bleibt die Schlagart offen (None). Fehlt der Spielerkasten, wird der Spieler neben dem Ball gesucht (`ball_box`).
+bleibt die Schlagart offen (None). Fehlt der Spielerkasten, wird der Spieler neben dem Ball gesucht (`ball_box`). Bis App 0.31 entschied
+zuerst der Ball und sonst die Schlaghand (`stroke_by_hands`); so bleibt es bei alten Auswertungen, deren Video weg ist.
 Ergebnisse an echten Videos: docs/UEBERGABE.md.
 
 Volley (auch ein Schmetterball): Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht nah
@@ -31,6 +32,8 @@ CUT_OFF, MIN_VISIBLE = 0.0075, 0.046  # Bildhöhen; so nah am unteren Rand ist d
 TURN_BEFORE = (12, 9, 6)  # Bilder vor dem Treffer bei 30 Bildern je Sekunde, in denen die Schultern zählen
 MIN_TURN = 0.15  # Körperhöhen; an 539 von Hand bestimmten Schlägen aus fünf Videos gewählt, von 0,1 bis 0,2 kaum ein Unterschied
 MIN_FRAMES = 2  # so viele Bilder mit erkanntem Menschen
+
+HAND_LIMIT, HAND_DOUBT = 0.03, 0.05  # Körperhöhen; nur für Auswertungen bis App 0.31, die statt der Schultern die Hände kennen
 
 BALL_NEAR = 0.25  # s; so nah am Treffer muss der Ball zu sehen sein, damit der Spieler neben ihm gesucht wird
 AT_BASELINE = 12.5  # m vom Netz, wenn der Treffpunkt unbekannt ist
@@ -108,13 +111,28 @@ def shoulder_turn(turns: list[Optional[float]], side: Side) -> Optional[float]:
     return float(np.median(seen)) * (-1 if side is Side.NEAR else 1) if len(seen) >= MIN_FRAMES else None
 
 
-def stroke_by_body(turn: Optional[float], right: Optional[bool], left_handed: bool = False) -> Optional[str]:
-    """Vorhand oder Rückhand aus der Schulterdrehung und der Körperseite des Balls (`ball_on_right`)."""
+def stroke_by_hands(right_hand: Optional[float], left_hand: Optional[float], left_handed: bool = False) -> Optional[str]:
+    """Vorhand oder Rückhand an der Schlaghand kurz vor dem Treffer: Abstand der Hände von der Körpermitte in Körperhöhen, positiv = rechts,
+    vom Spieler aus. Regel der App bis 0.31 für Schläge, bei denen `stroke` nichts sagt."""
+    hand = right_hand if not left_handed else None if left_hand is None else -left_hand
+    return None if hand is None or abs(hand - HAND_LIMIT) < HAND_DOUBT else FOREHAND if hand > HAND_LIMIT else BACKHAND
+
+
+def stroke_by_body(turn: Optional[float], right: Optional[bool], left_handed: bool = False, hands: tuple[Optional[float], Optional[float]] = (None, None)) -> Optional[str]:
+    """Vorhand oder Rückhand aus der Schulterdrehung und der Körperseite des Balls (`ball_on_right`). turn: None = niemand erkannt oder nicht
+    angesehen. hands: nur wenn nach den Schultern niemand gesehen hat; dann gilt die Regel der App 0.31. Ist niemand zu erkennen, bleiben die
+    Hände außen vor: Im Video NTRP 4.0 brachten sie da einen richtigen und zwei falsche Schläge."""
     ball = stroke(right, left_handed)
     if turn is None:
-        return ball
+        return ball or stroke_by_hands(*hands, left_handed)
     body = stroke(turn > 0, left_handed)
     return body if abs(turn) >= MIN_TURN or ball == body else None
+
+
+def is_unsure(turn: Optional[float], looked: bool, right: Optional[bool]) -> bool:
+    """Steht die Schlagart aus `stroke_by_body` auf schwachen Füßen? Kaum gedreht und nur vom Ball gestützt, angesehen und niemand erkannt, oder
+    nur an den Händen erkannt. looked: Hat das Gelenknetz nach den Schultern gesehen? Wenn nicht, gilt der Ball wie in App 0.31 als sicher."""
+    return abs(turn) < MIN_TURN if turn is not None else looked or right is None
 
 
 class Look:
