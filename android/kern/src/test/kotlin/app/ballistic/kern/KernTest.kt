@@ -751,6 +751,12 @@ class KernTest {
         // Hat er zu dem erkannten Punkt selbst schon etwas gesagt, bleibt sein eigener daneben ebenfalls stehen
         val beide = listOf(Angabe(neu[2].t, Seite.HINTEN, E, Seite.VORN), Angabe(neu[2].t + 3, Seite.HINTEN, E, Seite.HINTEN, eigen = true))
         assertEquals(beide, Punktetafel.rette(beide, neu))
+        // Kommen zwei Angaben für denselben neuen Punkt in Frage, bekommt ihn die nähere, nicht die erste in der Liste
+        val weit = Angabe(neu[2].t + 3.9, Seite.HINTEN, E, Seite.HINTEN); val nah = Angabe(neu[2].t - 2, Seite.HINTEN, E, Seite.VORN, eigen = true)
+        for (liste in listOf(listOf(weit, nah), listOf(nah, weit))) {
+            val r = Punktetafel.rette(liste, neu)
+            assertEquals(nah.copy(t = neu[2].t), r[liste.indexOf(nah)]); assertEquals(weit.copy(eigen = true), r[liste.indexOf(weit)])
+        }
     }
 
     /** Im ganzen Match erkannte eine neue Auswertung zwei Aufschläge nicht mehr: Beide Punkte fehlten, und mit ihnen ein ganzes Spiel. */

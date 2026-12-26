@@ -102,6 +102,9 @@ Aufschläge, wo alle markiert sind: Sand 24 min 110 → 124 von 131, Fehlalarme 
 | ganzes Match | 106 | 89 → 92 | 3 | 0 | 96 → 96 | 0 | 0 | – |
 | Halle 5 min | 17 | 15 → 15 | 0 | 0 | 17 → 17 | 0 | 0 | – |
 | Halle 9 min | 17 | 15 → 16 | 1 | 0 | 16 → 16 | 0 | 0 | – |
+| **zusammen** | 468 | 357 → 368 | 26 | 15 | 370 → 380 | 28 | 18 | 17 / 15 von 26 |
+
+Kein vorher gefundener Punkt geht verloren.
 
 Am neuen Sandvideo ist die Gewinnerregel an denselben Punkten also kaum besser, der Zuwachs dort sind die neu gefundenen Punkte.
 
@@ -132,8 +135,23 @@ Der Gewinn aus der Gewinnerregel ist also vor allem weniger Falsches. Am neuen S
 ## Alte Auswertungen und Angaben des Nutzers
 
 - **Neu rechnen nötig:** `FORMAT` muss steigen (macht die Koordination). Öffnen genügt, neue Ballsuche nicht. Messdaten ohne Spielerkästen rechnen bei den Aufschlägen wie bisher.
-- **Angaben** (nachgestellt an allen sieben Videos, jeder gefundene Punkt mit dem wahren Gewinner bestätigt): Alle Bestätigungen bleiben, keine wird zum doppelten Punkt. „Zählt nicht“ an einem Fehlalarm, den es nicht mehr gibt, wird gegenstandslos.
+- **Angaben bleiben** (Kern-Test „Angaben bleiben erhalten, wenn eine neue Auswertung Punkte dazufindet“): bestätigte und geänderte Punkte, Namen, Sätze, Winner, 2. Aufschlag, Highlights, von Hand nachgetragene Punkte. „Zählt nicht“ an einem Fehlalarm, den es nicht mehr gibt, wird gegenstandslos.
+- **Neu in `Punktetafel.rette`:** Findet die neue Auswertung bis 4 s neben einer Angabe einen Punkt, zu dem der Nutzer noch nichts gesagt hat, wandert die Angabe dorthin (nächste zuerst). Vorher passte sie nur bis 1,5 s und bei gleicher Aufschlagseite; ein ungefähr nachgetragener oder an der falschen Seite bestätigter Punkt stand sonst doppelt da. Weiter weg Nachgetragenes bleibt als eigener Punkt stehen.
+- **Nachgestellt an den sieben Videos** (alle gefundenen Punkte bestätigt, fehlende bis 3 s ungenau nachgetragen): In den drei eigenen Aufnahmen und Sand 17 min bleibt alles, wie es war. Am neuen Sandvideo stehen vier Punkte doppelt (10, 47, 81, 127), alle schon vor der neuen Auswertung; vorher waren es sieben. Gewinner stimmen dort bei 125 statt 122 von 130. In Halle NTRP stimmt einer weniger (46), weil die Probe den richtigen Aufschlag vorher als „zählt nicht“ markiert hatte.
 - **Ausnahme:** War ein Punkt mit dem nächsten zusammengezogen, hängt die Angabe an der Zeit des ersten Aufschlags. Nach dem Trennen gilt sie für den ersten der beiden, auch wenn der Nutzer den zweiten meinte; der zweite zeigt einen neuen Vorschlag. Am neuen Sandvideo kann das die fünf Paare 8/9, 10/11, 17/18, 47/48 und 81/82 betreffen.
+
+## Erschlossene Aufschläge in der App
+
+- **Kein Tempo** (0, die Marke zeigt „–“), nie unter den schnellsten Aufschlägen. Bei keinem der 16 zählt ein Aufschlagort.
+- **In Punkteliste, Karte und Export nicht gekennzeichnet**, nur im Bericht der App steht eine Zeile dazu.
+- **In der Statistik zählt der Punkt als „1. Aufschlag im Feld“**, wie jeder Punkt mit nur einem erkannten Aufschlag. Am neuen Sandvideo war es bei 6 von 14 laut Tafel der zweite. Das ist kein neues Problem: Von 44 Punkten mit 2. Aufschlag erkennt die App dort 2 (0.33.1: 6 von 37, meist zufällig), weil der Fehlaufschlag herausgeschnitten ist. Die Quote des 1. Aufschlags ist an geschnittenen Videos also zu hoch.
+- **Vorschlag:** ein Feld „erschlossen“ in `Punktvorschlag` und `Ergebnis.kt`, damit die Liste es zeigt und die Statistik solche Punkte bei der Quote auslässt.
+
+## Gruppen falscher „sicherer“ Gewinner
+
+- **Halle NTRP 49, 50, 51:** Das Spiel ist falsch gezählt, der Auslöser ist aber der Ball. Er gibt alle drei zu Unrecht an hinten (0,09, 0,17, 0,17). Mit dem richtigen Punkt 52 sind das vier in Folge, für die App ein Spiel zu null; in Wahrheit steht es 15:40. Dass sie die Grenze zwei Punkte zu früh setzt, fällt nicht auf: Danach wechseln die Spieler die Seiten, es schlägt also wieder dieselbe Seite auf, und auch die Hälften passen zu beiden Zählungen.
+- **Ganzes Match 45, 46:** Kein falsch gezähltes Spiel. Bei Einstand sind beide aus dem Ball falsch und genau vertauscht, danach steht es wieder 40:40. Diesen Fehler kann der Spielstand nicht bemerken.
+- **Mögliche Abhilfe, nicht gebaut:** „Sicher“ strenger vergeben, wenn der Spielstand nur wiederholt, was der Ball sagt.
 
 ## Nächste Schritte
 
@@ -142,6 +160,12 @@ Der Gewinn aus der Gewinnerregel ist also vor allem weniger Falsches. Am neuen S
 3. Gewinner: Am neuen Sandvideo stimmen aus dem Ball nur 76 von 128. Oft fehlt der letzte Schlag in der Ballspur, etwa Volleys am Netz.
 
 ## Für `UEBERGABE.md` und `README.md` (macht die Koordination)
+
+**Zeile für `UEBERGABE.md`:** „Punkte und Gewinner (Strang 4): Aufschlagseite und Hälfte kommen vom Standort der Spieler, an geschnittenen Videos ergänzt die App fehlende Aufschläge (`Aufschlag.erschlossen`), und der Schnitt nach dem Punkt hilft beim Gewinner; 495 statt 469 von 499 Punkten, 395 statt 370 Gewinner mit Spielstand, alles Entwicklungsdaten, Einzelheiten in `strang_4.md`.“
+
+**Zeile für `README.md`:** „An geschnittenen Videos findet die App mehr Punkte und verwechselt seltener, wer aufschlägt; Aufschläge, die nicht zu sehen sind, ergänzt sie ohne Tempo.“
+
+Außerdem:
 
 - Regeln und Tabelle „Schlussmessung“ oben, dazu „Alle sieben Videos sind Entwicklungsdaten“.
 - Neue Werkzeuge: `punkte_alle.py` (alle Videos in einer Tabelle), `eval_app.py` liest jetzt auch die Hallenvideos. Neue Prüfdaten: `hartplatz_7min_punkte.json`, 20 ergänzte Aufschläge in `sand_24min_punkte.json`.

@@ -192,15 +192,16 @@ object Punktetafel {
     fun rette(angaben: List<Angabe>, vorschlaege: List<Punktvorschlag>): List<Angabe> {
         if (vorschlaege.isEmpty()) return angaben
         val frei = vorschlaege.filterTo(ArrayList()) { p -> angaben.none { gehoert(it, p) } }
-        return angaben.map { a ->
-            if (!a.zaehlt || vorschlaege.any { gehoert(a, it) }) return@map a
-            fun abstand(p: Punktvorschlag) = p.aufschlaege.minOf { abs(it - a.t) }
-            frei.filter { abstand(it) < GLEICH_DANEBEN && (!a.eigen || it.seite == a.seite) }.minByOrNull(::abstand)?.let { p ->
-                frei -= p
-                return@map a.copy(t = p.t, seite = p.seite, haelfte = p.haelfte)
-            }
-            if (a.eigen || !(a.istPunkt || a.favorit)) return@map a
-            val p = frei.filter { it.seite == a.seite && it.haelfte == a.haelfte && abstand(it) < Aufschlagsuche.NAECHSTER }.minByOrNull(::abstand)
+        fun abstand(a: Angabe, p: Punktvorschlag) = p.aufschlaege.minOf { abs(it - a.t) }
+        val lose = angaben.indices.filter { i -> angaben[i].zaehlt && vorschlaege.none { gehoert(angaben[i], it) } }
+        val daneben = HashMap<Int, Punktvorschlag>()
+        lose.flatMap { i -> frei.map { p -> Triple(i, p, abstand(angaben[i], p)) } }
+            .filter { (i, p, d) -> d < GLEICH_DANEBEN && (!angaben[i].eigen || p.seite == angaben[i].seite) }
+            .sortedBy { it.third }.forEach { (i, p, _) -> if (i !in daneben && p in frei) { daneben[i] = p; frei -= p } }
+        return angaben.mapIndexed { i, a ->
+            daneben[i]?.let { p -> return@mapIndexed a.copy(t = p.t, seite = p.seite, haelfte = p.haelfte) }
+            if (i !in lose || a.eigen || !(a.istPunkt || a.favorit)) return@mapIndexed a
+            val p = frei.filter { it.seite == a.seite && it.haelfte == a.haelfte && abstand(a, it) < Aufschlagsuche.NAECHSTER }.minByOrNull { abstand(a, it) }
             if (p == null) a.copy(eigen = true) else { frei -= p; a.copy(t = p.t) }
         }
     }
