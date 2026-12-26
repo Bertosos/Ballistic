@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.points import ShotEvidence, _look_again, extend_track, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, was_winner, _Net
+from ballistic.points import ShotEvidence, Tail, _look_again, extend_track, fault_probability, fit_score, ground_contacts, judge_all, judge_rally, stopped_by_net, until_pause, was_winner, _Net
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 N, F = Side.NEAR, Side.FAR
@@ -51,6 +51,40 @@ def test_long_rally_outweighs_an_early_suspicion():
     rally += [shot(2 + k, N if k % 2 else F, line=GOOD) for k in range(7)] + [shot(9, N, net=True)]
     e = judge_rally(rally)
     assert e.t == 9 and e.near < 0.1
+
+
+def test_a_ball_in_the_net_cannot_be_returned():
+    """Schlägt der Gegner danach noch, war es wohl kein Netzball. Ein Ball im Aus wird dagegen oft noch gespielt."""
+    rally = lambda *after, **k: judge_rally([shot(0, N, line=GOOD), shot(1.3, F, **k), *after])  # noqa: E731
+    back = shot(2.6, N)
+    assert rally(net=True).near > 0.9
+    assert rally(back, net=True).near < rally(back, line=(-1.0, 0.1)).near - 0.03
+    assert rally(back, line=(-1.0, 0.1)).near > 0.9
+
+
+def test_the_cut_shows_when_the_point_was_over():
+    """Zwischen den Punkten geschnitten: Der Schnitt kommt immer etwa gleich lange nach dem Ende."""
+    # Der Aufschlag sah aus wie im Aus, aber sie spielten weiter, und geschnitten wurde erst nach dem letzten Ball
+    rally = [shot(0, F, line=(-0.4, 0.05)), shot(1.3, N), shot(2.8, F, line=GOOD), shot(4.2, N, net=True)]
+    assert judge_rally(rally).winner is N and judge_rally(rally, tail=Tail(1.9, 2.5)).near > 0.9
+    late = judge_rally(rally, tail=Tail(6.7, 2.5))
+    assert late.winner is F and late.t == 4.2
+    # Vergeht viel mehr Zeit als üblich, fehlen am Ende Schläge: Wer gewonnen hat, ist offen
+    known = [shot(0, F, line=GOOD)]
+    assert judge_rally(known, tail=Tail(2.5, 2.5)).near < 0.2
+    assert 0.3 < judge_rally(known, tail=Tail(8.0, 2.5)).near < 0.7
+
+
+def test_only_videos_cut_after_each_point_show_a_usual_tail():
+    sure = [shot(0, F, line=GOOD), shot(1.3, N, net=True)]
+    odd = [shot(0, F, line=(-0.4, 0.05)), shot(1.3, N), shot(2.8, F, line=GOOD), shot(4.2, N, net=True)]
+    points = lambda cuts: judge_all([(sure, 1, 1.3 + 2.5 if k < cuts else None) for k in range(9)] + [(odd, 1, 6.7)])  # noqa: E731
+    assert points(9)[-1].winner is F
+    assert points(9)[0].near < 0.1
+    assert points(5)[-1] == judge_rally(odd, 1) and points(5)[-1].winner is N  # nach jedem zweiten Punkt fehlt der Schnitt, etwa in eigenen Aufnahmen
+    few = [(odd, 1, 6.7)] * 3
+    assert judge_all(few) == [judge_rally(odd, 1)] * 3  # zu wenige, um den üblichen Nachlauf zu kennen
+    assert judge_all([(sure, 1, None)] * 9) == [judge_rally(sure, 1)] * 9
 
 
 def test_server_hitting_again_proves_a_missed_return():

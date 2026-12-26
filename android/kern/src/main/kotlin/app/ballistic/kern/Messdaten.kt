@@ -52,7 +52,7 @@ class Messdaten(
             val p = if (daneben.any { i in it }) doubleArrayOf(Double.NaN, Double.NaN) else entzerrt(i, gerade.u[i], gerade.v[i])
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
-        val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
+        val a = Schlagauswertung(kamera, doppel, standorte(zurueck)) { t, seite -> spielerY(t, seite, zurueck) }
         var gehoert = knalle
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet) { stellen -> (hoere(stellen)?.gerundet() ?: knalle).also { gehoert = it } }
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
@@ -114,6 +114,28 @@ class Messdaten(
             if ((o[1] > 0) == (seite == Seite.HINTEN) && Math.abs(o[0]) < 9 && Math.abs(o[1]) > 3 && Math.abs(o[1]) < 19) y += o[1]
         }
         return if (y.isEmpty()) null else median(y.toDoubleArray())
+    }
+
+    /** Wo stand der Spieler einer Seite quer? Median über alle Bilder dazwischen, in denen er ganz zu sehen ist (für [Aufschlagsuche.nachSchnitten]). */
+    private fun standorte(zurueck: List<DoubleArray>?): Standort {
+        val gemerkt = HashMap<Int, DoubleArray>()
+        fun quer(i: Int) = gemerkt.getOrPut(i) {
+            val aus = DoubleArray(2) { Double.NaN }; val hoch = DoubleArray(2)
+            for (k in bewegt[i].spieler) {
+                fun ecke(u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
+                val a = ecke(k.x, k.y); val b = ecke(k.x + k.b, k.y + k.h)
+                val o = kamera.aufHoehe((a[0] + b[0]) / 2, b[1], 0.0)
+                if (Math.abs(o[0]) > 9 || Math.abs(o[1]) <= HINTER || Math.abs(o[1]) >= 19) continue
+                if (!Kleidung.ganzerMensch(k, b[1] - kamera.projiziere(o[0], o[1], 1.8)[1])) continue
+                val s = if (o[1] > 0) 1 else 0
+                if (k.h > hoch[s]) { hoch[s] = k.h; aus[s] = o[0] }
+            }
+            aus
+        }
+        return { von, bis, seite ->
+            val x = (max(0, rundeGanz(von * fps))..min(bewegt.size - 1, rundeGanz(bis * fps))).map { quer(it)[if (seite == Seite.HINTEN) 1 else 0] }.filter { !it.isNaN() }
+            if (x.size >= max(3.0, STAND_S * fps)) median(x.toDoubleArray()) else null
+        }
     }
 
     /** Kleinster Abstand Ball - Spieler in Körperhöhen und |y| seiner Füße um die Zeit t (siehe player_reach in pipeline.py). */
@@ -230,6 +252,8 @@ class Messdaten(
         const val ANSICHTEN = 8
         private const val AM_RAND = 0.0075; private const val MIN_SICHTBAR = 0.046 // Bildhöhen; so nah am unteren Rand ist der Spieler abgeschnitten, und so viel von ihm muss zu sehen sein
         const val KENNUNG = "ballistic-messdaten 1"
+        private const val HINTER = 8.0 // m vom Netz; so weit hinten warten beide auf den Aufschlag
+        private const val STAND_S = 0.15 // s; so lange muss der Spieler dafür zu sehen sein
         private const val DERSELBE_S = 0.1 // so weit kann eine neue Fassung einen Schlag verschieben, ohne dass noch einmal hingesehen wird
 
         fun lies(zeilen: Sequence<String>): Messdaten {

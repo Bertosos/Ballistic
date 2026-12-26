@@ -23,8 +23,8 @@ from ballistic.closeup import DURATION, CloseUp  # noqa: E402
 from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import clothing, sides  # noqa: E402
-from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally, until_pause  # noqa: E402
-from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cuts  # noqa: E402
+from ballistic.points import ShotEvidence, find_winners, fit_score, judge_all, judge_rally, until_pause  # noqa: E402
+from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cuts, stance_halves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, shoulder_turn, stroke_by_body  # noqa: E402
@@ -255,6 +255,82 @@ def openings(seed: int) -> list[str]:
                    + ";".join(f"{s.t},{s.side.value},{s.half.value},{s.cost},{s.toss},{s.incoming},{int(s.smooth)},{int(c)},{int(q)}" for s, c, q in zip(spots, chosen, allowed))
                    + "|" + ";".join(f"{h},{s.value}" for h, s in hits) + f"|{len(t)}|" + ";".join(f"{k},{uv[k, 0]},{uv[k, 1]}" for k in seen)
                    + "|" + ";".join(f"{s.t},{s.side.value},{s.half.value}" for s in got))
+    return out
+
+
+def positions(seed: int) -> list[str]:
+    """`standregel`: ausgewürfelte geschnittene Videos, in denen auch zu sehen ist, wo die Spieler stehen. Kamera|Schnitte|Stellen|davon gewählt|
+    Schläge|Standorte (von, bis, Seite, x)|Länge|Bälle|Aufschläge danach mit Hälfte und ob nur erschlossen."""
+    rng, cam, out = np.random.default_rng(seed), CAMS["hoch"], []
+    head = " ".join(repr(float(x)) for x in [cam.focal_px, *cam.R.ravel(), *cam.t])
+    other = {CourtHalf.DEUCE: CourtHalf.AD, CourtHalf.AD: CourtHalf.DEUCE}
+    for _ in range(300):
+        n, lead, cuts, seen = int(rng.integers(5, 14)), rng.uniform(1.2, 2.5), [0.5], rng.choice([0.3, 0.8, 0.95])
+        for _ in range(n):
+            cuts.append(round(cuts[-1] + float(rng.choice([rng.uniform(1.0, 3.0), rng.uniform(6, 16), rng.uniform(36, 60)], p=[0.05, 0.85, 0.1])), 2))
+        t = np.round(np.arange(0, cuts[-1], 1 / 30), 4)
+        uv, spots, chosen, hits, places = np.full((len(t), 2), np.nan), [], [], [], []
+
+        def stand(lo, hi, side, half, waiting=True):
+            for at in Side:
+                if rng.random() < seen:
+                    x = rng.normal(*(1.3, 0.5) if at is side else (3.4, 0.4)) if waiting else rng.normal(0, 2.5)
+                    x = -x if waiting and (at is Side.NEAR) != (half is CourtHalf.DEUCE) else x
+                    places.append((round(float(lo), 3), round(float(hi), 3), at, round(float(rng.uniform(-9, 9) if rng.random() < 0.05 else x), 3)))
+
+        side, half = Side.FAR if rng.random() < 0.5 else Side.NEAR, CourtHalf.DEUCE
+        for a, b in zip(cuts, cuts[1:]):
+            serve = a + lead + rng.normal(0, 0.2)
+            stand(a, serve, side, half)
+            later = serve + rng.uniform(4, 9)  # ein 2. Aufschlag oder ein Schlag im Ballwechsel
+            again = rng.random() < 0.5
+            stand(serve + 0.5, later, side, half, again)
+            for at, who, h, kind in ((serve, side, half, 0), (serve + rng.uniform(-0.6, 1.5), side.other, half, 1), (later, side, half, 2)):
+                if at < b and rng.random() < (0.78, 0.2, 0.5)[kind]:
+                    cost, x = rng.uniform(0, 9) if rng.random() < 0.7 else rng.uniform(9, 14), rng.uniform(-3, 3)
+                    spots.append(Serve(round(float(at), 3), who, other[h] if rng.random() < 0.15 else h, np.array([round(float(x), 2), 0.0, 2.7]), np.zeros(2), 0.0, 100.0,
+                                       round(float(cost), 3), int(rng.integers(0, 14)), int(rng.integers(0, 12)), bool(rng.random() < 0.3)))
+                    chosen.append(cost < 9 and rng.random() < 0.85)
+            at, who, clean = serve, side, any(s.t == round(float(serve), 3) for s in spots) or rng.random() < 0.3  # sonst fehlt gerade der Aufschlag ganz
+            while at < b and rng.random() < 0.85:
+                if rng.random() < (0.9 if clean or at > serve else 0.0):
+                    hits.append((round(float(at), 3), who))
+                    if rng.random() < 0.15:
+                        k = np.nonzero((t > at - 0.3) & (t < at + 0.05))[0]
+                        uv[k] = np.round(cam.project([[rng.uniform(-3, 3), 11.6 if who is Side.FAR else -11.6, 2.5]])[0] + rng.normal(0, 1, (len(k), 2)), 2)
+                at, who = at + rng.uniform(0.7, 2.0), who.other
+            if rng.random() < 0.12:
+                side, half = side.other, CourtHalf.DEUCE
+            elif rng.random() < 0.93:
+                half = other[half]
+        look = lambda lo, hi, at: next((x for a, b, s, x in places if s is at and a <= (lo + hi) / 2 < b), None)  # noqa: B023, E731
+        order = np.argsort([s.t for s in spots])
+        got = stance_halves(after_cuts(cam, t, uv, [spots[i] for i in order if chosen[i]], spots, hits, cuts, stands=look), look, cuts)
+        rows = np.nonzero(~np.isnan(uv[:, 0]))[0]
+        out.append(f"standregel {head}|{','.join(map(str, cuts))}|"
+                   + ";".join(f"{s.t},{s.side.value},{s.half.value},{s.cost},{s.toss},{s.incoming},{int(s.smooth)},{int(c)},{s.pos[0]}" for s, c in zip(spots, chosen))
+                   + "|" + ";".join(f"{h},{s.value}" for h, s in hits) + "|" + ";".join(f"{a},{b},{s.value},{x}" for a, b, s, x in places)
+                   + f"|{len(t)}|" + ";".join(f"{k},{uv[k, 0]},{uv[k, 1]}" for k in rows)
+                   + "|" + ";".join(f"{s.t:.6f},{s.side.value},{s.half.value},{int(s.inferred)}" for s in got))
+    return out
+
+
+def tails(seed: int) -> list[str]:
+    """`nachlauf`: ausgewürfelte Videos, die nach (fast) jedem Punkt geschnitten sind. Je Punkt Schläge/Aufschläge/Schnitt | je Punkt judge_all."""
+    rng, out = np.random.default_rng(seed), []
+    g = lambda v: "-" if v is None else ",".join(str(q) for q in v) if isinstance(v, tuple) else str(v)  # noqa: E731
+    for _ in range(80):
+        share, usual, points = rng.choice([0.6, 0.9, 1.0]), rng.uniform(1.5, 4), []
+        for _ in range(int(rng.integers(3, 16))):
+            side, shots, t = Side.FAR if rng.random() < 0.5 else Side.NEAR, [], 0.0
+            for _ in range(int(rng.integers(1, 7))):
+                line = (round(float(rng.uniform(-1.5, 3)), 2), round(float(rng.uniform(0.03, 0.4)), 2)) if rng.random() < 0.5 else None
+                shots.append(ShotEvidence(round(t, 2), side, bool(rng.random() < 0.8), line, bool(rng.random() < 0.12)))
+                t, side = t + float(rng.uniform(0.8, 1.7)), side.other if rng.random() < 0.9 else side
+            cut = round(shots[-1].t + float(usual * np.exp(rng.normal(0, 0.5))), 2)
+            points.append((shots, int(rng.integers(1, 3)), cut if rng.random() < share else None))
+        out.append("nachlauf " + "#".join(";".join(f"{s.t}:{s.side.value}:{int(s.real)}:{g(s.line)}:{int(s.net)}" for s in shots) + f"/{n}/{g(cut)}" for shots, n, cut in points)
+                   + "|" + ";".join(f"{e.near:.6f}/{e.t:.3f}/{e.reason.replace(' ', '_')}/{e.strokes}" for e in judge_all(points)))
     return out
 
 
@@ -562,7 +638,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

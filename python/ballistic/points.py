@@ -31,6 +31,7 @@ FAULT = {"near": 0.12, "far": 0.45}
 SERVER = 0.6  # so oft gewinnt der Aufschläger den Punkt, wenn sonst nichts bekannt ist (in dem Match 67 von 106)
 RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
 AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
+AFTER_NET = 0.1  # nach einem Ball ins Netz viel seltener: Beim Gegner kommt er nicht an. Folgt doch ein Schlag, war es meist kein Netzball
 AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
 AFTER_MORE = 0.3  # und so oft danach noch einmal
 # Kam der letzte Ball von vorn an? Rührt sich der Gegner danach noch, war er so viel seltener ein Fehler, sonst so viel häufiger.
@@ -40,6 +41,12 @@ REACTION = 1.5
 # eher der Ball nach dem Netz übersehen als der 1. Aufschlag. An fünf Videos gewann der Aufschläger 19 von 24 solcher Punkte, mit
 # zwei erkannten Aufschlägen 3 von 12.
 LONE_SERVE = 0.3
+# In Videos, die zwischen den Punkten geschnitten sind, kommt der Schnitt fast immer gleich lange nach dem Ende (in vier Videos meist nach
+# 1,7 bis 4,5 s). Liegt ein mögliches Ende weit davor oder dicht dran, war es wohl keines.
+TAIL_SD, TAIL_FLOOR = 0.35, 0.05  # Streuung (logarithmisch); so viel zählt ein Ende mindestens noch, das gar nicht passt
+TAIL_LEAST, TAIL_SHARE = 5, 0.75  # so viele deutliche Punkte müssen den üblichen Nachlauf zeigen, und nach diesem Anteil aller Punkte muss geschnitten sein
+UNSEEN = 1.65  # Vergeht vom letzten Schlag bis zum Schnitt so viel mehr als üblich, fehlt wohl noch einer: Dann ist offen, wer gewonnen hat
+DOUBTFUL = 0.3  # so oft waren auch die zweifelhaften Schläge echt
 FARTHEST = 2 * HALF_LENGTH  # m hinter dem Netz; weiter fliegt kein Ball, da stimmt die Bahn nicht
 SURE = 0.03  # sicherer wird kein einzelnes Merkmal
 UNSURE = 0.3  # m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
@@ -130,18 +137,35 @@ def was_winner(end: Ending, side: Side) -> Optional[bool]:
     return True if side is Side.FAR else None
 
 
-def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
-    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts; serves: so viele waren es."""
-    real = [s for i, s in enumerate(shots) if s.real or i == 0]
+@dataclass
+class Tail:
+    """Der Schnitt nach dem Punkt."""
+
+    cut: float  # s
+    usual: float  # s vom Ende eines Punkts bis zum Schnitt, in diesem Video üblich
+
+    def fits(self, t: float) -> float:
+        """Wie gut passt ein Ende zur Zeit t? 1: genau wie üblich."""
+        return TAIL_FLOOR + math.exp(-0.5 * (math.log(max(self.cut - t, 0.2) / self.usual) / TAIL_SD) ** 2)
+
+
+def _chain(shots: Sequence[ShotEvidence], doubtful: bool) -> list[ShotEvidence]:
+    """Die Schläge des Ballwechsels, abwechselnd von beiden Seiten. doubtful: auch die, bei denen nicht sicher jemand geschlagen hat."""
     chain: list[ShotEvidence] = []
-    for s in real:
+    for s in (s for i, s in enumerate(shots) if doubtful or s.real or i == 0):
         if not chain or chain[-1].side is not s.side:
             chain.append(s)
         elif len(chain) > 1:  # zweimal derselbe Spieler: der erste Schlag war keiner oder der Gegner fehlt; der spätere zählt
             chain[-1] = s
         elif s.t - chain[-1].t > BOTH_WAYS:  # Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
             chain += [ShotEvidence((chain[-1].t + s.t) / 2, s.side.other), s]
+    return chain
 
+
+def _endings(shots: Sequence[ShotEvidence], serves: int, tail: Optional[Tail], doubtful: bool) -> tuple[list[tuple], float]:
+    """Alle möglichen Enden als (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge) und das Gewicht dafür,
+    dass nach dem letzten Schlag noch einer fehlt."""
+    chain = _chain(shots, doubtful)
     last = chain[-1]
     unseen = last.side is Side.NEAR and last.line is None and not last.net
     reacted = any(s.side is not last.side for s in shots if s.t > last.t)
@@ -150,7 +174,7 @@ def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
 
-    ends, alive = [], 1.0  # (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge)
+    ends, alive = [], 1.0
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
         if s is last and unseen:
@@ -159,12 +183,23 @@ def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
         if k == 0 and serves < 2 and s.line is None:
             odds = min(1.0, f / (1 - f)) * LONE_SERVE
             f = odds / (1 + odds)
-        m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
-        ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
-        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
+        m, who, fits = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten", 1.0 if tail is None else tail.fits(s.t)
+        # Kein Schlag danach macht den Netzball nicht sicherer, einer danach aber viel unwahrscheinlicher
+        ends.append((alive * f * later(m, AFTER_NET if s.net and m else AFTER_FAULT) * fits, s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
+        ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER) * fits, s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
         alive *= (1 - f) * RETURNED_GOOD
-    total = sum(e[0] for e in ends)
-    near = sum(e[0] for e in ends if e[1] is Side.NEAR) / total
+    return ends, alive if tail is not None and tail.cut - last.t > UNSEEN * tail.usual else 0.0
+
+
+def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2, tail: Optional[Tail] = None) -> PointEnd:
+    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts; serves: so viele waren es. tail: Schnitt danach, falls zwischen den
+    Punkten geschnitten ist. Dann verrät er, ob ein mögliches Ende zu früh kommt und ob am Schluss noch Schläge fehlen."""
+    ends, open_end = _endings(shots, serves, tail, False)
+    if tail is not None:
+        more, open_too = _endings(shots, serves, tail, True)
+        ends = [(w * share, *rest) for share, e in ((1 - DOUBTFUL, ends), (DOUBTFUL, more)) for w, *rest in e]
+        open_end = (1 - DOUBTFUL) * open_end + DOUBTFUL * open_too
+    near = (sum(e[0] for e in ends if e[1] is Side.NEAR) + open_end / 2) / (sum(e[0] for e in ends) + open_end)
     usual = SERVER if shots[0].side is Side.NEAR else 1 - SERVER
     near = near * usual / (near * usual + (1 - near) * (1 - usual))
 
@@ -177,6 +212,20 @@ def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
     n, f = if_won(Side.NEAR), if_won(Side.FAR)
     e = n if near > 0.5 else f
     return PointEnd(near, e.t, e.reason, e.strokes, n, f)
+
+
+CLEARLY = 0.8  # ab dieser Wahrscheinlichkeit gilt ein Gewinner nur aus dem Ball als deutlich
+
+
+def judge_all(rallies: Sequence[tuple[Sequence[ShotEvidence], int, Optional[float]]]) -> list[PointEnd]:
+    """Je Punkt Schläge, Zahl der Aufschläge und der Schnitt danach (None: keiner). Wie lange nach dem Ende geschnitten wird, zeigen die
+    deutlichen Punkte. Wo oft kein Schnitt folgt, etwa in eigenen Aufnahmen, sagt er nichts."""
+    ends = [judge_rally(shots, n) for shots, n, _ in rallies]
+    tails = [cut - e.t for e, (_, _, cut) in zip(ends, rallies) if cut is not None and max(e.near, 1 - e.near) >= CLEARLY]
+    if len(tails) < TAIL_LEAST or sum(cut is not None for _, _, cut in rallies) < TAIL_SHARE * len(rallies):
+        return ends
+    usual = max(0.5, float(np.median(tails)))
+    return [e if cut is None else judge_rally(shots, n, Tail(cut, usual)) for e, (shots, n, cut) in zip(ends, rallies)]
 
 
 @dataclass
@@ -578,10 +627,10 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
                  start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None,
                  balls: Optional[Sequence] = None) -> list[PointResult]:
     """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`. balls: siehe `extend_track`."""
-    points, shots, out = res.points, res.shots(), []
+    points, shots, out, after = res.points, res.shots(), [], []  # after: Schnitt nach dem Punkt
     for n, p in enumerate(points):
-        a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
-        b = min([b, *(c for c in res.cuts if c > a)])  # herausgeschnitten wird zwischen den Punkten; dahinter läuft schon der nächste
+        a, next_t = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
+        b = min([next_t, *(c for c in res.cuts if c > a)])  # herausgeschnitten wird zwischen den Punkten; dahinter läuft schon der nächste
         own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
         own = own[: until_pause([h.t for h, _ in own])]
         b = min(b, own[-1][0].t + MAX_GAP) if own else b
@@ -590,7 +639,8 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
         if balls is not None and last and seen[last].line is None and not seen[last].net:
             _look_again(cam, t, uv, balls, seen[last], seen[last + 1].t if last + 1 < len(seen) else b)
         out.append(seen or [ShotEvidence(a, p.side)])
-    ends = [judge_rally(e, len(p.serves)) for p, e in zip(points, out)]
+        after.append(min((c for c in res.cuts if a < c <= next_t), default=None))
+    ends = judge_all([(e, len(p.serves), c) for p, e, c in zip(points, out, after)])
     doubt = [P_LONE if len(p.serves) == 1 and e.strokes == 1 else P_PHANTOM for p, e in zip(points, ends)]
     score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed, doubt)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

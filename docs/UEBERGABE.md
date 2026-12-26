@@ -4,7 +4,7 @@ Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos wei
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
 (`claude/awesome-pascal-w65lxt`, bis v0.5.3) sowie Zähl-App und zweite Ereigniserkennung (`claude/relaxed-hypatia-7ulnse`).
 Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
-**Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 im Hauptbranch, Tempo ist beendet und nicht übernommen, jetzt läuft „Punkte und Gewinner“ (`claude/punkte`). Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
+**Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 im Hauptbranch, Tempo ist beendet und nicht übernommen, „Punkte und Gewinner“ ist fertig und kommt mit v0.35.0. Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
 
 ## Ziel
 
@@ -49,16 +49,25 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.33.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.35.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.35.0** (Strang 4 und zwei Korrekturen; am S23 noch nicht gelaufen): **Mehr Punkte in geschnittenen Videos, weniger falsche Gewinner.** Regeln, Messwerte, Verworfenes, Läufe wiederholen: [strang_4.md](strang_4.md). Die Nummer 0.34.0 gab es nur auf `claude/performance`, sie war nie beim Nutzer.
+  - **Aufschläger am Standort** (`serves.after_cuts`, `Aufschlagsuche`): Nach einem Schnitt zeigt der Standort beider Spieler, wer von welcher Hälfte aufschlägt. Ist der Aufschlag nicht zu sehen, wird er aus dem Return erschlossen (`Aufschlag.erschlossen`): kein Tempo, kein IN/OUT.
+  - **Punktende am Schnitt** (`points.judge_all`, `Gewinnersuche.beurteileAlle`): Geschnitten wird fast immer gleich lange nach dem Punktende. Gilt nur, wenn nach drei von vier Punkten ein Schnitt folgt. Für alle Videos neu: Folgt auf einen vermeintlichen Netzball noch ein Schlag, war es meist keiner.
+  - **Gemessen** (Kern der App, Messdaten vom S23, alle sieben Videos, von der Koordination nachgerechnet): Punkte 469 → 495 von 499, zu viel 8 → 4; Gewinner mit Spielstand 370 → 395; „sicher“ richtig/falsch 195/18 → 218/16. Kein gefundener Punkt geht verloren. Der Gewinn kommt fast ganz vom Sandvideo mit 24 min (104 → 128 von 130). **Alles Entwicklungsdaten**, ein ehrlicher Test braucht ein neues Video.
+  - **Eigene, ungeschnittene Aufnahmen:** Punkte und Gewinner mit Spielstand gleich, aus dem Ball 4 Gewinner mehr. Im ganzen Match bleiben 5 „sichere“ Gewinner falsch.
+  - **Alte Auswertungen** rechnet die App beim Öffnen neu (`FORMAT` 26). Angaben des Nutzers bleiben: `Punktetafel.rette` legt eine Angabe bis 4 s daneben auf den neu gefundenen Punkt, damit er nicht doppelt dasteht. Ausnahme: War ein Punkt mit dem nächsten zusammengezogen, gilt die Angabe danach für den ersten der beiden.
+  - **Offen:** Erschlossene Aufschläge nennt nur der Bericht, die Punkteliste nicht; in der Statistik zählen sie als 1. Aufschlag im Feld. An geschnittenen Videos ist die Quote des 1. Aufschlags ohnehin zu hoch, weil Fehlaufschläge herausgeschnitten sind.
+  - **Bereichswechsel:** Das alte Fenster geht erst nach dem zweiten fertigen Bild des neuen zu. Ohne das schlug die Prüfung im Gerätetest in 2 von 4 Läufen an (je 1 Bild), damit in drei Durchgängen nicht (370, 349, 362 Bilder).
+  - **Lupe:** Lag der Finger erst 0,5 s still, ließ sich das vergrößerte Bild nicht mehr schieben (langes Drücken von Android). Behoben, mit Prüfung im Gerätetest.
 - **v0.33.1** (Strang 3): **Zwei Fehler, die der Nutzer am S23 mit 0.33.0 gefunden hat.**
   - **Flackern in der Leiste:** Beim Wechsel Statistik ↔ Export ↔ Bericht war kurz der Player mit „Punkte“ zu sehen, weil das alte Fenster zuging, bevor das neue gezeichnet war. Jetzt geht das alte erst zu, wenn das neue es verdeckt (`Bereichsfenster.deckt`), und die Fenster erscheinen ohne Einblendung. Der Gerätetest sieht beim Wechseln jedes Bild der App an und dazu eine Aufnahme des Bildschirms. **Vom Nutzer am S23 bestätigt** (26.12.2026: „es flackert nicht mehr“).
-    Auf dem Hauptbranch schlug diese Prüfung danach einmal an (Lauf 52001447703, 1 von 342 Bildern; zwei Läufe mit demselben Code 0). Vermutlich war der Emulator so langsam, dass das zweite Bild des neuen Fensters erst nach 0,2 s kam. Seit 0dc7bcf (noch nicht im Hauptbranch, nicht in der APK 0.33.1) wartet die App dieses zweite Bild ab.
+    Auf dem Hauptbranch schlug diese Prüfung danach einmal an (Lauf 52001447703, 1 von 342 Bildern; zwei Läufe mit demselben Code 0). Vermutlich war der Emulator so langsam, dass das zweite Bild des neuen Fensters erst nach 0,2 s kam. Seit v0.35.0 wartet die App dieses zweite Bild ab.
   - **Bildrate bei der Aufnahme:** Die Seite zeigte rund 59 statt 113 bis 118 Bilder/s. Die Aufnahme selbst war in Ordnung: Die Kamera des S23 meldet ihre Angaben im High-Speed-Modus nur zu jedem zweiten Bild. Anzeige und Protokollzeile je Minute zählen jetzt die Bilder in der Datei (`FpsTest.Aufnahmetakt`).
 - **v0.33.0** (Strang 3; seit 26.12.2026 beim Nutzer auf dem S23; Fotos des Gerätetests dem Nutzer gezeigt: „Oberfläche passt so“): **Neue dunkle Oberfläche „Schaltpult“.** Aufbau, Regeln der Bausteine, Bauen und Fotos: [strang_3.md](strang_3.md).
   - **Aussehen:** dunkelgrün mit Gelb, Schrift Barlow Condensed (OFL, `assets/LIZENZ_SCHRIFT.txt`). Links eine feste Leiste, Fragen als `Blatt` am rechten Rand neben dem Video. Farben und Maße nur aus `Bausteine.kt`.

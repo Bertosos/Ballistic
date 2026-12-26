@@ -127,7 +127,7 @@ def parse(text: str) -> Measurements:
 
 
 def analyze(m: Measurements, sound=None):
-    from pipeline import player_locator
+    from pipeline import player_locator, player_stands
 
     uv = link_track(fuse_candidates(m.net, m.motion, players=m.players), m.fps, m.cuts, min_gravity_px=gravity_px(m.camera), near=m.near)
     uv = fill_near_player(uv, m.near, m.fps, m.cuts)
@@ -138,7 +138,7 @@ def analyze(m: Measurements, sound=None):
     for lo, hi in m.mismatch:
         flat[lo : hi + 1] = np.nan
     res = analyze_segments(m.camera, flat, m.fps, split_segments(flat, m.fps, m.cuts), player_locator(m.players, _calibration(m), m.lens, m.fps, turn=m.turn),
-                           cuts=m.cuts, suspected=m.suspected, sound=sound)
+                           cuts=m.cuts, suspected=m.suspected, sound=sound, stands=player_stands(m.players, _calibration(m), m.lens, m.fps, m.turn))
     return uv, flat, res
 
 

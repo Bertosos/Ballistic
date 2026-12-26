@@ -18,7 +18,7 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
-from .serves import Point, Serve, after_cuts, choose_serves, group_points, serve_candidates
+from .serves import Point, Serve, Stands, after_cuts, choose_serves, group_points, serve_candidates, stance_halves
 from .sound import FAINT, MIN_RISE, Offset, Sound, audible, contact, find_offset, listened
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
@@ -420,13 +420,14 @@ def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve]
     heard = [(s.side, hear(s)) for s in serves if there(s)]
     clear = [side for side in Side if sound.least <= FAINT and audible([None if h is None else h[1] for q, h in heard if q is side])]
     kept = choose(accept=lambda s: s.side not in clear or not there(s) or hear(s) is not None) if clear else serves
+    dropped = sum(all(s.t != k.t for k in kept) for s in serves)
     for s in kept:
         h = hear(s)
         if h is not None and h[1] >= MIN_RISE:
             lo, hi = sorted((s.t, h[0]))
             found[:] = [x for x in found if (x.side > 0) == (s.side is Side.FAR) or not lo <= x.t <= hi]
             s.t = h[0]
-    return offset, kept, sum(all(s is not k for k in kept) for s in serves)
+    return offset, kept, dropped
 
 
 def analyze_segments(
@@ -439,8 +440,10 @@ def analyze_segments(
     cuts=(),
     suspected=(),
     sound: Optional[Sound] = None,
+    stands: Optional[Stands] = None,
 ) -> VideoAnalysis:
     """uv: entzerrte Ballspur (N, 2). player_y(t, seite): Längsposition des Spielers, falls bekannt.
+    stands(von, bis, seite): wo er in dieser Zeit quer stand, siehe `serves.after_cuts`.
 
     Aufsprünge kommen aus `analyze_track` (3D, auf Zentimeter genau), Schläge aus der Flugrichtung (`arcs`):
     So zählt ein Schlag auch, wenn der Aufsprung davor oder danach nicht zu sehen war."""
@@ -497,13 +500,15 @@ def analyze_segments(
 
     def choose(accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
         serves = choose_serves(candidates, t, clean, sides, out.cuts, [c / fps for c in suspected], accept)
-        return after_cuts(cam, t, clean, serves, candidates, sides, out.cuts, accept)
+        return stance_halves(after_cuts(cam, t, clean, serves, candidates, sides, out.cuts, accept, stands), stands, [*out.cuts, *(c / fps for c in suspected)])
 
     out.serves = choose()
     if sound is not None:
         out.sound, out.serves, dropped = _hear_serves(cam, t, clean, out.serves, sound, found, choose)
         log("Ton: passt nicht zu den Aufschlägen, bleibt außen vor" if out.sound is None else
             f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms){f', {dropped} ohne Knall verworfen' if dropped else ''}")
+    if any(s.inferred for s in out.serves):
+        log("Aufschlag nur aus Standort und Return erschlossen, ohne Tempo und In/Out: " + ", ".join(f"{s.t:.1f} s" for s in out.serves if s.inferred))
     served = _place_serves(found, out.serves)
     boxes: dict[float, CourtHalf] = {}  # Zeit des Aufschlags -> Aufschlagfeld
 
@@ -549,7 +554,7 @@ def analyze_segments(
             if goal is None and h.after and 0 < t_next - h.after[-1].t_hi < 0.4 and not guess_next:
                 goal = t_next, h.after[-1].pos(t_next)[0]
         ev.estimated = ev.estimated or b is None
-        if goal is not None and h.after and goal[0] - h.t > 0.15 and _on_court(goal[1], -h.side):
+        if goal is not None and h.after and goal[0] - h.t > 0.15 and _on_court(goal[1], -h.side) and not (serve and served[id(h)].inferred):
             T = goal[0] - h.t
             hit = _hit_point(cam, start[0], h.side, serve, None if serve else depth)
             m = _ballistic(h.t, hit, goal[0], goal[1], spin)
@@ -567,7 +572,7 @@ def analyze_segments(
         d = 1 if a.side is Side.FAR else -1
         ev = VideoEvent(EventKind.HIT, a.t, np.asarray(a.pos), 0.0, a.side, serve=True, estimated=True)
         first = min((q for q in landings if a.t + 0.15 < q[0] < a.t + 1.3 and q[1][1] * d < 0), key=lambda q: q[0], default=None)
-        m = _ballistic(a.t, _hit_point(cam, a.pos, d, True, None), first[0], first[1], 0.0) if first else None
+        m = _ballistic(a.t, _hit_point(cam, a.pos, d, True, None), first[0], first[1], 0.0) if first and not a.inferred else None
         if m is not None and m.mean_kmh >= MIN_SHOT_KMH:
             ev.metrics, ev.speed_kmh = m, m.launch_kmh
         out.events.append(ev)
@@ -580,6 +585,8 @@ def analyze_segments(
         last = max((e for e in out.hits if e.t < tb), key=lambda e: e.t, default=None)
         first = last is not None and not any(last.t < q[0] < tb for q in landings)
         if first and last.serve and last.side is not side:
+            if any(a.inferred and a.t == last.t for a in out.serves):
+                continue  # Wann und wo getroffen wurde, ist nur erschlossen
             half = boxes[last.t]
             area, label = service_box(side, half), f"Aufschlagfeld {half.value}"
         error = call_uncertainty(cam, x, y, area, error_px)

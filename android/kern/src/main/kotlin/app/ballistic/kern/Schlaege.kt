@@ -47,7 +47,7 @@ internal fun Kamera.unsicherheit(x: Double, y: Double, f: Rechteck, fehlerPx: Do
  * ([Flugsuche]), dem Knick der Bildspur oder der Flugbahn ab dem Spieler ([Bildknicke]; letzteres nur für das Tempo).
  * Welche Schläge Aufschläge sind, sagt [Aufschlagsuche].
  */
-class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = false, private val spielerY: (Double, Seite) -> Double? = { _, _ -> null }) {
+class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = false, private val standort: Standort? = null, private val spielerY: (Double, Seite) -> Double? = { _, _ -> null }) {
     val protokoll = ArrayList<String>()
     var aufschlaege: List<Aufschlag> = emptyList(); private set
     /** Versatz des Tons, falls er die Trefferzeiten der Aufschläge liefert. */ var ton: Tonversatz? = null; private set
@@ -187,8 +187,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val deutlich = if (knalle.ab > Schlagton.LEISE) emptyList() else Seite.entries.filter { q -> Schlagton.hoerbar(gehoert.filter { it.first.seite == q }.map { it.second }) }
         val vorher = aufschlaege
         if (deutlich.isNotEmpty()) aufschlaege = waehle { it.seite !in deutlich || !lauschte(it) || knall(it) != null }
+        val weniger = vorher.count { a -> aufschlaege.none { it.t == a.t } }
         for (a in aufschlaege) knall(a)?.takeIf { it.db >= Schlagton.LAUT }?.let { a.verschiebe(it.t, treffer) }
-        val weniger = vorher.count { it !in aufschlaege }
         protokoll += "Ton: %+.0f ms neben dem Bild (%d von %d Aufschlägen, ± %.0f ms)".de(v.s * 1000, v.zeugen, v.von, v.streuung * 1000) +
             if (weniger > 0) ", $weniger ohne Knall verworfen" else ""
     }
@@ -257,10 +257,14 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         val gesehen = treffer.map { it.t to if (it.seite > 0) Seite.HINTEN else Seite.VORN }
         fun waehle(gilt: (Aufschlag) -> Boolean): List<Aufschlag> {
             val gewaehlt = aufschlagsuche.waehle(stellen, sauber, gesehen, schnitte.map { it / fps }, vermutet.map { it / fps }, gilt)
-            return aufschlagsuche.nachSchnitten(gewaehlt, stellen, sauber, gesehen, schnitte.map { it / fps }, gilt)
+            val ergaenzt = aufschlagsuche.nachSchnitten(gewaehlt, stellen, sauber, gesehen, schnitte.map { it / fps }, standort, gilt)
+            return aufschlagsuche.haelftenAmStand(ergaenzt, standort, (schnitte + vermutet).map { it / fps })
         }
         aufschlaege = waehle { true }
         ton(Schlagton.hoerstellen(stellen.map { it.t }))?.let { hoere(sauber, it, treffer, ::waehle) }
+        aufschlaege.filter { it.erschlossen }.takeIf { it.isNotEmpty() }?.let { q ->
+            protokoll += "Aufschlag nur aus Standort und Return erschlossen, ohne Tempo und In/Out: " + q.joinToString { "%.1f s".de(it.t) }
+        }
         val zugeordnet = ordneZu(treffer)
 
         /** Schlag k mit Tempo und, falls nur im Bild gesehen, seinem Aufsprung. */
@@ -311,7 +315,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             var werte: Schlagwerte? = null
             var ort = DoubleArray(3)
             var gilt = false
-            if (ziel != null && h.danach.isNotEmpty() && ziel.t - h.t > 0.15 && Bildknicke.aufPlatz(ziel.ort, -h.seite)) {
+            if (ziel != null && h.danach.isNotEmpty() && ziel.t - h.t > 0.15 && Bildknicke.aufPlatz(ziel.ort, -h.seite) && aufschlag?.erschlossen != true) {
                 val p = treffpunkt(start, h.seite, aufschlag != null, tiefe)
                 werte = ballistisch(h.t, p, ziel, spin)?.takeIf { it.mittelKmh >= MIN_SCHLAG }
                 if (werte != null) {
@@ -334,8 +338,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         for (a in aufschlaege) if (a !in zugeordnet.values) { // zu denen die Flugrichtung keinen Schlag ergab
             val q = if (a.seite == Seite.HINTEN) 1 else -1
             val ziel = boden.filter { it.t > a.t + 0.15 && it.t < a.t + 1.3 && it.ort[1] * q < 0 }.minByOrNull { it.t }
-            val werte = ziel?.let { ballistisch(a.t, treffpunkt(a.ort, q, true, null), Ziel(it.t, it.ort), 0.0) }?.takeIf { it.mittelKmh >= MIN_SCHLAG }
-            aus += Ereignis(false, a.t, a.ort, werte?.abflugKmh ?: 0.0, a.seite, a.haelfte, true, werte).also { it.tempoGilt = werte != null && gilt(a, ziel.ort) }
+            val werte = ziel?.takeIf { !a.erschlossen }?.let { ballistisch(a.t, treffpunkt(a.ort, q, true, null), Ziel(it.t, it.ort), 0.0) }?.takeIf { it.mittelKmh >= MIN_SCHLAG }
+            aus += Ereignis(false, a.t, a.ort, werte?.abflugKmh ?: 0.0, a.seite, a.haelfte, true, werte).also { it.tempoGilt = werte != null && gilt(a, ziel?.ort) }
         }
 
         val schlaege = aus.sortedBy { it.t }
@@ -347,6 +351,7 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
             val letzter = schlaege.lastOrNull { it.t < b.t }
             val h = letzter?.haelfte
             if (h != null && letzter.seite != seite && boden.none { it.t > letzter.t && it.t < b.t }) {
+                if (aufschlaege.any { it.erschlossen && it.t == letzter.t }) continue // Wann und wo getroffen wurde, ist nur erschlossen
                 feld = aufschlagfeld(seite, h)
                 name = if (h == Haelfte.EINSTAND) "Aufschlagfeld Einstand" else "Aufschlagfeld Vorteil"
             }

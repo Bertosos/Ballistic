@@ -163,6 +163,112 @@ class KernTest {
         assertTrue("$ergaenzt ergänzt, $weg gestrichen", ergaenzt > 100 && weg > 100)
     }
 
+    /** Wer schlägt nach jedem Schnitt auf, und von wo? Mit dem Standort der Spieler, siehe [Aufschlagsuche.nachSchnitten]. */
+    @Test
+    fun `Standort beim Aufschlag wie in Python`() {
+        val alle = vorlage("standregel")
+        assertEquals(300, alle.size)
+        var erschlossen = 0; var gedreht = 0
+        for (z in alle) {
+            val x = z.split("|")
+            val k = x[0].split(" ").map { it.toDouble() }.toDoubleArray().let { Kamera(it[0], it.copyOfRange(1, 10), it.copyOfRange(10, 13), 1920, 1080) }
+            fun teile(s: String) = s.split(";").filter { it.isNotEmpty() }.map { it.split(",") }
+            fun haelfte(s: String) = if (s == "deuce") Haelfte.EINSTAND else Haelfte.VORTEIL
+            val roh = teile(x[2])
+            val stellen = roh.map { q ->
+                Aufschlag(q[0].toDouble(), seite(q[1]), haelfte(q[2]), doubleArrayOf(q[8].toDouble(), 0.0, 2.7), DoubleArray(2), 0.0, 100.0, q[3].toDouble()).also { it.wurf = q[4].toInt(); it.anflug = q[5].toInt(); it.glatt = q[6] == "1" }
+            }
+            val schnitte = x[1].split(",").map { it.toDouble() }
+            val schlaege = teile(x[3]).map { it[0].toDouble() to seite(it[1]) }
+            val orte = teile(x[4]).map { Triple(it[0].toDouble()..it[1].toDouble(), seite(it[2]), it[3].toDouble()) }
+            val stand: Standort = { von, bis, wo -> orte.firstOrNull { (zeit, s, _) -> s == wo && (von + bis) / 2 >= zeit.start && (von + bis) / 2 < zeit.endInclusive }?.third }
+            val n = x[5].toInt()
+            val u = DoubleArray(n) { Double.NaN }; val v = DoubleArray(n) { Double.NaN }
+            for (q in teile(x[6])) { u[q[0].toInt()] = q[1].toDouble(); v[q[0].toInt()] = q[2].toDouble() }
+            val spur = Reihe(DoubleArray(n) { Math.round(it / 30.0 * 1e4) / 1e4 }, u, v)
+            val gewaehlt = stellen.indices.filter { roh[it][7] == "1" }.map { stellen[it] }.sortedBy { it.t }
+            val suche = Aufschlagsuche(k)
+            val ist = suche.haelftenAmStand(suche.nachSchnitten(gewaehlt, stellen, spur, schlaege, schnitte, stand), stand, schnitte)
+            val soll = teile(x[7])
+            assertEquals(z.substringAfter('|'), soll.map { it.drop(1) }, ist.map { listOf(if (it.seite == Seite.HINTEN) "far" else "near", if (it.haelfte == Haelfte.EINSTAND) "deuce" else "ad", if (it.erschlossen) "1" else "0") })
+            for ((e, a) in soll.zip(ist)) assertEquals(z.substringAfter('|'), e[0].toDouble(), a.t, 1e-5)
+            erschlossen += ist.count { it.erschlossen }; gedreht += ist.count { a -> stellen.any { it.t == a.t && it.haelfte != a.haelfte } }
+            // Alte Messdaten ohne Spielerkästen rechnen genau wie bisher
+            fun wer(l: List<Aufschlag>) = l.map { listOf(it.t, it.seite, it.haelfte, it.erschlossen) }
+            val ohne = suche.nachSchnitten(gewaehlt, stellen, spur, schlaege, schnitte)
+            assertEquals(wer(ohne), wer(suche.haelftenAmStand(suche.nachSchnitten(gewaehlt, stellen, spur, schlaege, schnitte, { _, _, _ -> null }), { _, _, _ -> null }, schnitte)))
+            assertTrue(ohne.none { it.erschlossen })
+        }
+        assertTrue("$erschlossen erschlossen, $gedreht Hälften geändert", erschlossen > 50 && gedreht > 100)
+    }
+
+    /**
+     * Der ganze Weg aus Messdaten: Nach jedem Schnitt schlägt vorn auf, in einem Stück ist der Ball bis kurz vor dem Return nicht zu sehen.
+     * Nur wenn die Spieler zu sehen sind, wird der Aufschlag erschlossen, und dann ohne Tempo und ohne In/Out. Alte Messdaten ohne Kästen rechnen wie bisher.
+     */
+    @Test
+    fun `Erschlossener Aufschlag hat kein Tempo und kein Urteil`() {
+        val s = szenen().first { it.name == "hoch" && it.fps == 60.0 }
+        val pause = (1.6 * s.fps).toInt(); val stueck = pause + s.spur.size; val n = 7 * stueck; val ohneBall = 4
+        fun bei(i: Int) = s.spur.getOrNull(i % stueck - pause)?.takeIf { !it[0].isNaN() }
+        fun mensch(x: Double, y: Double) = s.kamera.projiziere(x, y, 0.0).let { f -> val h = f[1] - s.kamera.projiziere(x, y, 1.8)[1]; Kasten(f[0] - 0.2 * h, f[1] - h, 0.4 * h, h) }
+        val leute = Bewegt(emptyList(), listOf(mensch(1.2, -12.2), mensch(-3.4, 12.8)), emptyList())
+        fun messdaten(blind: IntRange, kaesten: Boolean) = Messdaten(s.fps, 1920, 1080, s.kamera, Linse(0.0, 0.0, 1920, 1080), false,
+            List(n) { i -> listOfNotNull(bei(i).takeIf { i !in blind }) }, List(n) { if (kaesten && it % stueck < pause) leute else Bewegt.NICHTS }, (0 until 7).map { it * stueck + 1 }, emptyList(), null, emptyList(), emptyList())
+        val ganz = messdaten(IntRange.EMPTY, true).werteAus()
+        fun auf(e: Auswerter.Ergebnis) = e.punkte.flatMap { it.aufschlaege }
+        assertEquals(List(7) { Seite.VORN to Haelfte.EINSTAND }, auf(ganz).map { it.seite to it.haelfte })
+        assertTrue(auf(ganz).none { it.erschlossen })
+        val von = ohneBall * stueck
+        val echt = auf(ganz)[ohneBall].t
+        val blind = von until rundeGanz((ganz.ereignisse.first { !it.aufsprung && it.t > echt && it.seite == Seite.HINTEN }.t - 0.1) * s.fps) // bis kurz vor dem Return
+        val mit = messdaten(blind, true).werteAus()
+        val q = auf(mit).single { it.erschlossen }
+        assertEquals(Seite.VORN to Haelfte.EINSTAND, q.seite to q.haelfte)
+        assertEquals(echt, q.t, 0.6)
+        val e = mit.ereignisse.single { it.aufschlag && it.t == q.t }
+        assertTrue("$e", e.kmh == 0.0 && e.werte == null && !e.tempoGilt)
+        val danach = mit.ereignisse.first { it.t > q.t }
+        assertTrue("kein In/Out", !danach.aufsprung)
+        assertTrue(mit.protokoll.any { "erschlossen" in it })
+        assertEquals(7, auf(mit).size)
+        // Ohne Kästen wird nichts erschlossen, und alles ist wie ohne die neue Regel
+        val alt = messdaten(blind, false)
+        val ohne = alt.werteAus()
+        assertTrue(auf(ohne).none { it.erschlossen })
+        val a = Schlagauswertung(s.kamera)
+        a.werteAus(ohne.spur, s.fps, Verknuepfung.abschnitte(ohne.spur, s.fps, alt.schnitte), alt.schnitte)
+        assertEquals(a.aufschlaege.map { Triple(it.t, it.seite, it.haelfte) }, auf(ohne).map { Triple(it.t, it.seite, it.haelfte) })
+    }
+
+    /** Der Schnitt nach dem Punkt verrät, wann er zu Ende war, siehe [Gewinnersuche.beurteileAlle]. */
+    @Test
+    fun `Nachlauf bis zum Schnitt wie in Python`() {
+        val alle = vorlage("nachlauf")
+        assertEquals(80, alle.size)
+        var anders = 0
+        for (z in alle) {
+            val (punkte, soll) = z.split("|")
+            val l = punkte.split("#").map { p ->
+                val (schlaege, aufschlaege, schnitt) = p.split("/")
+                Gewinnersuche.Ballwechsel(schlaege.split(";").map { q ->
+                    val (t, wo, echt, linie, netz) = q.split(":")
+                    Schlagbild(t.toDouble(), seite(wo), echt == "1", if (linie == "-") null else linie.split(",").map { it.toDouble() }.toDoubleArray(), netz == "1")
+                }, aufschlaege.toInt(), schnitt.toDoubleOrNull())
+            }
+            val ist = Gewinnersuche.beurteileAlle(l)
+            for ((e, a) in soll.split(";").map { it.split("/") }.zip(ist)) {
+                assertEquals(z, e[0].toDouble(), a.vorn, 2e-6)
+                assertEquals(z, e[1].toDouble(), a.t, 1e-3)
+                assertEquals(z, listOf(e[2].replace('_', ' '), e[3].toInt()), listOf(a.grund, a.schlaege))
+            }
+            anders += l.zip(ist).count { (p, e) -> Math.abs(Gewinnersuche.beurteile(p.schlaege, p.aufschlaege).vorn - e.vorn) > 1e-9 }
+            // Ohne Schnitte, wie in eigenen Aufnahmen, zählt nur der Ball
+            assertEquals(l.map { Gewinnersuche.beurteile(it.schlaege, it.aufschlaege).vorn }, Gewinnersuche.beurteileAlle(l.map { Gewinnersuche.Ballwechsel(it.schlaege, it.aufschlaege, null) }).map { it.vorn })
+        }
+        assertTrue("$anders geändert", anders > 200)
+    }
+
     @Test
     fun `Schlagton rechnet wie in Python und verwirft, was nicht knallt`() {
         val alle = szenen().flatMap { s -> s.toene.map { s to it } }
@@ -600,6 +706,57 @@ class KernTest {
         assertEquals(listOf(Seite.VORN, Seite.HINTEN), z.take(2).map { it.gewertet!!.gewinner })
         assertEquals(listOf("0:15", "15:15"), z.take(2).map { it.stand })
         assertEquals("15:0", z[4].stand) // neuer Aufschläger, also wieder bei null
+    }
+
+    /**
+     * Eine neue Auswertung findet mehr Punkte, trennt zusammengezogene und nennt beim Aufschläger die richtige Seite. Alles, was der Nutzer
+     * angegeben hat, bleibt an seinem Punkt, und was er selbst nachgetragen hat, steht danach nicht doppelt da.
+     */
+    @Test
+    fun `Angaben bleiben erhalten, wenn eine neue Auswertung Punkte dazufindet`() {
+        // Zwei Spiele, hinten schlägt auf, dann vorn, alle 20 s ein Punkt. Gewinner nach der Wahrheit des Nutzers
+        val sieger = "HHVHVH" + "VVHVV"; val haelften = listOf(E, V, E, V, E, V, E, V, E, V, E)
+        fun wo(i: Int) = if (i < 6) Seite.HINTEN else Seite.VORN
+        fun wer(i: Int) = if (sieger[i] == 'V') Seite.VORN else Seite.HINTEN
+        fun t(i: Int) = 20.0 * (i + 1)
+        fun punkt(i: Int, seite: Seite = wo(i), um: Double = 0.0) = vorschlag(t(i) + um, haelften[i], 0.5, seite)
+        // Alt: 2 und 8 fehlen, bei 4 gilt der Rückschläger als Aufschläger, bei 150 s ein Fehlalarm
+        val alt = (sieger.indices - setOf(2, 8)).map { if (it == 4) punkt(it, Seite.VORN) else punkt(it) } + vorschlag(150.0, V, 0.5, Seite.HINTEN)
+        val neu = sieger.indices.map { punkt(it, um = if (it % 2 == 0) 0.6 else -0.4) }
+        val satz = Satzbeginn(Satzbeginn.Art.SATZ, listOf(4, 6))
+        for (daneben in listOf(0.0, 1.4, -3.0, 3.0)) { // so ungenau trägt er die fehlenden Punkte nach
+            val angaben = (sieger.indices - setOf(2, 8)).map { i -> Angabe(t(i), if (i == 4) Seite.VORN else wo(i), haelften[i], wer(i), gesehen = i < 6) }.map { a ->
+                when (a.t) {
+                    t(0) -> a.copy(aVorn = true, favorit = true); t(1) -> a.copy(winner = true); t(3) -> a.copy(zweiter = true); t(6) -> a.copy(beginn = satz, aVorn = false, gesehen = null); else -> a
+                }
+            } + listOf(2, 8).map { i -> Angabe(t(i) + daneben, wo(i), haelften[i], wer(i), eigen = true) } + Angabe(150.0, Seite.HINTEN, V, zaehlt = false)
+            val vorher = Punktetafel.zeilen(alt, Punktetafel.rette(angaben, alt)).filter { it.gewertet != null }
+            assertEquals("$daneben", 11, vorher.size)
+            val gerettet = Punktetafel.rette(angaben, neu)
+            assertEquals(angaben.size, gerettet.size)
+            val z = Punktetafel.zeilen(neu, gerettet)
+            assertEquals("$daneben: ${z.map { it.punkt.t }}", neu.map { it.t }, z.map { it.punkt.t }) // kein Punkt doppelt
+            assertEquals(sieger.indices.map(::wer), z.map { it.gewertet!!.gewinner })
+            assertTrue(z.all { it.bestaetigt && it.sicher })
+            assertEquals(vorher.map { it.werVorn }, z.map { it.werVorn }) // Namen
+            assertEquals(Punktetafel.saetze(vorher), Punktetafel.saetze(z)); assertEquals(satz, z[6].angabe!!.beginn)
+            assertEquals(listOf(true, false, true), listOf(z[0].angabe!!.aVorn, z[6].angabe!!.aVorn, z[0].favorit))
+            assertEquals(true to true, z[1].angabe!!.winner to z[3].angabe!!.zweiter)
+            // Noch einmal öffnen ändert nichts mehr
+            assertEquals(gerettet, Punktetafel.rette(gerettet, neu))
+        }
+        // Weiter weg nachgetragen ist es ein anderer Punkt: lieber doppelt, wo er es sieht und löschen kann, als still verschwunden
+        val fern = Angabe(t(2) + 8, Seite.HINTEN, E, Seite.VORN, eigen = true)
+        assertEquals(12, Punktetafel.zeilen(neu, Punktetafel.rette(listOf(fern), neu)).size)
+        // Hat er zu dem erkannten Punkt selbst schon etwas gesagt, bleibt sein eigener daneben ebenfalls stehen
+        val beide = listOf(Angabe(neu[2].t, Seite.HINTEN, E, Seite.VORN), Angabe(neu[2].t + 3, Seite.HINTEN, E, Seite.HINTEN, eigen = true))
+        assertEquals(beide, Punktetafel.rette(beide, neu))
+        // Kommen zwei Angaben für denselben neuen Punkt in Frage, bekommt ihn die nähere, nicht die erste in der Liste
+        val weit = Angabe(neu[2].t + 3.9, Seite.HINTEN, E, Seite.HINTEN); val nah = Angabe(neu[2].t - 2, Seite.HINTEN, E, Seite.VORN, eigen = true)
+        for (liste in listOf(listOf(weit, nah), listOf(nah, weit))) {
+            val r = Punktetafel.rette(liste, neu)
+            assertEquals(nah.copy(t = neu[2].t), r[liste.indexOf(nah)]); assertEquals(weit.copy(eigen = true), r[liste.indexOf(weit)])
+        }
     }
 
     /** Im ganzen Match erkannte eine neue Auswertung zwei Aufschläge nicht mehr: Beide Punkte fehlten, und mit ihnen ein ganzes Spiel. */

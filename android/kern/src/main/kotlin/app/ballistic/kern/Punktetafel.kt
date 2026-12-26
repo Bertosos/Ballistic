@@ -176,6 +176,8 @@ object Punktetafel {
     private const val TAUSCH = 6 // so oft höchstens nachsehen, ob noch jemand woanders steht; an echten Matches genügte zweimal
     private const val DERSELBE = 1.5 // s; so weit kann ein Aufschlag nach einer neuen Auswertung verschoben sein
 
+    private const val GLEICH_DANEBEN = 4.0 // s; so kurz nach einem Aufschlag beginnt kein anderer Punkt
+
     private fun gehoert(a: Angabe, p: Punktvorschlag) = p.hatAufschlag(a.t, a.seite)
 
     /** Gehört ein Aufschlag zur Zeit t schon zu diesem Punkt? */
@@ -184,14 +186,22 @@ object Punktetafel {
     /**
      * Angaben zu Punkten, deren Aufschlag eine neue Auswertung nicht mehr erkennt. Ist vom selben Punkt noch der andere Versuch da,
      * gehören sie dorthin, sonst bleibt der Punkt als hinzugefügter stehen. Ohne das fehlte er, und der Spielstand stimmte nicht mehr.
+     * Beginnt gleich daneben ein Punkt, zu dem der Nutzer noch nichts gesagt hat, ist es derselbe: Galt vorher der Rückschläger als
+     * Aufschläger, oder trug der Nutzer den Punkt ungefähr nach, stünde er sonst doppelt da.
      */
     fun rette(angaben: List<Angabe>, vorschlaege: List<Punktvorschlag>): List<Angabe> {
         if (vorschlaege.isEmpty()) return angaben
         val frei = vorschlaege.filterTo(ArrayList()) { p -> angaben.none { gehoert(it, p) } }
-        return angaben.map { a ->
-            if (a.eigen || !a.zaehlt || !(a.istPunkt || a.favorit) || vorschlaege.any { gehoert(a, it) }) return@map a
-            fun abstand(p: Punktvorschlag) = p.aufschlaege.minOf { abs(it - a.t) }
-            val p = frei.filter { it.seite == a.seite && it.haelfte == a.haelfte && abstand(it) < Aufschlagsuche.NAECHSTER }.minByOrNull(::abstand)
+        fun abstand(a: Angabe, p: Punktvorschlag) = p.aufschlaege.minOf { abs(it - a.t) }
+        val lose = angaben.indices.filter { i -> angaben[i].zaehlt && vorschlaege.none { gehoert(angaben[i], it) } }
+        val daneben = HashMap<Int, Punktvorschlag>()
+        lose.flatMap { i -> frei.map { p -> Triple(i, p, abstand(angaben[i], p)) } }
+            .filter { (i, p, d) -> d < GLEICH_DANEBEN && (!angaben[i].eigen || p.seite == angaben[i].seite) }
+            .sortedBy { it.third }.forEach { (i, p, _) -> if (i !in daneben && p in frei) { daneben[i] = p; frei -= p } }
+        return angaben.mapIndexed { i, a ->
+            daneben[i]?.let { p -> return@mapIndexed a.copy(t = p.t, seite = p.seite, haelfte = p.haelfte) }
+            if (i !in lose || a.eigen || !(a.istPunkt || a.favorit)) return@mapIndexed a
+            val p = frei.filter { it.seite == a.seite && it.haelfte == a.haelfte && abstand(a, it) < Aufschlagsuche.NAECHSTER }.minByOrNull { abstand(a, it) }
             if (p == null) a.copy(eigen = true) else { frei -= p; a.copy(t = p.t) }
         }
     }
