@@ -67,6 +67,7 @@ class Filterwahl(ctx: Context, w: Wertung, anfang: Punktfilter = Punktfilter(), 
             if (highlights) ctx.karte("Markiert", ctx.auswahl(listOf("Egal", "★ Nur Highlights"), if (filter.favoriten) 1 else 0) { setze(filter.copy(favoriten = it == 1)) }) else null,
         )
         if (erste.isNotEmpty()) addView(reihe(*erste.toTypedArray()))
+        if (w.baelle(nurMarkierte = false).isNotEmpty()) addView(ctx.karte("Bälle an der Linie", ctx.auswahl(listOf("Egal", KNAPP), if (filter.knapp) 1 else 0) { setze(filter.copy(knapp = it == 1)) }))
         addView(ctx.karte("Spielstand (auch mehrere)", mehrere(Lage.entries, filter.lagen, { it.text }) { setze(filter.copy(lagen = it)) }))
         addView(reihe(
             ctx.karte("Wer schlägt auf?", ctx.auswahl(listOf("Beide") + beide, stelle(filter.aufschlaeger)) { setze(filter.copy(aufschlaeger = wer(it))) }),
@@ -103,6 +104,7 @@ class Filterwahl(ctx: Context, w: Wertung, anfang: Punktfilter = Punktfilter(), 
 
         /** Beschriftung, nur so viele der schnellsten Schläge. */
         val SCHNELLSTE = listOf<Pair<String, Int?>>("Alle" to null, "10 schnellste" to 10, "5 schnellste" to 5, "Der schnellste" to 1)
+        private const val KNAPP = "Knapper Ball"
         private val ANZAHLEN = SCHNELLSTE.mapNotNull { it.second }
         private val TEMPO = listOf(null, Schnitt.Schlaege.AUFSCHLAG, Schnitt.Schlaege.VORHAND, Schnitt.Schlaege.RUECKHAND)
 
@@ -113,7 +115,7 @@ class Filterwahl(ctx: Context, w: Wertung, anfang: Punktfilter = Punktfilter(), 
 
         /** Was der Filter verlangt, in Worten; leer: alle Punkte. */
         fun worte(w: Wertung, f: Punktfilter) = listOfNotNull(
-            f.satz?.let { "Satz ${it + 1}" }, if (f.favoriten) "Highlights" else null, f.aufschlaeger?.let { "Aufschlag ${w.spieler(it)}" }, f.gewinner?.let { "Punkt ${w.spieler(it)}" },
+            f.satz?.let { "Satz ${it + 1}" }, if (f.favoriten) "Highlights" else null, if (f.knapp) KNAPP else null, f.aufschlaeger?.let { "Aufschlag ${w.spieler(it)}" }, f.gewinner?.let { "Punkt ${w.spieler(it)}" },
             *f.lagen.map { it.text }.toTypedArray(), *f.eroeffnungen.map { it.text }.toTypedArray(), *f.abschluesse.map { it.text }.toTypedArray(),
             LAENGEN.first { it.second == f.abSchlaege && it.third == f.laengste }.first.takeIf { it != "Alle" },
             f.tempo?.let { tempo(w, it) },

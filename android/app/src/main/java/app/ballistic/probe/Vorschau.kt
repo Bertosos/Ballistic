@@ -25,15 +25,17 @@ import kotlin.math.roundToInt
 /**
  * Kleiner Player im Speichern-Fenster: spielt nur die gewählten Ausschnitte, einen nach dem anderen, mit allem, was eingeblendet
  * wird. So ist vor dem Speichern zu sehen, was im Video landet. beiGross: Die Vorschau will das ganze Fenster oder gibt es zurück.
+ * beiPunkt: Jetzt ist dieser Punkt zu sehen, -1: keiner.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, private val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit) : LinearLayout(ctx) {
+class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, private val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit, private val beiPunkt: (Int) -> Unit) : LinearLayout(ctx) {
     /** Was gerade gewählt ist; null: nichts. */
     var folge: Schnittfolge? = null; private set
     private var defekt = false
 
-    /** Welches Bild gerade zu sehen ist. */
+    /** Welches Bild gerade zu sehen ist und welcher Punkt. */
     var bild = 0; private set
+    private var punkt = -1
     var gross = false
         set(an) {
             field = an
@@ -89,8 +91,8 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         })
     }
 
-    /** Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. */
-    fun zeige(teile: Schnittfolge?) {
+    /** Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. weiter: Sie bleibt auch sonst, wo sie ist, oder geht zum nächsten Ausschnitt. */
+    fun zeige(teile: Schnittfolge?, weiter: Boolean = false) {
         auflage.invalidate() // vielleicht wird jetzt etwas anderes eingeblendet
         if (teile?.teile == folge?.teile && (teile != null || hinweis.visibility == VISIBLE)) return
         folge = teile
@@ -101,8 +103,23 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         }
         if (!defekt) { hinweis.visibility = GONE; sicht.visibility = VISIBLE }
         balken.max = teile.laenge - 1
-        spieler?.zeige(teile)
-        zeigeStand(teile.bild(0))
+        if (weiter) {
+            spieler?.beschraenke(teile)
+            val ziel = teile.bild(teile.stelle(bild))
+            if (ziel == bild) zeigeStand(bild) else spieler?.springe(ziel)
+        } else {
+            spieler?.zeige(teile)
+            zeigeStand(teile.bild(0))
+        }
+        zeigeKnopf()
+    }
+
+    /** Die Auswahl von Anfang an abspielen. */
+    fun spieleAb() {
+        val f = folge ?: return
+        if (defekt) return
+        spieler?.springe(f.bild(0))
+        spieler?.spiele(true)
         zeigeKnopf()
     }
 
@@ -154,7 +171,8 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         balken.progress = s
         // Im Vorlauf läuft der Punkt davor noch, gemeint ist aber schon der, dessen Aufschlag gleich kommt
         val teil = f.teile[f.teil(i)]
-        val punkt = maxOf(w.bei(i / e.fps), w.zeilen.indexOfFirst { it.punkt.t in teil.first / e.fps..teil.last / e.fps })
+        val jetzt = maxOf(w.bei(i / e.fps), w.zeilen.indexOfFirst { it.punkt.t in teil.first / e.fps..teil.last / e.fps })
+        if (jetzt != punkt) { punkt = jetzt; beiPunkt(jetzt) }
         fun uhr(bilder: Int) = Exportfenster.uhr((bilder / e.fps).roundToInt().toDouble())
         stand.text = listOfNotNull(
             if (f.teile.size > 1) "${f.teil(i) + 1} von ${f.teile.size}" else null, if (punkt >= 0) "Punkt ${punkt + 1}" else null, "${uhr(s)} / ${uhr(f.laenge)}",

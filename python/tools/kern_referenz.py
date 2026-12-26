@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py oder sound.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py, sound.py oder closeup.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_h, ".."))
 
 from ballistic.camera import Camera  # noqa: E402
+from ballistic.closeup import DURATION, CloseUp  # noqa: E402
 from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import clothing, sides  # noqa: E402
@@ -28,6 +29,7 @@ from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
+from ballistic.trajectory import Flight  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
 CAMS = {"hoch": Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70),
@@ -506,6 +508,28 @@ def edited(name: str, fps: float, seed: int) -> list[str]:
     return scene(name, fps, seed, np.vstack(parts), cuts[:2], cuts[2:3])
 
 
+def closeups() -> list[str]:
+    """Knappe Bälle: Urteil, und was in der Animation wann zu sehen ist."""
+    out = []
+    for name, x, y, v, spin, distance, uncertainty, call, serve in (
+        ("tief", 4.21, -9.32, (2.5, -19.5, -5.5), 0.1, -0.095, 0.041, "OUT", False), ("hoch", -4.148, -10.48, (-1.5, -16.0, -6.0), 0.2, -0.033, 0.039, "ZU KNAPP", False),
+        ("halle", -1.15, -11.8, (0.5, -30.0, -7.0), 0.0, 0.085, 0.061, "IN", False), ("tief", 0.6, -11.935, (0.4, -28.0, -6.0), 0.1, -0.05, 0.045, "OUT", False),
+        ("hoch", 2.0, -5.1, (3.0, -25.0, -7.0), -0.1, 1.3, 0.05, "IN", True),
+        ("tief", -0.12, 5.9, (-3.5, 33.0, -8.0), 0.1, 0.12, 0.077, "IN", True), ("halle", 3.1, -6.47, (3.5, -36.0, -8.5), 0.1, -0.07, 0.145, "ZU KNAPP", True),  # Aufschläge
+    ):
+        p = np.array([x, y, 0.0334])
+        c = CloseUp(Flight(10.0, p, np.array(v), spin, 9.7, 10.0), CAMS[name], distance, uncertainty, call, serve)
+        cam = CAMS[name]
+        head = [cam.focal_px, *cam.R.ravel(), *cam.t, x, y, *v, spin, distance, uncertainty, float(serve), c.direction, *c.mark, c.gap]
+        out.append(f"nahaufnahme {' '.join(f'{q:.7g}' for q in head)}|{call}|{c.title}|{c.call}|{c.detail}")
+        for s in np.linspace(0, DURATION - 0.01, 40):
+            q = c.at(s)
+            none = [float("nan")]
+            row = [s, *(none if q.video_t is None else [q.video_t]), q.drawn, *q.R.ravel(), *q.C, q.lens, *(none * 3 if q.ball is None else q.ball), q.solid, *q.trail, q.mark, q.ring, q.sign]
+            out.append("einstellung " + " ".join("-" if np.isnan(z) else f"{z:.6f}" for z in row))
+    return out
+
+
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -513,7 +537,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

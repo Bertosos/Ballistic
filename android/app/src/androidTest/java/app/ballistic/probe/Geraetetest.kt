@@ -42,11 +42,13 @@ import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Blick
 import app.ballistic.kern.Figur
+import app.ballistic.kern.Flugbahn
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Knalle
 import app.ballistic.kern.Kasten
+import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
@@ -55,6 +57,7 @@ import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Reihe
 import app.ballistic.kern.Satzbeginn
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Schnitt
@@ -104,6 +107,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Vom Ende des Videos zurück", ::vomEnde)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
+        pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
         pruefe("Vorhand und Rückhand an der Körperhaltung", ::haltung)
@@ -285,6 +289,10 @@ class Geraetetest : Instrumentation() {
         melde("  Hemden hinten ${e.punkte[0].hemdHinten!!.toList()}, vorn ${e.punkte[0].hemdVorn!!.toList()}")
         fun fragen() = Spielersuche.fragen(ctx, video, Wertung(ctx, e).zeilen, alle = true)
         check(fragen().map { it.seite } == listOf(Seite.VORN, Seite.HINTEN)) { "Bilder der Spieler: ${fragen().map { it.seite }}" }
+        // Rückt eine neue Auswertung den Aufschlag ein wenig, gehören die Bilder trotzdem noch dazu; die eines anderen Punkts nicht
+        val bilder = File(File(ctx.filesDir, "spieler"), Ergebnis.kennung(video))
+        fun rueckeBilder(ms: Long) = bilder.listFiles()!!.forEach { b -> val (t, wo) = b.name.split("_"); check(b.renameTo(File(bilder, "${t.toLong() + ms}_$wo"))) { "Umbenennen" } }
+        for ((ms, soll) in listOf(-70L to 2, 5000L to 0, -4930L to 2)) { rueckeBilder(ms); check(fragen().size == soll) { "${fragen().size} Bilder statt $soll, um $ms ms gerückt" } }
         // Nach einem Update fehlt nur ein Punkt: Der andere behält seine Farben und Bilder, ohne dass sein Video noch einmal gelesen wird
         val p = e.punkte.single()
         val halb = Dekoder(ctx, video, null).use { d ->
@@ -774,8 +782,12 @@ class Geraetetest : Instrumentation() {
             foto("wer_spielt")
             klicke("Weiter")
             warte("Bilder zur Auswahl") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Auf welchen Bildern ist Anna?")?.firstOrNull() }
-            // Ohne Seitenwechsel gibt es von jeder Seite ein Bild: zuerst vorn, dann hinten. Ohne Auswahl geht es nicht weiter
+            // Ohne Seitenwechsel gibt es von jeder Seite ein Bild: zuerst vorn, dann hinten. Ist sie auf keinem, fragt die App nach
             klicke("Fertig")
+            warte("Rückfrage") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Dann ist auf allen Bildern Ben zu sehen.")?.firstOrNull() }
+            Thread.sleep(300)
+            foto("auf_keinem_bild")
+            klicke("Zurück")
             klicke("Bild 1: nicht Anna"); klicke("Bild 1: Anna") // einmal: Anna, noch einmal: nicht zu erkennen
             klicke("Bild 2: nicht Anna")
             warte("Bild 2 gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Bild 2: Anna")?.firstOrNull() }
@@ -817,7 +829,10 @@ class Geraetetest : Instrumentation() {
             tippe(b, "⋮")
             klicke("Bilder neu zuordnen: Wer ist wer?")
             warte("Was gilt, ist angekreuzt") { uiAutomation.rootInActiveWindow?.takeIf { r -> listOf("Bild 1: nicht Anna", "Bild 2: Anna").all { r.findAccessibilityNodeInfosByText(it).isNotEmpty() } } }
+            // Auf dem einen Bild, das bleibt, ist Ben: Auch das genügt, um beide zu unterscheiden
+            klicke("Bild 2: Anna")
             klicke("Fertig")
+            klicke("Ja, überall Ben")
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Ben" && "Punkt Anna, von dir angegeben: Fehler Ben" in m.wertung.bericht()) { "Namen vergessen" }
             // Fehlender Punkt nach einem Seitenwechsel: Wer aufschlägt und von wo, lässt sich beliebig verbinden
@@ -1003,7 +1018,240 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Im Testvideo gibt es genau einen Punkt: einen Aufschlag von vorn, der nicht zurückkommt. */
+    /** Zwei erfundene Aufschläge knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
+    private fun animation() {
+        val v = ergebnis ?: error("keine Auswertung")
+        val uri = video.buildUpon().fragment("animation").build()
+        val u = DoubleArray(v.zeitenUs.size) { Double.NaN }; val w = u.copyOf()
+        fun flug(t: Double, x: Double, y: Double, tempo: DoubleArray, von: Double, bis: Double) = Flugbahn(t, doubleArrayOf(x, y, Platz.BALLRADIUS), tempo, 0.0, von, bis, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0))).let { f ->
+            for (i in u.indices) if (i / v.fps in von..bis) f.zustand(i / v.fps).let { o -> v.kameraBei(i).projiziere(o[0], o[1], o[2]).let { v.linse.verzerre(it[0], it[1]) }.let { u[i] = it[0]; w[i] = it[1] } }
+        }
+        flug(0.5, -4.0, -10.0, doubleArrayOf(-2.0, -18.0, -5.0), 0.21, 0.5); flug(0.5, -4.0, -10.0, doubleArrayOf(-1.5, -11.0, 3.5), 0.51, 0.65)
+        flug(1.0, 4.21, -9.32, doubleArrayOf(2.0, -20.0, -5.5), 0.71, 1.0); flug(1.0, 4.21, -9.32, doubleArrayOf(1.5, -12.0, 4.0), 1.01, 1.1)
+        fun auf(t: Double) = Marke(false, t, 0.0, 12.0, 2.7, "150 km/h", "Aufschlag", "", 0.0, Seite.HINTEN, true, 150.0)
+        val marken = listOf(auf(0.2), Marke(true, 0.5, -4.0, -10.0, 0.0, "IN", "12 ± 4 cm im Feld", "IN", 2.0, Seite.VORN, abstandM = 0.115, unsicherM = 0.04),
+            auf(0.7), Marke(true, 1.0, 4.21, -9.32, 0.0, "OUT", "10 ± 4 cm im Aus", "OUT", 2.0, Seite.VORN, abstandM = -0.095, unsicherM = 0.041))
+        Ergebnis(uri, "Animation", v.breite, v.hoehe, v.fps, v.zeitenUs, u, w, v.kamera, v.linse, marken, "Test\n\n", v.lagen,
+            listOf(0.2, 0.7).mapIndexed { i, t -> Punktvorschlag(listOf(t), Seite.HINTEN, if (i == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(0.9, t + 0.3, "Test", 1)) }).speichere(ctx)
+        // Auswertungen vor 0.29.0 nennen den Abstand nur im Text; auch dazu gibt es die Animation
+        val datei = File(File(ctx.filesDir, "auswertungen"), Ergebnis.kennung(uri) + ".json")
+        val neu = datei.readText()
+        datei.writeText(JSONObject(neu).apply { getJSONArray("marken").let { m -> for (i in 0 until m.length()) m.getJSONObject(i).run { remove("abstand"); remove("unsicher") } } }.toString())
+        Ergebnis.lade(ctx, uri)!!.let { e -> check(e.marken.filter(e::knapp).map { it.abstandM } == listOf(0.12, -0.1) && e.marken.all { !it.aufsprung || e.film(it) != null }) { "Ältere Auswertung: ${e.marken.map { it.abstandM }}" } }
+        datei.writeText(neu)
+        // Hinten zählen nur Aufschläge, und nur bis 15 cm
+        for ((mitAufschlag, genau) in listOf(true to 0.14, true to 0.16, false to 0.05)) {
+            val x = DoubleArray(u.size) { Double.NaN }; val y = x.copyOf()
+            val f = Flugbahn(0.5, doubleArrayOf(-0.12, 5.9, Platz.BALLRADIUS), doubleArrayOf(-3.5, 33.0, -8.0), 0.0, 0.21, 0.5, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0)))
+            for (i in x.indices) if (i / v.fps in 0.21..0.5) f.zustand(i / v.fps).let { o -> v.kameraBei(i).projiziere(o[0], o[1], o[2]).let { v.linse.verzerre(it[0], it[1]) }.let { x[i] = it[0]; y[i] = it[1] } }
+            val ball = Marke(true, 0.5, -0.12, 5.9, 0.0, "IN", "", "IN", 2.0, Seite.HINTEN, abstandM = 0.12, unsicherM = genau)
+            val e = Ergebnis(uri, "Hinten", v.breite, v.hoehe, v.fps, v.zeitenUs, x, y, v.kamera, v.linse, listOf(Marke(false, 0.2, 0.0, -12.0, 2.7, "", "", "", 0.0, Seite.VORN, mitAufschlag, 150.0), ball), "Test\n\n", v.lagen)
+            check(e.film(ball)?.titel == (if (mitAufschlag && genau < 0.15) "KNAPPER AUFSCHLAG" else null) && e.knapp(ball) == (e.film(ball) != null)) { "Ball hinten, Aufschlag $mitAufschlag, ± $genau m: ${e.film(ball)?.titel}" }
+        }
+        ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().putInt("vorlauf", 0).putInt("nachlauf", 0).commit()
+        val a = oeffne(VideoActivity::class.java, uri) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            val e = l.wertung.erg
+            val baelle = e.marken.filter { it.aufsprung }
+            check(l.wertung.zeilen.indices.map { l.wertung.knappe(it) } == baelle.map { listOf(it) }) { "Knappe Bälle je Punkt: ${l.wertung.zeilen.indices.map { i -> l.wertung.knappe(i).map { it.t } }}" }
+            val zweiter = (1.05 * e.fps).roundToInt()
+            a.spieler!!.springe(zweiter)
+            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // gelb ist der Knopf schon beim ersten Punkt
+            warte("Knopf wird gelb") { suche<Button>(a) { it.text.toString() == "Animation" && it.isSelected } }
+            tippe(a, "Animation")
+            val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            check(f.ball === baelle[1] && e.film(f.ball)!!.titel == "KNAPPER AUFSCHLAG") { "Gezeigt wird der Ball bei ${f.ball.t}, ${e.film(f.ball)?.titel}" }
+            for ((ms, name) in listOf(1000L to "echt", 1500L to "platz", 1700L to "fahrt")) { Thread.sleep(ms); foto("animation_$name") }
+            warte("Urteil", 60_000) { if (f.fertig) true else null }
+            Thread.sleep(300)
+            foto("animation_ende")
+            lateinit var schluss: Bitmap
+            runOnMainSync { schluss = f.bild.getBitmap(W, H)!! }
+            pruefeSchluss(schluss, e.film(baelle[1])!!)
+            fun knopf(s: String) = mitte(a, warte(s) { alle(f.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.width > 0 && (it.text.toString() == s || it.contentDescription == s) } }, s)
+            tippe(knopf("☆ Beim Speichern dabei"))
+            knopf("★ Beim Speichern dabei")
+            check(Wertung(ctx, e).run { baelle(nurMarkierte = true) == listOf(baelle[1]) && !markiert(baelle[0]) }) { "Markierung nicht gespeichert" }
+            tippe(knopf("Voriger knapper Ball"))
+            check(f.ball === baelle[0] && !f.fertig) { "Blättern wirkt nicht: ${f.ball.t}" }
+            warte("Urteil zum ersten Ball", 60_000) { if (f.fertig) true else null }
+            tippe(knopf("Nochmal"))
+            warte("läuft noch einmal") { if (!f.fertig) true else null }
+            tippe(knopf("Schließen")) // mitten im Lauf
+            warte("Fenster zu") { if (a.hasWindowFocus()) true else null }
+
+            // Filter und Speichern-Fenster
+            tippe(a, "Filter")
+            klicke("Knapper Ball")
+            warte("Zahl der Punkte") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 2 Punkten")?.firstOrNull() }
+            Thread.sleep(300)
+            foto("animation_filter")
+            klicke("▶ Durchgehen")
+            warte("Filter gilt") { if (a.hasWindowFocus() && l.passend == listOf(0, 1)) true else null }
+            runOnMainSync { l.markiere(0); l.markiere(1) }
+            tippe(a, "Export")
+            val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            fun steht(s: String) = warte(s) { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.isShown && s in it.text } }
+            // „Alle 2“ steht auch bei den Ballwechseln weiter oben
+            fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().lastOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
+            steht("Dazu eine Animation") // „Beim Speichern dabei“ gilt, ohne dass man hier etwas umstellt
+            druecke("Alle 2"); steht("Dazu 2 Animationen")
+            druecke("★ Markierte 1"); steht("Dazu eine Animation")
+            Thread.sleep(300)
+            foto("animation_export")
+            highlights(a, d, l)
+            gespeicherteAnimation(e, baelle[1])
+        } finally {
+            ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().commit()
+            runOnMainSync { a.ballfenster?.dismiss(); a.finish() }
+        }
+    }
+
+    /** Highlights im Speichern-Fenster einzeln ansehen, herausnehmen, wieder dazunehmen und speichern. Im Video steckt dann auch die Animation zum markierten Ball in Punkt 2. */
+    private fun highlights(a: VideoActivity, d: android.app.Dialog, l: Punkteliste) {
+        val w = l.wertung; val e = w.erg
+        fun alles() = alle(d.window!!.decorView).filter { it.isShown && it.width > 0 }
+        fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alles().firstOrNull { it is Button && it.text.startsWith(s) || it.contentDescription?.toString() == s } }.also(::rolleZu), s))
+        fun steht(s: String) = warte(s) { alles().filterIsInstance<TextView>().firstOrNull { s in it.text } }
+        // Punkt für Punkt lägen beide Bälle in beiden Ausschnitten: Das Testvideo ist nur gut eine Sekunde lang
+        fun bilder(vararg p: Int) = Schnittfolge.aus(Schnitt.schlaege(w.zeilen, e.ball, e.dauer, Schnittregel(0.0, 0.0), null, p.toList()), e.fps, e.zeitenUs.size)!!.teile
+        val sicht = alles().filterIsInstance<Vorschau>().single()
+        fun gewaehlt(soll: List<IntRange>) = warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
+        fun gespielt(soll: List<IntRange>) {
+            gewaehlt(soll)
+            warte("bis zum Ende gespielt") { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
+            warte("letztes Bild") { if (sicht.bild == soll.last().last) true else null }
+        }
+
+        druecke("Schlag für Schlag")
+        druecke("★ Highlights 2")
+        gewaehlt(bilder(0, 1))
+        check(bilder(0, 1) == bilder(0) + bilder(1) && bilder(0).last().last < bilder(1).first().first) { "Punkte nicht getrennt: ${bilder(0)}, ${bilder(1)}" }
+        steht("mit Animation")
+        alles().filterIsInstance<TextView>().filter { "mit Animation" in it.text }.map { it.text.toString() }.toList().let { check(it == listOf("Punkt 2 · 0:00 · mit Animation")) { "Animation bei $it" } }
+        druecke("Highlight Punkt 2")
+        gespielt(bilder(1))
+        Thread.sleep(300)
+        foto("highlights")
+        druecke("Punkt 2: kein Highlight mehr")
+        steht("★ Highlights 1"); steht("Ohne Animation")
+        check(w.favoriten == listOf(0) && sicht.folge!!.teile == bilder(1)) { "Herausgenommen: ${w.favoriten}, Vorschau ${sicht.folge?.teile}" }
+        check(alle(l).filterIsInstance<TextView>().map { it.text.toString() }.toList().let { t -> t.any { it.startsWith("1 ★") } && t.none { it.startsWith("2 ★") } }) { "Die Punkteliste zeigt noch den alten Stern" }
+        druecke("▶ Alle 1")
+        gespielt(bilder(0))
+        Thread.sleep(300)
+        foto("highlights_ohne")
+        druecke("Punkt 1: kein Highlight mehr")
+        steht("Kein Highlight mehr dabei")
+        druecke("Punkt 1: wieder als Highlight")
+        gewaehlt(bilder(0))
+        druecke("Punkt 2: wieder als Highlight")
+        gewaehlt(bilder(0, 1))
+        Thread.sleep(300)
+        check(sicht.bild == bilder(0).last().last) { "Die Vorschau sprang auf Bild ${sicht.bild}" }
+        // Wer das gerade gezeigte herausnimmt, sieht das nächste und nicht wieder den Anfang
+        druecke("Punkt 1: kein Highlight mehr")
+        gewaehlt(bilder(1))
+        warte("nächstes Highlight") { if (sicht.bild == bilder(1).first().first) true else null }
+        druecke("Punkt 1: wieder als Highlight")
+        gewaehlt(bilder(0, 1))
+        Thread.sleep(300)
+        check(sicht.bild == bilder(1).first().first) { "Die Vorschau sprang auf Bild ${sicht.bild}" }
+
+        steht("Dazu eine Animation")
+        val soll = bilder(0, 1).sumOf { it.last - it.first + 1 } / e.fps + KnapperBall.DAUER
+        druecke("Speichern (")
+        warte("Highlights gespeichert", 120_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
+        val tabelle = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val uri = ctx.contentResolver.query(tabelle, arrayOf(MediaStore.Video.Media._ID), "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Animation_Highlights%"), null)!!.use {
+            check(it.count == 1 && it.moveToFirst()) { "${it.count} Videos mit Highlights in der Galerie" }
+            ContentUris.withAppendedId(tabelle, it.getLong(0))
+        }
+        try {
+            val dauer = Dekoder(ctx, uri, null).use { it.zeiten() }.let { (it.last() - it.first()) / 1e6 + 1 / e.fps }
+            melde("  Highlights mit Animation: %.2f s, davon %.2f s Animation".format(dauer, KnapperBall.DAUER))
+            check(kotlin.math.abs(dauer - soll) < 0.1) { "%.2f s gespeichert statt %.2f s: Fehlt die Animation?".format(dauer, soll) }
+        } finally { ctx.contentResolver.delete(uri, null, null) }
+        klicke("OK")
+    }
+
+    /** Letztes Bild der Animation: Abdruck in der Mitte, die Linie daneben, das Urteil im Schild. */
+    private fun pruefeSchluss(b: Bitmap, film: KnapperBall) {
+        val k = film.bei(KnapperBall.DAUER - 1e-3).kamera
+        fun ton(x: Double, y: Double) = k.projiziere(x, y).let { p -> b.getPixel(p[0].roundToInt(), p[1].roundToInt()) }.let { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+        val platz = ton(film.x - 0.03, film.y + 0.15)
+        val linie = ton(Platz.EINZEL - 0.025, film.y)
+        val abdruck = ton(film.x, film.y)
+        val rot = b.getPixel(W / 2 - 290, H - 40)
+        melde("  Am Ende: Platz $platz, Linie $linie, Abdruck $abdruck, Schild ${Integer.toHexString(rot)}")
+        check(platz in 45..115 && linie > 200 && abdruck < 0.5 * platz) { "Platz $platz, Linie $linie, Abdruck $abdruck" }
+        check(Color.red(rot) > 180 && Color.green(rot) < 110 && Color.blue(rot) < 110) { "Schild ${Integer.toHexString(rot)} statt rot" }
+    }
+
+    /** Bild 20 bis 60 des Testvideos, dazwischen nach Bild 45 die Animation: Bilder, Zeiten und Ton müssen lückenlos passen. */
+    private fun gespeicherteAnimation(e: Ergebnis, ball: Marke) {
+        val film = e.film(ball)!!
+        val t = System.nanoTime()
+        val uri = Export(ctx, e, Anzeige(e, spur = false), AtomicBoolean(false), listOf(20 / e.fps..60 / e.fps), "Animation", listOf(Einlage(film, 40, 45))) { }.schreibe()
+        try {
+            val n = (KnapperBall.DAUER * e.fps).roundToInt()
+            val takt = 1e6 / e.fps
+            melde("  Mit $n Bildern Animation in %.1f s gespeichert".format((System.nanoTime() - t) / 1e9))
+            val ton = toene(uri); val alt = toene(video)
+            val von = 26 * takt; val bis = von + n * takt
+            val abstaende = ton.zipWithNext { x, y -> x.first to y.first - x.first }.filter { it.first > von - 30_000 && it.first < bis + 5000 }.map { it.second }
+            check(abstaende.min() > 0 && abstaende.max() < 60_000) { "Lücke im Ton: ${abstaende.min()} bis ${abstaende.max()} µs" }
+            val still = ton.filter { it.first > von + 5000 && it.first < bis - 5000 }
+            check(still.size > 300 && still.map { it.second }.distinct().size == 1) { "${still.size} Tonstücke, ${still.map { it.second }.distinct().size} verschiedene in der Animation" }
+            for ((zeit, inhalt) in ton) {
+                val quelle = if (zeit < von - 5000) zeit + e.zeitenUs[20] else if (zeit > bis + 5000) (zeit - bis).toLong() + e.zeitenUs[46] else continue
+                check(alt.any { it.second == inhalt && kotlin.math.abs(it.first - quelle) < 1500 }) { "Ton bei $zeit µs stammt nicht von $quelle µs" }
+            }
+            Dekoder(ctx, uri, null).use { d ->
+                val z = d.zeiten()
+                check(z.size == 41 + n && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt ${41 + n}, letztes bei ${z.last()} µs" }
+                val b = YuvBild(W, H); val soll = YuvBild(W, H)
+                fun hell(x: Double, y: Double) = b.y[y.roundToInt() * W + x.roundToInt()].toInt() and 255
+                fun ballPasst(j: Int, i: Int) {
+                    val p = szene.ballBei(i / FPS.toDouble())
+                    val g = gelb(Bitmap.createBitmap(bitmap(b), (p[0] - 25).toInt(), (p[1] - 25).toInt(), 50, 50)) ?: error("Bild $j: kein Ball wie im Original in Bild $i")
+                    check(hypot2(g[0] + (p[0] - 25).toInt() - p[0], g[1] + (p[1] - 25).toInt() - p[1]) < 4) { "Bild $j zeigt nicht Bild $i des Originals" }
+                }
+                for (j in z.indices) {
+                    val o = d.naechstes()
+                    check(o >= 0) { "Bild $j fehlt" }
+                    val s = j - 26 // in der Animation
+                    if (j != 25 && s != 0 && s != 125 && s != n - 1 && s != n) { d.zeige(o, false); continue }
+                    d.kopiere(o, b)
+                    when (s) {
+                        -1 -> ballPasst(j, 45)
+                        n -> ballPasst(j, 46)
+                        0 -> { // das echte Bild, unverändert
+                            val i = (film.bei(0.0).videoS!! * e.fps).roundToInt()
+                            szene.zeichne(soll, i / FPS.toDouble())
+                            var summe = 0L
+                            for (y in 0 until 600) for (x in 0 until W) summe += kotlin.math.abs((b.y[y * W + x].toInt() and 255) - (soll.y[y * W + x].toInt() and 255))
+                            melde("  Erstes Bild der Animation weicht im Mittel um %.1f vom Original ab".format(summe / (600.0 * W)))
+                            check(summe < 8L * 600 * W) { "Das echte Bild fehlt" }
+                        }
+                        125 -> { // gerade ganz gezeichnet, die Kamera steht noch: Die Linien liegen auf den echten
+                            foto("animation_blick", bitmap(b))
+                            for ((x, y) in listOf(-4.09 to -9.0, 4.09 to -4.0, 5.46 to -7.0, 0.0 to -3.0, 2.0 to -6.375, -2.5 to -11.835)) {
+                                val p = szene.kamera.projiziere(x, y)
+                                val auf = (-2..2).flatMap { a -> (-2..2).map { c -> hell(p[0] + a, p[1] + c) } }.max()
+                                val quer = kotlin.math.abs(x) > 4 || x == 0.0 // eine Linie längs, dann daneben sehen
+                                val neben = szene.kamera.projiziere(if (quer) x + 0.4 else x, if (quer) y else y + 0.6).let { hell(it[0], it[1]) }
+                                check(auf > neben + 60) { "Linie bei $x, $y: $auf, daneben $neben" }
+                            }
+                        }
+                        n - 1 -> bitmap(b).let { foto("animation_gespeichert", it); pruefeSchluss(it, film) }
+                    }
+                }
+            }
+        } finally { ctx.contentResolver.delete(uri, null, null) }
+    }
+
     private fun statistik() {
         val e = ergebnis ?: error("keine Auswertung")
         val a = oeffne(VideoActivity::class.java, video) as VideoActivity

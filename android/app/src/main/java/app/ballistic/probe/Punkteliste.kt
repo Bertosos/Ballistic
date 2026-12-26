@@ -107,6 +107,9 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         beiAenderung()
     }
 
+    /** Nach einer Änderung in einem anderen Fenster. */
+    fun frischeAuf() = aendere { }
+
     private fun baue() {
         val alle = wertung.zeilen
         gewaehlt = gewaehlt.coerceAtMost(alle.size - 1)

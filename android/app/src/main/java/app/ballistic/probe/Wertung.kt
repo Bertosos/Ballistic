@@ -12,9 +12,11 @@ import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Satzbeginn
+import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Tafelstand
+import app.ballistic.kern.rundeGanz
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -56,6 +58,9 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** Welcher Spieler (siehe [Punktzeile.werVorn]) der erste der beiden Namen ist; null: noch nicht zugeordnet. */
     private var a: Int? = null
+
+    /** Zeiten [s] der Aufsprünge, deren Animation der Nutzer im gespeicherten Video haben will. */
+    private var baelle = emptyList<Double>()
     var zeilen = emptyList<Punktzeile>(); private set
     val offen get() = zeilen.count { !it.sicher }
 
@@ -122,6 +127,30 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun setzeBeginn(z: Punktzeile, beginn: Satzbeginn?) = sage(z) { copy(beginn = beginn) }
 
     fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja) }
+
+    /** Eine neue Auswertung kann den Aufsprung ein wenig verschieben. */
+    private fun derselbe(t: Double, m: Marke) = abs(t - m.t) < 0.15
+
+    fun markiert(m: Marke) = baelle.any { derselbe(it, m) }
+
+    fun markiere(m: Marke, ja: Boolean) {
+        baelle = baelle.filter { !derselbe(it, m) } + if (ja) listOf(m.t) else emptyList()
+        speichere()
+    }
+
+    /** Alle knappen Bälle des Videos samt den markierten oder nur die markierten; markieren kann man auch andere. */
+    fun baelle(nurMarkierte: Boolean): List<Marke> = erg.marken.filter { !nurMarkierte && erg.knapp(it) || erg.film(it) != null && markiert(it) }
+
+    private var knappe: Pair<List<Punktzeile>, List<List<Marke>>>? = null
+
+    /** Knappe Bälle je Punkt. */
+    fun knappe(punkt: Int): List<Marke> = (knappe?.takeIf { it.first === zeilen }?.second
+        ?: zeilen.indices.map { i -> Schnitt.knappe(zeilen, i, erg.ball).map { erg.marken[it] } }.also { knappe = zeilen to it }).getOrNull(punkt).orEmpty()
+
+    /** Welche Animationen beim Speichern dazukommen sollen und wo; siehe [Exportfenster.animationen]. */
+    fun einlagen(wahl: Int): List<Einlage> = if (wahl == Einlage.KEINE) emptyList() else baelle(nurMarkierte = wahl == Einlage.MARKIERTE).map {
+        Einlage(erg.film(it)!!, rundeGanz(it.t * erg.fps), rundeGanz(Schnitt.einschub(zeilen, erg.ball, it.t) * erg.fps))
+    }
 
     /** Nummern der als Highlight markierten Punkte. */
     val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }
@@ -269,6 +298,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         }))
         j.put("beginn", beginn.run { JSONObject().putOpt("punkte", punkte?.joinToString(",")).put("spiele", spiele.joinToString(",")).putOpt("vorsprung", vorsprung?.joinToString(",")).put("angegeben", angegeben) })
         j.putOpt("gefragt", gefragtNach)
+        if (baelle.isNotEmpty()) j.put("baelle", JSONArray(baelle))
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
         val neu = File(datei.path + ".neu")
         neu.writeText(j.toString())
@@ -278,6 +308,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     private fun lies(j: JSONObject) {
         j.optJSONObject("beginn")?.run { beginn = Anfangsstand(paar(optString("punkte")), paar(optString("spiele")) ?: listOf(0, 0), paar(optString("vorsprung")), optBoolean("angegeben")) }
         gefragtNach = if (j.has("gefragt")) j.getInt("gefragt") else null
+        baelle = j.optJSONArray("baelle")?.let { l -> List(l.length()) { l.getDouble(it) } }.orEmpty()
         val l = j.getJSONArray("angaben")
         angaben = List(l.length()) { i ->
             l.getJSONObject(i).run {

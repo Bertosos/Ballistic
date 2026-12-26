@@ -39,9 +39,9 @@ data class Punktfilter(
     val satz: Int? = null, val aufschlaeger: Int? = null, val gewinner: Int? = null, val lagen: Set<Lage> = emptySet(), val eroeffnungen: Set<Eroeffnung> = emptySet(),
     /** Schläge mit dem Aufschlag; siehe [Punktzeile.schlaege] */ val abSchlaege: Int = 0, /** nur so viele, die längsten von allen, die sonst passen */ val laengste: Int? = null,
     val favoriten: Boolean = false, /** Winner und Fehler; Asse und Doppelfehler siehe [eroeffnungen] */ val abschluesse: Set<Abschluss> = emptySet(),
-    /** zuletzt, unter allen, die sonst passen */ val tempo: Tempowahl? = null,
+    /** zuletzt, unter allen, die sonst passen */ val tempo: Tempowahl? = null, /** mit einem Ball knapp an der Linie, siehe [Ballkontakt.knapp] */ val knapp: Boolean = false,
 ) {
-    /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. ball, linkshaender: nur für [tempo]. */
+    /** Nummern in der Punkteliste, aufsteigend. spiele: gewonnene Spiele vor dem ersten Punkt. ball, linkshaender: nur für [tempo] und [knapp]. */
     fun finde(zeilen: List<Punktzeile>, spiele: List<Int> = listOf(0, 0), ball: List<Ballkontakt> = emptyList(), linkshaender: List<Boolean> = listOf(false, false)): List<Int> {
         val saetze = Punktetafel.saetze(zeilen, spiele)
         val davor = Punktetafel.tafel(zeilen, spiele).filter { !it.danach }.associateBy { it.zeile }
@@ -51,7 +51,7 @@ data class Punktfilter(
                 (aufschlaeger == null || z.spieler(g.seite) == aufschlaeger) && (gewinner == null || z.spieler(g.gewinner) == gewinner) &&
                 (lagen.isEmpty() || lagen.any { it.gilt(g) || it == Lage.SATZBALL && satzball(z, g, davor.getValue(i)) }) &&
                 (eroeffnungen.isEmpty() || eroeffnungen.any { it.gilt(z) }) &&
-                (abschluesse.isEmpty() || z.abschluss in abschluesse) && (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit)
+                (abschluesse.isEmpty() || z.abschluss in abschluesse) && (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit) && (!knapp || Schnitt.knappe(zeilen, i, ball).isNotEmpty())
         }
         val lange = if (laengste == null) passend
         else passend.filter { (zeilen[it].schlaege ?: 0) > 0 }.sortedByDescending { zeilen[it].schlaege }.let { it.subList(0, min(laengste, it.size)) }.sorted()
