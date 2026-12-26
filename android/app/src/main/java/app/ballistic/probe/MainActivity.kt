@@ -90,6 +90,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Statusleiste.beobachte(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         seiten = mapOf(Startseite.VIDEOS to videoseite(), Startseite.AUFNEHMEN to aufnahmeseite(), Startseite.TECHNIK to technikseite())
         leiste = Leiste(this, Startseite.entries, null, null, ::zeigeSeite)
