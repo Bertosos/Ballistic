@@ -50,7 +50,9 @@ internal object Bausteine {
     val AUF_GELB = Color.rgb(26, 21, 3)
 
     val GRUEN = Color.rgb(107, 224, 142)
+    /** hinter weißer Schrift */
     val ROT = Color.rgb(188, 42, 36)
+    val HELLROT = Color.rgb(255, 90, 77)
 
     /** Höhe eines Knopfs [dp]; darunter wird das Treffen mit dem Finger schwer. */
     const val KNOPF = 48
@@ -183,7 +185,7 @@ internal class Zaehler(ctx: Context, name: String, wert: Int, hoechstens: Int, g
 }
 
 /** Wie ein [Knopf] aussieht, solange er nicht gilt. */
-internal enum class Art { /** eigene Fläche */ FLACH, /** nur ein Rand */ LINIE, /** das, was meist als Nächstes kommt */ HAUPT, /** gelber Rand: Hier gibt es gerade etwas */ RUFT, /** Rand aus Kreide: von der App erkannt */ ERKANNT, /** in einer gemeinsamen Reihe */ IN_REIHE, /** ohne alles */ NACKT, /** Bereich am linken Rand: gewählt heller mit gelber Kante */ LEISTE }
+internal enum class Art { /** eigene Fläche */ FLACH, /** nur ein Rand */ LINIE, /** das, was meist als Nächstes kommt */ HAUPT, /** gelber Rand: Hier gibt es gerade etwas */ RUFT, /** Rand aus Kreide: von der App erkannt */ ERKANNT, /** beendet, was gerade läuft */ STOPP, /** in einer gemeinsamen Reihe */ IN_REIHE, /** ohne alles */ NACKT, /** Bereich am linken Rand: gewählt heller mit gelber Kante */ LEISTE }
 
 /**
  * Knopf mit Zeichen und Text, beides zusammen in der Mitte. Gilt er ([isSelected]), ist er gelb. Der Text ist immer genau das, was auf dem
@@ -256,7 +258,7 @@ internal class Knopf(ctx: Context) : Button(ctx, null, 0, 0) {
         }
         val voll = isSelected || art == Art.HAUPT
         setTextColor(if (voll) AUF_GELB else if (art == Art.RUFT) GELB else HELL)
-        val grund = if (voll) GELB else when (art) { Art.FLACH -> HOCH; else -> Color.TRANSPARENT }
+        val grund = if (voll) GELB else when (art) { Art.FLACH -> HOCH; Art.STOPP -> ROT; else -> Color.TRANSPARENT }
         val rand = if (voll) 0 else when (art) { Art.LINIE -> RAND; Art.RUFT -> GELB; Art.ERKANNT -> HELL; else -> 0 }
         val ecke = if (art == Art.IN_REIHE) 0f else 5f
         val form = context.flaeche(grund, rand, if (art == Art.ERKANNT) 2f else 1.5f, ecke)

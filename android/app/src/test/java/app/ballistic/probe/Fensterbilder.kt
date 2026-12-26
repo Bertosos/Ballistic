@@ -19,6 +19,7 @@ import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
 import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Seite
+import app.ballistic.kern.Szene
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -121,8 +122,40 @@ class Fensterbilder {
         a.finish()
     }
 
-    @Test fun `wie am S23`() = pruefe(1.15f)
-    @Test fun `grosse Schrift`() = pruefe(1.3f)
+    @Test fun `Player wie am S23`() = pruefe(1.15f, ::durchgang)
+    @Test fun `Player mit grosser Schrift`() = pruefe(1.3f, ::durchgang)
+    @Test fun `Start wie am S23`() = pruefe(1.15f, ::start)
+    @Test fun `Start mit grosser Schrift`() = pruefe(1.3f, ::start)
+
+    private fun start(s: Float) {
+        schrift = s
+        RuntimeEnvironment.setFontScale(s)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+        val m = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        repeat(40) { Thread.sleep(50); ruhe() }
+        val v = m.window.decorView
+        bild("start", v)
+        tippe(v, "Aufnehmen"); bild("aufnehmen", v)
+        tippe(v, "Technik"); bild("technik", v)
+        m.finish()
+
+        // Fenster, zu denen im echten Leben ein Video gehört
+        val a = Robolectric.buildActivity(VideoActivity::class.java, Intent().setData(uri)).setup().get()
+        fun ruf(name: String, vararg p: Any) = VideoActivity::class.java.declaredMethods.first { it.name == name && it.parameterCount == p.size }.apply { isAccessible = true }.invoke(a, *p)
+        val szene = Szene(1280, 720)
+        ruf("zeigeKalibrierung", szene.leer, bitmap(szene.leer)); ruhe()
+        bild("einpassen", a.window.decorView)
+        alle(a.window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Meine Punkte verwenden" }.visibility = View.VISIBLE; ruhe()
+        bild("einpassen_punkte", a.window.decorView)
+        ruf("bieteFortsetzen", Unterbrochen.Eintrag(uri, "Clubmeisterschaft Finale.mp4", 62, null)); ruhe()
+        bild("fortsetzen", a.window.decorView)
+        val f = Fortschritt(a, "Video wird ausgewertet", "Am schnellsten geht es, wenn du die App offen lässt, am besten am Ladegerät: Der Bildschirm wird von selbst dunkel. " +
+            "Schaltest du ihn aus oder öffnest etwas anderes, geht es langsamer weiter. Nach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.", with(Bausteine) { a.knopf("Abbrechen", art = Art.LINIE) { } })
+        f.zeige("Bild 103970 von 167705 (KI-Chip)\n75 Bilder je Sekunde, noch etwa 14 min\nDer Energiesparmodus bremst", 62)
+        a.setContentView(f); ruhe()
+        bild("auswerten", a.window.decorView)
+        a.finish()
+    }
 
     /** Was ins Video gezeichnet wird, einmal so groß wie im Player neben der Punkteliste und einmal wie im gespeicherten Video. */
     @Test fun `Videobild`() {
@@ -145,8 +178,8 @@ class Fensterbilder {
         }
     }
 
-    private fun pruefe(s: Float) {
-        durchgang(s)
+    private fun pruefe(s: Float, tu: (Float) -> Unit) {
+        tu(s)
         assertTrue(maengel.distinct().joinToString("\n", "${maengel.size} Mängel:\n"), maengel.isEmpty())
     }
 }

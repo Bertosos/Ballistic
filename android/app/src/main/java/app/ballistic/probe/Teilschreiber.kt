@@ -40,7 +40,7 @@ class Teilschreiber(
     private var letztesBildUs = -1L
     private var tonVersatzUs = 0L
     private var zu = false
-    var teile = 0; private set
+    @Volatile var teile = 0; private set
     val fertigeTeile = ArrayList<Uri>()
 
     /** Beim nächsten Schlüsselbild (höchstens 1 s) einen neuen Teil beginnen, z. B. nach einem Game. */

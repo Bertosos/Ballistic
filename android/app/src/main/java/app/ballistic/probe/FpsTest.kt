@@ -61,6 +61,19 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
     fun trenne() { teile?.trenne() }
     @Volatile private var teile: Teilschreiber? = null
 
+    /** Was der Bildschirm während der Aufnahme zeigt. */
+    class Stand(val sekunden: Int, val teil: Int, /** gemessen, null: noch nicht */ val rate: Double?, val waerme: String, val freiGb: Long)
+
+    @Volatile private var seit = 0L // ms, 0: Es läuft keine Aufnahme
+    @Volatile private var bilder: Stamps? = null
+
+    /** null, solange keine Aufnahme läuft. */
+    fun stand(): Stand? {
+        val ab = seit.takeIf { it > 0 } ?: return null
+        val t = bilder?.t?.let { l -> synchronized(l) { l.takeLast(121) } }.orEmpty()
+        return Stand(((System.currentTimeMillis() - ab) / 1000).toInt(), teile?.teile ?: 0, if (t.size > 30) (t.size - 1) * 1e9 / (t.last() - t.first()) else null, thermal(), freiGb())
+    }
+
     private val mgr = ctx.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera").apply { start() }
     private val handler = Handler(thread.looper)
@@ -328,6 +341,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             sensorStamps.t.clear(); results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
             stopRecording.set(false)
             val start = System.currentTimeMillis()
+            if (ziel != null) { bilder = sensorStamps; seit = start }
             var naechsterBericht = 60
             while (!stopRecording.get()) {
                 val s = ((System.currentTimeMillis() - start) / 1000).toInt()
@@ -369,6 +383,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         } catch (t: Throwable) {
             log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
         } finally {
+            seit = 0; bilder = null
             teile = null
             ton?.let { log("  " + it.stopp()) }
             schreiber.ende()

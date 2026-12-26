@@ -107,29 +107,40 @@ internal class Blatt(ctx: Context, titel: String, private val breit: Int? = BREI
     }
 }
 
+/** Ein Eintrag der [Leiste]. */
+internal interface Rubrik { val titel: String; val bild: Int }
+
 /** Die Bereiche eines Videos. */
-internal enum class Bereich(val titel: String, val bild: Int) {
+internal enum class Bereich(override val titel: String, override val bild: Int) : Rubrik {
     PUNKTE("Punkte", R.drawable.sym_punkte), STATISTIK("Statistik", R.drawable.sym_statistik), EXPORT("Export", R.drawable.sym_export), BERICHT("Bericht", R.drawable.sym_bericht)
 }
 
-/** Links am Rand immer dieselben Knöpfe an derselben Stelle, im Player und in den Fenstern darüber. */
+/** Die Seiten des Startbildschirms. */
+internal enum class Startseite(override val titel: String, override val bild: Int) : Rubrik {
+    VIDEOS("Videos", R.drawable.sym_video), AUFNEHMEN("Aufnehmen", R.drawable.sym_kamera), TECHNIK("Technik", R.drawable.sym_technik)
+}
+
+/** Links am Rand immer dieselben Knöpfe an derselben Stelle, im Player und in den Fenstern darüber. zurueck: null, wo es kein Zurück gibt. */
 @SuppressLint("ViewConstructor")
-internal class Leiste(ctx: Context, an: Bereich?, zurueck: () -> Unit, private val waehle: (Bereich) -> Unit) : LinearLayout(ctx) {
-    private val knoepfe = Bereich.entries.associateWith { b ->
-        ctx.knopf(b.titel, b.bild, Art.LEISTE) { waehle(b) }.apply { untereinander = true; bildgroesse = 24; textSize = 15f; setPadding(0, 0, 0, 0); passendeSchrift(15f) }
+internal class Leiste<R : Rubrik>(ctx: Context, rubriken: List<R>, an: R?, zurueck: (() -> Unit)?, waehle: (R) -> Unit) : LinearLayout(ctx) {
+    private val knoepfe = rubriken.associateWith { b ->
+        ctx.knopf(b.titel, b.bild, Art.LEISTE) { waehle(b) }.apply { untereinander = true; bildgroesse = 24; setPadding(0, 0, 0, 0); passendeSchrift(15f) }
     }
 
     init {
         orientation = VERTICAL
         background = LayerDrawable(arrayOf(ColorDrawable(FEIN), ColorDrawable(Bausteine.GRUND))).apply { setLayerInset(1, 0, 0, maxOf(1, ctx.px(1)), 0) }
         setPadding(0, 0, maxOf(1, ctx.px(1)), 0)
-        addView(with(Bausteine) { ctx.zeichenknopf("Zurück", R.drawable.sym_heim, Art.NACKT, tu = zurueck) }, LayoutParams(MATCH_PARENT, 0, 0.75f))
+        if (zurueck != null) addView(ctx.zeichenknopf("Zurück", R_ZURUECK, Art.NACKT, tu = zurueck), LayoutParams(MATCH_PARENT, 0, 0.75f))
         for (k in knoepfe.values) addView(k, LayoutParams(MATCH_PARENT, 0, 1f))
         zeige(an)
     }
 
-    fun knopf(b: Bereich) = knoepfe.getValue(b)
-    fun zeige(an: Bereich?) { for ((b, k) in knoepfe) k.isSelected = b == an }
+    fun knopf(b: R) = knoepfe.getValue(b)
+    fun zeige(an: R?) { for ((b, k) in knoepfe) k.isSelected = b == an }
 
-    companion object { const val BREITE = 66 }
+    companion object {
+        const val BREITE = 66
+        private val R_ZURUECK = app.ballistic.probe.R.drawable.sym_heim // R ist hier die Rubrik
+    }
 }

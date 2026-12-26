@@ -74,8 +74,8 @@ android {
     }
 }
 
-// Gezeichneter Platz mit fliegendem Ball: gemeinsam für die Tests des Rechenkerns und den Gerätetest
-android.sourceSets["androidTest"].java.srcDir("../kern/src/szene/kotlin")
+// Gezeichneter Platz mit fliegendem Ball: gemeinsam für die Tests des Rechenkerns, den Gerätetest und die Fensterbilder
+for (s in listOf("androidTest", "test")) android.sourceSets[s].java.srcDir("../kern/src/szene/kotlin")
 
 dependencies {
     // Rechenkern ohne Android: Kalibrierung, Ballspur, 3D-Flug, In/Out
