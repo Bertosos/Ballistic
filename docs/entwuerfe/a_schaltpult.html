@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Entwurf A: Schaltpult</title>
+<link rel="stylesheet" href="gemeinsam/handy.css">
+<style>
+/* ENTWURF, keine echte App. A „Schaltpult“: Vereinstafel, dunkelgrün mit Kreideweiß und Tafelgelb, schmale Schrift. */
+.handy { --grund: #0B1611; --flaeche: #14241C; --hoch: #20372B; --rand: #5B7D6B; --fein: #2B4637; --text: #F6F4EA; --matt: #B9CCBF; --gelb: #FFCB3D; --aufgelb: #1A1503; --in: #157A40; --out: #BC2A24; --knapp: #8F5600;
+  background: var(--grund); color: var(--text); font: 500 16px/1.2 "Barlow Condensed", sans-serif; letter-spacing: .1px; }
+.tasten { background: #070E0B; }
+.app { display: flex; }
+.leiste { width: 70px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--fein); }
+.leiste button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 15px; font-weight: 600; color: var(--matt); position: relative; }
+.leiste .an { background: var(--hoch); color: var(--text); box-shadow: inset 5px 0 var(--gelb); }
+.leiste .an .sym { color: var(--gelb); }
+.leiste .rueck { flex: .72; border-bottom: 1px solid var(--fein); color: var(--text); }
+.flaeche { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.k { min-height: 44px; border-radius: 5px; background: var(--hoch); color: var(--text); font-weight: 600; font-size: 17px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; white-space: nowrap; border: 1.5px solid transparent; }
+.k.linie { background: none; border-color: var(--rand); }
+.k.an, .k.haupt { background: var(--gelb); color: var(--aufgelb); border-color: var(--gelb); }
+.k.matt { opacity: .45; }
+.k.stern .sym { color: var(--gelb); }
+.k.erkannt { background: none; border: 2px solid var(--text); }
+.reihe { display: flex; gap: 5px; }
+.reihe > * { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+.kopf { height: 50px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
+.kopf h1 { font-size: 24px; font-weight: 700; letter-spacing: 0; flex: 1; white-space: nowrap; }
+.matt-t { color: var(--matt); }
+.wahl { display: flex; gap: 0; border: 1.5px solid var(--rand); border-radius: 6px; overflow: hidden; }
+.wahl button { flex: 1 1 auto; min-height: 41px; padding: 0 6px; font-weight: 600; font-size: 16px; white-space: nowrap; border-left: 1px solid var(--fein); display: flex; align-items: center; justify-content: center; gap: 5px; }
+.wahl button:first-child { border: 0; }
+.wahl .an { background: var(--gelb); color: var(--aufgelb); }
+.titelchen { font-size: 15px; line-height: 16px; font-weight: 600; color: var(--matt); margin: 0 0 2px 1px; white-space: nowrap; }
+/* Zifferntafeln mit Loch zum Aufhängen */
+.pl { display: inline-flex; align-items: center; justify-content: center; position: relative; background: #050B08; border: 1px solid #3A5748; border-radius: 2px; font-weight: 700; color: var(--text); }
+.pl::before { content: ""; position: absolute; top: 2px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: #5B7D6B; }
+.pl.g { color: var(--gelb); }
+/* Player */
+.mitte { width: 372px; flex: none; display: flex; flex-direction: column; }
+.schaufenster { width: 372px; height: 209px; background: #000; position: relative; overflow: hidden; flex: none; }
+.zeit { height: 43px; display: flex; align-items: center; gap: 10px; padding: 0 8px; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.balken { flex: 1; height: 6px; border-radius: 3px; background: var(--hoch); position: relative; }
+.balken i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--gelb); }
+.balken b { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--gelb); top: -7px; margin-left: -10px; }
+.pult { display: grid; gap: 5px; padding: 0 6px 0 6px; }
+.pult.lauf { grid-template-columns: 48px 46px 46px 1fr 46px 46px 48px; margin-bottom: 5px; }
+.pult.werk { grid-template-columns: 83px 62px 88px 42px 1fr; gap: 4px; }
+.pult .k { min-height: 0; height: 50px; padding: 0 2px; gap: 5px; }
+.pult.werk .k { height: 46px; font-size: 15.5px; gap: 3px; }
+.pult .k.haupt .sym { width: 28px; height: 28px; }
+/* Liste */
+.liste { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--flaeche); border-left: 1px solid var(--fein); overflow: hidden; }
+.liste .kopf { height: 50px; padding: 0 3px 0 10px; gap: 4px; font-size: 16px; font-weight: 600; line-height: 1.1; }
+.liste .kopf span { flex: 1; }
+.liste .kopf .k { padding: 0 8px; }
+.zwischen { font-size: 15px; font-weight: 600; color: var(--matt); padding: 7px 10px 4px; line-height: 1.15; }
+.zwischen b { color: var(--text); font-size: 18px; font-weight: 700; }
+.warn { color: var(--gelb); font-weight: 600; font-size: 15px; padding: 4px 10px 5px; line-height: 1.15; display: flex; gap: 6px; }
+.punkt { margin: 0 5px 4px; border-radius: 5px; padding: 4px 4px 4px 7px; border: 2px solid transparent; }
+.punkt.laeuft { border-color: var(--text); }
+.punkt.offen { background: var(--hoch); }
+.punkt .zeile { display: flex; align-items: center; }
+.punkt .nr { width: 41px; font-size: 14px; line-height: 1.25; color: var(--matt); }
+.punkt .nr b { font-size: 17px; color: var(--text); display: flex; align-items: center; gap: 2px; }
+.punkt .nr .sym { color: var(--gelb); }
+.tafel { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.tafel div { display: flex; align-items: center; gap: 2px; height: 22px; font-size: 17px; font-weight: 700; }
+.tafel .name { flex: 1; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.tafel .name::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+.tafel .auf::before { background: var(--gelb); }
+.tafel .verl { color: var(--matt); font-weight: 500; }
+.tafel .pl { width: 21px; height: 22px; font-size: 16px; padding-top: 3px; }
+.tafel .pl.p { width: 28px; }
+.tafel .verl .pl { color: var(--matt); font-weight: 500; }
+.urteil { width: 24px; display: grid; gap: 2px; justify-items: center; }
+.urteil > * { height: 22px; display: flex; align-items: center; font-weight: 700; font-size: 20px; color: var(--gelb); }
+.urteil .ja { color: #6BE08E; }
+.punkt p { font-size: 16px; line-height: 1.2; margin: 6px 2px 6px 0; }
+.punkt .reihe + .reihe { margin-top: 5px; }
+.punkt .k { font-size: 16px; }
+/* Hier geht es weiter unten weiter */
+.rollt { -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent calc(100% - 3px)); }
+.weiter { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--matt); font-size: 15px; font-weight: 600; margin-top: auto; padding-bottom: 7px; white-space: nowrap; }
+.eng4 .wahl button { padding: 0 2px; font-size: 15.5px; }
+.flach .wahl button { min-height: 37px; }
+/* Blatt rechts: Fragen, während das Video daneben stehen bleibt */
+.blatt { position: absolute; right: 0; top: 0; bottom: 0; width: 304px; background: var(--flaeche); border-left: 3px solid var(--gelb); display: flex; flex-direction: column; padding: 0 10px 8px 12px; box-shadow: -14px 0 24px rgba(0,0,0,.55); }
+.blatt h2, .voll h2 { font-size: 21px; font-weight: 700; line-height: 1.1; padding: 11px 0 7px; }
+.blatt .unten { margin-top: auto; display: flex; gap: 6px; padding-top: 6px; }
+.blatt .unten .k { flex: 1 1 auto; font-size: 16.5px; padding: 0 5px; }
+.punktwahl { display: flex; align-items: center; min-height: 44px; gap: 11px; font-size: 18px; font-weight: 600; width: 100%; text-align: left; border-bottom: 1px solid var(--fein); line-height: 1.1; }
+.punktwahl.eng { min-height: 38px; font-size: 17px; }
+.kasten { width: 24px; height: 24px; border-radius: 4px; border: 2px solid var(--rand); display: flex; align-items: center; justify-content: center; flex: none; }
+.kasten.rund { border-radius: 50%; }
+.kasten.an { background: var(--gelb); border-color: var(--gelb); color: var(--aufgelb); }
+.video-zeile { display: flex; align-items: center; gap: 13px; height: 72px; padding: 0 10px 0 14px; border-top: 1px solid var(--fein); }
+.video-zeile .bildchen { width: 100px; height: 56px; border-radius: 3px; overflow: hidden; flex: none; }
+.video-zeile b { font-size: 19px; font-weight: 700; display: block; line-height: 1.2; }
+.fort { margin: 0 10px 8px 14px; background: var(--hoch); border-radius: 6px; display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 12px; }
+.gross-pl { font-size: 92px; line-height: 1; padding: 14px 10px 4px; }
+.gross-pl::before { width: 7px; height: 7px; margin-left: -3.5px; top: 5px; }
+.lege { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 13px; font-size: 15px; font-weight: 500; }
+.lege span { white-space: nowrap; }
+/* Statistik */
+.vgl { padding: 5px 0 0; }
+.vgl > div { display: flex; align-items: baseline; justify-content: space-between; font-size: 16px; }
+.vgl .w { width: 74px; font-size: 20px; font-weight: 500; white-space: nowrap; }
+.vgl .w small { font-size: 14px; color: var(--matt); font-weight: 500; }
+.vgl .w.r { text-align: right; }
+.vgl .besser { font-weight: 700; }
+.vgl .t { color: var(--matt); text-align: center; flex: 1; font-size: 15.5px; white-space: nowrap; }
+.vb { display: grid !important; grid-template-columns: 1fr 1fr; gap: 4px; margin: 3px 0 0; }
+.vb i { height: 5px; border-radius: 2.5px; background: var(--hoch); position: relative; overflow: hidden; }
+.vb i u { position: absolute; top: 0; bottom: 0; background: #8FAA9B; border-radius: 2.5px; }
+.vb i:first-child u { right: 0; } .vb i u.b { background: var(--gelb); }
+.gruppe { text-align: center; font-weight: 700; font-size: 18px; padding: 10px 0 0; }
+.karte text { font-family: "Barlow Condensed"; }
+.kachel { width: 84px; height: 112px; position: relative; border-radius: 5px; overflow: hidden; border: 2px solid var(--rand); }
+.kachel.an { border: 4px solid var(--gelb); }
+.kachel span { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(5,11,8,.9); font-weight: 700; font-size: 16px; text-align: center; padding: 2px 0 3px; line-height: 1.15; display: flex; flex-direction: column; align-items: center; }
+.kachel.an span { background: var(--gelb); color: var(--aufgelb); }
+.kachel small { font-size: 14px; font-weight: 500; }
+.mono { font: 500 15px/1.32 "Barlow Condensed"; }
+</style></head><body>
+<script src="gemeinsam/daten.js"></script><script src="gemeinsam/szene.js"></script><script src="gemeinsam/bausteine.js"></script>
+<script>
+const { sym, bild, zeichen, p: pz } = Z, j = H.j, st = D.statistik();
+const k = (t, o = {}) => `<button class="k ${o.c || ''}" ${o.s ? `style="${o.s}"` : ''} ${o.l ? `aria-label="${o.l}"` : ''}>${o.i ? sym(o.i, o.g || 20) : ''}${t}</button>`;
+const wahl = (l, an = 0, o = '') => `<div class="wahl" style="${o}">${l.map((x, i) => `<button class="${(Array.isArray(an) ? an.includes(i) : i === an) ? 'an' : ''}">${x}</button>`).join('')}</div>`;
+const mitTitel = (t, x) => `<div><div class="titelchen">${t}</div>${x}</div>`;
+const leiste = an => `<nav class="leiste"><button class="rueck">${sym('heim', 24)}</button>${[['punkte', 'Punkte'], ['statistik', 'Statistik'], ['export', 'Export'], ['bericht', 'Bericht']].map(([i, t]) => `<button class="${t === an ? 'an' : ''}">${sym(i, 24)}${t}</button>`).join('')}</nav>`;
+const leisteStart = an => `<nav class="leiste">${[['video', 'Videos'], ['kamera', 'Aufnehmen'], ['technik', 'Technik']].map(([i, t]) => `<button class="${t === an ? 'an' : ''}">${sym(i, 26)}${t}</button>`).join('')}</nav>`;
+const F = 'Barlow Condensed', stil = { in: '#157A40', out: '#BC2A24', knapp: '#8F5600', aufFarbe: '#FFF', grund: 'rgba(6,13,10,.92)', schrift: F, rund: .8, urteilBreit: 40, wortBreit: 19, links: 170 };
+
+/** Einblendungen im Video: Tempo und Minikarte links, Tafel mit Ziffernplatten unten. */
+function anzeige(o = {}) {
+  const pk = o.p || j, drin = o.art === 'drin', b = 29 * pz, x = 2 * pz, h = 9.2 * pz, tf = D.tafel(pk), W = 62 * pz, y0 = 1080 - 2 * h - 2 * pz;
+  const platte = (px, py, w, t, f) => `<rect x="${px}" y="${py + 4}" width="${w}" height="${h - 8}" rx="6" fill="#050B08" stroke="#4A6B5A" stroke-width="3"/><circle cx="${px + w / 2}" cy="${py + 13}" r="4.5" fill="#6D9280"/><text x="${px + w / 2}" y="${py + h / 2 + 5}" dy=".34em" text-anchor="middle" font-family="${F}" font-weight="700" font-size="${6.3 * pz}" fill="${f}">${t}</text>`;
+  const tafel = `<rect x="${x}" y="${y0}" width="${W}" height="${2 * h}" rx="9" fill="rgba(11,22,17,.94)"/>` + tf.map((z, i) => { const y = y0 + i * h, r = x + W - 10; return `${z.aufschlag ? `<circle cx="${x + 24}" cy="${y + h / 2}" r="11" fill="#FFCB3D"/>` : ''}<text x="${x + 48}" y="${y + h / 2}" dy=".35em" font-family="${F}" font-weight="700" font-size="${6.4 * pz}" fill="#F6F4EA">${z.name}</text>${z.saetze.length ? platte(r - 3 * 84 - 34, y, 78, z.saetze[0], '#B9CCBF') : ''}${platte(r - 2 * 84 - 34, y, 78, z.spiele, '#F6F4EA')}${platte(r - 112, y, 112, z.punkte, '#FFCB3D')}`; }).join('');
+  return `<rect x="${x}" y="${x}" width="${b}" height="${14 * pz}" rx="9" fill="rgba(6,13,10,.92)"/><text x="${x + 16}" y="${x + 6.4 * pz}" font-family="${F}" font-weight="700" font-size="${7 * pz}" fill="#FFF">~${drin ? 88 : 104} km/h</text>${Z.marke(x + 28, x + 10.7 * pz, 11, drin ? 'R' : 'V')}<text x="${x + 50}" y="${x + 12.3 * pz}" font-family="${F}" font-weight="600" font-size="${5 * pz}" fill="#E6EDE8">${drin ? 'Rückhand' : 'Vorhand'}</text>
+    <rect x="${x}" y="${17.2 * pz}" width="${b}" height="${50 * pz}" rx="9" fill="rgba(6,13,10,.9)"/>${Z.minikarte(x + b / 2, 42.2 * pz, 17.2, 13, { dick: 3, art: o.art, punkt: pk })}${o.ohneTafel ? '' : tafel}`;
+}
+const spielbild = (art = 'ballwechsel', vb, p) => bild(Z.szene(art) + (art === 'drin' ? Z.urteil(Z.AUFSPRUNG.drin, 'IN', '1,2 ± 0,1 m', stil) : Z.urteil(Z.AUS, 'OUT', '3 ± 2 cm', stil)) + (vb ? '' : anzeige({ art, p })), vb);
+const lupenbild = () => `${bild(Z.szene(), '1240 640 480 270')}<svg class="videobild" style="position:absolute;inset:0" viewBox="0 0 1920 1080">${anzeige()}${(() => { const [u, v] = Z.proj(...Z.AUS), x = (u - 1240) * 4, y = (v - 640) * 4; return `<circle cx="${x}" cy="${y}" r="120" fill="none" stroke="#FF6B60" stroke-width="7"/><circle cx="${x}" cy="${y}" r="9" fill="#FF6B60"/><rect x="${x - 210}" y="${y + 150}" width="420" height="104" rx="9" fill="rgba(6,13,10,.92)"/><rect x="${x - 210}" y="${y + 150}" width="190" height="104" rx="9" fill="#C62F29"/>${Z.symbolform('OUT', x - 172, y + 202, 20, '#FFF')}<text x="${x - 140}" y="${y + 202}" dy=".36em" font-family="${F}" font-weight="700" font-size="60" fill="#FFF">OUT</text><text x="${x}" y="${y + 202}" dy=".36em" font-family="${F}" font-weight="600" font-size="48" fill="#FFF">3 ± 2 cm</text>`; })()}</svg>`;
+
+const tafelZeile = p => D.tafel(p, true).map(z => `<div class="${z.matt ? 'verl' : ''}"><span class="name ${z.aufschlag ? 'auf' : ''}">${z.name}</span>${z.saetze.map(s => `<span class="pl">${s}</span>`).join('')}<span class="pl">${z.spiele}</span><span class="pl p ${z.matt ? '' : 'g'}">${z.punkte}</span></div>`).join('');
+const zeile = (p, o = {}) => { const oben = p.gewinner === 'A', z = p.bestaetigt || o.ja ? `<span class="ja">${sym('haken', 20)}</span>` : p.sicher ? `<span style="color:var(--text)">${sym('sieger', 15)}</span>` : '<span>?</span>';
+  return `<div class="punkt ${o.laeuft ? 'laeuft' : ''} ${o.inhalt ? 'offen' : ''}"><div class="zeile"><div class="nr"><b>${p.nr}${p.stern ? sym('sternvoll', 13) : ''}</b>${D.uhrKurz(p.t)}</div><div class="tafel">${tafelZeile(p)}</div><div class="urteil">${oben ? z + '<i></i>' : '<i></i>' + z}</div></div>${o.inhalt || ''}</div>`; };
+const spielkopf = (p, ende) => `<div class="zwischen">${p.wechsel ? 'Seitenwechsel<br>' : ''}Spiel ${p.spiel + 1} · Aufschlag ${D.N[p.auf]}${ende ? ` · gewonnen ${D.N[ende]}` : ''}</div>`;
+const listenkopf = (o = {}) => `<div class="kopf"><span>${D.punkte.length} Punkte<br><span style="color:var(--gelb)">${D.offen} unsicher</span></span>${o.filter ? '' : k('Filter', { i: 'filter', g: 17 })}${k('Prüfen', { c: 'haupt' })}${k('', { i: 'mehr', l: 'Mehr zur Punkteliste', s: 'padding:0;width:34px' })}</div>`;
+const listeAb = (von, bis, o = {}) => { let sp = -1, h = ''; for (let i = von; i < bis; i++) { const p = D.punkte[i]; if (p.spiel !== sp) { sp = p.spiel; if (!o.ohneKopf || i > von) h += spielkopf(p, (D.punkte.filter(q => q.spiel === sp).pop() || {}).spielEnde); } if (i === D.fehltVor && !o.ohneWarnung) h += `<div class="warn">${sym('plus', 17)}<span>Hier fehlt wohl ein Punkt. Such ihn im Video und füge ihn mit ⋮ hinzu.</span></div>`; h += zeile(p, { laeuft: i === D.jetzt }); } return h; };
+
+const transport = (o = {}, t = o.t || j.t + 5.3, anteil = 100 * t / D.dauer) => `<div class="zeit"><div class="balken"><i style="width:${anteil}%"></i><b style="left:${anteil}%"></b></div>${D.uhr(t)}<span class="matt-t" style="font-size:15px">Bild ${Math.round(t * 50).toLocaleString('de')}</span></div>
+  <div class="pult lauf">${k('', { i: 'aufzurueck', g: 26, l: 'Voriger Aufsprung' })}${k('−1 s')}${k('−1')}${k('', { i: o.pause ? 'start' : 'pause', c: 'haupt', l: 'Abspielen' })}${k('+1')}${k('+1 s')}${k('', { i: 'aufvor', g: 26, l: 'Nächster Aufsprung' })}</div>
+  <div class="pult werk">${k('Highlight', { i: 'stern', g: 18 })}${k('Lupe', { i: 'lupe', g: 18, c: o.lupe ? 'an' : '' })}${k('Animation', { i: 'knapp', g: 18, c: 'linie', s: 'border-color:var(--gelb);color:var(--gelb)' })}${k(o.tempo || '1×', { c: o.tempo ? 'an' : '' })}${k('Anzeige', { i: 'anzeige', g: 18, c: o.anzeige ? 'an' : '' })}</div>`;
+const mitte = (o = {}) => `<div class="mitte"><div class="schaufenster">${o.bild || spielbild()}</div>${transport(o)}</div>`;
+const player = (rechts, o = {}) => leiste('Punkte') + `<div class="flaeche" style="flex-direction:row">${mitte(o)}<div class="liste">${rechts}</div>${o.blatt || ''}</div>`;
+const normalliste = () => listenkopf() + `<div class="rollt" data-rollt style="margin-top:-2px;flex:1;overflow:hidden">${listeAb(D.jetzt - 1, D.jetzt + 4)}</div>`;
+const kasten = (an, rund) => `<span class="kasten ${an ? 'an' : ''} ${rund ? 'rund' : ''}">${an ? sym('haken', 18) : ''}</span>`;
+
+// 01 bis 03: Start
+H.schirm('a_01_start', 'quer', leisteStart('Videos') + `<div class="flaeche"><div class="kopf"><h1>Videos</h1>${k('Video auswerten', { i: 'plus', c: 'haupt' })}</div>
+  <div class="fort"><span class="pl g" style="font-size:24px;padding:7px 7px 2px">62 %</span><div style="flex:1"><b style="font-size:18px">Auswertung unterbrochen</b><div class="matt-t">Clubmeisterschaft Finale.mp4</div></div>${k('Fortsetzen', { i: 'start', g: 17, c: 'linie' })}</div>
+  ${H.videos.map(v => `<div class="video-zeile"><div class="bildchen">${bild(Z.szene(v.art))}</div><div style="flex:1"><b>${v.name}</b><span class="matt-t">${v.stand} · ${v.zahl}</span></div><span class="matt-t">${v.dauer}</span>${sym('vor')}</div>`).join('')}</div>`);
+
+H.schirm('a_02_aufnahme', 'quer', leisteStart('Aufnehmen') + `<div class="flaeche" style="flex-direction:row"><div style="width:226px;padding:12px 12px 10px 14px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--fein)">
+  ${mitTitel('Kamera', k('Kamera 1 (79°)<span style="flex:1"></span>' + sym('ab', 18), { c: 'linie matt', s: 'width:100%;justify-content:flex-start' }))}
+  ${mitTitel('Belichtung', `<div style="opacity:.45">${wahl(['automatisch', '−1 EV', '−2 EV'], 1)}</div>`)}
+  <p class="matt-t" style="font-size:16px;line-height:1.25">Während der Aufnahme fest. 120 Bilder je Sekunde, mit Ton.</p>
+  <div style="margin-top:auto;display:flex;gap:9px;align-items:center;font-size:16px;line-height:1.2">${sym('lauter', 30)}<span>Lauter-Taste (auch am Bluetooth-Auslöser): neuer Teil, sonst alle 5 min</span></div></div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px">
+  <div style="display:flex;align-items:center;gap:9px;font-size:20px;font-weight:700"><span style="width:15px;height:15px;border-radius:50%;background:#FF5147"></span>Aufnahme läuft · Teil 3</div>
+  <div style="display:flex;gap:6px;align-items:center">${['1', '2'].map(z => `<span class="pl gross-pl" style="width:62px">${z}</span>`).join('')}<b style="font-size:60px">:</b>${['4', '8'].map(z => `<span class="pl gross-pl" style="width:62px">${z}</span>`).join('')}</div>
+  <div style="display:flex;gap:20px;font-size:18px;font-weight:600"><span>119,9 Bilder/s</span><span style="display:flex;gap:5px">${sym('warm', 20)}normal</span><span>84 GB frei</span></div>
+  ${k('Aufnahme stoppen', { i: 'stopp', g: 24, s: 'height:62px;width:300px;font-size:23px;background:#BC2A24;color:#fff' })}</div></div>`);
+
+H.schirm('a_03_technik', 'quer', leisteStart('Technik') + `<div class="flaeche" style="flex-direction:row"><div style="width:318px;padding:6px 10px 0 12px;display:flex;flex-direction:column;gap:5px;border-right:1px solid var(--fein)">
+  <div class="reihe">${k('Ballmodell laden (ZIP)', { s: 'flex:1.3' })}${k('KI-Test starten')}</div><div class="titelchen" style="margin:0 0 -3px 1px">Kamera-Tests, je 10 s</div><div class="reihe">${k('Fähigkeiten auslesen')}${k('Alle nacheinander')}</div>
+  ${H.tests.map(t => `<button class="k linie" style="min-height:0;height:35.5px;justify-content:flex-start;font-size:16px">${t}</button>`).join('')}</div>
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0"><div class="kopf"><h1 style="font-size:20px">Protokoll</h1>${k('Bericht teilen', { i: 'teilen', g: 18 })}</div><div style="padding:2px 12px;font-size:16px;line-height:1.36;white-space:pre-wrap">${H.protokoll.map(z => z.startsWith('✓') ? `<span style="display:inline-flex;gap:5px;color:#6BE08E">${sym('haken', 17)}${z.slice(2)}</span>` : z).join('\n')}</div></div></div>`);
+
+// 04 und 05: Einpassen
+const griffe = [[-4.115, -11.885], [4.115, -11.885], [-4.115, -6.4], [4.115, -6.4]];
+const kreise = (f = q => q) => griffe.map(q => { const [u, v] = Z.proj(...f(q)); return `<circle cx="${u}" cy="${v}" r="38" fill="rgba(0,0,0,.18)" stroke="#fff" stroke-width="7"/><circle cx="${u}" cy="${v}" r="6" fill="#fff"/>`; }).join('');
+const schief = ([x, y]) => [x * (1.03 + .004 * y) + .012 * (y + 11), y + (x < 0 && y < -9 ? .9 : 0) - .12 * x * (y < -9 ? 1 : 0)];
+const einpassen = (gelb) => { const zieh = Z.proj(...schief(griffe[0])); return `<div class="flaeche" style="flex-direction:row"><div style="width:484px;display:flex;flex-direction:column"><div style="width:484px;height:272px;position:relative">${bild(Z.szene('leer') + (gelb ? Z.drahtlinien('#FFD63D', 6, schief) + kreise(schief) : Z.drahtlinien('#3DF08A', 6) + kreise()))}
+  ${gelb ? `<div style="position:absolute;right:10px;top:10px;width:128px;height:128px;border-radius:50%;overflow:hidden;border:3px solid #fff">${bild(Z.szene('leer') + Z.drahtlinien('#FFD63D', 2.2, schief) + `<circle cx="${zieh[0]}" cy="${zieh[1]}" r="13" fill="none" stroke="#fff" stroke-width="2.4"/><circle cx="${zieh[0]}" cy="${zieh[1]}" r="2" fill="#fff"/>`, `${zieh[0] - 85} ${zieh[1] - 85} 170 170`)}</div>` : ''}</div>
+  <div style="padding:11px 14px;font-size:19px;font-weight:600;line-height:1.25;display:flex;gap:10px">${gelb ? `<span style="color:var(--gelb)">${sym('linien', 26)}</span><span>Nur 41 % der Linien gefunden, nötig sind 55 %.<br>Kreise genauer setzen oder so übernehmen.</span>` : `<span style="color:#6BE08E">${sym('haken', 26)}</span><span>Kamera 4,7 m hoch, Linien auf 0,8 Pixel genau.<br>Liegen die grünen Linien richtig?</span>`}</div></div>
+  <div style="flex:1;border-left:1px solid var(--fein);background:var(--flaeche);padding:6px 12px 10px;display:flex;flex-direction:column"><h2 style="font-size:21px;padding:7px 0 4px">Platz einpassen</h2>
+  ${[['SwingVision-Einblendung', 0], ['Gründlich (dauert 3×)', 0], ['Doppel', 0]].map(([t, an]) => `<button class="punktwahl">${kasten(an)}${t}</button>`).join('')}
+  <div style="margin-top:auto;display:grid;gap:7px">${gelb ? k('Meine Punkte verwenden', { c: 'linie' }) : ''}${k('Linien anpassen', { i: 'linien', c: gelb ? 'haupt' : '' })}${k('Auswerten', { i: 'start', g: 18, c: gelb ? 'matt' : 'haupt', s: 'height:52px;font-size:20px' })}</div></div></div>`; };
+H.schirm('a_04_einpassen', 'quer', einpassen(false));
+H.schirm('a_05_einpassen_ziehen', 'quer', einpassen(true));
+
+// 06 und 07: Auswerten
+H.schirm('a_06_auswerten', 'quer', `<div class="flaeche" style="padding:22px 26px 16px 22px"><div style="display:flex;gap:24px;align-items:center"><span class="pl g" style="font-size:88px;line-height:1;padding:16px 14px 4px">62 %</span><div><h1 style="font-size:27px;font-weight:700">Video wird ausgewertet</h1><p style="font-size:19px;line-height:1.35;margin-top:4px">Bild 103.970 von 167.705 (KI-Chip)<br>75 Bilder je Sekunde, noch etwa <b>14 min</b></p></div></div>
+  <div class="balken" style="flex:none;height:12px;border-radius:6px;margin:22px 0 18px"><i style="width:62%;border-radius:6px"></i></div>
+  <div style="display:flex;gap:26px;align-items:flex-end;flex:1"><p class="matt-t" style="flex:1;font-size:17px;line-height:1.32">Am schnellsten geht es, wenn du die App offen lässt, am besten am Ladegerät: Der Bildschirm wird von selbst dunkel. Schaltest du ihn aus oder öffnest etwas anderes, geht es langsamer weiter. Nach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.</p>${k('Abbrechen', { c: 'linie', s: 'min-width:150px;height:52px' })}</div></div>`);
+H.schirm('a_07_fortsetzen', 'quer', `<div class="flaeche" style="flex-direction:row;align-items:center;padding:0 26px 0 22px;gap:26px"><div style="width:300px;height:169px;border-radius:5px;overflow:hidden;position:relative">${bild(Z.szene('leer'))}<span class="pl g" style="position:absolute;left:10px;bottom:10px;font-size:40px;padding:9px 9px 2px">62 %</span></div><div style="flex:1"><h1 style="font-size:27px;font-weight:700;line-height:1.1">Die Auswertung wurde bei 62 % unterbrochen</h1><p class="matt-t" style="font-size:18px;margin:6px 0 18px">Clubmeisterschaft Finale.mp4</p><div style="display:flex;gap:9px">${k('Fortsetzen', { i: 'start', g: 18, c: 'haupt', s: 'height:54px;font-size:20px;flex:1.2' })}${k('Von vorn beginnen', { c: 'linie', s: 'height:54px;flex:1' })}</div><p class="matt-t" style="margin-top:12px;font-size:16px">Beim Fortsetzen gelten die Linien und Einstellungen von vorher.</p></div></div>`);
+
+// 08 bis 10: Player
+H.schirm('a_08_player', 'quer', player(normalliste()));
+H.schirm('a_09_player_lupe', 'quer', player(normalliste(), { bild: lupenbild(), pause: true, lupe: true, tempo: '0,25×', blatt: `<div style="position:absolute;left:206px;bottom:58px;width:172px;background:var(--flaeche);border:2px solid var(--gelb);border-radius:7px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.6)"><div class="titelchen">Tempo</div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">${['0,05×', '0,1×', '0,25×', '0,5×', '1×', '2×'].map(t => k(t, { c: t === '0,25×' ? 'an' : '', s: 'padding:0' })).join('')}</div></div>` }));
+const anzeigen = [['Spielstand', 1], ['Ballspur', 1], ['Platzkarte', 1], ['Platzlinien', 0], ['In/Out', 1], ['Platzkarte nur mit dem laufenden Ballwechsel', 0]];
+H.schirm('a_10_anzeige', 'quer', player(normalliste(), { anzeige: true, blatt: `<div class="blatt" style="width:250px"><h2>Einblenden</h2>${anzeigen.map(([t, an]) => `<button class="punktwahl">${kasten(an)}${t}</button>`).join('')}<div class="unten">${k('OK', { c: 'haupt' })}</div></div>` }));
+
+// 11: Knapper Ball
+H.schirm('a_11_knapper_ball', 'quer', leiste('Punkte') + `<div class="flaeche" style="flex-direction:row"><div style="width:434px;display:flex;flex-direction:column"><div style="width:434px;height:244px">${bild(Z.abdruck())}</div><div style="flex:1;display:flex;align-items:center;gap:12px;padding:0 12px"><span style="background:var(--out);border-radius:5px;height:66px;padding:0 16px 0 12px;display:flex;align-items:center;gap:8px;font-size:46px;font-weight:700">${Z.urteilzeichen('OUT', 36, '#fff')}OUT</span><span style="font-size:26px;font-weight:700;line-height:1.1">3 cm Abstand<br><span class="matt-t" style="font-size:20px;font-weight:600">± 2 cm unsicher</span></span></div></div>
+  <div class="liste" style="padding:10px 10px 8px;gap:7px"><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;line-height:1.2"><b style="font-size:20px">Knapper Ball 6 von 7</b><div class="matt-t">Punkt ${j.nr} · ${D.uhr(j.t + 5.3)}</div></div></div>
+  <div class="reihe">${k('', { i: 'zurueck', g: 24, l: 'Voriger knapper Ball' })}${k('Nochmal', { i: 'nochmal', c: 'haupt', s: 'flex:2.4;height:52px' })}${k('', { i: 'vor', g: 24, l: 'Nächster knapper Ball' })}</div>${k('Beim Speichern dabei', { i: 'sternvoll', c: 'stern', s: 'height:48px' })}
+  <p class="matt-t" style="font-size:15px;line-height:1.25;margin-top:auto">Flug und Aufsprung sind gemessen, der Ring zeigt die Unsicherheit. Form und Größe des Abdrucks sind geschätzt.</p>${k('Schließen', { c: 'linie' })}</div></div>`);
+
+// 12 bis 15: Punkteliste
+H.schirm('a_12_punkteliste', 'quer', player(listenkopf() + `<div class="reihe" style="padding:0 6px 2px">${k('Anfang 0:0', { i: 'stift', g: 16, c: 'linie' })}${k('Wer ist wer?', { i: 'stift', g: 16, c: 'linie' })}</div><div class="zwischen" style="padding-bottom:0"><b>Satz 1 · 6:3</b></div><div class="rollt" data-rollt style="flex:1;overflow:hidden">${listeAb(0, 5)}</div>`));
+const offen = o => `<p>${o.text}</p><div class="reihe">${k('Anna (hinten)', { c: 'linie', s: 'flex:3' })}${k('', { i: 'tausch', l: 'Vorn steht der andere', c: 'linie', s: 'flex:1' })}${k('Ben (vorn)', { c: 'linie', s: 'flex:3' })}</div><div class="reihe">${k('Winner Ben', { c: 'linie' })}${k('Fehler Anna', { c: 'erkannt' })}</div><div class="reihe">${k('ganz', { i: 'start', g: 13, c: 'linie', s: 'gap:2px;padding:0;flex:1.05' })}${k('Ende', { i: 'start', g: 13, c: 'linie', s: 'gap:2px;padding:0;flex:1.05' })}${k('Clip', { c: 'linie', s: 'padding:0;flex:.75' })}${k('', { i: 'stern', c: 'linie', s: 'padding:0;flex:.7' })}${k('zählt nicht', { c: 'linie', s: 'padding:0;flex:1.35;font-size:15px' })}</div>`;
+H.schirm('a_13_punkt_pruefen', 'quer', player(listenkopf() + zeile(j, { laeuft: true, inhalt: offen({ text: `Vorschlag: Punkt Ben, ${D.grund(j)}.` }) }) + zeile(D.punkte[D.jetzt + 1])));
+const nk = ['Anna', 'Ben'];
+const filterwahl = () => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;padding:0 12px 0 14px">${[
+  ['Satz', wahl(['Alle', 'Satz 1', 'Satz 2'])], ['Aufschlag (auch mehrere)', wahl(['1. drin', '2. Aufschlag', 'Ass', 'Doppelfehler'], -1)],
+  ['Markiert', wahl(['Egal', `${sym('sternvoll', 15)}Nur Highlights`])], ['Ende des Punkts (auch mehrere)', wahl(['Mit Winner', 'Mit Fehler'], -1)],
+  ['Bälle an der Linie', wahl(['Egal', 'Knapper Ball'])], ['Länge des Ballwechsels (Schläge)', wahl(['Alle', 'ab 5', 'ab 9', '10 längste', '5 längste', 'Der längste'])],
+  ['Spielstand (auch mehrere)', wahl(['Breakball', 'Spielball', 'Satzball', 'Druckpunkt'], [0])], ['Nur Ballwechsel mit den schnellsten …', wahl(['Egal', 'Aufschlag', 'Vorhand', 'Rückhand'])],
+  ['Wer schlägt auf?', wahl(['Beide', ...nk])], ['Wer gewinnt den Punkt?', wahl(['Egal', ...nk])]].map(x => mitTitel(...x)).join('')}</div>`;
+H.schirm('a_14_filter', 'quer', leiste('Punkte') + `<div class="flaeche flach"><div class="kopf" style="height:48px"><h1>Welche Punkte? <span style="color:var(--gelb);font-size:19px;font-weight:600;margin-left:8px">${H.filter.gewaehlt.length} von ${D.punkte.length}, ${D.offen} noch unsicher</span></h1>${k('Abbrechen', { c: 'linie', s: 'min-height:40px' })}${k('Durchgehen', { i: 'start', g: 16, c: 'haupt', s: 'min-height:40px' })}</div>${filterwahl()}</div>`);
+const fl = H.filter.gewaehlt;
+H.schirm('a_15_durchgehen', 'quer', player(`<div class="kopf"><span>${D.punkte.length} Punkte<br><span style="color:var(--gelb)">${D.offen} unsicher</span></span>${k('Prüfen', { c: 'haupt' })}${k('', { i: 'mehr', l: 'Mehr zur Punkteliste', s: 'padding:0;width:34px' })}</div><div style="background:var(--hoch);display:flex;align-items:center;gap:5px;padding:5px 5px 5px 5px;margin-bottom:4px">${k('', { i: 'zurueck', c: 'linie', s: 'padding:0 9px' })}<div style="flex:1;text-align:center;line-height:1.15;font-size:17px"><b>9 von ${fl.length}</b><br>Breakball</div>${k('', { i: 'vor', c: 'linie', s: 'padding:0 9px' })}${k('', { i: 'kreuz', l: 'Filter aus', s: 'padding:0 6px;background:none' })}</div><div class="rollt" data-rollt style="flex:1;overflow:hidden">${fl.slice(7, 10).map((p, i) => spielkopf({ ...p, wechsel: false }, null) + zeile(p, { laeuft: i === 1 })).join('')}</div>`, { t: fl[8].t + 6.4, bild: spielbild('drin', null, fl[8]) }));
+
+// 16 bis 19: Fragen zur Punkteliste, rechts neben dem Video
+H.schirm('a_16_punkt_menue', 'quer', player(normalliste(), { blatt: `<div class="blatt" style="padding-bottom:0"><div style="display:flex;align-items:center"><h2 style="flex:1;padding:7px 0 3px">Punkteliste</h2>${sym('kreuz', 24)}</div>${H.menue.map(([i, t]) => `<button class="punktwahl eng" style="min-height:40px"><span class="matt-t">${sym(i, 20)}</span>${t}</button>`).join('')}</div>` }));
+const zaehler = n => `<div style="display:flex;align-items:center;gap:6px"><span class="matt-t" style="font-size:16px">Spiele</span>${k('', { i: 'minus', s: 'padding:0 9px;min-height:36px' })}<b style="font-size:21px;width:16px;text-align:center">${n}</b>${k('', { i: 'plus', s: 'padding:0 9px;min-height:36px' })}</div>`;
+const anfang = (n, zu, an, sp) => `<div style="display:flex;align-items:center;margin:2px 0 4px"><div style="flex:1;line-height:1.1"><b style="font-size:19px">${n}</b>${zu ? '<div class="matt-t" style="font-size:14px">schlägt zuerst auf</div>' : ''}</div>${zaehler(sp)}</div>${wahl(['0', '15', '30', '40', 'Vorteil'], an)}`;
+H.schirm('a_17_anfangsstand', 'quer', player(normalliste(), { blatt: `<div class="blatt"><h2 style="padding:8px 0 3px">Wie steht es am Anfang des Videos?</h2>${anfang('Anna', true, 0, 0)}<div style="height:7px"></div>${anfang('Ben', false, 0, 0)}<button class="punktwahl eng" style="border:0;margin-top:4px;color:var(--matt)">${kasten(0)}<span>Jedes Spiel beginnt mit diesem Stand (Vorsprung)</span></button><p style="font-size:15px" class="matt-t">So steht es vor dem ersten Punkt bei ${D.uhr(D.punkte[0].t)}.</p><div class="unten">${k('Weiß ich nicht', { c: 'linie', s: 'padding:0 8px' })}${k('Abbrechen', { c: 'linie', s: 'padding:0 8px' })}${k('Übernehmen', { c: 'haupt', s: 'padding:0 8px' })}</div></div>` }));
+const zwei = (a, b, an, f = 1) => `<div class="reihe">${[a, b].map((t, i) => k(t, { c: i === an ? 'an' : 'linie', i: i === an ? 'haken' : '', g: 16, s: `gap:4px;padding:0 2px;flex:${i ? f : 1}` })).join('')}</div>`;
+H.schirm('a_18_fehlender_punkt', 'quer', player(normalliste(), { blatt: `<div class="blatt"><h2>Fehlenden Punkt ab ${D.uhr(j.t - 9)} hinzufügen</h2><div style="display:grid;gap:9px">${mitTitel('Wer schlägt auf?', zwei('Anna', 'Ben', 0))}${mitTitel('Von wo?', zwei('Hinten', 'Vorn, nah an der Kamera', 0, 1.9))}${mitTitel('Bei welchem Stand?', zwei('0:0, 15:15, 30:0 …', '15:0, 30:15, 40:0 …', 1, 1.3))}</div><div class="unten">${k('Abbrechen', { c: 'linie' })}${k('Hinzufügen', { c: 'haupt' })}</div></div>` }));
+const rad = (n, w) => `<div style="flex:1;display:flex;align-items:center;gap:3px;justify-content:center"><b style="font-size:16px">${n}</b>${k('', { i: 'minus', g: 18, s: 'padding:0;width:35px;min-height:42px;background:var(--grund)' })}<span class="pl" style="font-size:25px;width:27px;padding:8px 0 1px">${w}</span>${k('', { i: 'plus', g: 18, s: 'padding:0;width:35px;min-height:42px;background:var(--grund)' })}</div>`;
+H.schirm('a_19_neuer_satz', 'quer', player(normalliste(), { blatt: `<div class="blatt"><h2 style="padding:8px 0 2px">Was beginnt mit Punkt ${j.nr}?</h2>${[['Wie die App es zählt', 0], ['Neuer Satz', 1], ['Tiebreak bis 7, entscheidet den laufenden Satz', 0], ['Match-Tiebreak bis 10, statt eines ganzen Satzes', 0]].map(([t, an]) => `<button class="punktwahl eng" style="min-height:41px">${kasten(an, true)}${t}</button>`).join('')}<div style="background:var(--hoch);border-radius:6px;margin-top:8px;padding:7px 4px 8px"><div class="titelchen" style="text-align:center;color:var(--text)">So ging Satz 2 aus</div><div style="display:flex">${rad('Anna', 1)}${rad('Ben', 6)}</div></div><div class="unten">${k('Abbrechen', { c: 'linie' })}${k('OK', { c: 'haupt' })}</div></div>` }));
+
+// 20 und 21: Spieler
+const feld = (n, w, an) => `<div style="flex:1"><div class="titelchen">Spieler ${n}</div><div style="height:54px;border:2px solid ${n === 1 ? 'var(--gelb)' : 'var(--rand)'};border-radius:6px;display:flex;align-items:center;padding:0 14px;font-size:25px;font-weight:700">${w}${n === 1 ? '<i style="width:2px;height:28px;background:var(--gelb);margin-left:3px"></i>' : ''}</div><button class="punktwahl" style="border:0;margin-top:5px">${kasten(an)}Linkshänder</button></div>`;
+H.schirm('a_20_spielernamen', 'quer', leiste('Punkte') + `<div class="flaeche" style="padding:0 16px 14px 18px"><h1 style="font-size:26px;font-weight:700;padding:16px 0 14px">Wer spielt?</h1><div style="display:flex;gap:16px">${feld(1, 'Anna', 0)}${feld(2, 'Ben', 1)}</div><p class="matt-t" style="margin-top:10px;font-size:16px">Höchstens 14 Buchstaben. Danach zeigst du auf Bildern, wer wer ist.</p><div style="margin-top:auto;display:flex;gap:8px">${k('Keine Namen', { c: 'linie' })}<span style="flex:1"></span>${k('Abbrechen', { c: 'linie' })}${k('Weiter', { c: 'haupt', s: 'min-width:130px' })}</div></div>`);
+H.schirm('a_21_wer_ist_wer', 'quer', leiste('Punkte') + `<div class="flaeche" style="padding:0 0 0 14px"><div class="kopf" style="padding:0 10px 0 0;height:56px"><div style="flex:1;line-height:1.15"><b style="font-size:23px">Auf welchen Bildern ist Anna?</b><div class="matt-t" style="font-size:16px">Antippen: Anna. Noch einmal: nicht zu erkennen.</div></div>${k('Später', { c: 'linie' })}${k('Fertig', { c: 'haupt', s: 'min-width:92px' })}</div><div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:3px;height:296px;overflow:hidden">${H.kacheln.map(q => `<div class="kachel ${q.wer === 'A' && !q.unklar ? 'an' : ''}" style="width:116px;height:138px">${q.bild}<span style="${q.unklar ? 'top:0;justify-content:center' : ''}"><small>${q.zeit}</small><b style="display:flex;gap:4px;align-items:center">${q.unklar ? '<span style="position:static;background:none;font-size:30px">?</span>' : q.wer === 'A' ? sym('haken', 17) + 'Anna' : 'Ben'}</b></span></div>`).join('')}</div></div>`);
+
+// 22 bis 25: Statistik
+const wert = (w, b, r) => { const z = w.zusatz ? `<small>${w.zusatz}</small>` : w.einheit ? '<small>km/h</small>' : ''; return `<span class="w ${r ? 'r' : ''} ${b ? 'besser' : ''}">${r ? `${z} ${w.text}` : `${w.text} ${z}`}</span>`; };
+const vgl = z => { const m = Math.max(...z.werte.map(w => w.menge || 0)) || 1, br = w => w.zahl ? 100 * (w.menge || 0) / m : 100 * (w.menge || 0); return `<div class="vgl"><div>${wert(z.werte[0], z.besser === 0)}<span class="t">${z.titel}</span>${wert(z.werte[1], z.besser === 1, true)}</div><div class="vb">${z.werte.map((w, i) => `<i><u class="${z.besser === i ? 'b' : ''}" style="width:${br(w)}%"></u></i>`).join('')}</div></div>`; };
+const kst = { feld: '#1D3B2D', teiler: '#6E8F7E', gewonnen: '#4CC3F0', verloren: '#F49A4F', matt: '#B9CCBF', hell: '#E6EDE8', rand: '#0B1611', klein: 13, gross: 17, r: 4.4, rand0: 52, grossSchlag: 14.5, kurz: true };
+const legAuf = `<div class="lege"><span>${zeichen('A', 'voll', 15, '#4CC3F0')} Punkt gewonnen</span><span>${zeichen('A', 'leer', 15, '#F49A4F')} verloren</span><span>${zeichen('A', 'kreuz', 14, '#B9CCBF')} Fehler</span></div>`;
+const legSch = `<div class="lege" style="flex-direction:column;flex-wrap:nowrap;gap:5px;justify-content:center;align-items:flex-start;width:86px"><span>${zeichen('V')} Vorhand</span><span>${zeichen('R')} Rückhand</span><span>${zeichen(null)} nicht erkannt</span><i style="height:8px"></i><span>${zeichen('V', 'voll', 14, '#fff')} gewonnen</span><span>${zeichen('V', 'leer', 14, '#fff')} verloren</span><span>${zeichen('V', 'kreuz', 13, '#fff')} Fehler</span></div>`;
+const statkopf = (satz = 0) => `<div style="display:flex;gap:8px;padding:7px 8px 5px 12px;align-items:center">${wahl(['Ganzes Match', 'Satz 1', 'Satz 2'], satz, 'flex:1')}${k('Teilen', { i: 'teilen', g: 17 })}</div>`;
+const statistik = (links, art, wer, dritte, an3, karte, legende, zahl) => leiste('Statistik') + `<div class="flaeche" style="flex-direction:row"><div style="width:326px;border-right:1px solid var(--fein);display:flex;flex-direction:column;overflow:hidden">${links}</div>
+  <div style="flex:1;padding:7px 8px 4px 10px;display:flex;flex-direction:column;gap:5px;min-width:0">${wahl(['Aufschlag', 'Platzierung', 'Position'], art)}<div class="${art ? 'eng4' : ''}" style="display:flex;gap:6px">${wahl(nk, wer, art ? 'flex:1' : 'flex:1')}${wahl(dritte, an3, art ? 'flex:2.3' : 'flex:1.5')}</div><div style="flex:1;display:flex;justify-content:center;align-items:center;gap:6px">${karte}${art ? legende : ''}</div>${art ? '' : legende}<div class="matt-t" style="text-align:center;font-size:14.5px;line-height:1.15">${zahl}</div></div></div>`;
+const namen = `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 14px 3px;background:#050B08;font-size:20px;font-weight:700"><span>Anna</span><span style="display:flex;gap:9px;color:var(--gelb)"><span>6:3</span><span>2:3</span></span><span>Ben</span></div>`;
+const tab = (gr, ab = 0) => `<div class="rollt" data-rollt style="padding:0 12px;overflow:hidden;flex:1">${ab ? '' : `<div class="matt-t" style="font-size:15px;text-align:center;padding-top:5px;line-height:1.15">${st.kopf}</div>`}${gr.map(g => `<div class="gruppe">${g.titel}</div>${g.zeilen.map(vgl).join('')}`).join('')}</div>`;
+const aufA = st.auf('A'), schA = st.schlaege('A'), schB = st.schlaege('B');
+H.schirm('a_22_statistik', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(0, 1)), 0, 0, ['Alle', '1.', '2.'], 0, Z.aufschlagkarte(290, 182, aufA, kst), legAuf, `Aufsprung gesehen: ${aufA.length} von ${st.aufGesamt('A')} · Antippen zeigt ihn<br>8/9 heißt: 8 von 9 Punkten gewonnen`));
+const aufB = st.auf('B').filter(x => x.zweiter);
+H.schirm('a_23_statistik_unten', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(3, 5), 1), 0, 1, ['Alle', '1.', '2.'], 2, Z.aufschlagkarte(290, 182, aufB, kst), legAuf, `2. Aufschlag: ${aufB.length} Aufsprünge gesehen · Antippen zeigt ihn<br>8/9 heißt: 8 von 9 Punkten gewonnen`));
+const plA = schA.filter(x => x.ortSicher), poB = schB.filter(x => x.posSicher);
+const arten = ['Alle', 'Vorhand', 'Rückhand', 'Volley'];
+H.schirm('a_24_platzierung', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(1, 3), 1), 1, 0, arten, 0, Z.schlagkarte(206, 226, plA, false, kst), legSch, `Wohin: ${plA.length} von ${schA.length} Schlägen gesehen, ohne Aufschläge`));
+H.schirm('a_25_position', 'quer', statistik(statkopf() + namen + tab(st.gruppen.slice(5), 1) + `<p class="matt-t" style="font-size:14.5px;line-height:1.2;padding:0 12px 8px">~ heißt meist geschätzt. Ein Ass zählt erst, wenn du den Punkt als Winner angibst. Volley heißt: vorn am Netz aus der Luft getroffen.</p>`, 2, 1, arten, 0, Z.schlagkarte(206, 226, poB, true, kst), legSch, `Von wo: ${poB.length} von ${schB.length} Schlägen bekannt, ohne Aufschläge`));
+
+// 26 bis 30: Export
+const vorschauknoepfe = (gross) => `<div class="reihe">${k('', { i: 'zurueck' })}${k('', { i: 'start', c: 'haupt', s: 'flex:1.4' })}${k('', { i: 'vor' })}${k(gross ? 'Verkleinern' : 'Groß', { i: gross ? 'klein' : 'gross', g: 18, s: 'flex:1.6' })}</div>`;
+const exportfenster = (art, inhalt, o = {}) => leiste('Export') + `<div class="flaeche flach"><div style="display:flex;gap:8px;padding:7px 8px 6px 12px">${wahl(['Punkt für Punkt', 'Schlag für Schlag', 'Ganzes Video'], art, 'flex:1')}${k(`Speichern (${o.dauer || H.export_.dauer})`, { i: 'speicher', g: 18, c: 'haupt', s: 'width:236px' })}</div>
+  <div style="display:flex;flex:1;min-height:0"><div style="flex:1;padding:0 12px 0 12px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden">${inhalt}</div><div style="width:252px;padding:0 8px 8px 0;display:flex;flex-direction:column;gap:6px"><div style="height:137px;border-radius:4px;overflow:hidden;position:relative">${bild(Z.szene('drin') + Z.urteil(Z.AUFSPRUNG.drin, 'IN', '1,2 ± 0,1 m', stil) + anzeige({ art: 'drin', p: o.p || D.punkte[0] }))}</div><div style="display:flex;justify-content:space-between;font-size:16px;font-weight:600"><span>${o.stelle || '1 von 86 · Punkt 1'}</span><span>${o.zeit || '0:04 / 14:26'}</span></div><div class="balken" style="flex:none;margin:4px 8px 6px"><i style="width:6%"></i><b style="left:6%"></b></div>${vorschauknoepfe()}<p class="matt-t" style="font-size:15px;line-height:1.2;margin-top:auto">${o.satz || `86 Abschnitte, zusammen ${H.export_.dauer} von ${H.export_.von}.`}</p></div></div></div>`;
+const wahl2 = (an) => wahl(['Alle 86', `${sym('sternvoll', 15)}Highlights 6`, 'Filter', `Nur Punkt ${j.nr}`], an);
+const wie = `<div style="display:flex;gap:10px">${mitTitel('Sekunden vorher', wahl(['0', '1', '2', '3', '4'], 2, 'width:177px'))}${mitTitel('Sekunden danach', wahl(['0', '1', '2', '3', '4'], 2, 'width:177px'))}</div>`;
+const knappA = mitTitel('Knappe Bälle als Animation zeigen?', wahl(['Nein', 'Alle 7', `${sym('sternvoll', 15)}Markierte 2`], 2));
+const einbl = mitTitel('Einblenden', wahl(['Stand', 'Karte', 'Ballspur', 'Linien', 'In/Out'], [0, 1, 2, 4]));
+H.schirm('a_26_export', 'quer', exportfenster(0, mitTitel('Welche Ballwechsel?', wahl2(0)) + wie + knappA + einbl.replace('class="wahl"', 'class="wahl"') + `<button class="punktwahl eng" style="border:0;min-height:36px">${kasten(1)}Verpasste erste Aufschläge zeigen</button>`, { satz: '86 Abschnitte, zusammen 14:26 von 55:54. Dazu 2 Animationen nach dem Ballwechsel, die Vorschau zeigt sie nicht.' }));
+H.schirm('a_27_export_schlaege', 'quer', exportfenster(1, mitTitel('Welche Ballwechsel?', wahl2(0)) + mitTitel('Wessen Schläge?', wahl(['Beide', ...nk], 2)) + mitTitel('Welche Schläge?', wahl(['Alle', 'Aufschlag', 'Return', 'Vorhand', 'Rückhand', 'Volley'], 1)) + mitTitel('Nur die schnellsten? (nur mit verlässlichem Tempo)', wahl(['Alle', '10 schnellste', '5 schnellste', 'Der schnellste'], 2)) + `<div class="weiter">${sym('ab', 18)}Sekunden vorher und danach, Animation, Einblenden</div>`, { p: D.punkte[31], dauer: '0:24', stelle: '1 von 5 · Punkt 32', zeit: '0:01 / 0:24', satz: '5 Abschnitte, zusammen 0:24 von 55:54. Tempo: 170, 163, 161, 158, 157 km/h.' }));
+H.schirm('a_28_highlights', 'quer', exportfenster(0, mitTitel('Welche Ballwechsel?', wahl2(1)) + `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:16px;line-height:1.15">Antippen spielt den Ballwechsel, der Stern nimmt ihn heraus</b>${k('Alle 6', { i: 'start', g: 15, c: 'linie' })}</div>${D.sterne.slice(0, 3).map((p, i) => `<div style="border:2px solid ${i === 1 ? 'var(--gelb)' : 'var(--fein)'};${i === 1 ? 'background:var(--hoch);' : ''}border-radius:6px;display:flex;align-items:center;padding:0 4px 0 10px;min-height:48px;margin-bottom:-2px"><div style="flex:1;line-height:1.15;min-width:0"><b style="font-size:17px">Punkt ${p.nr} · ${D.uhrKurz(p.t)}${i < 1 ? ' · mit Animation' : ''}</b><div class="matt-t" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.standNach} · ${D.grund(p)}</div></div>${k('', { i: 'sternvoll', c: 'stern', s: 'background:none', l: 'Kein Highlight mehr' })}</div>`).join('')}<div class="weiter">${sym('ab', 18)}3 weitere, dann Sekunden, Animation, Einblenden</div>`, { p: D.sterne[1], dauer: '1:19', stelle: `2 von 6 · Punkt ${D.sterne[1].nr}`, zeit: '0:14 / 1:05', satz: '6 Abschnitte, zusammen 1:05 von 55:54. Dazu 2 Animationen, die Vorschau zeigt sie nicht.' }));
+H.schirm('a_29_vorschau_gross', 'quer', `<div class="flaeche" style="flex-direction:row"><div style="width:576px;padding:18px 0 0"><div style="width:576px;height:324px">${spielbild('drin', null, D.sterne[1])}</div></div><div style="flex:1;display:flex;flex-direction:column;gap:7px;padding:18px 8px 18px 10px"><b style="font-size:19px;line-height:1.2">2 von 6<br>Punkt ${D.sterne[1].nr}<br><span class="matt-t">0:14 / 1:05</span></b><span style="flex:1"></span>${k('', { i: 'start', g: 30, c: 'haupt', s: 'height:64px' })}<div class="reihe">${k('', { i: 'zurueck', s: 'height:50px' })}${k('', { i: 'vor', s: 'height:50px' })}</div>${k('', { i: 'klein', l: 'Verkleinern', s: 'height:50px' })}</div><div class="balken" style="position:absolute;left:10px;width:556px;bottom:7px;height:6px"><i style="width:22%"></i><b style="left:22%"></b></div></div>`);
+H.schirm('a_30_speichern', 'quer', leiste('Export') + `<div class="flaeche" style="flex-direction:row;padding:20px 14px 16px 18px;gap:16px"><div style="flex:1;background:var(--flaeche);border-radius:8px;padding:16px;display:flex;flex-direction:column"><b style="font-size:22px">Video wird gespeichert</b><div style="display:flex;align-items:center;gap:14px;margin:16px 0 14px"><span class="pl g" style="font-size:50px;line-height:1;padding:11px 10px 3px">38 %</span><span style="font-size:18px;line-height:1.25">noch etwa<br><b style="font-size:22px">52 s</b></span></div><div class="balken" style="flex:none;height:10px"><i style="width:38%"></i></div><p class="matt-t" style="margin-top:14px;font-size:16px">Es geht auch bei ausgeschaltetem Bildschirm weiter.</p>${k('Abbrechen', { c: 'linie', s: 'margin-top:auto' })}</div>
+  <div style="flex:1;background:var(--flaeche);border-radius:8px;padding:16px;display:flex;flex-direction:column"><b style="font-size:22px;display:flex;gap:8px;color:#6BE08E">${sym('haken', 26)}Gespeichert</b><p style="margin-top:14px;font-size:18px;line-height:1.3">Das Video liegt in der Galerie im Ordner „Ballistic“.</p><p class="matt-t" style="margin-top:8px;font-size:16px">Samstag Sandplatz Highlights.mp4 · 1:19</p><div style="margin-top:auto;display:flex;gap:8px">${k('Teilen', { i: 'teilen', g: 18, c: 'linie', s: 'flex:1' })}${k('OK', { c: 'haupt', s: 'flex:1' })}</div></div></div>`);
+
+// 31: Bericht
+H.schirm('a_31_bericht', 'quer', leiste('Bericht') + `<div class="flaeche" style="flex-direction:row"><div class="rollt" data-rollt style="flex:1;min-width:0;overflow:hidden;padding:9px 12px 0 14px"><h1 style="font-size:23px;font-weight:700">${D.video}</h1><div class="mono matt-t" style="margin:4px 0 8px;font-size:16px">${H.berichtkopf.join('<br>')}</div><b style="font-size:16px">Punkte (Stand nach dem Punkt, Aufschläger zuerst, ? = unsicher)</b><div class="mono" style="font-size:16px;display:grid;grid-template-columns:24px 56px 78px 1fr;margin-top:3px">${H.berichtpunkte.slice(0, 9).map(q => (q.vor ? `<span style="grid-column:2/5;color:var(--gelb)">${q.vor}</span>` : '') + `<span class="matt-t">${q.nr}.</span><span>${q.zeit}</span><b>${q.stand}</b><span>${q.text}</span>`).join('')}</div></div>
+  <div style="width:206px;border-left:1px solid var(--fein);background:var(--flaeche);padding:12px 10px 10px;display:flex;flex-direction:column;gap:7px"><div class="titelchen" style="margin:0">Teilen</div>${k('Bericht als Text', { i: 'teilen', g: 18, c: 'haupt', s: 'justify-content:flex-start' })}${k('Messdaten als Datei', { i: 'export', g: 18, s: 'justify-content:flex-start' })}<p class="matt-t" style="font-size:15px;line-height:1.2">Messdaten sind ohne Bilder und helfen bei der Fehlersuche. Sie landen in „Download/Ballistic“.</p><span style="flex:1"></span>${k('Neu auswerten', { i: 'nochmal', g: 18, c: 'linie', s: 'justify-content:flex-start' })}</div></div>`);
+H.zeige();
+</script></body></html>

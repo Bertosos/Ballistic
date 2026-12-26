@@ -1,0 +1,34 @@
+/* Handyrahmen der Entwürfe: Galaxy S23, 360 x 780 dp. 1 CSS-Pixel = 1 dp. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url(../schriften/barlow-condensed-latin-500-normal.woff2); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(../schriften/barlow-condensed-latin-600-normal.woff2); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url(../schriften/barlow-condensed-latin-700-normal.woff2); }
+@font-face { font-family: "Lexend"; font-weight: 400; src: url(../schriften/lexend-latin-400-normal.woff2); }
+@font-face { font-family: "Lexend"; font-weight: 600; src: url(../schriften/lexend-latin-600-normal.woff2); }
+@font-face { font-family: "Lexend"; font-weight: 700; src: url(../schriften/lexend-latin-700-normal.woff2); }
+@font-face { font-family: "Zilla Slab"; font-weight: 600; src: url(../schriften/zilla-slab-latin-600-normal.woff2); }
+@font-face { font-family: "Zilla Slab"; font-weight: 700; src: url(../schriften/zilla-slab-latin-700-normal.woff2); }
+@font-face { font-family: "Atkinson"; font-weight: 400; src: url(../schriften/atkinson-hyperlegible-next-latin-400-normal.woff2); }
+@font-face { font-family: "Atkinson"; font-weight: 600; src: url(../schriften/atkinson-hyperlegible-next-latin-600-normal.woff2); }
+@font-face { font-family: "Atkinson"; font-weight: 700; src: url(../schriften/atkinson-hyperlegible-next-latin-700-normal.woff2); }
+* { box-sizing: border-box; margin: 0; }
+html { background: #55585c; }
+body { padding: 24px; display: flex; flex-wrap: wrap; gap: 28px; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+.handy { position: relative; overflow: hidden; flex: none; }
+.handy.quer { width: 780px; height: 360px; }
+.handy.hoch { width: 360px; height: 780px; }
+.loch { position: absolute; z-index: 90; width: 13px; height: 13px; border-radius: 50%; background: #000; box-shadow: 0 0 0 1.5px #1b1b1b; }
+.quer .loch { left: 9px; top: 173px; }
+.hoch .loch { left: 173px; top: 10px; }
+/* Android-Tasten, damit der Platz so knapp ist wie in echt */
+.tasten { position: absolute; z-index: 80; display: flex; align-items: center; justify-content: space-around; color: #cfd3d6; }
+.quer .tasten { right: 0; top: 0; bottom: 0; width: 44px; flex-direction: column; padding: 48px 0; }
+.hoch .tasten { left: 0; right: 0; bottom: 0; height: 44px; padding: 0 52px; }
+.app { position: absolute; }
+.quer .app { left: 30px; right: 44px; top: 0; bottom: 0; }
+.quer.breit .app { right: 0; }
+.hoch .app { left: 0; right: 0; top: 32px; bottom: 44px; }
+.uhrzeit { position: absolute; left: 20px; right: 18px; top: 8px; display: flex; justify-content: space-between; font-size: 13px; }
+svg { display: block; flex: none; }
+.videobild { width: 100%; height: 100%; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; }
+.zeichen { display: inline-block; vertical-align: -2px; }
