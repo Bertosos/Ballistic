@@ -15,6 +15,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -28,6 +29,7 @@ import android.util.Base64
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -99,6 +101,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
+        pruefe("Vom Ende des Videos zurück", ::vomEnde)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
@@ -484,6 +487,32 @@ class Geraetetest : Instrumentation() {
         runOnMainSync { v.getLocationOnScreen(ort) }
         val f = uiAutomation.takeScreenshot().getPixel(ort[0] + v.height * 3 / 100, ort[1] + v.height * 25 / 100)
         return Color.red(f) + Color.green(f) + Color.blue(f) < 3 * 60
+    }
+
+    /**
+     * Kurz vor dem Schluss hat der Decoder das Video schon bis zum Ende gelesen. Springt man dann zurück, meldete er manchmal noch
+     * dieses Ende, und „▶“ blieb stehen. Nach jedem Sprung muss das gesuchte Bild kommen.
+     */
+    private fun vomEnde() {
+        val textur = SurfaceTexture(false); val flaeche = Surface(textur)
+        try {
+            for (f in listOf(flaeche, null)) Dekoder(ctx, video, f).use { d ->
+                val zeiten = d.zeiten()
+                repeat(40) { k ->
+                    d.springe(zeiten[zeiten.size - 1 - k % 17])
+                    repeat(1 + k % 3) { d.naechstes().let { o -> if (o >= 0) d.zeige(o, false) } }
+                    val ziel = zeiten[(k * 7) % (zeiten.size - 20)]
+                    d.springe(ziel)
+                    do {
+                        val o = d.naechstes()
+                        check(o >= 0) { "Sprung $k zu $ziel: kein Bild (${if (f != null) "Player" else "Auswertung"})" }
+                        d.zeige(o, false)
+                    } while (d.zeitUs < ziel)
+                    check(d.zeitUs == ziel) { "Sprung $k zu $ziel: Bild ${d.zeitUs}" }
+                }
+                melde("  ${if (f != null) "Player" else "Auswertung"}: 40 Sprünge vom Ende zurück, altes Ende dabei ${d.altesEnde}-mal")
+            }
+        } finally { flaeche.release(); textur.release() }
     }
 
     private fun player() {

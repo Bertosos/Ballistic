@@ -77,6 +77,7 @@ Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit
 
     5 und 9 min unverändert. Die neuen Regeln sind an dem neuen Video entstanden, seine Zahlen sind ab jetzt **kein ehrlicher Test** mehr. Neue Schnitte findet nur eine neue Auswertung, alles andere rechnet die App beim Öffnen neu.
   - **Geprüft:** Der Auswerter der App fand auf dem PC in zwei Stücken des Originals (1300 und 1200 Bilder, ohne Ballsuche) alle 10 Schnitte, am Handy waren es 3. Python und Kotlin rechnen gleich (`spruenge`, `oben`, `kette` in `referenz.txt`).
+  - **„▶“ blieb selten stehen** (`Dekoder.naechstes`): Kurz vor dem Schluss hat der Decoder das Video schon ganz gelesen. Nach einem Sprung zurück kam im Gerätetest einmal gar kein Bild, vermutlich weil noch die alte Meldung „Ende“ anstand. Kommt nach einem Sprung kein einziges Bild, springt der Decoder jetzt noch einmal (bis zu dreimal). Neuer Prüfschritt „Vom Ende des Videos zurück“ mit 80 Sprüngen.
   - **Noch offen in diesem Video:** Punkte 31 und 89 fehlen. Von 29 falschen Gewinnern sind 12 „deutlich“.
   - **Prüfdaten:** `pruefdaten/halle_21min_punkte.json` (105 Punkte aus der Tafel).
 - **v0.27.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Fehlende Punkte nach Schnitten und mehr richtige Gewinner.** Alles am PC aus den vorhandenen Messdaten gerechnet, Öffnen genügt, neu auswerten ist nicht nötig.
