@@ -27,7 +27,7 @@ from ballistic.points import ShotEvidence, find_winners, fit_score, judge_rally,
 from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cuts  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley  # noqa: E402
+from ballistic.strokes import ball_on_right, body_offset, feet_depth, fell_below_feet, is_volley, shoulder_turn, stroke_by_body  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
 from ballistic.trajectory import Flight  # noqa: E402
 
@@ -447,6 +447,27 @@ def volleys(seed: int) -> list[str]:
     return out
 
 
+def turns(seed: int) -> list[str]:
+    """`drehung`: Seite | Schultertiefe je Bild | Ball rechts | Drehung | Schlagart als Rechts- und als Linkshänder.
+    `fuesse`: Seite | Zeit seit dem Schlag des Gegners | Zeit, Höhe des Balls über den Füßen je Bild | aufgesprungen."""
+    rng, out, txt = np.random.default_rng(seed), [], lambda x: "-" if x is None else str(x)
+    for _ in range(200):
+        side = Side.NEAR if rng.random() < 0.5 else Side.FAR
+        base = rng.normal(0, 0.3)
+        seen = [None if rng.random() < 0.3 else round(float(base + rng.normal(0, 0.1)), 4) for _ in range(3)]
+        right = [None, True, False][int(rng.integers(3))]
+        t = shoulder_turn(seen, side)
+        out.append(f"drehung {side.value}|{';'.join(map(txt, seen))}|{'-' if right is None else int(right)}|{txt(t)}|{','.join(stroke_by_body(t, right, x) or '-' for x in (False, True))}")
+    for _ in range(200):
+        side, flight = Side.NEAR if rng.random() < 0.2 else Side.FAR, round(float(rng.uniform(0.4, 1.8)), 3)
+        t = np.round(np.arange(-flight, 0.01, 0.04), 3)
+        low = rng.uniform(0.2, 1.0) * -flight
+        z = np.round(rng.normal(-0.1, 0.25) + rng.uniform(0.5, 4) * np.abs(t - low) + rng.normal(0, 0.03, len(t)), 3)
+        heights = [(float(a), float(b)) for a, b in zip(t, z) if rng.random() < 0.8] or [(0.0, 1.0)]
+        out.append(f"fuesse {side.value}|{flight}|{';'.join(f'{a},{b}' for a, b in heights)}|{int(fell_below_feet(heights, flight, side))}")
+    return out
+
+
 def net_serve(name: str, fps: float, seed: int, kmh: float) -> list[str]:
     """Aufschlag hinten ins Netz, danach ist der gebremste Ball noch 4 Bilder zu sehen: Nur das kürzere Stück passt."""
     cam = CAMS[name]
@@ -537,7 +558,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

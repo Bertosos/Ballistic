@@ -1,9 +1,11 @@
-"""Vorhand/Rückhand aus der Körperseite des Balls."""
+"""Vorhand/Rückhand aus Schulterdrehung und Körperseite des Balls, Volley."""
 import numpy as np
 import pytest
 
+from ballistic.camera import Camera
 from ballistic.court import Side
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, hand_offset, is_volley, reaching_box, stroke, stroke_by_hands
+from ballistic.strokes import (Look, ball_box, ball_on_right, body_offset, feet_depth, fell_below_feet, is_volley, reaching_box, shoulder_turn, stroke,
+                               stroke_by_body)
 
 FPS = 30.0
 HIT = 20 / FPS
@@ -61,7 +63,7 @@ def test_volley_needs_net_and_no_bounce():
     assert is_volley(False, 1.2, 6.0)
     assert not is_volley(True, 1.2, 6.0)  # aufgesprungen
     assert not is_volley(False, 1.2, 12.0)  # an der Grundlinie sagt ein fehlender Aufsprung nichts
-    assert not is_volley(False, 2.4, 6.0)  # so lange fliegt kaum ein Ball
+    assert not is_volley(False, 1.9, 6.0)  # so lange fliegt kaum ein Ball
     assert not is_volley(False, None, 6.0)  # Return oder zwei Schläge derselben Seite
     assert not is_volley(False, 1.2, None)
 
@@ -72,9 +74,69 @@ def test_single_wrong_box_does_not_move_the_player():
     assert feet_depth(lambda i: None, 40, HIT, FPS) is None
 
 
-def test_hands_decide_where_the_ball_tells_nothing():
-    assert hand_offset([0.2, None, -0.9, 0.22, None], Side.NEAR) == 0.2  # ein Ausreißer zählt nicht
-    assert hand_offset([0.2, None, -0.9, 0.22, None], Side.FAR) == -0.2  # er schaut zur Kamera
-    assert hand_offset([None, 0.2, None], Side.NEAR) is None
-    assert [stroke_by_hands(r, 0.0) for r in (0.2, 0.07, 0.0, -0.1, None)] == ["vorhand", None, None, "rueckhand", None]
-    assert [stroke_by_hands(0.0, l, left_handed=True) for l in (-0.2, 0.0, 0.2, None)] == ["vorhand", None, "rueckhand", None]
+def test_shoulders_decide_and_the_ball_helps_where_they_are_unclear():
+    assert shoulder_turn([-0.5, None, -0.6], Side.NEAR) == pytest.approx(0.55)  # rechte Schulter näher an der Kamera, also hinten
+    assert shoulder_turn([-0.5, 0.9, -0.6], Side.FAR) == -0.5  # er schaut zur Kamera; ein Ausreißer zählt nicht
+    assert shoulder_turn([None, 0.5, None], Side.NEAR) is None
+    fore, back = "vorhand", "rueckhand"
+    assert [stroke_by_body(0.5, r) for r in (True, False, None)] == [fore] * 3  # deutlich gedreht: Der Ball zählt nicht
+    assert [stroke_by_body(-0.5, r) for r in (True, False, None)] == [back] * 3
+    assert [stroke_by_body(0.1, r) for r in (True, False, None)] == [fore, None, None]  # kaum gedreht: Beide müssen passen
+    assert [stroke_by_body(None, r) for r in (True, False, None)] == [fore, back, None]  # niemand erkannt: nur der Ball
+    assert [stroke_by_body(t, r, left_handed=True) for t, r in ((0.5, None), (-0.5, None), (-0.1, False), (-0.1, True), (None, True))] == [back, fore, fore, None, back]
+
+
+def test_player_next_to_the_ball():
+    cam = Camera.look_at([0.0, -19.0, 3.0], [0.0, 0.0, 0.5], 70.0)
+    for side, y in ((Side.FAR, 12.0), (Side.NEAR, -12.0)):
+        ball, foot, head = cam.project([[1.0, y, 1.0], [1.0, y, 0.0], [1.0, y, 1.8]])
+        h, down = ball_box(cam, ball, side, y)
+        assert h == pytest.approx(foot[1] - head[1]) and ball[1] + down == pytest.approx((foot[1] + head[1]) / 2)
+        assert ball_box(cam, ball, side, 0.0) == ball_box(cam, ball, side, -y) == ball_box(cam, ball, side, 12.5 if y > 0 else -12.5)  # unbekannt oder falsche Seite
+
+
+def test_ball_below_the_feet_of_the_far_player_has_bounced():
+    drop = [(-0.9, 1.0), (-0.7, 0.4), (-0.5, -0.2), (-0.2, 0.3)]
+    assert fell_below_feet(drop, 1.2, Side.FAR)
+    assert not fell_below_feet(drop, 1.2, Side.NEAR)
+    assert not fell_below_feet(drop, 0.6, Side.FAR)  # der tiefste Ort ist gleich nach dem Schlag des Gegners
+    assert not fell_below_feet([(-0.5, -0.2), (-0.3, 0.6), (-0.2, 0.7)], 1.2, Side.FAR)  # steigt vom Schläger des Gegners hoch
+
+
+def person(x: float, y: float, h: float, turn: float):
+    """Gelenknetz, das genau einen Menschen sieht: Mitte (x, y), h Pixel hoch, rechte Schulter um turn Körperhöhen weiter weg als die linke."""
+    calls = []
+
+    def net(u, v, edge):
+        calls.append((u, v, edge))
+        if abs(x - u) > 0.3 * edge or abs(y - v) > 0.3 * edge or not 0.3 * edge < h < 0.95 * edge:
+            return None
+        p = [[(x - u) / edge + 0.5, (y - v) / edge + 0.5, 0.0] for _ in range(33)]
+        p[0][1] -= h / 1.12 / 2 / edge
+        for i in range(27, 33):
+            p[i][1] += h / 1.12 / 2 / edge
+        p[12][2] = turn * h / edge
+        return p
+
+    return net, calls
+
+
+def test_look_uses_the_box_and_searches_at_the_ball_without_one():
+    net, calls = person(500, 400, 100, -0.4)
+    look = Look(Side.NEAR, [(480, 350, 40, 100)] * 3, (900, 400, 100))
+    for k in range(3):
+        look.see(k, net)
+    assert look.turn() == pytest.approx(0.4) and calls == [(500, 400, 150)] * 3
+
+    net, calls = person(500, 400, 100, 0.4)
+    look = Look(Side.FAR, [None] * 3, (560, 395, 110))  # Ball rechts neben ihm, Größe nur ungefähr bekannt
+    for k in range(3):
+        look.see(k, net)
+    assert look.turn() == pytest.approx(0.4) and len(calls) <= 6
+    assert calls[-1] == pytest.approx((500, 400, 150), abs=1)  # beim nächsten Bild gleich an der Stelle
+
+    for place, height in (((560, 395, 250), 100), ((560, 395, 110), 300), (None, 100)):  # zu klein, zu groß, Ball nicht gesehen
+        net, calls = person(500, 400, height, 0.4)
+        look = Look(Side.FAR, [None] * 3, place)
+        look.see(0, net)
+        assert look.turns[0] is None and look.turn() is None

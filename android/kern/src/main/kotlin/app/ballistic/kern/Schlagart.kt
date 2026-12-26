@@ -5,10 +5,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Vorhand oder Rückhand (Port von strokes.py): Auf welcher Körperseite ist der Ball kurz vor dem Treffer? Der vordere Spieler ist
- * von hinten zu sehen, der hintere schaut zur Kamera. Gemessen wird der Abstand zur Mitte des Spielerkastens an den letzten zwei
- * Bildern mit Ball. Ist er zu klein oder fehlt der Ball, entscheidet die Körperhaltung (siehe [Koerper]);
- * fehlt der Spieler oder ist auch sie nicht eindeutig, bleibt die Schlagart offen.
+ * Vorhand oder Rückhand (Port von strokes.py): Zuerst zählt, wohin die Schultern beim Ausholen gedreht sind (siehe [Koerper]). Ist das nicht
+ * deutlich, muss der Ball dazu passen, und ist niemand zu erkennen, entscheidet er allein: Auf welcher Körperseite ist er kurz vor dem
+ * Treffer? Der vordere Spieler ist von hinten zu sehen, der hintere schaut zur Kamera. Gemessen wird der Abstand zur Mitte des
+ * Spielerkastens. Sagt beides nichts, bleibt die Schlagart offen.
  *
  * Volley, auch ein Schmetterball: Seit dem Schlag des Gegners gab es auf der eigenen Seite keinen Aufsprung, und der Spieler steht
  * nah am Netz. Weiter hinten wird fast jeder zweite Aufsprung übersehen, dort sagt sein Fehlen nichts.
@@ -25,11 +25,17 @@ enum class Schlagart(val text: String) {
         private const val MIN_ABSTAND = 0.12 // Körperhöhen
         private const val FUESSE_NAH = 0.6 // s um den Treffer, in denen die Füße gesucht werden; am Netz verdeckt der vordere Spieler oft den hinteren
         private const val VOLLEY_NETZ = 9.5 // m; in den Prüfvideos standen Volleyspieler bis 8,7 m, alle anderen ab 10,4 m
-        private const val VOLLEY_FLUG = 2.0 // s seit dem Schlag des Gegners; länger bleibt kaum ein Ball in der Luft
+        private const val VOLLEY_FLUG = 1.8 // s seit dem Schlag des Gegners; länger bleibt kaum ein Ball in der Luft
+        private const val GEFALLEN = 0.3 // Körperhöhen; so weit muss der Ball gefallen sein, damit er unter den Füßen des hinteren Spielers als Aufsprung zählt
 
-        /** rechts: siehe [ballRechts]; fehlt es, zählt die Körperhaltung. Erst mit der Schlaghand wird daraus Vorhand oder Rückhand. */
-        fun aus(rechts: Boolean?, haltung: Haltung?, linkshaender: Boolean): Schlagart? =
-            if (rechts != null) (if (rechts != linkshaender) VORHAND else RUECKHAND) else haltung?.let { Koerper.art(it, linkshaender) }
+        /** rechts: siehe [ballRechts]. Erst mit der Schlaghand wird daraus Vorhand oder Rückhand. */
+        fun aus(rechts: Boolean?, haltung: Haltung?, linkshaender: Boolean): Schlagart? {
+            fun art(rechts: Boolean) = if (rechts != linkshaender) VORHAND else RUECKHAND
+            val ball = rechts?.let(::art)
+            val drehung = haltung?.drehung?.takeIf { !it.isNaN() } ?: return ball
+            val koerper = art(drehung > 0)
+            return if (abs(drehung) >= Koerper.MIN_DREHUNG || ball == koerper) koerper else null
+        }
 
         /**
          * Abstand des Balls von der Körpermitte in Körperhöhen, positiv = rechts im Bild; null: nicht zu sehen. Oft kreuzt der Ball
@@ -69,5 +75,20 @@ enum class Schlagart(val text: String) {
          */
         internal fun volley(aufsprung: Boolean, flug: Double?, netzabstand: Double?): Boolean =
             !aufsprung && flug != null && flug <= VOLLEY_FLUG && netzabstand != null && netzabstand <= VOLLEY_NETZ
+
+        /**
+         * Ist der Ball vor dem hinteren Spieler aufgesprungen, ohne dass der Aufsprung erkannt wurde? Er fiel und war dann im Bild tiefer als
+         * dessen Füße, also kurz über dem Boden vor ihm. Vorn geht das nicht: Dort liegt der Boden vor dem Spieler im Bild höher als seine
+         * Füße. hoehen: Zeit zum Treffer [s] und Höhe des Balls über den Füßen in Körperhöhen, nach der Zeit geordnet.
+         */
+        internal fun unterDenFuessen(hoehen: List<Pair<Double, Double>>, flug: Double, seite: Seite): Boolean {
+            if (seite == Seite.VORN) return false
+            var oben = Double.NEGATIVE_INFINITY
+            for ((t, h) in hoehen) if (t >= -flug + 0.1 && t <= -0.1) {
+                oben = max(oben, h)
+                if (oben - h > GEFALLEN && h < 0) return true
+            }
+            return false
+        }
     }
 }

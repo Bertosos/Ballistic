@@ -1,7 +1,7 @@
 {
  "video": "Turniermatch auf Sand im Freien (17:37, 1080p50, Kamera hinter der Grundlinie, zwischen den Punkten geschnitten, eingeblendete Punktetafel)",
  "fps": 50.0,
- "hinweis": "Von der App (v0.24.1) gemeldete Schlaege in Ballwechseln ohne Aufschlaege, je 5 bis 6 Bilder um den Treffer angesehen, ohne das Ergebnis der App zu kennen: je Seite etwa jeder dritte, dazu alle 51 vorn, bei denen die App keinen Spielerkasten hatte. Bildnummer = Zeit der App, nicht bildgenau. keiner = hier schlaegt auf dieser Seite niemand. Volleys sind nicht markiert. linkshaender = dieser Spieler schlaegt mit links. TREND und AHEAD in strokes.py sind an diesen Daten gewaehlt.",
+ "hinweis": "Von der App (v0.24.1) gemeldete Schlaege in Ballwechseln ohne Aufschlaege, je 5 bis 6 Bilder um den Treffer angesehen, ohne das Ergebnis der App zu kennen: je Seite etwa jeder dritte, dazu alle 51 vorn, bei denen die App keinen Spielerkasten hatte. Bildnummer = Zeit der App, nicht bildgenau. keiner = hier schlaegt auf dieser Seite niemand. Volleys: siehe volleys_hinweis. linkshaender = dieser Spieler schlaegt mit links. TREND und AHEAD in strokes.py sind an diesen Daten gewaehlt.",
  "anzahl": {
   "rueckhand": 63,
   "vorhand": 80,
@@ -167,5 +167,11 @@
   {"frame": 46668, "seite": "vorn", "art": "vorhand", "linkshaender": true},
   {"frame": 51104, "seite": "vorn", "art": "vorhand", "linkshaender": false},
   {"frame": 52065, "seite": "vorn", "art": "vorhand", "linkshaender": false}
+ ],
+ "volleys_hinweis": "Nachgetragen am 26.12.2026 als Entwicklungsdaten: nur die zehn Schlaege angesehen, bei denen der Spieler hoechstens 9,5 m vom Netz steht und seit dem Schlag des Gegners kein Aufsprung erkannt ist. Alle drei sind Schmetterbaelle; bei Bild 22790 liegt der Treffer rund 0,5 s spaeter. Nicht gezaehlt ist einer bei Bild 44967, dessen Treffer erst 1,0 s spaeter kommt.",
+ "volleys": [
+  {"frame": 22790, "seite": "hinten", "schmetterball": true},
+  {"frame": 29326, "seite": "hinten", "schmetterball": true},
+  {"frame": 42904, "seite": "vorn", "schmetterball": true}
  ]
 }
