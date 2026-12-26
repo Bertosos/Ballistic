@@ -8,7 +8,8 @@ Zweig `claude/schlagarten`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 - **Fertig:** Python, Kotlin-Kern (108 Tests grün) und App. Der Gerätetest ist grün (Commit 56d7af4, Lauf 51965526474), `Haltungssuche` und `Gelenknetz` sind darin gelaufen.
 - **Alte Auswertungen ohne Video** behalten jede Vorhand und Rückhand von 0.31.1.
 - **Ein Match ausgelassen:** 491 / 9 / 39 statt 489 / 7 / 43. Bei den Volleys ist der Unterschied größer: 18 statt 22 von 24 erkannt.
-- **Offen:** der Schlusstest am neuen Sandvideo, erst nach Zustimmung der Koordination, und die Rechenzeit am S23. Die neue Regel ist auf beidem noch nie gelaufen.
+- **Ehrlicher Schlusstest am neuen Sandvideo:** 191 richtig, 5 falsch, 44 offen statt 135 / 42 / 63.
+- **Offen:** die Rechenzeit am S23, und beim Schlusstest wurde der hintere Spieler oft nicht erkannt.
 
 ## Alte Auswertungen
 
@@ -136,16 +137,33 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 - **Volleys in Sand 17 min sind nicht blind:** angesehen nur die zehn Fälle nah am Netz ohne erkannten Aufsprung. Übersehene Volleys fielen dort nicht auf.
 - **Bildzeiten beim Markieren:** Auch `bogen.py`, `lupe.py` und `flug.py` lasen bis zu ein Bild daneben, im NTRP-Video durchweg eins zu früh (0,03 s). Die Bildnummern in den Prüfdaten sind davon nicht betroffen, sie kommen aus der Trefferzeit der App. Vorhand oder Rückhand ändert ein Bild auch nicht. `versatz_s` ist geschätzt, mindestens 0,3 s groß und im NTRP-Video dadurch um rund 0,03 s zu hoch. Beim neuen Sandvideo ist es nicht nachgesehen. Die Skripte lesen jetzt genau.
 
-## Neues Sandvideo: was schon gemessen ist
+## Schlusstest am neuen Sandvideo
 
-- **Gemessen, von der Koordination:** 0.31.1 mit 135 / 42 / 63 (vorn 88 / 20 / 13, hinten 47 / 22 / 50), 10 von 15 „keiner“ benannt, Volley 3 von 4 und 1 zu viel.
-- **Nicht gemessen:** die neue Regel. Weder Kern noch Gelenknetz liefen in dieser Sitzung mit ihr auf diesem Video. Vom Kern gab es nur die blinde Ausgabe ohne Schlagart.
-- **Bekannt ist trotzdem etwas:** Beim Markieren wurden alle 261 Schläge angesehen, darunter auch, bei welchen die Trefferzeit danebenliegt. Einzelne falsche Schläge der App sind nicht bekannt. Zum Wählen der Regel wurde das Video nicht benutzt.
-- **Für den Schlusstest:** erst alles festlegen, dann einmal messen. Bis dahin auch die einzelnen falschen Schläge nicht ansehen.
+**Ehrlicher Test, ein einziger Durchlauf** am 26.12.2026 mit Commit 429b1a0, Regel und Schwellen vorher festgelegt. Blind markiert, 240 Schläge, beide Spieler Rechtshänder. Vorher geprüft: Die gelesenen Bilder passen genau zu den Bildzeiten, die Wahrheit ist seit d8ebb62 unverändert.
+
+| richtig / falsch / offen | 0.31.1 | neu |
+|---|---|---|
+| vorn (121) | 88 / 20 / 13 | 110 / 3 / 8 |
+| hinten (119) | 47 / 22 / 50 | 81 / 2 / 36 |
+| zusammen (240) | 135 / 42 / 63 | **191 / 5 / 44** |
+| niemand schlägt, trotzdem benannt | 10 von 15 | 8 von 15 |
+| Volley | 3 von 4, 1 zu viel | 3 von 4, 1 zu viel |
+
+- **0.31.1** lief mit der Haltung vom S23, die neue Regel mit dem Gelenknetz am PC. Derselbe Kern ohne Drehungen ergibt genau die Zahlen von 0.31.1.
+- **Gegen die Entwicklungsdaten** (489 / 7 / 43 von 539): richtig 80 statt 91 %, falsch 2,1 statt 1,3 %, offen 18 statt 8 %. Von den benannten Schlägen stimmen 97 statt 99 %, bei 0.31.1 waren es hier 76 %. Die Entwicklungsdaten waren also zu gut, vor allem bei den offenen.
+- **Woher die offenen kommen:** Hinten war bei 36 von 119 Schlägen niemand zu erkennen, in den Entwicklungsvideos bei 21 von 282. Nur 33 der 44 offenen erklären sich so, die übrigen 11 waren zu wenig gedreht.
+- **War die Drehung deutlich**, stimmten 178 von 180.
+- **Falsch:** 107,2 / 309,1 / 341,5 s vorn, 590,7 / 740,6 s hinten. Bei dreien war niemand zu erkennen und der Ball falsch.
+
+**Das Video ist damit verbraucht:** Wer daran weiterentwickelt, braucht für den nächsten ehrlichen Test ein neues.
+
+**Ideen für später, nicht untersucht:**
+- Warum hinten so oft niemand erkannt wird. Die Körperhöhe ist mit rund 60 Pixeln dieselbe wie in Sand 17 min, an der Größe allein liegt es nicht.
+- Nur aus dem Ball bestimmte Schläge offen lassen, wenn niemand erkannt ist: hier 3 falsche weniger, aber auch 6 richtige.
 
 ## Rechenzeit
 
-- **Umfang, Sand 17 min:** 382 Schläge angesehen statt 76, 1283 Netzläufe statt 346.
+- **Umfang, Sand 17 min:** 382 Schläge angesehen statt 76, 1283 Netzläufe statt 346. Neues Sandvideo (23,6 min): 248 Schläge statt 108, 1122 Netzläufe statt 530; dort brauchte 0.30.0 am S23 52 s.
 - **Lesen bremst, nicht das Netz.** Das Video hat nur alle 5,4 s ein Schlüsselbild. Mit der alten Sprungregel (ab 0,7 s Abstand springen) wären 54689 Bilder zu lesen, mehr als das Video hat; wird nur gesprungen, wenn ein Schlüsselbild dazwischenliegt, sind es 34356. Eigene Aufnahmen mit häufigen Schlüsselbildern sind viel günstiger. Simuliert aus den Schlüsselbildern.
 - **Neu in `Haltungssuche`:** dieses klügere Springen, und das Netz läuft neben dem Lesen. `Dekoder` ist unverändert.
 - **Ausschnitt** am PC 1,7 statt 6,5 ms bei 300 Pixeln Körperhöhe, 1,7 statt 2,7 ms bei 60 Pixeln. Mittlere Abweichung der Farben unter 0,001.
@@ -153,9 +171,19 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 
 ## Nächste Schritte
 
-1. **Schlusstest am neuen Sandvideo**, einmal, erst nach Zustimmung der Koordination. **Regel und Schwellen sind dafür endgültig festgelegt:** Bilder 12 / 9 / 6, Drehung 0,15, Volley höchstens 1,8 s Flug, 9,5 m Netzabstand, Fallhöhe 0,3.
-2. **Rechenzeit am S23 messen** lassen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
-3. **Für `UEBERGABE.md` und `README.md`** (macht die Koordination): neue Regel, Tabelle oben, Rechenzeit. Alte Auswertungen brauchen keine neue Ballsuche. Damit sie die neue Regel bekommen, muss `FORMAT` steigen; ohne Video bleiben Vorhand und Rückhand, wie sie sind. Die neue Volleyregel gilt auch für sie, dadurch fallen vermeintliche Volleys weg.
+1. **Rechenzeit am S23 messen** lassen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
+2. **Keine Änderung mehr an Regel und Schwellen:** Bilder 12 / 9 / 6, Drehung 0,15, Volley höchstens 1,8 s Flug, 9,5 m Netzabstand, Fallhöhe 0,3.
+
+**Für `UEBERGABE.md`** (macht die Koordination):
+- **Regel:** Vorhand und Rückhand an der Schulterdrehung 0,4 bis 0,2 s vor dem Treffer, bei schwacher Drehung muss der Ball passen, ist niemand zu erkennen, entscheidet er allein. Alle Schläge im Ballwechsel werden angesehen.
+- **Zahlen:** Schlusstest 191 / 5 / 44 statt 135 / 42 / 63 (ehrlich), Entwicklungsdaten 490 / 8 / 41 statt 384 / 49 / 106.
+- **Volley:** gleich viele erkannt, weniger falsche an den Entwicklungsdaten (11 statt 17), an fremden Videos nicht abgesichert. Im Schlusstest unverändert.
+- **Alte Auswertungen:** Messdaten behalten die Zeile `haltung`, neu ist `schultern`; in der Auswertung neben `haende` das Feld `schultern`. Keine neue Ballsuche nötig. Mit Video wird die Haltung einmal neu angesehen, dafür muss `FORMAT` steigen. Ohne Video bleiben Vorhand und Rückhand wie mit 0.31.1; die neue Volleyregel gilt auch dort, dadurch fallen vermeintliche Volleys weg.
+- **Fragezeichen** hinter der Schlagart: kaum gedreht, niemand erkannt oder nur an den Händen erkannt.
+- **Werkzeuge:** `messlauf.sh`, `haltung.py`, `eval_app.py`; Bilder aus Videos nur nach genauen Bildzeiten lesen (`frame_times`), nicht nach Bildnummer durch Bildrate.
+- **Rechenzeit am S23** ist noch nicht gemessen.
+
+**Für `README.md`:** Vorhand und Rückhand erkennt die App an der Schulterdrehung beim Ausholen und sonst am Ball; an einem Video, das beim Entwickeln nicht benutzt wurde, stimmten 191 von 240, 5 waren falsch, 44 blieben offen.
 
 ## Läufe wiederholen
 
