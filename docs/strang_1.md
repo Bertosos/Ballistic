@@ -2,7 +2,7 @@
 
 Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
 
-**Stand:** eingebaut, Gerätetest zu fb43891 grün (Lauf 131). Am S23 gemessen sind nur die Zeiten je Durchlauf, noch keine ganze Auswertung.
+**Stand:** eingebaut und mit 0.33.1 zusammengeführt als 0.34.0, Gerätetest zu e367b5f grün (Lauf 133). Am S23 gemessen sind nur die Zeiten je Durchlauf, noch keine ganze Auswertung.
 
 ## Stand seit der Übernahme (26.12.2026)
 
@@ -23,8 +23,24 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 | Sand 17 min | 31331 → 31226 | 11817 | 445 → 311 s | alle wie heute | 3 von 469 Schlägen weg, 1 neu, 1 Aufsprung mehr |
 
   Mit dem Kern der Koordination ebenso: Hartplatz 35/7/64, Sand 116/9/17, vorher wie nachher.
-  Gesamtzeit am S23, nur geschätzt: Sand 17 min 604 → etwa 470 s. Noch offen: der ehrliche Vergleich am neuen Sandvideo (`sand_neu`).
+  Gesamtzeit am S23, nur geschätzt: Sand 17 min 604 → etwa 470 s.
   Halle 21 min mit dem Kern der Koordination (f61a0d9) gegen die Schlagart-Wahrheit: 146 richtig / 28 falsch / 27 offen, vorher wie nachher, kein markierter Schlag fehlt; vermeintliche Schläge, bei denen niemand schlägt, werden 20 statt 23 benannt.
+- **Ehrlicher Vergleich am neuen Sandvideo** (24 min, 50 Bilder/s; nicht zum Einstellen benutzt, Fensterwahl vorher festgelegt; Kern f61a0d9, ohne Angaben des Nutzers, mit `spieler.csv`):
+
+| | heute (S23) | neu | heute, ganz am PC | neu, ganz am PC |
+|---|---|---|---|---|
+| bestätigte Aufschläge gefunden | 110/110 | 110/110 | 107 | 107 |
+| Punkte gefunden, zu viel | 104/130, 4 | 104/130, 4 | 109, 3 | 109, 2 |
+| Gewinner nur aus dem Ball | 60/104 | **58**/104 | 64/109 | **61**/109 |
+| Gewinner mit Spielstand | 58/104 | **54**/104 | 63/109 | **56**/109 |
+| davon als sicher gemeldet | 18/24 | 18/24 | 20/26 | 18/23 |
+| Schlagart richtig / falsch / offen / nicht gefunden | 135/42/63/0 | 133/41/66/0 | 118/37/67/18 | 117/37/69/17 |
+
+  Durchläufe 53985 → 53518, davon 24561 klein; Netzzeit am S23 geschätzt 767 → 485 s (63 %).
+  - **Aufschläge und Punkte: gleich. Gewinner: in beiden Vergleichen etwas schlechter.** Vom Ball her kippen 2 Gewinner (Punkte 21 und 105), beide von richtig zu falsch, mit Spielstand 4. Als sicher gemeldet war keiner der vier.
+  - Zur Einordnung: Dasselbe heutige Verfahren, nur am PC statt am S23 gerechnet, ändert 11 Gewinner aus dem Ball und 19 mit Spielstand. Die Änderung ist also kleiner als die übliche Schwankung, ein kleiner echter Verlust ist damit aber nicht ausgeschlossen.
+  - Ursache: Im kleinen Ausschnitt findet das Netz nur, was dort liegt. Einen Fleck anderswo, der vorher noch nicht bekannt war, entdeckt es nicht mehr. Bei Punkt 105 fehlen so 7 Treffer unten im Bild.
+  - Idee, nicht umgesetzt: Findet der Ausschnitt den fehlenden Ball nicht, dasselbe Fenster noch einmal ganz ansehen. Das kostet Zeit und müsste an den fünf Entwicklungsvideos eingestellt werden. Dieses Video taugt dafür nicht mehr als ehrlicher Test.
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
   - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
