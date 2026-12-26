@@ -9,6 +9,7 @@ import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballkontakt
 import app.ballistic.kern.Haelfte
+import app.ballistic.kern.Haende
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.KnapperBall
@@ -37,7 +38,7 @@ class Marke(
     /** Schlag im Ballwechsel: Ball rechts vom Körper, vom Spieler aus; null: nicht erkannt */ val rechts: Boolean? = null,
     /** Schlag im Ballwechsel: vorn am Netz aus der Luft */ val volley: Boolean = false,
     /** Schlag: Tempo gemessen, aber unglaubwürdig; dann fehlt kmh */ val verworfen: Boolean = false,
-    /** Schlag im Ballwechsel, bei dem [rechts] fehlt: Körperhaltung kurz davor */ val haltung: Haltung? = null,
+    /** Schlag im Ballwechsel: Körperhaltung kurz davor */ val haltung: Haltung? = null,
     /** Aufsprung: Abstand zur Linie [m], im Feld positiv, und wie genau er gemessen ist */ val abstandM: Double? = null, val unsicherM: Double? = null,
 ) {
     /** Wo ein Aufsprung war; auch Schläge aus alten Auswertungen, denen die Seite fehlt. */
@@ -98,7 +99,8 @@ class Ergebnis(
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
                     .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts).put("volley", it.volley).put("verworfen", it.verworfen)
                     .putOpt("abstand", it.abstandM).putOpt("unsicher", it.unsicherM)
-                    .putOpt("haende", it.haltung?.let { h -> zahlen(doubleArrayOf(h.rechteHand, h.linkeHand)) })
+                    .putOpt("haende", it.haltung?.haende?.let { h -> zahlen(doubleArrayOf(h.rechts, h.links)) }) // bis 0.31
+                    .putOpt("schultern", it.haltung?.drehung?.let { d -> zahlen(doubleArrayOf(d)) })
             }))
             .put("punkte", JSONArray(punkte.map {
                 JSONObject().put("aufschlaege", JSONArray(it.aufschlaege)).put("seite", it.seite.name).put("haelfte", it.haelfte.name)
@@ -253,6 +255,12 @@ class Ergebnis(
             return Punktende(vorn, v, h)
         }
 
+        private fun JSONObject.haltung(): Haltung? {
+            val haende = optJSONArray("haende")?.zahlen()?.let { (r, l) -> Haende(r, l) }
+            val drehung = optJSONArray("schultern")?.zahlen()?.single()
+            return if (haende == null && drehung == null) null else Haltung(getDouble("t"), Seite.valueOf(getString("seite")), drehung, haende)
+        }
+
         private fun lies(f: File): Ergebnis {
             val j = JSONObject(f.readText())
             val format = j.optInt("format")
@@ -272,7 +280,7 @@ class Ergebnis(
                             titel, zusatz, getString("urteil"), getDouble("fehler"),
                             optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
                             if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null, optBoolean("volley"), optBoolean("verworfen"),
-                            optJSONArray("haende")?.zahlen()?.let { (r, l) -> Haltung(getDouble("t"), Seite.valueOf(getString("seite")), r, l) }, abstand?.first, abstand?.second)
+                            haltung(), abstand?.first, abstand?.second)
                     }
                 },
                 j.getString("bericht"),

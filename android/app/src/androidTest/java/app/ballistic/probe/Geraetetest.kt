@@ -44,11 +44,13 @@ import app.ballistic.kern.Blick
 import app.ballistic.kern.Figur
 import app.ballistic.kern.Flugbahn
 import app.ballistic.kern.Haelfte
+import app.ballistic.kern.Haende
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Knalle
 import app.ballistic.kern.Kasten
 import app.ballistic.kern.KnapperBall
+import app.ballistic.kern.Koerper
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
@@ -1449,17 +1451,75 @@ class Geraetetest : Instrumentation() {
 
     /** Gezeichnete Figuren, die nach rechts und links ausholen, durch das echte Gelenknetz und die Regel; dann noch einmal aus einem Video gelesen. */
     private fun haltung() {
+        fun figur(h: Double, hand: Double): Pair<YuvBild, Kasten> { val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H)); return b to Figur.zeichne(b, W / 2.0, 60 + h, h, hand) }
         Gelenknetz(ctx).use { netz ->
-            for (h in listOf(90.0, 260.0, 600.0)) for (hand in listOf(-0.3, 0.3)) {
-                val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H))
-                val q = netz.haende(b, Figur.zeichne(b, W / 2.0, 60 + h, h, hand)) ?: error("Figur mit $h Pixeln nicht erkannt")
-                melde("  %.0f Pixel hoch, Hände bei %+.1f: rechts %+.2f, links %+.2f".format(h, hand, q[0], q[1]))
-                // Am PC gerechnet: rechts -0,15 bis -0,06 und +0,24 bis +0,29, links -0,24 bis -0,20 und +0,11 bis +0,13
-                check(if (hand < 0) q[0] in -0.20..-0.03 && q[1] in -0.29..-0.15 else q[0] in 0.19..0.34 && q[1] in 0.06..0.18) { "Hände falsch: ${q.toList()}" }
+            for (h in listOf(90.0, 260.0, 600.0)) for (hand in listOf(-0.4, 0.4)) {
+                val (b, k) = figur(h, hand)
+                val q = Koerper.drehung(netz.punkte(b, k) ?: error("Figur mit $h Pixeln nicht erkannt"))
+                // Dreimal dasselbe Bild ohne Kasten: Gesucht wird neben dem Ball, der etwas daneben ist
+                val blick = Blick(1.0, Seite.VORN, List(3) { it to null }, Kasten(W / 2.0 + 0.3 * h, 60 - 0.05 * h, 0.0, 1.1 * h))
+                for (i in 0..2) blick.sieh(i) { netz.punkte(b, it) }
+                val gesucht = blick.haltung()?.drehung ?: error("Suche unvollständig")
+                melde("  %.0f Pixel hoch, Hände bei %+.1f: Drehung %+.2f, neben dem Ball gesucht %+.2f".format(h, hand, -q, gesucht))
+                // Am PC gerechnet: -0,33 bis -0,29 und +0,11 bis +0,20, gesucht -0,31 bis -0,24 und +0,17 bis +0,24
+                check(if (hand < 0) -q in -0.38..-0.24 && gesucht in -0.36..-0.18 else -q in 0.06..0.25 && gesucht in 0.11..0.30) { "Drehung falsch: ${-q}, gesucht $gesucht" }
             }
-            check(netz.haende(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
+            check(netz.punkte(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
             melde("  Ausschnitt %.1f ms, Netz %.1f ms je Bild".format(netz.ausschnittNs / 1e6 / netz.laeufe, netz.netzNs / 1e6 / netz.laeufe))
         }
+
+        // Ein Video, in dem die Figur erst nach links, dann nach rechts ausholt: Aus einem falschen Bild gelesen käme das Gegenteil heraus
+        val datei = File(ctx.cacheDir, "figuren.mp4")
+        try {
+            val figuren = listOf(-0.4, 0.4).map { figur(260.0, it) }
+            val bitmaps = figuren.map { (b, _) -> Bitmap.createBitmap(IntArray(W * H) { b.rgb(it % W, it / W) or (255 shl 24) }, W, H, Bitmap.Config.ARGB_8888) }
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000); setInteger(MediaFormat.KEY_FRAME_RATE, 30); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val flaeche = codec.createInputSurface()
+            codec.start()
+            val mux = MediaMuxer(datei.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val info = MediaCodec.BufferInfo(); var spur = -1; var n = 0; var ende = false
+            val bilder = 80
+            while (!ende) {
+                if (n < bilder) { // die Zeit im Video ist die Uhrzeit
+                    flaeche.lockHardwareCanvas().also { it.drawBitmap(bitmaps[if (n < bilder / 2) 0 else 1], 0f, 0f, null); flaeche.unlockCanvasAndPost(it) }
+                    Thread.sleep(30)
+                    if (++n == bilder) codec.signalEndOfInputStream()
+                }
+                while (true) {
+                    val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { spur = mux.addTrack(codec.outputFormat); mux.start(); continue }
+                    if (o < 0) break
+                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) mux.writeSampleData(spur, codec.getOutputBuffer(o)!!, info)
+                    ende = ende || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    codec.releaseOutputBuffer(o, false)
+                }
+            }
+            codec.stop(); codec.release(); flaeche.release(); mux.stop(); mux.release()
+
+            val uri = Uri.fromFile(datei)
+            val zeiten = Dekoder(ctx, uri, null).use { it.zeiten() }
+            check(zeiten.size > bilder / 2) { "${zeiten.size} Bilder im Video" }
+            // Mitten in jeder Hälfte; einzelne Bilder kann der Encoder auslassen
+            fun um(anteil: Double) = (zeiten.size * anteil).toInt().let { i -> listOf(i - 3, i, i + 3) }
+            val k = figuren[0].second
+            val s = Haltungssuche(ctx, uri, zeiten, AtomicBoolean(false)) { }
+            val aus = s.sieh(listOf(
+                Blick(2.0, Seite.VORN, um(0.8).map { it to k }), Blick(0.5, Seite.VORN, um(0.2).map { it to k }), Blick(2.1, Seite.HINTEN, um(0.75).map { it to null }, k),
+                Blick(9.0, Seite.VORN, List(3) { zeiten.size + it to k }), // nach dem Ende des Videos: nicht angesehen, nicht etwa niemand erkannt
+            ))
+            melde("  " + s.bericht)
+            melde("  Drehung im Video: " + aus.joinToString { "%+.2f".format(it.drehung) })
+            check(aus.map { it.t } == listOf(2.0, 0.5, 2.1) && "3 Schläge angesehen" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
+            check(aus[0].drehung!! in 0.06..0.30 && aus[1].drehung!! in -0.40..-0.20 && aus[2].drehung!! in -0.30..-0.06) { "Drehung im Video falsch: ${aus.map { it.drehung }}" }
+            check(Schlagart.aus(true, aus[0], false) == Schlagart.VORHAND && Schlagart.aus(true, aus[1], false) == Schlagart.RUECKHAND) { "Schlagart im Video falsch" }
+        } finally {
+            datei.delete()
+        }
+
         // Im Testvideo stehen keine deutlichen Menschen: Es geht um den Weg vom Schlag zum Bild. Der Bericht sagt, was angesehen wurde
         val v = ergebnis ?: error("keine Auswertung")
         val k = Kasten(500.0, 100.0, 100.0, 260.0)
@@ -1467,11 +1527,11 @@ class Geraetetest : Instrumentation() {
         val aus = s.sieh(listOf(Blick(1.0, Seite.VORN, (24..28).map { it to k }), Blick(0.5, Seite.HINTEN, (9..13).map { it to k }), Blick(0.6, Seite.VORN, (12..16).map { it to k })))
         melde("  " + s.bericht)
         check(aus.map { it.t to it.seite } == listOf(1.0 to Seite.VORN, 0.5 to Seite.HINTEN, 0.6 to Seite.VORN) && "3 Schläge angesehen" in s.bericht && "; 15 Bilder" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
-        // Ist das Video weg, bleiben die Schläge offen, und es wird später wieder versucht
+        // Ist das Video weg, ist nichts angesehen, und es wird später wieder versucht
         val weg = Haltungssuche(ctx, Uri.parse("content://weg/1"), v.zeitenUs, AtomicBoolean(false)) { }
         check(weg.sieh(listOf(Blick(1.0, Seite.VORN, listOf(24 to k, 25 to k)))).isEmpty() && "nicht angesehen" in weg.bericht) { "Ohne Video: ${weg.bericht}" }
 
-        // Gespeichert und wieder gelesen; auf der Karte die Farbe der Vorhand, in der Tafel mit Fragezeichen dahinter
+        // Gespeichert und wieder gelesen; auf der Karte die Farbe der Vorhand, in der Tafel mit Fragezeichen dahinter, wenn es unsicher ist
         val uri = Uri.parse("test://haltung")
         fun bild(rechts: Boolean?, q: Haltung?): Bitmap {
             val marken = listOf(
@@ -1482,19 +1542,25 @@ class Geraetetest : Instrumentation() {
             val punkt = Punktvorschlag(listOf(1.0), Seite.HINTEN, Haelfte.EINSTAND, Punktende(0.97, 2.2, "Fehler hinten: aus", 2))
             Ergebnis(uri, "Haltung", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n", punkte = listOf(punkt)).speichere(ctx)
             val e = Ergebnis.lade(ctx, uri)!!
-            check(e.marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } } == marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } }) { "Haltung nicht gespeichert" }
+            fun inhalt(l: List<Marke>) = l.map { it.rechts to it.haltung?.run { listOf(t, seite, drehung, haende?.rechts, haende?.links) } }
+            check(inhalt(e.marken) == inhalt(marken)) { "Haltung nicht gespeichert: ${inhalt(e.marken)} statt ${inhalt(marken)}" }
             return Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { b ->
                 b.eraseColor(Color.rgb(60, 90, 130))
                 Anzeige(e, Wertung(ctx, e).punktbild(), spur = false).zeichne(Canvas(b), b.width, b.height, (3.3 * e.fps).roundToInt())
             }
         }
+        fun schultern(d: Double) = Haltung(2.2, Seite.VORN, d)
+        fun haende(r: Double, l: Double) = Haltung(2.2, Seite.VORN, null, Haende(r, l)) // so stand es bis 0.31 in der Auswertung
         try {
-            val sicher = bild(true, null); val unsicher = bild(null, Haltung(2.2, Seite.VORN, 0.21, Double.NaN)); val offen = bild(null, Haltung(2.2, Seite.VORN, 0.04, 0.0))
-            foto("haltung", unsicher)
+            val sicher = listOf(bild(true, schultern(0.3)), bild(false, schultern(0.3)), bild(true, null)) // zuletzt eine alte Auswertung
+            val unsicher = listOf(bild(true, schultern(0.1)), bild(true, schultern(Double.NaN)), bild(null, haende(0.21, Double.NaN)))
+            val offen = listOf(bild(null, schultern(0.1)), bild(false, schultern(0.1)), bild(null, schultern(Double.NaN)), bild(null, haende(0.04, 0.0)))
+            foto("haltung", unsicher[0])
             val p = 7.2; val m = 32 * p / 31
-            val karte = listOf(sicher, unsicher, offen).map { it.getPixel((11 * p - 2.0 * m).roundToInt(), (27 * p - 8.5 * m).roundToInt()) }
-            check(karte[0] == karte[1] && karte[1] != karte[2]) { "Farben auf der Karte: ${karte.map { "%08x".format(it) }}" }
-            check(!sicher.sameAs(unsicher)) { "Unsichere Schlagart sieht aus wie eine sichere" }
+            fun karte(l: List<Bitmap>) = l.map { it.getPixel((11 * p - 2.0 * m).roundToInt(), (27 * p - 8.5 * m).roundToInt()) }.toSet()
+            check(karte(sicher).size == 1 && karte(sicher) == karte(unsicher) && karte(offen).size == 1 && karte(offen) != karte(sicher)) { "Farben auf der Karte: ${listOf(sicher, unsicher, offen).map { l -> karte(l).map { "%08x".format(it) } }}" }
+            for ((name, l) in listOf("sicher" to sicher, "unsicher" to unsicher, "offen" to offen)) check(l.all { it.sameAs(l[0]) }) { "Nicht alle sehen aus wie $name" }
+            check(!sicher[0].sameAs(unsicher[0])) { "Unsichere Schlagart sieht aus wie eine sichere" }
         } finally {
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
         }
