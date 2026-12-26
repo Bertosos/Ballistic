@@ -853,6 +853,9 @@ Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Tr
 Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
 ein Video mitten im Ballwechsel, galt bis v0.5.5 der erste Schlag als Aufschlag; seit v0.6.0 entscheidet die Flugbahn.
 **Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus (kleine Rutscher gleicht sie aus).
+**Erster Vergleich mit einem Radarwert** (26.12.2026, vom Nutzer gemeldet, nicht nachgeprüft): Fernsehvideo eines Profi-Matches, Aufschlag laut Einblendung 188 km/h, App 165. Nachgerechnet im Flugmodell der App: Bei richtiger Trefferzeit und richtigem Aufsprung zeigte sie
+rund 193 (Treffpunkt an der Grundlinie statt 0,4 m davor). Für 165 muss die Flugzeit 67 ms zu lang sein (2 Bilder bei 30 fps) oder der Aufsprung über 2 m zu kurz liegen, der Luftwiderstand allein erklärt es nicht. **Keinen Korrekturfaktor daraus ableiten.**
+Je Ball streut das Tempo bei 30 fps geschätzt um 8 km/h, im Mittel über 10 Aufschläge um 2,5. Mit 15 bis 20 Aufschlägen (beide Seiten, erster und zweiter, Kamera beim Aufschlag ruhig) ließe sich ein fester Fehler von der Streuung trennen. Video und Messdaten fehlen noch.
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im
 kleinen Ausschnitt um den Treffer. Nie ganze 1080p-Bilder in Kotlin kopieren.
