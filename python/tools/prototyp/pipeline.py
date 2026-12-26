@@ -192,30 +192,25 @@ def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: 
 
 def player_stands(players, cal: Calibration, lens: Lens, fps: float, turn=None):
     """(von, bis, Seite) -> x der Füße [m], Median über alle Bilder dazwischen, in denen der Spieler ganz zu sehen ist (für `after_cuts`)."""
-    cam, seen = cal.camera, {}
-
-    def one(i: int) -> dict:
-        best = {}
-        for x, y, bw, bh in players[i]:
-            q = lens.undistort([[x, y], [x + bw, y + bh]])
-            if turn is not None:
-                q = rotate_points(q, -turn[i], cam.focal_px, *cal.image_size)
-            px, py = cal.court.to_court([[(q[0, 0] + q[1, 0]) / 2, q[1, 1]]])[0]
-            if abs(px) > 9 or not BEHIND < abs(py) < 19 or not plausible_box(bw, bh, q[1, 1] - cam.project([px, py, 1.8])[0, 1]):
-                continue
-            side = Side.FAR if py > 0 else Side.NEAR
-            if side not in best or bh > best[side][1]:
-                best[side] = float(px), bh
-        return best
+    cam, n = cal.camera, [len(f) for f in players]
+    where = {side: np.full(len(players), np.nan) for side in Side}
+    b = np.array([k for f in players for k in f], float).reshape(-1, 4)
+    if len(b):
+        frame = np.repeat(np.arange(len(players)), n)
+        top, foot = lens.undistort(b[:, :2]), lens.undistort(b[:, :2] + b[:, 2:])
+        if turn is not None:
+            top, foot = (stabilize(q, np.asarray(turn)[frame], cam.focal_px, *cal.image_size) for q in (top, foot))
+        p = cal.court.to_court(np.c_[(top[:, 0] + foot[:, 0]) / 2, foot[:, 1]])
+        tall = foot[:, 1] - cam.project(np.c_[p, np.full(len(p), 1.8)])[:, 1]
+        for i in np.argsort(b[:, 3], kind="stable"):  # der größte zuletzt, der zählt
+            x, y = p[i]
+            if abs(x) <= 9 and BEHIND < abs(y) < 19 and plausible_box(b[i, 2], b[i, 3], tall[i]):
+                where[Side.FAR if y > 0 else Side.NEAR][frame[i]] = x
 
     def f(lo: float, hi: float, side: Side):
-        xs = []
-        for i in range(max(0, round(lo * fps)), min(len(players), round(hi * fps) + 1)):
-            if i not in seen:
-                seen[i] = one(i)
-            if side in seen[i]:
-                xs.append(seen[i][side][0])
-        return float(np.median(xs)) if len(xs) >= max(3, STANDS_SEEN * fps) else None
+        x = where[side][max(0, round(lo * fps)) : round(hi * fps) + 1]
+        x = x[~np.isnan(x)]
+        return float(np.median(x)) if len(x) >= max(3, STANDS_SEEN * fps) else None
 
     return f
 
@@ -236,18 +231,16 @@ def straight_balls(net: list, lens: Lens, turn, cam, mismatch=()) -> list[np.nda
 
 def player_reach(players, cal: Calibration, lens: Lens, fps: float, uv: np.ndarray, turn=None):
     """(Zeit, Seite) -> kleinster Abstand Ball - Spieler in Körperhöhen und wie weit er vom Netz steht. uv: entzerrte Spur."""
-    boxes = []
-    for i, frame in enumerate(players):
-        row = []
-        for x, y, bw, bh in frame:
-            q = lens.undistort([[x, y], [x + bw, y + bh]])
-            if turn is not None:
-                q = rotate_points(q, -turn[i], cal.camera.focal_px, *cal.image_size)
-            (x0, y0), (x1, y1) = q
-            px, py = cal.court.to_court([[(x0 + x1) / 2, y1]])[0]
+    boxes = [[] for _ in players]
+    b = np.array([k for f in players for k in f], float).reshape(-1, 4)
+    if len(b):
+        frame = np.repeat(np.arange(len(players)), [len(f) for f in players])
+        q = lens.undistort(b[:, :2]), lens.undistort(b[:, :2] + b[:, 2:])
+        if turn is not None:
+            q = [stabilize(c, np.asarray(turn)[frame], cal.camera.focal_px, *cal.image_size) for c in q]
+        for i, (x0, y0), (x1, y1), (px, py) in zip(frame, *q, cal.court.to_court(np.c_[(q[0][:, 0] + q[1][:, 0]) / 2, q[1][:, 1]])):
             if abs(px) < 9 and abs(py) < 19:
-                row.append((x0, y0, x1, y1, py))
-        boxes.append(row)
+                boxes[i].append((x0, y0, x1, y1, py))
 
     def near(t, side, window):
         for i in range(max(0, int((t - window) * fps)), min(len(boxes), int((t + window) * fps) + 2)):

@@ -71,7 +71,10 @@ def vergleiche(kern: dict, truth: dict) -> dict:
     mein = [(t, p["seite"]) for p in kern["punkte"] for t in p["aufschlaege"]]
     a = truth.get("aufschlaege")
     nah = lambda t, s, l: any(abs(t - x["t"]) < 0.6 and s == x["seite"] for x in l)  # noqa: E731
-    if a:
+    spaet = []
+    if a:  # gemeldet, aber mehr als 0,6 s neben dem echten Treffen desselben Punkts: kein Fehlalarm, nur die Zeit stimmt nicht
+        spaet = [(t, s) for t, s in mein if not nah(t, s, a["echt"]) and not nah(t, s, a["keiner"]) and any(abs(t - x["t"]) < 1.6 and s == x["seite"] for x in a["echt"])]
+        mein = [m for m in mein if m not in spaet]
         falsch = [(t, s) for t, s in mein if not nah(t, s, a["echt"])]
         echt = sum(nah(x["t"], x["seite"], [{"t": t, "seite": s} for t, s in mein]) for x in a["echt"])
     else:
@@ -82,7 +85,7 @@ def vergleiche(kern: dict, truth: dict) -> dict:
         "fehlen": [q["punkt"] for q in w if q["punkt"] not in paar], "ball": ok(g, "ball"), "deutlich": ok(klar, "ball"),
         "stand": ok(g, "gewertet"), "sicher": ok(sicher, "gewertet"), "falsch_ball": [q["punkt"] for q, p in g if p["ball"] != SEITE[q["seite"]]],
         "falsch_deutlich": [q["punkt"] for q, p in klar if p["ball"] != SEITE[q["seite"]]],
-        "aufschlaege_echt": echt, "aufschlaege_gibt": a["gezeigt"] if a else None, "aufschlaege_falsch": len(falsch),
+        "aufschlaege_ungenau": [(round(t, 1), s) for t, s in spaet], "aufschlaege_echt": echt, "aufschlaege_gibt": a["gezeigt"] if a else None, "aufschlaege_falsch": len(falsch),
         "falsch_wo": [(round(t, 1), s, "bekannt" if a and nah(t, s, a["keiner"]) else "neu") for t, s in falsch],
     }
 

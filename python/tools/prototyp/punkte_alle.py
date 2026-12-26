@@ -72,11 +72,11 @@ def zeige(ordner: str, viel: bool) -> None:
         if not os.path.exists(pfad):
             continue
         e = vergleiche(lies(pfad), wahrheit(os.path.join(PRUEF, w + "_punkte.json")))
-        auf = f"{e['aufschlaege_echt']} von {e['aufschlaege_gibt']}, {e['aufschlaege_falsch']}" if e["aufschlaege_gibt"] else f"mind. {e['aufschlaege_falsch']} falsch"
+        auf = f"{e['aufschlaege_echt']} von {e['aufschlaege_gibt']}, {e['aufschlaege_falsch']}{'+' + str(len(e['aufschlaege_ungenau'])) + 'u' if e['aufschlaege_ungenau'] else ''}" if e["aufschlaege_gibt"] else f"mind. {e['aufschlaege_falsch']} falsch"
         print(f"{name:8s} | {e['gefunden']:3d} von {e['gibt']:3d}   {e['zu_viel']:3d}   | {auf:>18s} | {e['ball'][0]:3d} von {e['ball'][1]:3d} {e['deutlich'][0]:3d}/{e['deutlich'][1]:<3d}"
               f"  | {e['stand'][0]:3d} von {e['stand'][1]:3d} {e['sicher'][0]:3d}/{e['sicher'][1]:<3d}")
         if viel:
-            print("     fehlen", e["fehlen"], "\n     zu viel", e["zu_viel_wo"], "\n     falsch nur Ball", e["falsch_ball"], "\n     davon deutlich", e["falsch_deutlich"], "\n     falsche Aufschläge", e["falsch_wo"])
+            print("     fehlen", e["fehlen"], "\n     zu viel", e["zu_viel_wo"], "\n     falsch nur Ball", e["falsch_ball"], "\n     davon deutlich", e["falsch_deutlich"], "\n     falsche Aufschläge", e["falsch_wo"], "\n     Zeit ungenau (u)", e["aufschlaege_ungenau"])
 
 
 def main() -> None:

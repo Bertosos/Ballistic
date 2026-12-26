@@ -75,6 +75,7 @@ class Serve:
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
     at_net: float = np.nan  # m; Höhe der Bahn am Netz
+    inferred: bool = False  # Weder Flugbahn noch Schlag gemessen, nur aus Standort und Return erschlossen: kein Tempo, kein In/Out
     fits_from: Callable[[float], bool] = lambda _: False  # Passt die gesehene Bahn auch, wenn schon zu dieser Zeit getroffen wurde?
 
 
@@ -370,8 +371,9 @@ STRAY = 0.1  # so oft ist es jemand anderes, oder er steht woanders
 WIDEST = 5.5  # m; weiter außen wartet niemand auf den Aufschlag
 SAW_SERVE, SAW_MAYBE, SAW_RALLY, SAW_HALF = 2.5, 1.0, 0.7, 1.0  # so viel zählt der Ball: Aufschlag, unsichere Stelle, wer danach schlägt, Hälfte
 NEXT_HALF, SAME_HALF = 0.8, 0.15  # von einem Stück zum nächsten bei gleicher Aufschlagseite; gleich bleibt die Hälfte beim 2. Aufschlag oder im neuen Spiel
-NEW_SIDE, NEW_SIDE_AD = 0.1, 0.005  # die Aufschlagseite wechselt nur mit einem neuen Spiel, und das beginnt auf der Einstandseite
+NEW_SIDE, NEW_SIDE_AD = 0.1, 0.04  # die Aufschlagseite wechselt mit einem neuen Spiel, das auf der Einstandseite beginnt; im Tiebreak auch auf der anderen
 CLEAR = 0.9  # so wahrscheinlich müssen Seite und Hälfte sein, damit sie gelten
+STANDS_KNOWN = 0.5  # in so vielen Stücken muss mindestens ein Spieler zu sehen sein
 Stands = Callable[[float, float, Side], Optional[float]]  # (von, bis, Seite) -> x der Füße [m], None: nicht zu sehen
 OPENINGS = [(side, half) for side in (Side.NEAR, Side.FAR) for half in (CourtHalf.DEUCE, CourtHalf.AD)]
 
@@ -438,15 +440,16 @@ def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], 
         return serves
     stretches, first, lead = found_in
     out = list(serves)
-    order = [None] * len(stretches) if stands is None else _who_serves(stretches, serves, candidates, hits, lead, stands)
+    order = _who_serves(stretches, serves, candidates, hits, lead, stands)
     # Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
     opening: list[Optional[Serve]] = [
         s if s is not None and (abs(s.t - a - lead) <= LEAD_SLACK or not any(side is not s.side and a + RUN_UP < h < s.t for h, side in hits)) else None
         for s, (a, _) in zip(first, stretches)]
     known = [z is not None for z in order]
     for k, z in enumerate(order):  # Der Rückschläger war es nicht
-        if z is not None and opening[k] is not None and opening[k].side is not z[0]:
-            opening[k] = None
+        if z is not None and (opening[k] is None or opening[k].side is not z[0]):
+            # Stehen beide vor einem späteren Aufschlag noch wie am Anfang, war vorher kein Ballwechsel, nur Ball auftippen
+            opening[k] = next((s for s in serves if stretches[k][0] <= s.t < stretches[k][1] and s.side is z[0] and _waiting(stands, s, stretches[k][0], z[1])), None)
     for k, (a, b) in enumerate(stretches):
         lo, hi = a + max(RUN_UP, lead - LEAD_SLACK), min(b, a + lead + LEAD_SLACK)
         if opening[k] is None:
@@ -465,24 +468,30 @@ def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], 
                 last = max((s for s in out if s.t < a), key=lambda s: s.t, default=None)
                 new = None if hit is None else _serve_at(cam, t, uv, hit, side, own, last)
                 opening[k] = new if new is not None and accept(new) else None
-                if opening[k] is None and known[k]:
-                    # Wer aufschlägt, ist sicher, der Schlag selbst aber nicht zu sehen: vor dem Return, sonst nach dem üblichen Vorlauf
-                    back = next((h for h, s in own if s is not side and h > a + RUN_UP + RETURN[0]), None)
-                    if back is not None:
-                        at = a + lead if lo + RETURN[0] < back - TO_RETURN and abs(back - TO_RETURN - a - lead) > LEAD_SLACK else back - TO_RETURN
-                        opening[k] = _serve_at(cam, t, uv, max(a + RUN_UP, at), side, own, last)
-            if opening[k] is None and agreed and first[k] is None:
+            if opening[k] is None and agreed and (first[k] is None or known[k]):
                 # Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
-                found = [c for c in candidates if a + RUN_UP <= c.t < b and miss(c) <= MAX_COST and c.side is side and accept(c)]
+                found = [c for c in candidates if a + RUN_UP <= c.t < b and miss(c) <= MAX_COST and c.side is side and accept(c)
+                         and (not known[k] or _waiting(stands, c, a, order[k][1]))]
                 opening[k] = min(found, key=miss, default=None)
+            if opening[k] is None and known[k]:
+                # Wer aufschlägt, ist sicher, der Schlag selbst aber nicht zu sehen: vor dem Return, sonst nach dem üblichen Vorlauf
+                back = next((h for h, s in hits if a + RUN_UP + RETURN[0] < h < b and s is not side), None)
+                if back is not None:
+                    at = back - TO_RETURN if abs(back - TO_RETURN - a - lead) <= LEAD_SLACK else a + lead
+                    last = max((s for s in out if s.t < a), key=lambda s: s.t, default=None)
+                    opening[k] = replace(_serve_at(cam, t, uv, max(a + RUN_UP, at), side, hits, last), inferred=True)
             if opening[k] is not None and all(s is not opening[k] for s in out):
                 out.append(opening[k])
         s = opening[k]
         if s is not None:
             if known[k]:
-                out = [c for c in out if not (a <= c.t < s.t)]
-                if s.half is not order[k][1]:
-                    opening[k] = s = replace(s, half=order[k][1])
+                # In einem langen Stück stecken vielleicht unbemerkte Schnitte, dann stammt der Standort noch von davor
+                rally = lambda c: b - a < NEXT_SERVE and s.t < c.t < b and _moving(stands, c, a)  # noqa: B023, E731
+                out = [c for c in out if not a <= c.t < s.t and not rally(c)]
+                _, clear, likely = order[k]
+                half = likely if s.speed_kmh == 0 else clear  # wo der Ball die Hälfte nicht gezeigt hat, entscheidet auch die Reihenfolge
+                if half is not None and s.half is not half and s.t <= hi:
+                    opening[k] = s = replace(s, half=half)
                     out = [s if c.t == s.t else c for c in out]
             # Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
             lob = lambda c: c.smooth and c.toss >= SURE_TOSS and any(side is not c.side and s.t < h < c.t for h, side in hits)  # noqa: B023, E731
@@ -490,32 +499,71 @@ def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], 
     return sorted(out, key=lambda s: s.t)
 
 
+STANDING = (1.5, 0.2)  # s vor dem Aufschlag, in denen beide an ihrem Platz stehen
+WAITING = -1.6  # so gut muss der Standort dafür passen
+MOVING = -5.4  # So schlecht passt er nur im Ballwechsel. Dafür müssen beide zu sehen sein, einer allein kommt nie unter -4,7
+HALF_CLEAR = 3.0  # um so viel besser muss er zur anderen Hälfte passen
+
+
+def _before_serve(stands: Stands, s: Serve, cut: float) -> dict:
+    return stance(stands, max(s.t - STANDING[0], cut + 0.05), s.t - STANDING[1]) if s.t - STANDING[1] - cut > 0.3 else dict.fromkeys(OPENINGS, 0.0)
+
+
+def _waiting(stands: Stands, s: Serve, cut: float, half: Optional[CourtHalf]) -> bool:
+    """Stehen beide vor s noch wie beim Aufschlag, und zwar auf der Seite dieser Hälfte?"""
+    e = _before_serve(stands, s, cut)
+    return any(e.values()) and max(e[s.side, h] for h in CourtHalf if half in (h, None)) >= WAITING
+
+
+def _moving(stands: Stands, s: Serve, cut: float) -> bool:
+    e = _before_serve(stands, s, cut)
+    return max(e[s.side, h] for h in CourtHalf) < MOVING
+
+
+def stance_halves(serves: list[Serve], stands: Optional[Stands], cuts=()) -> list[Serve]:
+    """Die Hälfte jedes Aufschlags am Standort beider Spieler prüfen: Der Ball verrät sie nicht immer, etwa wenn nahe der Mitte aufgeschlagen wird."""
+    out = []
+    for s in serves if stands is not None else ():
+        e = _before_serve(stands, s, max((c for c in cuts if c <= s.t), default=0.0))
+        other = CourtHalf.AD if s.half is CourtHalf.DEUCE else CourtHalf.DEUCE
+        out.append(replace(s, half=other) if e[s.side, other] > e[s.side, s.half] + HALF_CLEAR and e[s.side, other] >= -HALF_CLEAR else s)
+    return serves if stands is None else out
+
+
 TO_RETURN = 1.2  # s vom Aufschlag bis zum Return
 
 
-def _who_serves(stretches, serves: list[Serve], candidates: list[Serve], hits, lead: float, stands: Stands) -> list[Optional[tuple[Side, CourtHalf]]]:
-    """Wer schlägt in jedem Stück auf, und von welcher Hälfte? Aus Standort, Ball und der Reihenfolge der Punkte; None: nicht sicher genug."""
-    seen = []
-    for a, b in stretches:
-        e = stance(stands, a + 0.05, min(b, a + max(lead - 0.1, 0.5)))
+def _who_serves(stretches, serves: list[Serve], candidates: list[Serve], hits, lead: float, stands: Optional[Stands]) -> list[Optional[tuple[Side, Optional[CourtHalf], Optional[CourtHalf]]]]:
+    """Wer schlägt in jedem Stück auf, und von welcher Hälfte? Aus Standort, Ball und der Reihenfolge der Punkte; None: nicht sicher genug.
+    Die Hälfte zweimal: nur wenn der Standort selbst sie zeigt, und auch, wenn sie sich nur aus der Reihenfolge ergibt."""
+    if stands is None:
+        return [None] * len(stretches)
+    seen = [stance(stands, a + 0.05, min(b, a + max(lead - 0.1, 0.5))) for a, b in stretches]
+    if sum(any(e.values()) for e in seen) < STANDS_KNOWN * len(stretches):  # alte Messdaten ohne Spieler: Der Ball allein entscheidet wie bisher
+        return [None] * len(stretches)
+    standing = [dict(e) for e in seen]
+    for e, (a, b) in zip(seen, stretches):
         lo, hi = a + max(RUN_UP, lead - LEAD_SLACK), min(b, a + lead + LEAD_SLACK)
         s = next((s for s in serves if lo <= s.t <= hi), None)
         value = SAW_SERVE
         if s is None:
             s = min((c for c in candidates if lo <= c.t <= hi and c.cost + OPENING * c.incoming <= MAX_COST), key=lambda c: c.cost, default=None)
             value = SAW_MAYBE
-        own = [(h, side) for h, side in hits if a + RUN_UP <= h < b]
+        own = [(h, side) for h, side in hits if lo <= h < b]
         for z in OPENINGS:
             if s is not None:
                 e[z] += value * (z[0] is s.side) + SAW_HALF * (z == (s.side, s.half) and abs(s.pos[0]) > SERVE_SIDE)
             if own:  # der erste Schlag ist der Aufschlag oder, wenn der fehlt, der Return
                 h, side = own[0]
                 e[z] += SAW_RALLY * ((z[0] is side) == (h <= hi - RETURN[0]))
-        seen.append(e)
     out = []
-    for p in _likely_order(seen):
-        z = max(OPENINGS, key=lambda q: p[q])
-        out.append(z if p[z] >= CLEAR else None)
+    for p, e in zip(_likely_order(seen), standing):
+        side = max(Side, key=lambda q: sum(p[q, h] for h in CourtHalf))
+        half = max(CourtHalf, key=lambda h: p[side, h])
+        other = CourtHalf.AD if half is CourtHalf.DEUCE else CourtHalf.DEUCE
+        likely = half if p[side, half] >= CLEAR else None
+        clear = likely if e[side, half] >= e[side, other] + HALF_CLEAR else None  # die Reihenfolge allein genügt nicht: Ein Punkt kann fehlen
+        out.append((side, clear, likely) if p[side, CourtHalf.DEUCE] + p[side, CourtHalf.AD] >= CLEAR else None)
     return out
 
 

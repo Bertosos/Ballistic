@@ -1,10 +1,12 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
 from ballistic.points import find_winners
-from ballistic.serves import Serve, after_cuts, choose_serves, court_top, find_serves, group_points, half_of, jump_cuts, suspected_cuts
+from ballistic.serves import Serve, after_cuts, choose_serves, court_top, find_serves, group_points, half_of, jump_cuts, stance_halves, suspected_cuts
 from ballistic.shots import analyze_segments
 from ballistic.synthetic import make_rally, observe, slice_serve
 
@@ -229,6 +231,88 @@ def test_the_return_tells_the_half_of_a_missed_serve():
         uv[k] = HIGH.project([[x, -11.6, 1.0]])[0]
         got = after_cuts(HIGH, t, uv, serves[:4] + serves[5:], [], hits, cuts)
         assert got[4].half is half
+
+
+def _standing(serves, absent=()):
+    """Wo beide vor dem Aufschlag stehen: der Aufschläger 1,2 m neben der Mitte, der Rückschläger 3,5 m, beide auf der Seite der Hälfte."""
+    def f(lo, hi, side):
+        s = next((s for s in serves if s.t - 1.6 < lo < s.t), None)
+        if s is None or s.t in absent:
+            return None
+        away = 1.2 if side is s.side else 3.5
+        return away if (side is Side.NEAR) == (s.half is CourtHalf.DEUCE) else -away
+    return f
+
+
+def test_the_players_show_who_serves_and_from_where():
+    cuts, serves, hits, t, uv = _edited()
+    run = lambda chosen, spots=(), h=hits, at=_standing(serves): after_cuts(HIGH, t, uv, chosen, [*chosen, *spots], h, cuts, stands=at)  # noqa: E731
+    look = lambda got: [(round(s.t, 1), s.side, s.half) for s in got]  # noqa: E731
+    want = look(serves)
+    assert look(run(serves)) == want
+    # Der Rückschläger galt als Aufschläger
+    wrong = Serve(serves[3].t + 0.3, Side.NEAR, CourtHalf.AD, np.zeros(3), np.zeros(2), 0.0, 120.0, 1.0)
+    assert look(run([*serves[:3], wrong, *serves[4:]])) == want
+    # Die Hälfte war falsch gemessen: Zwei Punkte wären sonst einer
+    flipped = replace(serves[3], half=serves[2].half)
+    assert len(group_points(after_cuts(HIGH, t, uv, [*serves[:3], flipped, *serves[4:]], [], hits, cuts), (), cuts)) == 7
+    got = run([*serves[:3], flipped, *serves[4:]])
+    assert look(got) == want and len(group_points(got, (), cuts)) == 8
+    # Nur der Return ist zu sehen. Der Aufschlag davor ist erschlossen und hat kein Tempo
+    unseen = [h for h in hits if h[0] != serves[3].t]
+    got = run(serves[:3] + serves[4:], h=unseen)
+    assert look(got) == want and [s.inferred for s in got] == [k == 3 for k in range(8)] and got[3].speed_kmh == 0
+    # Ein Stück, in dem niemand schlägt, bekommt keinen Punkt
+    silent = [h for h in hits if not cuts[3] < h[0] < cuts[4]]
+    assert look(run(serves[:3] + serves[4:], h=silent)) == want[:3] + want[4:]
+
+
+def test_a_shot_in_the_rally_is_no_second_serve():
+    """Vor einem 2. Aufschlag stehen beide wieder an ihrem Platz, im Ballwechsel nicht. In sehr langen Stücken fehlen vielleicht Schnitte, da zählt das nicht."""
+    for length, kept in ((10.0, False), (40.0, True)):
+        cuts, serves, hits, t, uv = _edited(length=length)
+        shot = replace(serves[2], t=serves[2].t + 6.0)
+        calm = _standing([*serves, shot])
+        running = lambda lo, hi, side: (-3.0 if side is Side.FAR else 0.3) if shot.t - 1.6 < lo < shot.t else calm(lo, hi, side)  # noqa: B023, E731
+        run = lambda at: [s.t for s in after_cuts(HIGH, t, uv, sorted([*serves, shot], key=lambda s: s.t), [*serves, shot], hits, cuts, stands=at)]  # noqa: B023, E731
+        assert shot.t in run(calm) and (shot.t in run(running)) == kept
+        assert set(s.t for s in serves) <= set(run(running))
+
+
+def test_a_missing_point_does_not_turn_the_others_around():
+    """Die Hälften wechseln nur ab, wenn kein Punkt fehlt. Der Standort jedes einzelnen Punkts wiegt deshalb schwerer als die Reihenfolge."""
+    cuts, serves, hits, t, uv = _edited(9)
+    odd = [s if k < 4 else replace(s, half=CourtHalf.DEUCE if s.half is CourtHalf.AD else CourtHalf.AD) for k, s in enumerate(serves)]  # vor dem fünften fehlt einer
+    got = after_cuts(HIGH, t, uv, odd, [], hits, cuts, stands=_standing(odd))
+    assert [s.half for s in got] == [s.half for s in odd]
+    # Tiebreak: Die Seite wechselt auch auf der Vorteilseite, nach jedem zweiten Punkt
+    swap = [replace(s, side=Side.FAR if (k + 1) // 2 % 2 == 0 else Side.NEAR) for k, s in enumerate(serves)]
+    rally = [h for s in swap for h in ((s.t, s.side), (s.t + 1.2, s.side.other))]
+    got = after_cuts(HIGH, t, uv, swap, [], rally, cuts, stands=_standing(swap))
+    assert [(s.side, s.half) for s in got] == [(s.side, s.half) for s in swap]
+
+
+def test_without_players_everything_stays_as_before():
+    """Alte Messdaten ohne Spielerkästen: Der Ball allein entscheidet, genau wie bisher."""
+    cuts, serves, hits, t, uv = _edited()
+    late = replace(serves[5], half=CourtHalf.DEUCE)
+    same = lambda a, b: [(s.t, s.side, s.half, s.speed_kmh, s.cost, s.inferred, *s.pos) for s in a] == [(s.t, s.side, s.half, s.speed_kmh, s.cost, s.inferred, *s.pos) for s in b]  # noqa: E731
+    for chosen, spots in ((serves, []), (serves[:3] + serves[4:], [serves[3]]), (serves[:3] + serves[4:], []), ([*serves[:5], late, *serves[6:]], [])):
+        old = after_cuts(HIGH, t, uv, chosen, [*chosen, *spots], hits, cuts)
+        for nobody in (lambda *_: None, _standing(serves, [s.t for s in serves[:6]])):  # niemand zu sehen, oder nur in jedem vierten Stück
+            assert same(after_cuts(HIGH, t, uv, chosen, [*chosen, *spots], hits, cuts, stands=nobody), old)
+        assert stance_halves(old, None) is old and same(stance_halves(old, lambda *_: None, cuts), old)
+
+
+def test_players_correct_the_half_without_cuts():
+    """Auch ungeschnitten: Wer nahe der Mitte aufschlägt, steht trotzdem auf seiner Seite, und der Rückschläger verrät sie erst recht."""
+    s = Serve(20.0, Side.FAR, CourtHalf.AD, np.zeros(3), np.zeros(2), 20.6, 150.0, 1.0)
+    at = lambda far, near: lambda lo, hi, side: far if side is Side.FAR else near  # noqa: E731
+    half = lambda *x, **k: stance_halves([s], at(*x), **k)[0].half  # noqa: E731
+    assert half(-0.8, 3.4) is CourtHalf.DEUCE  # hinten links und vorn rechts: Einstand
+    assert half(0.8, -3.4) is CourtHalf.AD
+    assert half(-0.8, -3.4) is CourtHalf.AD  # widersprüchlich: bleibt
+    assert half(-0.8, 3.4, cuts=[19.9]) is CourtHalf.AD  # davor ist geschnitten, dort stand noch jemand anders
 
 
 def test_uncut_videos_stay_as_they_are():
