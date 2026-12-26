@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Ergebnis des App-Rechenkerns gegen die Wahrheit messen: Punkte, Gewinner, Aufschläge, Schlagarten.
 
-    # 1. Messdaten mit dem Kotlin-Kern nachrechnen, ohne Angaben des Nutzers (in android/, nach :kern:testClasses)
-    java -cp kern/build/classes/kotlin/main:kern/build/classes/kotlin/test:<kotlin-stdlib.jar> \\
-        app.ballistic.kern.Messlauf aus.json messdaten.txt [spieler.csv]
+    # 1. Messdaten mit dem Kotlin-Kern nachrechnen, ohne Angaben des Nutzers
+    tools/prototyp/messlauf.sh aus.json messdaten.txt [spieler.csv]
     # 2. vergleichen
     python tools/prototyp/eval_app.py aus.json [--punkte pruefdaten/sand_24min_punkte.json] [--arten pruefdaten/sand_17min_schlagart.json] [-v]
 
@@ -58,11 +57,13 @@ def punkte(kern: dict, truth: dict, viel: bool) -> None:
           f"{len(falsch)} bekannte Fehlalarme, {len(neu)} neue Stellen" + (f", im Bild nachsehen: {[(round(t, 1), s) for t, s in neu]}" if neu else ""))
 
 
-def arten(kern: dict, truth: dict, viel: bool) -> None:
+def arten(kern: dict, truth: dict, viel: bool, ohne: list[str]) -> None:
     hits = [e for e in kern["ereignisse"] if not e["aufsprung"] and not e["aufschlag"]]
     count = {"vorn": [0, 0, 0, 0], "hinten": [0, 0, 0, 0]}  # richtig, falsch, offen, Schlag nicht gefunden
     niemand = benannt = 0
     for x in truth["schlaege"]:
+        if any(x.get(k) for k in ohne):
+            continue
         t = x["frame"] / truth["fps"]
         q = min((e for e in hits if e["seite"] == x["seite"] and abs(e["t"] - t) < SAME), key=lambda e: abs(e["t"] - t), default=None)
         art = q and q["artLinks" if x.get("linkshaender") else "artRechts"]
@@ -88,13 +89,14 @@ def main() -> None:
     ap.add_argument("kern")
     ap.add_argument("--punkte")
     ap.add_argument("--arten")
+    ap.add_argument("--ohne", nargs="*", default=[], help="Schläge mit diesen Kennzeichen weglassen, etwa nach_ausholen angeschnitten")
     ap.add_argument("-v", action="store_true", help="einzelne Fehler zeigen")
     args = ap.parse_args()
     kern = lies(args.kern)
     if args.punkte:
         punkte(kern, lies(args.punkte), args.v)
     if args.arten:
-        arten(kern, lies(args.arten), args.v)
+        arten(kern, lies(args.arten), args.v, args.ohne)
 
 
 if __name__ == "__main__":
