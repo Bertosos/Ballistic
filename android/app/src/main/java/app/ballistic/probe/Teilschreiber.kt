@@ -27,6 +27,8 @@ class Teilschreiber(
         var ton = -1
         var bytes = 0L
         var bilder = 0
+        var toene = 0
+        var bisUs = startUs // letztes Bild
     }
 
     private class Probe(val daten: ByteBuffer, val zeitUs: Long, val flags: Int)
@@ -39,6 +41,7 @@ class Teilschreiber(
     private val tonWartet = ArrayDeque<Probe>()
     private var letztesBildUs = -1L
     private var tonVersatzUs = 0L
+    private var letzterTonUs = -1L // zuletzt angekommen, in der Zeit der Bilder; -1: noch keiner
     private var zu = false
     var teile = 0; private set
     val fertigeTeile = ArrayList<Uri>()
@@ -75,6 +78,7 @@ class Teilschreiber(
         val z = teil!!
         schreibe(z, z.bild, b, info.offset, info.size, info.presentationTimeUs, info.flags)
         z.bilder++
+        z.bisUs = info.presentationTimeUs
         letztesBildUs = info.presentationTimeUs
         schreibeTon(letztesBildUs)
         voriger?.let { if (!mitTon || info.presentationTimeUs - z.startUs > 2_000_000) { schliesse(it); voriger = null } }
@@ -87,6 +91,7 @@ class Teilschreiber(
         b.position(info.offset).limit(info.offset + info.size)
         kopie.put(b).flip()
         tonWartet += Probe(kopie, info.presentationTimeUs, info.flags)
+        letzterTonUs = info.presentationTimeUs + tonVersatzUs
         if (letztesBildUs >= 0) schreibeTon(letztesBildUs)
         while (tonWartet.size > 500) tonWartet.removeFirst() // etwa 10 s ohne Bild: Aufnahme hat noch nicht begonnen
     }
@@ -108,6 +113,7 @@ class Teilschreiber(
         info.set(ab, n, zeitUs - z.startUs, flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
         z.muxer.writeSampleData(spur, b, info)
         z.bytes += n
+        if (spur == z.ton) z.toene++
     }
 
     private fun oeffne(startUs: Long): Teil {
@@ -124,6 +130,8 @@ class Teilschreiber(
 
     /** Datei abschließen; dauert bei großen Teilen etwas, deshalb in einem eigenen Thread. */
     private fun schliesse(t: Teil) {
+        val stumm = if (!mitTon || t.toene > 0) "" else
+            ", OHNE TON" + if (letzterTonUs < 0) " (nichts vom Mikrofon gekommen)" else " (letzter Ton %+d ms zum letzten Bild)".format((letzterTonUs - t.bisUs) / 1000)
         val th = Thread {
             try {
                 t.muxer.stop()
@@ -131,7 +139,7 @@ class Teilschreiber(
                 t.fd.close()
                 Galerie.fertig(ctx, t.uri)
                 synchronized(fertigeTeile) { fertigeTeile += t.uri }
-                log("  ✓ ${t.name}: ${t.bilder} Bilder, ${t.bytes / 1_000_000} MB")
+                log("  ✓ ${t.name}: ${t.bilder} Bilder, ${t.bytes / 1_000_000} MB$stumm")
             } catch (e: Throwable) {
                 log("  ✗ ${t.name} konnte nicht abgeschlossen werden: ${e.message ?: e}")
             }
