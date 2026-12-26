@@ -2,11 +2,40 @@
 
 Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
 
-**Stand:** eingebaut und mit 0.33.1 zusammengeführt als 0.34.0, Gerätetest zu e367b5f grün (Lauf 133). Am S23 gemessen sind nur die Zeiten je Durchlauf, noch keine ganze Auswertung.
+## Abschluss (26.12.2026)
 
-## Stand seit der Übernahme (26.12.2026)
+**Strang 1 ist auf Wunsch des Nutzers beendet**, weil keine großen Fortschritte mehr zu erwarten sind.
 
-- **Gewählter Weg:** erster Durchgang im Bildstreifen mit 192 Zeilen, wenn der Platz hineinpasst, sonst im ganzen Bild; in Lücken die alte Regel (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt.
+- **0.34.0 (e367b5f) ist nicht ausgeliefert und wird nicht übernommen.** Die App rechnet weiter auf dem bisherigen Weg: jedes Fenster im ganzen Bild, Lücken wie bisher. Der Code von 0.34.0 steht nur auf diesem Zweig.
+- **Warum:** 0.34.0 senkt die Netzzeit am neuen Sandvideo (24 min) geschätzt von 767 auf 485 s, die ganze Auswertung damit von 948 auf rund 670 s. Dort kippen aber 2 Gewinner aus dem Ball und 4 mit Spielstand, alle von richtig zu falsch. Aufschläge und Punkte bleiben gleich.
+- **Bester verlustfreier Kandidat: `rand48beid`** (nicht eingebaut). Der kleine Ausschnitt gilt nur, wenn alle Bälle mindestens 48 Netzpunkte von seinem Rand liegen und der Ball davor und danach zu sehen war; sonst sieht das Netz alles an.
+
+| Video | `rand48beid`, echt gerechnet | Netzzeit am S23, geschätzt |
+|---|---|---|
+| neues Sandvideo, 24 min | kein Aufschlag, Punkt oder Gewinner anders, Schlagarten gleich; 3 Schläge weg, 2 neu | 767 → 631 s (82 %), rund 14 % der Gesamtzeit |
+| Halle 5 min | nicht gerechnet | 73 % |
+| Hartplatz | nicht gerechnet | 68 % |
+| Halle 9 min | nicht gerechnet | 76 % |
+| Halle 21 min | nicht gerechnet | 90 % |
+| Sand 17 min | nicht gerechnet | 80 % |
+
+  Die Regel ist am neuen Sandvideo mitentstanden, ein ehrlicher Test ist das also nicht. Die geschätzten Zeiten der fünf anderen Videos stammen aus der genäherten Rechnung.
+- **Was am S23 gemessen ist:** nur die Zeiten je Durchlauf (Messlauf unten), nie eine ganze Auswertung mit kleineren Bildern. Der Messlauf selbst („KI-Test starten“) ist in der ausgelieferten App.
+
+**Wer hier weitermachen will, braucht:**
+1. Die Netzausgaben, sie lagen nur im Container: `alle_fenster.py` für jedes Video neu rechnen, zusammen gut 2 Stunden (Anleitung unter „Läufe wiederholen“).
+2. `REGEL=rand48beid streifenlauf.py <Video>` für die fünf übrigen Videos, dann `REGEL=rand48beid echt.py`, den Kern mit `Messlauf.kt` und `wechsel.py`. Genäherte Ergebnisse genügen nicht, sie waren zweimal zu gut.
+3. Besteht die Regel, sie in `windows.py` und `Fensterwahl.kt` übernehmen (dort steht noch die Regel von 0.34.0) und `referenz.txt` neu erzeugen.
+4. Ein neues Video als ehrlichen Test. Alle sechs vorhandenen sind Entwicklungsdaten.
+5. Eine ganze Auswertung am S23 mit `bericht.txt`; erst sie zeigt die echte Ersparnis.
+
+Nicht verfolgt: zwei Durchläufe überlappend rechnen. Am S23 im ganzen Bild 12,6 statt rund 14,2 ms je Durchlauf, gleicher Ball.
+
+## Verlauf und Belege seit der Übernahme (26.12.2026)
+
+„Neu“ meint hier 0.34.0.
+
+- **Weg von 0.34.0:** erster Durchgang im Bildstreifen mit 192 Zeilen, wenn der Platz hineinpasst, sonst im ganzen Bild; in Lücken die alte Regel (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt.
   Passen nicht alle Bälle aus der Nähe (nächster davor und danach, dazu 0,1 s ringsum) in den Ausschnitt, rechnet das Netz den ganzen Streifen.
   Die Abschnitte „Messwerte“, „Offene Punkte“ und „Nächste Schritte“ weiter unten beschreiben noch die verworfenen Regeln.
 - **Messlauf am S23** (26.12.2026, App 0.33.0, kühl, ms je Durchlauf): ganzes Bild 14,6 am Anfang und 13,8 am Ende, 224 Zeilen 13,6, 192 Zeilen 12,0, kleiner Ausschnitt 3,0, beide im Wechsel 7,0. Gleicher Ball wie am PC jeweils 12 von 12.
@@ -43,14 +72,14 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
   - Idee, nicht umgesetzt: Findet der Ausschnitt den fehlenden Ball nicht, dasselbe Fenster noch einmal ganz ansehen. Das kostet Zeit und müsste an den fünf Entwicklungsvideos eingestellt werden. Dieses Video taugt dafür nicht mehr als ehrlicher Test.
 - **e367b5f (0.34.0) ist nicht ausgeliefert.** Entscheidung der Koordination: „Gleiche Qualität“ ist nicht belegt, weil alle gekippten Gewinner von richtig zu falsch gehen. Das neue Sandvideo zählt ab jetzt zu den Entwicklungsdaten; der ehrliche Abschluss braucht ein neues Video.
   Maßstab: Aufschläge, Punkte und sicher gemeldete Gewinner wie heute, bei den übrigen Gewinnern etwa gleich viele Wechsel in beide Richtungen.
-- **Suche nach einer besseren Regel** (`varianten.py`, `wechsel.py`; läuft, nichts eingebaut). Bisher:
+- **Suche nach einer besseren Regel** (`varianten.py`, `wechsel.py`; abgebrochen, nichts eingebaut):
   - Findet der Ausschnitt nichts, noch einmal ganz ansehen: 88 bis 102 % der heutigen Netzzeit, spart also fast nichts, weil die meisten Lückenfenster ohnehin nichts finden.
   - Nur der Streifen, ohne Ausschnitt: 85 % bei drei Videos, sonst rund 100 %.
   - Ausschnitt nur, wenn der Ball davor und danach zu sehen war: 66 bis 88 %. Genähert kippt an sechs Videos kein Gewinner, **echt gerechnet** am neuen Sandvideo aber 1 aus dem Ball und 2 mit Spielstand, alle von richtig zu falsch.
   - Die Näherung (`genaehert.py`) ist also zu optimistisch: Auch im Ausschnitt selbst rechnet das Netz etwas anders als im ganzen Bild. Fassungen immer echt nachrechnen: `REGEL=<Name> streifenlauf.py <Video>`, dauert mit vorab gerechneten Fenstern nur Minuten.
-  - **Ursache:** Nahe am Rand des Ausschnitts fehlt dem Netz die Umgebung (`rand.py`, neues Sandvideo): ab 48 Netzpunkten Abstand 14309 von 14312 Treffern wie im ganzen Bild, bei 32 bis 48 noch 97,6 %, bei 16 bis 32 nur gut 80 %. Die eingebaute Regel lässt 20 zu.
+  - **Ursache:** Nahe am Rand des Ausschnitts fehlt dem Netz die Umgebung (`rand.py`, neues Sandvideo): ab 48 Netzpunkten Abstand 14309 von 14312 Treffern wie im ganzen Bild, bei 32 bis 48 noch 97,6 %, bei 16 bis 32 nur gut 80 %. Die Regel von 0.34.0 lässt 20 zu.
   - **Kandidat `rand48beid`:** alle Bälle 48 Punkte vom Rand, und der Ball davor und danach zu sehen. Echt gerechnet am neuen Sandvideo kein Aufschlag, Punkt oder Gewinner anders, Schlagarten gleich, 3 Schläge weg und 2 neu; Netzzeit geschätzt 767 → 631 s. Nur der Abstand (`rand48`, 526 s) reicht nicht: 1 Gewinner aus dem Ball und 2 mit Spielstand von richtig zu falsch.
-    Die übrigen fünf Videos laufen, dazu `rand48kurz` (einseitig nur bis 0,1 s nach dem letzten Ball).
+    Die übrigen fünf Videos und `rand48kurz` (einseitig nur bis 0,1 s nach dem letzten Ball) sind nicht zu Ende gerechnet.
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
   - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
@@ -63,6 +92,8 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
   Ursache war die Fensterwahl, nicht der Test: Sie hielt bei 60 Bildern/s 55 Bilder zurück, nach einem Abbruch an Bild 44 ging es deshalb von vorn los. Jetzt sind es wieder so viele wie vor dem Umbau (30, bei 50 Bildern/s 26), damit ist auch der Speicherbedarf wieder der alte.
   An Halle 5 min und Hartplatz ändert das kein Ereignis (4709 → 4627 und 15100 → 15030 Fenster).
 
+**Ab hier: Übergabe der Vorgängersitzung.** Sie beschreibt den Stand vor der Übernahme mit der verworfenen Lückenregel und Stichprobe; was dort „fertig“, „halb fertig“ oder „nächster Schritt“ heißt, ist überholt. Weiter gültig sind „Läufe wiederholen“ und „Umgebung“.
+
 ## Befund in Kürze
 
 - Der KI-Chip bremst vor allem wegen der **Nachschau in Lücken** der Ballspur, nicht wegen der Pausen. Neues Sandvideo (24 min, `bericht.txt` aus 0.30.0): 53974 Durchläufe, einmal über alles wären rund 23600.
@@ -72,7 +103,7 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 - **Bildstreifen für den ersten Durchgang:** 192 oder 224 statt 288 Zeilen, Lage aus der Kamera berechnet. Darin liegen 99,3 bis 99,8 % der Ballspur.
 - **8 Bit** ist besser als gedacht: 383 von 391 Treffern wie das Original (98 %, vier Videos). An Ereignissen (Aufschläge, Punkte) ist es **nicht** geprüft.
 
-## Was fertig ist
+## Was damals fertig war
 
 Geprüft am 26.12.2026 im Container: 108 Kern-Tests und 228 Python-Tests grün, `referenz.txt` neu erzeugt, `:app:assembleDebug` baut, `androidTest` übersetzt. Gerätetest (CI) nicht abgewartet, auf dem S23 nie gelaufen.
 
@@ -88,7 +119,7 @@ Geprüft am 26.12.2026 im Container: 108 Kern-Tests und 228 Python-Tests grün, 
 **Messlauf:** heute (16 Bit, ganzes Bild), 224 und 192 Zeilen, kleiner Ausschnitt, dasselbe in 8 Bit, zwei Durchläufe überlappend (zwei Sitzungen), drei Einstellungen des Chips (`vtcm_mb` 8, `soc_model` 43 mit `htp_arch` 73, `rpc_control_latency` 100), am Ende noch einmal heute.
 Je Fassung ms, Ladezeit, gleicher Ball wie am PC, Wärme. Geschätzt 5 min beim ersten Mal. Die 8-Bit-Zeilen nutzen die Datei, die der Nutzer schon hat. Dass 43 die Nummer des S23-Chips ist, stammt aus dem Gedächtnis, nicht aus einer Quelle.
 
-## Was halb fertig ist
+## Was damals halb fertig war
 
 - **`VideoActivity.fuehreAus`:** noch nicht geändert. `gemessen = Ballnetz { … }` verdeckt `fuer`, deshalb rechnet die App bisher weiter ganze Bilder; nur die Fensterwahl wirkt. Die Koordination hat erlaubt: Zeitmessung, Aufruf des `Auswerter` und Berichtszeile zum Netz, sonst nichts in der Datei. Im Bericht je Netzgröße Anzahl und ms (`Auswerter.fensterzahl`, `kleinzahl` gibt es schon).
 - **Haltung im Messlauf:** Strang 2 will alle Schläge mit 3 Bildern ansehen (seine Schätzung für 17 min Sand: rund 1270 statt 350 Netzläufe, etwa 100 s). Gewünscht sind Varianten im selben Messlauf: Lesen und Netz nebeneinander, Haltungsnetz auf dem KI-Chip, 8 Bit. **Noch nichts davon begonnen.** `Haltungssuche`, `Gelenknetz` und `Messdaten.kt` gehören Strang 2.
@@ -132,13 +163,13 @@ Gewinner nur aus dem Ball; Schlagart richtig / falsch / offen / Schlag nicht gef
 - **8 Bit:** 383 von 391 Treffern an rund 190 Fenstern (Halle 5 min 59/60, Hartplatz 106/106, Sand 114/118, Halle 21 min 104/107), Bau mit 24 Eichfenstern aus denselben vier Videos. In einer kleineren Stichprobe (32 Fenster) 88 von 94, 16 Bit 93 von 94. Das sind neu gebaute Dateien, nicht die auf dem Handy des Nutzers.
 - **Nicht gemessen:** ganzes Match (74 min), neues Sandvideo (24 min), Schlagarten auf Hartplatz und Halle 21 min (Wahrheit auf `claude/schlagarten`, nur lesen).
 
-## Offene Punkte
+## Damals offene Punkte (überholt)
 
 1. **Der Schlag in Halle 5 min:** Bild 3699 (123,3 s, hinten). Er geht nicht verloren, sondern rutscht auf 123,7 s, und der Aufsprung bei 124,3 s fehlt. Schuld ist die Stichprobe, nicht die Lückenregel: Mit jedem 2. statt jedem 3. Fenster (`every` 2) ist er da. Zu prüfen: `every` 2, oder größerer `AROUND_S`.
 2. **Der Punkt auf Sand:** Aufschlag bei 8,35 s, hinten. Er fehlt schon allein mit der neuen Lückenregel. „Einmal“ und „dreimal“ finden ihn, er hängt also an einzelnen Treffern.
 3. **Halle 21 min:** Es fehlen zusätzlich die Punkte 32, 84, 85 und 87, ebenfalls schon durch die Lückenregel. Auch „dreimal“ verliert einen Punkt, ein Teil ist also Schwankung.
 
-## Nächste Schritte (Vorschlag)
+## Damals nächste Schritte (überholt)
 
 1. **Alte Lückenregel behalten, aber im kleinen Ausschnitt rechnen.** So geht kaum ein Treffer verloren, und die Fläche sinkt fast genauso. Gerechnet, nicht gemessen (erster Durchgang im Streifen, alle heutigen Lücken zu 19 %): Halle 5 min 46 %, 9 min 49 %, Sand 52 %, Halle 21 min 55 %, Hartplatz 44 % der heutigen Netzfläche.
    Mit der neuen Regel wären es 35, 30, 50, 49 und 41 %, der Rest an Ersparnis ist den Verlust an Punkten nicht wert. `_where` muss dann auch Lücken abdecken, bei denen der letzte Ball bis 0,33 s her ist.
@@ -165,7 +196,7 @@ pip install opencv-python-headless scipy onnx openvino && opt_in_out --opt_out  
 export BALLISTIC_DATEN=/home/user/daten   # Ordner: videos, paket, modelle, fenster, var, basis
 ```
 - `paket/`: Inhalt von `Messdaten-Paket.zip`. `modelle/wasb.onnx`: `load_legacy_pt.py` und `build_onnx_wasb.py`, siehe [README](../python/tools/prototyp/README.md).
-- `videos/<Name>.mp4` aus dem Release-Entwurf, Nummern der Dateien: `halle_5min` 926291474, `halle_9min` 928264633, `hartplatz` 942446026, `sand_17min` 943197055, `halle_21min` 944412480.
+- `videos/<Name>.mp4` aus dem Release-Entwurf, Nummern der Dateien: `halle_5min` 926291474, `halle_9min` 928264633, `hartplatz` 942446026, `sand_17min` 943197055, `halle_21min` 944412480, `sand_neu` (neues Sandvideo, 24 min) 945513001. Dessen Messdaten liegen als eigene ZIP im Entwurf (945687706) und kommen nach `paket/sand_neu.txt`.
 
 | Schritt | Befehl |
 |---|---|
@@ -183,7 +214,7 @@ Bildrate immer so übergeben, wie sie in der Zeile `video` der Messdaten steht. 
 
 **Umgebung:** `onnxruntime.ai` ist gesperrt. Die Optionen des Chips stehen in `libonnxruntime.so` aus dem AAR 1.22.0 (`strings`). OpenVINO rechnet die 8-Bit-Fassung richtig, die 16-Bit-Fassung **falsch**; dafür ONNX Runtime nehmen.
 
-## Für die Koordination, falls das zusammengeführt wird
+## Falls 0.34.0 doch einmal zusammengeführt wird
 
 - `Zwischenstand.FASSUNG` ist 7: Halb fertige Auswertungen älterer Fassungen lassen sich nicht fortsetzen. `Ergebnis.FORMAT` muss nicht steigen, gespeicherte Auswertungen bleiben gültig.
 - „Gründlich“ rechnet weiter jedes Bild dreimal und ganz.
