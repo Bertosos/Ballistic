@@ -4,7 +4,7 @@ Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos wei
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
 (`claude/awesome-pascal-w65lxt`, bis v0.5.3) sowie Zähl-App und zweite Ereigniserkennung (`claude/relaxed-hypatia-7ulnse`).
 Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
-**Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 zusammengeführt, Tempo ist beendet und nicht übernommen, als Nächstes kommt „Punkte und Gewinner“. Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
+**Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 im Hauptbranch, Tempo ist beendet und nicht übernommen, jetzt läuft „Punkte und Gewinner“ (`claude/punkte`). Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
 
 ## Ziel
 

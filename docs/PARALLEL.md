@@ -48,9 +48,9 @@ Der beste Weg ohne Verlust sparte dort geschätzt nur 14 % der Gesamtzeit und is
 - **Schritt B, umsetzen:** zuerst Farben, Schrift und Bausteine an einer Stelle, dann Fenster für Fenster. Keine Funktion darf wegfallen, der Gerätetest läuft weiter alles durch.
 - Auf dem Platz in der Sonne muss alles lesbar bleiben: hoher Kontrast, große Tippflächen. Vorhand, Rückhand, IN und OUT nie nur über die Farbe unterscheiden. Keine fremden Marken nachbauen. In Bildern und Tests nur erfundene Namen.
 
-## Strang 4: Punkte und Gewinner (startet nach dem ersten Zusammenführen)
+## Strang 4: Punkte und Gewinner
 
-Vom Nutzer am 26.12.2026 beschlossen. Er beginnt erst, wenn der erste der drei Stränge mit dem Ja des Nutzers im Hauptbranch ist, und geht von diesem Stand aus. Zweig: `claude/punkte`. Regeln, Modell und Aufwand wie bei den anderen.
+Vom Nutzer am 26.12.2026 beschlossen und am selben Tag gestartet, ab dem Hauptbranch mit 0.33.1. Zweig: `claude/punkte`. Regeln, Modell und Aufwand wie bei den anderen.
 
 - **Gehört ihm:** `serves.py`, `points.py`, `players.py`, `sound.py`; Kern `Aufschlaege`, `Gewinner`, `Spielstand`, `Punktetafel`, `Kleidung`, `Schlagton`; Prüfdaten zu Punkten und Aufschlägen.
 - **Heute** (0.31.1, neues Sandvideo, ehrlicher Test): Punkte 104 von 130, 4 zu viel; Aufschläge 110 von 131, 10 Fehlalarme; Gewinner nur aus dem Ball 60 von 104, „deutlich“ 30 von 46.
