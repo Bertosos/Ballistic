@@ -1103,6 +1103,7 @@ class Geraetetest : Instrumentation() {
             highlights(a, d, l)
             gespeicherteAnimation(e, baelle[1])
         } finally {
+            ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().commit()
             runOnMainSync { a.ballfenster?.dismiss(); a.finish() }
         }
     }
@@ -1113,7 +1114,8 @@ class Geraetetest : Instrumentation() {
         fun alles() = alle(d.window!!.decorView).filter { it.isShown && it.width > 0 }
         fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alles().firstOrNull { it is Button && it.text.startsWith(s) || it.contentDescription?.toString() == s } }.also(::rolleZu), s))
         fun steht(s: String) = warte(s) { alles().filterIsInstance<TextView>().firstOrNull { s in it.text } }
-        fun bilder(vararg p: Int) = Schnittfolge.aus(Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, Exportfenster.regel(ctx), p.toList()), e.fps, e.zeitenUs.size)!!.teile
+        // Punkt für Punkt lägen beide Bälle in beiden Ausschnitten: Das Testvideo ist nur gut eine Sekunde lang
+        fun bilder(vararg p: Int) = Schnittfolge.aus(Schnitt.schlaege(w.zeilen, e.ball, e.dauer, Schnittregel(0.0, 0.0), null, p.toList()), e.fps, e.zeitenUs.size)!!.teile
         val sicht = alles().filterIsInstance<Vorschau>().single()
         fun gewaehlt(soll: List<IntRange>) = warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
         fun gespielt(soll: List<IntRange>) {
@@ -1122,9 +1124,10 @@ class Geraetetest : Instrumentation() {
             warte("letztes Bild") { if (sicht.bild == soll.last().last) true else null }
         }
 
+        druecke("Schlag für Schlag")
         druecke("★ Highlights 2")
         gewaehlt(bilder(0, 1))
-        check(bilder(0) != bilder(1)) { "Beide Punkte gleich: ${bilder(0)}" }
+        check(bilder(0, 1) == bilder(0) + bilder(1) && bilder(0).last().last < bilder(1).first().first) { "Punkte nicht getrennt: ${bilder(0)}, ${bilder(1)}" }
         steht("mit Animation")
         alles().filterIsInstance<TextView>().filter { "mit Animation" in it.text }.map { it.text.toString() }.toList().let { check(it == listOf("Punkt 2 · 0:00 · mit Animation")) { "Animation bei $it" } }
         druecke("Highlight Punkt 2")
@@ -1147,6 +1150,14 @@ class Geraetetest : Instrumentation() {
         gewaehlt(bilder(0, 1))
         Thread.sleep(300)
         check(sicht.bild == bilder(0).last().last) { "Die Vorschau sprang auf Bild ${sicht.bild}" }
+        // Wer das gerade gezeigte herausnimmt, sieht das nächste und nicht wieder den Anfang
+        druecke("Punkt 1: kein Highlight mehr")
+        gewaehlt(bilder(1))
+        warte("nächstes Highlight") { if (sicht.bild == bilder(1).first().first) true else null }
+        druecke("Punkt 1: wieder als Highlight")
+        gewaehlt(bilder(0, 1))
+        Thread.sleep(300)
+        check(sicht.bild == bilder(1).first().first) { "Die Vorschau sprang auf Bild ${sicht.bild}" }
 
         steht("Dazu eine Animation")
         val soll = bilder(0, 1).sumOf { it.last - it.first + 1 } / e.fps + KnapperBall.DAUER
