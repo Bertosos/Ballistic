@@ -1,4 +1,4 @@
-# Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.0)
+# Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.1)
 
 Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volley besser erkennen, Oberfläche modern und dunkel. Alles Übrige steht in [UEBERGABE.md](UEBERGABE.md).
 
@@ -50,6 +50,6 @@ Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volle
 - Videos und Gewichte: Release-Entwurf „Testvideo“, Abruf siehe `UEBERGABE.md`, „Testdaten“.
 - Liegt dort `Messdaten-Paket.zip`, enthält es die fertigen Messdaten aller sechs Videos (5 min, 9 min, ganzes Match, Sand 17 min, NTRP 4.0, Hartplatz). Ohne das Paket muss das Ballnetz in der Cloud neu laufen, rund 0,15 s je Bild, also Stunden.
 - **Ein neues Video kommt** (Ankündigung des Nutzers, 26.12.2026), die Messdaten der App dazu folgen gleich danach, beides im Release-Entwurf. Die Koordination sieht beim Start und vor jedem Bericht nach, ob es da ist, und gibt den Strängen Bescheid. Niemand wartet darauf.
-  - Es ist der **ehrliche Test**: zuerst Aufschläge, Punkte, Gewinner und Schlagarten mit der unveränderten Fassung 0.31.0 messen und aufschreiben, erst danach daran lernen.
+  - Es ist der **ehrliche Test**: zuerst Aufschläge, Punkte, Gewinner und Schlagarten mit der unveränderten Fassung 0.31.1 messen und aufschreiben, erst danach daran lernen (die Erkennung ist dieselbe wie in 0.31.0). Video und Messdaten liegen seit dem 26.12.2026 im Entwurf: 23,6 min, 50 Bilder/s, 108 Punkte, ausgewertet mit 0.30.0. Bisher ist daran nur geprüft, wer vorn steht (siehe `UEBERGABE.md`, v0.31.1).
   - Strang 2 markiert die Schlagarten darin, ohne das Ergebnis der App zu kennen. Strang 1 nimmt den Bericht der App (Bilder je Sekunde, Zeit je Schritt, Wärme) als neuen Ausgangswert.
 - Das Repo ist öffentlich: keine Videos, Messdaten, Gewichte oder echten Namen einchecken.
