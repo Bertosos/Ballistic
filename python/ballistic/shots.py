@@ -10,8 +10,7 @@ angesetzt und das Tempo der Schläge von vorn deshalb im Mittel rund 8 km/h zu n
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import partial
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -19,7 +18,7 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
-from .serves import Point, Serve, choose_serves, group_points, serve_candidates
+from .serves import Point, Serve, after_cuts, choose_serves, group_points, serve_candidates
 from .sound import FAINT, MIN_RISE, Offset, Sound, audible, contact, find_offset, listened
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
@@ -50,11 +49,12 @@ class VideoAnalysis:
     bounce_candidates: int = 0
     serves: list[Serve] = field(default_factory=list)
     sound: Optional[Offset] = None  # Versatz des Tons, falls er die Trefferzeiten der Aufschläge liefert
+    cuts: Sequence[float] = ()  # s
 
     @property
     def points(self) -> list[Point]:
         """Punktanfänge: 1. Aufschlag und alle weiteren von derselben Seite."""
-        return group_points(self.serves)
+        return group_points(self.serves, [(h.t, h.side) for h in self.hits if not h.serve], self.cuts)
 
     @property
     def hits(self) -> list[VideoEvent]:
@@ -410,7 +410,7 @@ def analyze_segments(
 
     Aufsprünge kommen aus `analyze_track` (3D, auf Zentimeter genau), Schläge aus der Flugrichtung (`arcs`):
     So zählt ein Schlag auch, wenn der Aufsprung davor oder danach nicht zu sehen war."""
-    out = VideoAnalysis()
+    out = VideoAnalysis(cuts=[c / fps for c in cuts])
     log = out.log.append
     t = np.arange(len(uv)) / fps
     clean = np.full_like(uv, np.nan)
@@ -457,7 +457,12 @@ def analyze_segments(
         h.t = h.t if q is None else q
 
     sides = [(h.t, Side.FAR if h.side > 0 else Side.NEAR) for h in found]
-    choose = partial(choose_serves, serve_candidates(cam, t, clean, [c / fps for c in cuts]), t, clean, sides, [c / fps for c in cuts], [c / fps for c in suspected])
+    candidates = serve_candidates(cam, t, clean, out.cuts)
+
+    def choose(accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
+        serves = choose_serves(candidates, t, clean, sides, out.cuts, [c / fps for c in suspected], accept)
+        return after_cuts(cam, t, clean, serves, candidates, sides, out.cuts, accept)
+
     out.serves = choose()
     if sound is not None:
         out.sound, out.serves, dropped = _hear_serves(cam, t, clean, out.serves, sound, found, choose)

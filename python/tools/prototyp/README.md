@@ -13,8 +13,9 @@ python pipeline.py video.mp4 --out ordner --wasb wasb.onnx --points punkte.json 
 
 | Schritt | Code | Ergebnis im Ordner |
 |---|---|---|
-| Schnitte, Hintergrund ohne Spieler | `pipeline.scan` | `scan.json`, `bg.png` |
+| Bildänderungen, Hintergrund ohne Spieler | `pipeline.scan` | `scan.json`, `aenderung.npz`, `bg.png` |
 | Kamera + Objektiv aus den Platzlinien | `ballistic/autocalib.py`, `lens.py` | `calib.json`, `lens.json` |
+| Schnitte, auch wenn nur die Spieler springen (braucht die Kamera, damit eingeblendete Spielstände nicht stören) | `pipeline.all_cuts`, `serves.jump_cuts` | in `scan.json` ergänzt |
 | Ballerkennung und Kamerabewegung, ein Durchlauf | `detectors.py` (WASB + große, nahe Bälle klassisch), `ballistic/camera_motion.py` | `cands.json` (`turn` = Drehung je Bild, `lines` = Linienkontrolle) |
 | eine Ballspur aus allen Kandidaten | `ballistic/linking.py` | `spur.csv` |
 | Schläge, Aufsprünge, IN/OUT/ZU KNAPP/UNKLAR | `ballistic/arcs.py` (Flugrichtung), `trajectory.py`, `shots.py` | `schlaege.csv`, `bericht.txt` |

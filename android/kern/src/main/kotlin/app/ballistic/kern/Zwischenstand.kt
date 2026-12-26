@@ -111,7 +111,7 @@ class Zwischenstand(private val ordner: File, /** So oft wird gesichert. */ val 
 
     private companion object {
         /** Erhöhen, wenn sich die Bildverarbeitung oder der Aufbau der Dateien ändert: Alt und Neu lassen sich nicht mischen. */
-        const val FASSUNG = 3
+        const val FASSUNG = 6
         const val PUFFER = 1 shl 16
     }
 }

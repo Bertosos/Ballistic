@@ -1,3 +1,7 @@
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +16,8 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 39
-        versionName = "0.22.2"
+        versionCode = 46
+        versionName = "0.28.0"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -67,7 +71,44 @@ dependencies {
     // Ballerkennung (KI). Nicht einfach aktualisieren: Neuere Fassungen (geprüft: 1.29.0)
     // bringen Telemetrie an Microsoft und die Internet-Berechtigung mit, 1.22.0 nicht.
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.22.0")
+    // Rechnet das Gelenknetz auf dem Prozessor; geprüft: keine Rechte, keine Verbindung nach außen
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
 }
+
+/**
+ * Gelenknetz aus MediaPipe Pose Landmarker „full“ (Google, Apache-Lizenz 2.0) beim Bauen in die App legen, statt Gewichte im Repo zu
+ * haben. Das zweite Netz im Paket sucht den Menschen im Bild; das braucht die App nicht. Die Prüfsumme gilt für das Netz selbst, denn
+ * die Hülle ist je nach Adresse eine andere.
+ */
+abstract class HoleGelenknetz : DefaultTask() {
+    @get:Input abstract val quelle: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:OutputDirectory abstract val ziel: DirectoryProperty
+
+    @TaskAction
+    fun hole() {
+        val paket = temporaryDir.resolve("paket.zip")
+        for (versuch in 1..4) {
+            try {
+                URI(quelle.get()).toURL().openStream().use { q -> paket.outputStream().use { q.copyTo(it) } }
+                break
+            } catch (e: java.io.IOException) {
+                if (versuch == 4) throw e
+                Thread.sleep(2000L shl versuch)
+            }
+        }
+        val b = ZipFile(paket).use { z -> z.getInputStream(z.getEntry("pose_landmarks_detector.tflite")).readBytes() }
+        val ist = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        check(ist == sha256.get()) { "Das Gelenknetz ist ein anderes als das geprüfte: $ist" }
+        ziel.get().asFile.resolve("gelenke.tflite").writeBytes(b)
+    }
+}
+
+val holeGelenknetz = tasks.register<HoleGelenknetz>("holeGelenknetz") {
+    quelle = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task"
+    sha256 = "82be6d591b9dad7d29fe21dc9fd892bf8b9602c458fb05209283de8282a0c488"
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(holeGelenknetz, HoleGelenknetz::ziel) }
 
 // Die Kamera-Tests selbst nutzen bewusst nur das reine Android-SDK (Camera2, MediaCodec),
 // damit sie nichts messen, was eine Bibliothek verändert.

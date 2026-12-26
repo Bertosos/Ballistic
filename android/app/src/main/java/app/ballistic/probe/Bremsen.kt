@@ -47,6 +47,25 @@ class Bremsen(private val ctx: Context) {
         }
     }
 
+    private val bilder = IntArray(2) // mit offener App und im Hintergrund
+    private val ms = LongArray(2)
+    private var seit = SystemClock.elapsedRealtime()
+    private var verdeckt = 0L
+
+    /** So viele Bilder sind seit dem letzten Aufruf fertig, und so lange war die App bisher nicht zu sehen. */
+    fun zaehle(n: Int, hintergrundMs: Long) {
+        val jetzt = SystemClock.elapsedRealtime()
+        val k = if (2 * (hintergrundMs - verdeckt) > jetzt - seit) 1 else 0
+        bilder[k] += n
+        ms[k] += jetzt - seit
+        seit = jetzt
+        verdeckt = hintergrundMs
+    }
+
+    /** Wie viel schneller geht es mit offener App? Leer, wenn eines von beiden zu kurz lief. */
+    fun vergleich() = if (ms.any { it < 5000 }) "" else
+        String.format(Locale.GERMANY, ": dort %.0f Bilder je Sekunde, mit offener App %.0f", 1000.0 * bilder[1] / ms[1], 1000.0 * bilder[0] / ms[0])
+
     /** Zwei oder drei Zeilen für den Bericht. */
     fun text(): String {
         if (proben == 0) return ""

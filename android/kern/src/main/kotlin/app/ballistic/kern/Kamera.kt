@@ -40,6 +40,9 @@ class Kamera(val f: Double, val r: DoubleArray, val t: DoubleArray, val breite: 
         return Kamera(f, M3.mal(d, r), DoubleArray(3) { d[3 * it] * t[0] + d[3 * it + 1] * t[1] + d[3 * it + 2] * t[2] }, breite, hoehe)
     }
 
+    /** Wie [aufHoehe], aber null, wenn der Sehstrahl diese Höhe vor der Kamera nicht erreicht. */
+    fun vorne(u: Double, v: Double, z: Double): DoubleArray? = if ((z - zentrum[2]) / strahl(u, v)[2] > 0) aufHoehe(u, v, z) else null
+
     /** Schnitt des Sehstrahls mit der Ebene Höhe z -> (x, y). */
     fun aufHoehe(u: Double, v: Double, z: Double): DoubleArray {
         val d = strahl(u, v)

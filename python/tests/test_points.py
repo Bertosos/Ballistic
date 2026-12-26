@@ -3,7 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.points import ShotEvidence, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, was_winner, _Net
+from ballistic.points import ShotEvidence, _look_again, extend_track, fault_probability, fit_score, ground_contacts, judge_rally, stopped_by_net, until_pause, was_winner, _Net
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 N, F = Side.NEAR, Side.FAR
@@ -188,3 +188,130 @@ def test_bounce_behind_the_net_is_no_net_stop(y):
     uv = _image(np.c_[-2 + 5 * t, y - 12 * (0.5 - t) * (t < 0.5) + 8 * (t - 0.5) * (t >= 0.5), np.maximum(z, 0.03)])
     assert not stopped_by_net(_Net(LOW), t, uv, 0.2, 0.9)
     assert all(c[2] > 0 for c in ground_contacts(LOW, t, uv, 0.2, 0.9))
+
+
+def play(rng, lead, games, first=F):
+    """Spiele mit Vorsprung: Aufschläge, Gewinner vorn, Spiel und Stand davor (Aufschläger, Rückschläger)."""
+    serving, near, truth, side = [], [], [], first
+    for g in range(games):
+        a, b = lead if g % 2 == 0 else lead[::-1]
+        while not (max(a, b) >= 4 and abs(a - b) >= 2):
+            won = bool(rng.random() < 0.55)
+            serving.append((side, D if (a + b) % 2 == 0 else A))
+            near.append(0.9 if won == (side is N) else 0.1)
+            truth.append((g, (a, b)))
+            a, b = (a + 1, b) if won else (a, b + 1)
+            if a == b and a >= 3:
+                a = b = 3
+        side = side if g % 2 == 0 else side.other
+    return serving, near, truth
+
+
+@pytest.mark.parametrize("lead", [(2, 0), (0, 2)])
+def test_every_game_starts_with_a_head_start(lead):
+    """Einer der beiden beginnt jedes Spiel mit 30:0. Wer aufschlägt, wechselt von Spiel zu Spiel, der Vorsprung bleibt bei ihm."""
+    rng = np.random.default_rng(4)
+    serving, near, truth = play(rng, lead, 7)
+    r = fit_score(serving, near, lead, lead=lead, sure=True)
+    assert [(q.game, q.before) for q in r] == truth and all(q.known and q.fitted > 0.8 or not q.server and q.fitted < 0.2 for q in r)
+    # Ohne diese Angabe passt der Stand nicht zu dem, was zu sehen ist
+    assert [(q.game, q.before) for q in fit_score(serving, near)] != truth
+    # Es ist offen, wer zuerst aufschlägt: Das zeigt sich an den Punkten oder an einem Bild, auf dem Spieler 0 zu sehen ist
+    # (den Vorsprung hat jetzt Spieler 1, also schlägt er in den geraden Spielen auf)
+    true = [1 - g % 2 if s is N else g % 2 for (g, _), (s, _) in zip(truth, serving)]
+    for front in ([None] * len(true), [f if k == 9 else None for k, f in enumerate(true)]):
+        r = fit_score(serving, near, lead[::-1], lead=lead[::-1], front=front)
+        assert [(q.game, q.before) for q in r] == truth
+        assert [q.front for q in r] == true
+
+
+def test_start_given_by_the_user_counts_even_if_a_point_is_missing():
+    serving = [(F, A), (F, D), (F, A)]
+    r = fit_score(serving, [0.1] * 3, (0, 2))
+    assert not r[0].known
+    r = fit_score(serving, [0.1] * 3, (0, 2), sure=True)
+    assert r[0].known and r[0].missed == 1 and sum(r[0].before) == 3
+
+
+def test_opponent_moving_afterwards_means_the_last_ball_was_good():
+    """War vom letzten Ball weder Aufsprung noch Netz zu sehen, zählt, ob der Gegner danach noch etwas tat."""
+    rally = [shot(0, F, line=GOOD), shot(1.2, N)]
+    alone, moved = judge_rally(rally).near, judge_rally(rally + [shot(2.4, F, real=False)]).near
+    assert moved > alone + 0.1
+    known = [shot(0, F, line=GOOD), shot(1.2, N, line=GOOD)]  # dann entscheidet der Aufsprung
+    assert judge_rally(known).near == judge_rally(known + [shot(2.4, F, real=False)]).near
+    far = [shot(0, N, line=GOOD), shot(1.2, F)]  # hinten hilft es nicht
+    assert judge_rally(far).near == judge_rally(far + [shot(2.4, N, real=False)]).near
+
+
+def _hidden(cam, t, pos, until, noise=0.4):
+    """Bild der Flugbahn; die Ballspur kennt sie nur bis until, die einzelnen Treffer ganz, dazu in jedem Bild einen falschen."""
+    rng = np.random.default_rng(1)
+    uv = cam.project(np.array(pos, float)) + rng.normal(0, noise, (len(t), 2))
+    balls = [np.array([p, rng.uniform([0, 0], [1920, 300])]) for p in uv]
+    track = uv.copy()
+    track[t > until] = np.nan
+    return uv, track, balls
+
+
+def _far_flight(land, t, t_land=0.9):
+    """Von (0, -11) nach land, dann springt er weiter; danach (x, y, z) je Zeit."""
+    a, b = np.array([0.0, -11.0]), np.array(land)
+    v = (b - a) / t_land
+    up = 0.5 * 9.81 * t_land - 1.0 / t_land
+    z = np.where(t < t_land, 1.03 + up * t - 4.905 * t**2, 0.03 + 4.0 * (t - t_land) - 4.905 * (t - t_land) ** 2)
+    return np.c_[a + v * np.minimum(t, t_land)[:, None] + 0.6 * v * np.maximum(t - t_land, 0)[:, None], z]
+
+
+HIGH = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
+
+
+@pytest.mark.parametrize("fps", [30, 60, 120])
+@pytest.mark.parametrize("land,distance", [((2.0, 9.0), 2.1), ((5.0, 8.0), -0.9)])
+def test_raw_hits_show_where_the_last_ball_landed(fps, land, distance):
+    t = np.arange(0, 1.4, 1 / fps)
+    uv, track, balls = _hidden(HIGH, t, _far_flight(land, t), 0.45)
+    longer = extend_track(t, track, balls, 0.0, 1.38, 1.0)
+    assert np.nanmax(np.abs(longer - uv)[1:]) < 1e-9 and np.isnan(longer[0, 0])
+    s = shot(0.0, N, real=False)
+    _look_again(HIGH, t, track, balls, s, 5.0)
+    assert s.real and not s.net and s.line[0] == pytest.approx(distance, abs=0.3) and s.line[1] < 0.6
+    s = shot(0.0, N)
+    _look_again(HIGH, t, track, [np.zeros((0, 2))] * len(t), s, 5.0)
+    assert s.line is None and not s.net  # ohne Treffer bleibt es offen
+    s = shot(0.0, N)
+    _look_again(HIGH, t, track, balls, s, 0.8)
+    assert s.line is None and not s.net  # da schlug schon der Gegner
+
+
+def test_ball_falling_at_the_net_is_a_fault():
+    t = np.arange(0, 1.6, 1 / 60)
+    stop, drop = 0.6, 0.6 + np.sqrt((0.8 - 0.03) / 4.905)
+    y = np.where(t < stop, -10 + 16.5 * t, -0.1 - 0.3 * (t - stop))
+    z = np.where(t < stop, 1.0 + 1.5 * t - 3.05 * t**2, np.where(t < drop, 0.8 - 4.905 * (t - stop) ** 2, 0.03 + 2.0 * (t - drop) - 4.905 * (t - drop) ** 2))
+    _, track, balls = _hidden(HIGH, t, np.c_[np.minimum(t, stop) * 2, y, np.maximum(z, 0.03)], 0.4)
+    s = shot(0.0, N)
+    _look_again(HIGH, t, track, balls, s, 5.0)
+    assert s.net and s.line is None
+    late = shot(0.0, N)
+    _look_again(HIGH, t + 0.7, track, balls, late, 5.0)  # erst 1,7 s nach dem Schlag: Das war der Ball des Gegners
+    assert not late.net
+
+
+def test_one_unclear_serve_is_not_called_a_fault():
+    """Mit einem einzelnen Fehlaufschlag endet kein Punkt: Entweder fehlt der zweite, oder der Ball war nach dem Netz nicht mehr zu
+    sehen. Dann bleibt offen, wer gewonnen hat; vorher galt der Fehler als so gut wie sicher."""
+    for serve in (shot(0, F), shot(0, F, net=True), shot(0, F, landing=(1.0, 9.0))):
+        one, two = judge_rally([serve], 1), judge_rally([serve], 2)
+        assert one.near < 0.55 and one.near < two.near - 0.03
+    assert judge_rally([shot(0, F, net=True)], 2).near > 0.9
+    # Wer den Aufschlag im Aus sah, weiß es besser; und nach einem Return zählt der Aufschlag kaum noch
+    assert judge_rally([shot(0, F, line=OUT)], 1).near > 0.9
+    rally = [shot(0, F, line=GOOD), shot(1, N, net=True)]
+    assert judge_rally(rally, 1).near == judge_rally(rally, 2).near
+
+
+def test_impossible_landing_says_nothing():
+    """Aus wenigen Bildern berechnet flog ein Ball angeblich 40 m weit."""
+    assert fault_probability(shot(0, F, landing=(1.0, 40.0))) == fault_probability(shot(0, F))
+    assert "vorhergesagt" in fault_probability(shot(0, F, landing=(1.0, 20.0)))[1]

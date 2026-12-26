@@ -21,8 +21,8 @@ import numpy as np
 
 from .arcs import DirectionHit
 from .camera import Camera
-from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side
-from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, flight_from_player
+from .court import BALL_RADIUS, HALF_LENGTH, SINGLES_HALF_WIDTH, CourtHalf, Side, call_ball, half_court
+from .shots import HIT_DEPTH, VideoAnalysis, VideoEvent, _follow, call_uncertainty, flight_from_player, image_bounce
 from .trajectory import net_height_at
 
 # Anteil der Schläge, die ein Fehler sind, wenn sonst nichts bekannt ist, je Seite des Schlägers. Von hinten ist es mehr: Dort sind
@@ -33,6 +33,14 @@ RETURNED_GOOD = 0.85  # so oft kommt ein guter Ball zurück
 AFTER_FAULT = 0.35  # so oft wird ein Ball noch geschlagen, der schon im Aus war
 AFTER_WINNER = 0.15  # so oft wird ein Ball noch geschlagen, der schon zweimal aufgesprungen ist
 AFTER_MORE = 0.3  # und so oft danach noch einmal
+# Kam der letzte Ball von vorn an? Rührt sich der Gegner danach noch, war er so viel seltener ein Fehler, sonst so viel häufiger.
+# An drei Matches geprüft (226 Punkte): Zwischen 1,25 und 1,75 wird jedes davon besser.
+REACTION = 1.5
+# Mit einem einzelnen Fehlaufschlag endet kein Punkt. Nur ein Aufschlag erkannt, und niemand sah ihn im Aus aufkommen: Dann wurde
+# eher der Ball nach dem Netz übersehen als der 1. Aufschlag. An fünf Videos gewann der Aufschläger 19 von 24 solcher Punkte, mit
+# zwei erkannten Aufschlägen 3 von 12.
+LONE_SERVE = 0.3
+FARTHEST = 2 * HALF_LENGTH  # m hinter dem Netz; weiter fliegt kein Ball, da stimmt die Bahn nicht
 SURE = 0.03  # sicherer wird kein einzelnes Merkmal
 UNSURE = 0.3  # m; ab dieser Unsicherheit zählt mehr, wo der Gegner den Ball zurückschlug
 DOUBT = 0.03  # m; im Zweifel gilt der Ball als gut, so zählen auch die Spieler
@@ -72,7 +80,7 @@ def fault_probability(s: ShotEvidence) -> tuple[float, str]:
             return 2 * SURE, "gut"  # vor der Grundlinie zurückgeschlagen: Längs war er sicher drin
         p = _bounded(_phi(-(d + DOUBT) / max(sd, 0.03)))
         return p, "aus" if p > 0.5 else "gut"
-    if s.landing is None:
+    if s.landing is None or s.landing[1] >= FARTHEST:
         return FAULT[s.side.value], "unbekannt"
     sd_x, sd_y, short = LANDING[s.side.value]
     x, y = s.landing[0], s.landing[1] + short
@@ -122,8 +130,8 @@ def was_winner(end: Ending, side: Side) -> Optional[bool]:
     return True if side is Side.FAR else None
 
 
-def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
-    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts."""
+def judge_rally(shots: Sequence[ShotEvidence], serves: int = 2) -> PointEnd:
+    """shots: zeitlich sortiert ab dem letzten Aufschlag des Punkts; serves: so viele waren es."""
     real = [s for i, s in enumerate(shots) if s.real or i == 0]
     chain: list[ShotEvidence] = []
     for s in real:
@@ -134,6 +142,10 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
         elif s.t - chain[-1].t > BOTH_WAYS:  # Der Aufschläger schlägt wieder, also kam der Aufschlag zurück: Der Return wurde übersehen
             chain += [ShotEvidence((chain[-1].t + s.t) / 2, s.side.other), s]
 
+    last = chain[-1]
+    unseen = last.side is Side.NEAR and last.line is None and not last.net
+    reacted = any(s.side is not last.side for s in shots if s.t > last.t)
+
     def later(m: int, some: float) -> float:
         """Wahrscheinlichkeit, dass nach dem Punktende noch m Schläge folgen."""
         return 1 - some if m == 0 else some * (1 - AFTER_MORE) * AFTER_MORE ** (m - 1)
@@ -141,6 +153,12 @@ def judge_rally(shots: Sequence[ShotEvidence]) -> PointEnd:
     ends, alive = [], 1.0  # (Gewicht, Gewinner, sein Ball war unerreichbar, Zeit, Grund, Zahl der Schläge)
     for k, s in enumerate(chain):
         f, why = fault_probability(s)
+        if s is last and unseen:
+            odds = f / (1 - f) * (1 / REACTION if reacted else REACTION)
+            f = odds / (1 + odds)
+        if k == 0 and serves < 2 and s.line is None:
+            odds = min(1.0, f / (1 - f)) * LONE_SERVE
+            f = odds / (1 + odds)
         m, who = len(chain) - 1 - k, "vorn" if s.side is Side.NEAR else "hinten"
         ends.append((alive * f * later(m, AFTER_FAULT), s.side.other, False, s.t, f"Fehler {who}: {why}" if f > 0.5 else f"Fehler {who} vermutet, nicht gesehen", k + 1))
         ends.append((alive * (1 - f) * (1 - RETURNED_GOOD) * later(m, AFTER_WINNER), s.side, True, s.t, f"Ball von {who} kommt nicht zurück", k + 1))
@@ -175,6 +193,7 @@ class ScoredPoint:
     counts: bool = True  # sonst war es wohl kein Punkt, sondern ein Fehlalarm der Aufschlagerkennung
     phantom: float = 0.0  # Wahrscheinlichkeit für einen Fehlalarm
     missed: int = 0  # so viele Punkte fehlen wohl direkt davor
+    front: Optional[int] = None  # welcher Spieler nach dem Spielstand vorn steht; nur, wenn fit_score nach Spielern zählt
 
     @property
     def winner(self) -> Side:
@@ -202,20 +221,23 @@ MISSED_IN_A_ROW = 6  # mehr fehlen nie am Stück; das reicht von jedem Spielstan
 
 STANDS = [(a, b) for a in range(5) for b in range(5) if not _over(a, b) and (max(a, b) < 4 or min(a, b) == 3) and (a, b) != (4, 4)]
 # Zustand vor einem Punkt: Spielstand, seit dem letzten Wechsel der Aufschlagseite schon ein Spiel?, Aufschlagseite (0 vorn),
-# müssten die Spieler seit dem letzten gezählten Punkt die Seiten gewechselt haben?
-_State = tuple[int, bool, int, bool]
+# müssten die Spieler seit dem letzten gezählten Punkt die Seiten gewechselt haben?, welcher Spieler schlägt auf (0 oder 1; immer 0,
+# wenn das egal ist)?
+_State = tuple[int, bool, int, bool, int]
 
 
 @lru_cache(maxsize=None)
-def _after(state: _State, server: bool) -> list[tuple[_State, float, int]]:
+def _after(state: _State, server: bool, lead: Optional[tuple[int, int]], players: bool) -> list[tuple[_State, float, int]]:
     """Mögliche Zustände nach einem Punkt: Zustand, Wahrscheinlichkeit, beendete Spiele. Nach einem ungeraden Spiel wechseln
     Aufschläger und Seiten zugleich: Von der Kamera aus schlägt weiter dieselbe Seite auf. Nach einem geraden Spiel wechselt
-    die Aufschlagseite."""
-    k, hidden, side, turned = state
+    die Aufschlagseite. lead, players: siehe fit_score."""
+    k, hidden, side, turned, who = state
     a, b = _step(*STANDS[k], server)
     if not _over(a, b):
-        return [((STANDS.index((a, b)), hidden, side, turned), 1.0, 0)]
-    return [((0, same, side if same else 1 - side, turned ^ same), P_RULE if hidden is same else 1 - P_RULE, 1) for same in (False, True)]
+        return [((STANDS.index((a, b)), hidden, side, turned, who), 1.0, 0)]
+    who = 1 - who if players else 0
+    k = 0 if lead is None else STANDS.index((lead[who], lead[1 - who]))
+    return [((k, same, side if same else 1 - side, turned ^ same, who), P_RULE if hidden is same else 1 - P_RULE, 1) for same in (False, True)]
 
 
 def _cost(p: float) -> int:
@@ -225,28 +247,38 @@ def _cost(p: float) -> int:
 
 def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], start: Optional[tuple[int, int]] = (0, 0),
               changed: Optional[Sequence[Optional[bool]]] = None, phantom: Optional[Sequence[float]] = None,
-              told: Optional[Sequence[bool]] = None) -> list[ScoredPoint]:
+              told: Optional[Sequence[bool]] = None, lead: Optional[tuple[int, int]] = None, sure: bool = False,
+              front: Optional[Sequence[Optional[int]]] = None) -> list[ScoredPoint]:
     """Wahrscheinlichste Folge von Punktgewinnern, die einen gültigen Spielstand ergibt. Einzelne Punkte dürfen dabei Fehlalarme
     sein oder fehlen: Ein vermeintlicher Aufschlag von der anderen Seite beendet kein Spiel, wenn er nicht dazu passt.
 
     serving: je Punkt Seite und Hälfte des Aufschlags. near: Wahrscheinlichkeit, dass der vordere Spieler gewonnen hat; 0 oder 1
-    steht fest und wird nie überstimmt. start: Spielstand beim ersten Punkt (Aufschläger, Rückschläger); None, wenn er unbekannt
-    ist oder nicht zur Hälfte passt. changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe
+    steht fest und wird nie überstimmt. start: Spielstand beim ersten Punkt (Spieler 0, Spieler 1); None, wenn er unbekannt ist
+    oder nicht zur Hälfte passt. changed: je Lücke zwischen zwei Punkten, ob die Spieler die Seiten gewechselt haben (siehe
     players.py); None, wenn unklar. phantom: je Punkt, wie wahrscheinlich er ein Fehlalarm ist, bevor der Spielstand mitredet.
-    told: je Lücke, ob changed dort vom Nutzer kommt."""
+    told: je Lücke, ob changed dort vom Nutzer kommt. lead: Punkte (Spieler 0, Spieler 1), mit denen jedes Spiel
+    beginnt. sure: start hat der Nutzer angegeben. Passt er nicht zur Hälfte, fehlt ein Punkt davor. front: je Punkt, welcher
+    Spieler vorn steht, etwa auf Bildern gezeigt; None, wo es offen ist. Ohne front ist Spieler 0, wer den ersten Aufschlag schlägt."""
     n = len(serving)
     if not n:
         return []
     changed = [*([None] * (n - 1) if changed is None else (None if c is None else bool(c) for c in changed)), None]
     phantom = [0.0] * n if phantom is None else phantom
-    if start is not None and (tuple(start) not in STANDS or (sum(start) % 2 == 0) != (serving[0][1] is CourtHalf.DEUCE)):
+    if start is not None and (tuple(start) not in STANDS or not sure and (sum(start) % 2 == 0) != (serving[0][1] is CourtHalf.DEUCE)):
         start = None
+    players = lead is not None or front is not None  # sonst ist nur wichtig, dass der Aufschläger wechselt
+    lead = None if lead is None else tuple(lead)
+    begins = []
+    for s in (0, 1):
+        # War der erste Aufschlag ein Fehlalarm von der anderen Seite, schlägt Spieler 1 auf
+        for who in (0, 1) if front is not None else (int(s != (0 if serving[0][0] is Side.NEAR else 1)),):
+            begins += [(k, s, who if players else 0) for k, ab in enumerate(STANDS) if start is None or ab == (start[who], start[1 - who])]
     # Knoten: Zustand und ob die Spieler laut Kleidung seit dem letzten gezählten Punkt gewechselt haben (False, True, None: unklar)
-    key = lambda v: (v[0], 2 if v[1] is None else int(v[1]))  # noqa: E731
-    first = {((k, h, s, False), False): (0, None) for k, ab in enumerate(STANDS) if start is None or ab == tuple(start) for h in (False, True) for s in (0, 1)}
+    key = lambda v: (v[0][4], v[0], 2 if v[1] is None else int(v[1]))  # noqa: E731
+    first = {((k, h, s, False, who), False): (0, None) for k, s, who in begins for h in (False, True)}
 
     def missed(v):
-        return [((z, v[1]), P_MISSED / 2 * p, (won, games)) for won in (False, True) for z, p, games in _after(v[0], won)]
+        return [((z, v[1]), P_MISSED / 2 * p, (won, games)) for won in (False, True) for z, p, games in _after(v[0], won, lead, players)]
 
     def point(k):
         side, deuce = 0 if serving[k][0] is Side.NEAR else 1, serving[k][1] is CourtHalf.DEUCE
@@ -256,12 +288,13 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
             p = min(1 - 1e-3, max(1e-3, p))
 
         def edges(v):
-            (stand, hidden, serves, turned), seen = v
-            out = [((v[0], None if seen is None or changed[k] is None else seen ^ changed[k]), phantom[k], None)]
+            (stand, hidden, serves, turned, who), seen = v
+            fits = 1.0 if front is None or front[k] is None or front[k] == who ^ serves else P_TOLD
+            out = [((v[0], None if seen is None or changed[k] is None else seen ^ changed[k]), phantom[k] * fits, None)]
             if serves == side and (sum(STANDS[stand]) % 2 == 0) == deuce:
-                q = (1 - phantom[k]) * (1.0 if seen is None or seen == turned else wrong)
+                q = (1 - phantom[k]) * fits * (1.0 if seen is None or seen == turned else wrong)
                 for won in (False, True):
-                    out += [((z, changed[k]), q * (p if won else 1 - p) * r, (won, games)) for z, r, games in _after((stand, hidden, serves, False), won)]
+                    out += [((z, changed[k]), q * (p if won else 1 - p) * r, (won, games)) for z, r, games in _after((stand, hidden, serves, False, who), won, lead, players)]
             return [e for e in out if e[1] > 0]
 
         return edges
@@ -332,7 +365,7 @@ def fit_score(serving: Sequence[tuple[Side, CourtHalf]], near: Sequence[float], 
         if counts:
             known = known or last is not None and serving[last][0] is not side  # neues Spiel, also 0:0
             last = k
-        out.append(ScoredPoint(side, info[0] if counts else p > 0.5, p, game, STANDS[state[0]], known, fitted, counts, none, m))
+        out.append(ScoredPoint(side, info[0] if counts else p > 0.5, p, game, STANDS[state[0]], known, fitted, counts, none, m, state[4] ^ state[2] if players else None))
         game += info[1] if counts else 0
     return out
 
@@ -349,6 +382,9 @@ OWN_SIDE = 0.25  # m; so weit vor dem Netz liegt ein Aufsprung sicher auf der ei
 CLEAR = 0.7  # m über dem Netz: Dann hängt der Ball nicht im Netz, nur die Spur fehlt
 BOTH_WAYS = 1.5  # s; so lange braucht der Ball mindestens hin und zurück
 MAX_GAP = 5.0  # s; länger dauert es im Ballwechsel nie bis zum nächsten Schlag, auch nicht bei einem hohen Lob und einem übersehenen Schlag
+EXTEND_GAP = 0.24  # s; so lange darf der Ball beim Verlängern der Spur fehlen
+LANDS_WITHIN = 1.4  # s nach dem Schlag; was später am Netz herunterfällt, kam schon vom Gegner zurück
+AT_NET = 1.0  # m; wer so kurz hinter dem Netz aufkommt, fiel am Netz herunter
 STOP_PX = 200.0  # px/s bei 1920 px Bildbreite; so schnell war der Ball quer, bevor ihn das Netz stoppt
 
 
@@ -408,6 +444,51 @@ def ground_contacts(cam: Camera, t: np.ndarray, uv: np.ndarray, lo: float, hi: f
             p = cam.center + (BALL_RADIUS - cam.center[2]) / ray[2] * ray
             out.append((float(t[i]), float(p[0]), float(p[1])))
     return out
+
+
+def extend_track(t: np.ndarray, uv: np.ndarray, balls: Sequence, lo: float, hi: float, px: float) -> np.ndarray:
+    """Ballspur nach einem Schlag (lo bis hi), am Ende mit den einzelnen Treffern des Netzes verlängert. Beim Verknüpfen
+    fehlt oft gerade das Ende: Wo der Ball ins Netz geht oder weit hinten aufspringt, knickt seine Bahn, danach ist er langsam.
+
+    balls: je Bild Array (k, 2) wie uv, ohne Verzeichnung und Kamerabewegung. Außerhalb von lo bis hi ist das Ergebnis leer."""
+    out, inside = np.full_like(uv, np.nan), (t > lo) & (t <= hi)
+    out[inside] = uv[inside]
+    have = [int(i) for i in np.nonzero(~np.isnan(out[:, 0]))[0]]
+    if len(have) < 4:
+        return out
+    while True:
+        f, k = have[-1], np.array(have[-6:])
+        speed = _slope(t[k], out[k])
+        for i in range(f + 1, min(len(uv), len(balls))):
+            g = t[i] - t[f]
+            if g > EXTEND_GAP + 1e-6 or t[i] > hi:
+                return out
+            if not len(balls[i]):
+                continue
+            miss = np.linalg.norm(np.asarray(balls[i], float) - (out[f] + speed * g), axis=1)
+            j = int(np.argmin(miss))
+            if miss[j] < (8 + 90 * g) * px + 1.2 * float(np.linalg.norm(speed)) * g:  # auch ein Knick auf dem Weg ist erlaubt
+                out[i] = balls[i][j]
+                have.append(i)
+                break
+        else:
+            return out
+
+
+def _look_again(cam: Camera, t: np.ndarray, uv: np.ndarray, balls: Sequence, s: ShotEvidence, until: float) -> None:
+    """Ergänzt beim letzten Schlag den Aufsprung oder das Netz, wenn die Ballspur vorher abbricht."""
+    side, hi = 1 if s.side is Side.NEAR else -1, min(until, s.t + LANDS_WITHIN) - 0.02
+    seen = image_bounce(cam, t, extend_track(t, uv, balls, s.t, hi, cam.width / 1920), s.t + 0.15, hi, side)
+    if seen is None:
+        return
+    _, (x, y, _), error_px = seen
+    s.real = True
+    if side * y < AT_NET:
+        s.net = True
+    else:
+        area = half_court(s.side.other)
+        error = call_uncertainty(cam, x, y, area, error_px)
+        s.line = (float(call_ball(x, y, area, error).distance_m), float(error))
 
 
 def _predict(cam: Camera, t: np.ndarray, uv: np.ndarray, h: VideoEvent, until: float, depth: Optional[float]):
@@ -494,17 +575,22 @@ def until_pause(times: Sequence[float]) -> int:
 
 
 def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis, player_at: Optional[PlayerAt] = None,
-                 start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None) -> list[PointResult]:
-    """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`."""
+                 start: Optional[tuple[int, int]] = (0, 0), changed: Optional[Sequence[Optional[bool]]] = None,
+                 balls: Optional[Sequence] = None) -> list[PointResult]:
+    """Vorschlag für den Gewinner jedes Punkts. uv: dieselbe Ballspur wie für `analyze_segments`. balls: siehe `extend_track`."""
     points, shots, out = res.points, res.shots(), []
     for n, p in enumerate(points):
         a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
+        b = min([b, *(c for c in res.cuts if c > a)])  # herausgeschnitten wird zwischen den Punkten; dahinter läuft schon der nächste
         own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
         own = own[: until_pause([h.t for h, _ in own])]
         b = min(b, own[-1][0].t + MAX_GAP) if own else b
-        out.append([shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at)
-                    for i, (h, q) in enumerate(own)] or [ShotEvidence(a, p.side)])
-    ends = [judge_rally(e) for e in out]
+        seen = [shot_evidence(cam, t, uv, h, q, own[i + 1][0] if i + 1 < len(own) else None, b, player_at) for i, (h, q) in enumerate(own)]
+        last = max((i for i, s in enumerate(seen) if s.real), default=0)
+        if balls is not None and last and seen[last].line is None and not seen[last].net:
+            _look_again(cam, t, uv, balls, seen[last], seen[last + 1].t if last + 1 < len(seen) else b)
+        out.append(seen or [ShotEvidence(a, p.side)])
+    ends = [judge_rally(e, len(p.serves)) for p, e in zip(points, out)]
     doubt = [P_LONE if len(p.serves) == 1 and e.strokes == 1 else P_PHANTOM for p, e in zip(points, ends)]
     score = fit_score([(p.side, p.half) for p in points], [e.near for e in ends], start, changed, doubt)
     return [PointResult(p.t, e, q, s) for p, e, q, s in zip(points, ends, score, out)]

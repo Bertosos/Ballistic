@@ -11,7 +11,7 @@ Nur numpy (Vorlage für den Kotlin-Port).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -45,7 +45,9 @@ TOSS_HIGH = 2.5  # m; höher über dem Treffpunkt ist kein Ballwurf, sondern ein
 RUNNING, RUNNING_COST = 3.0, 10.0  # s seit dem letzten Schlag; Aufschlag auf die Kosten, wenn der Ballwechsel läuft
 SIDESTEP = 4.0  # s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
 APPROACH = 2.5  # s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
-SURE_TOSS = 8  # Bilder
+SURE_TOSS = 8  # Bilder, gerechnet mit 30 je Sekunde
+RUN_UP = 0.4  # s; so kurz nach einem Schnitt kann noch kein Ball angeflogen und zurückgeschlagen sein
+AFTER_CUT, OPENING = 2.5, 0.3  # s nach einem Schnitt ist der erste Schlag meist der Aufschlag; so viel zählt ein Anflug dann noch
 HIGH_TOSS = 1.7  # s; länger ist kein Ballwurf in der Luft
 MIN_HIGH_TOSS = 0.7  # s; nur so lange Würfe verraten sich durch Steigen und Fallen
 TOSS_RMS = 0.1  # m neben der Wurfparabel
@@ -68,7 +70,7 @@ class Serve:
     t_landing: float
     speed_kmh: float  # Abflug
     cost: float  # kleiner = passt besser
-    toss: int = 0  # Bilder, in denen der Ballwurf zu sehen ist
+    toss: int = 0  # Bilder (gerechnet mit 30 je Sekunde), in denen der Ballwurf zu sehen ist
     incoming: int = 0  # Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
@@ -82,9 +84,15 @@ def half_of(x: float, side: Side) -> CourtHalf:
     return CourtHalf.DEUCE if right else CourtHalf.AD
 
 
+def _per_frame(t: np.ndarray) -> int:
+    """So viele Bilder der Spur zählen wie eines bei 30 Bildern/s: Sonst sähe derselbe Ballwurf bei 60 Bildern/s doppelt so lang aus."""
+    return 1 if len(t) < 2 else max(1, int((len(t) - 1) / (t[-1] - t[0]) / 30 + 0.5))
+
+
 def _start(t: np.ndarray, uv: np.ndarray, idx: np.ndarray, m: int, px: float) -> bool:
     """Beginnt an idx[m] ein neues Flugstück? Falsch, wenn die Punkte davor auf derselben glatten Bahn liegen."""
-    a, b = idx[max(0, m - 4) : m], idx[m : m + 7]
+    r = _per_frame(t)
+    a, b = idx[max(0, m - 4 * r) : m], idx[m : m + 7 * r]
     a = a[t[a] > t[idx[m]] - 0.15]
     if len(a) < 2 or len(b) < 5:
         return True
@@ -181,7 +189,8 @@ def _before(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> tuple
         last = np.nonzero(k == other[-1])[0][0]
         if np.hypot(*d[last]) > 45.0 * (c.t - t[other[-1]]) + 0.5:
             other = other[:0]
-    return int((toss & late).sum()), len(other)
+    r = _per_frame(t)
+    return int((toss & late).sum()) // r, (len(other) + r - 1) // r
 
 
 def _high_toss(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> bool:
@@ -193,7 +202,7 @@ def _high_toss(cam: Camera, t: np.ndarray, uv: np.ndarray, c: Serve, cuts) -> bo
     k = np.nonzero((t > max(c.t - HIGH_TOSS, cut)) & (t < c.t - 0.02) & ~np.isnan(uv[:, 0]))[0]
     metre = cam.focal_px / abs(c.pos[1] - cam.center[1])
     d = (uv[k] - cam.project(c.pos[None])[0]) / metre  # Meter neben / unter dem Treffpunkt
-    for m in range(len(k) - SURE_TOSS + 1):  # davor kann er den Ball noch aufgetippt haben
+    for m in range(len(k) - SURE_TOSS * _per_frame(t) + 1):  # davor kann er den Ball noch aufgetippt haben
         x = t[k[m:]] - t[k[m]]
         if c.t - t[k[m]] < MIN_HIGH_TOSS:
             return False
@@ -281,7 +290,7 @@ def serve_candidates(cam: Camera, t: np.ndarray, uv: np.ndarray, cuts=(), max_co
 def _running(t: np.ndarray, seen: np.ndarray, serve: Serve, hit: float, side: Side, cut: float) -> bool:
     """Beweist ein Schlag zur Zeit hit, dass der Ballwechsel beim Aufschlag noch läuft? Zwischen den Punkten entstehen
     Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. cut: letzter Schnitt vor dem Aufschlag."""
-    if hit <= max(serve.t - RUNNING, cut):
+    if hit <= max(serve.t - RUNNING, cut + RUN_UP):
         return False
     # derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
     if hit >= serve.t - (1.0 if side is serve.side else 0.5):
@@ -310,20 +319,103 @@ def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(
         running = not c.high_toss and any(_running(t, seen, c, h, side, cut) for h, side in hits)
         running |= any(max(c.t - RUNNING, cut) < o.t for o in out)  # so schnell folgt kein zweiter Aufschlag
         last = out[-1] if out else None
-        if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, max((b for b in cuts if b <= c.t), default=-np.inf)):
+        if last and last.side is c.side and last.half is not c.half and last.t > max(c.t - SIDESTEP, cut):
             continue
         # Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
         sure = c.toss >= SURE_TOSS and not c.incoming and not c.smooth
-        flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0)
+        # Kurz nach einem Schnitt kann noch kein Ball angeflogen kommen, wenn der Gegner seither keinen geschlagen hat: Das ist der Ballwurf
+        hard = max((b for b in cuts if b <= c.t), default=-np.inf)
+        opening = c.t - hard < AFTER_CUT and not any(side is not c.side and hard < h < c.t for h, side in hits)
+        flying = c.incoming * (SMOOTH_COST if c.smooth else 1.0) * (OPENING if opening else 1.0)
         if c.cost + flying + RUNNING_COST * running * (0.4 if sure else 1.0) <= MAX_COST and accept(c):
             out.append(c)
     return out
 
 
+JUMP, JUMP_AROUND = 1.4, 3  # Schwelle; Bilder davor und danach
+JUMP_STRONG, JUMP_LOCAL = 0.002, 8.0  # Sockel: Anteil der Pixel, Helligkeitsstufen
+OVERHEAD = 3.0  # m; so hoch über dem Boden hinter der Grundlinie gegenüber spielt sich noch etwas ab
+LEADS, LEAD_SHARE = 5, 0.6  # in so vielen Stücken, und diesem Anteil davon, muss kurz nach dem Schnitt ein Aufschlag kommen
+LEAD_MAX, LEAD_SLACK = 4.0, 1.1  # s; so spät höchstens, und so weit darf es vom üblichen Vorlauf abweichen
+MIN_STRETCH = 2.5  # s; kürzere Stücke zwischen zwei Schnitten sagen nichts
+RETURN = (0.6, 3.0)  # s nach dem Aufschlag schlägt der Gegner zurück
+SERVE_SIDE, RETURN_SIDE = 0.3, 1.0  # m neben der Mitte; erst dann verrät der Ball beim Aufschlag oder beim Return die Hälfte
+
+
+def _across(cam: Camera, t: np.ndarray, uv: np.ndarray, lo: float, hi: float, side: Side) -> float:
+    """Wie weit rechts (x) war der Ball in dieser Zeit, wenn er über der Grundlinie dieser Seite war? nan: nicht zu sehen."""
+    k = np.nonzero((t >= lo) & (t <= hi) & ~np.isnan(uv[:, 0]))[0]
+    if not len(k):
+        return np.nan
+    y = (1 if side is Side.FAR else -1) * (HALF_LENGTH - CONTACT_IN)
+    return float(np.median(level_rays(cam, uv[k])[0] * (y - cam.center[1]) + cam.center[0]))
+
+
+def _serve_at(cam: Camera, t: np.ndarray, uv: np.ndarray, hit: float, side: Side, hits, last: Optional[Serve]) -> Serve:
+    """Aufschlag, von dem nur der Schlag bekannt ist. Die Hälfte sagt der Ball beim Treffen, sonst der Return, sonst der Punkt davor."""
+    x = _across(cam, t, uv, hit - 0.35, hit + 0.12, side)
+    half = half_of(x, side) if abs(x) > SERVE_SIDE else None
+    if half is None:
+        back = next((h for h, s in hits if s is not side and hit + RETURN[0] < h < hit + RETURN[1]), None)
+        z = np.nan if back is None else _across(cam, t, uv, back - 0.25, back + 0.05, side.other)
+        half = half_of(-z, side) if abs(z) > RETURN_SIDE else CourtHalf.DEUCE if last is None or last.half is CourtHalf.AD else CourtHalf.AD
+    pos = np.array([0.0 if np.isnan(x) else x, (1 if side is Side.FAR else -1) * (HALF_LENGTH - CONTACT_IN), HEIGHT])
+    return Serve(hit, side, half, pos, np.zeros(2), hit, 0.0, MAX_COST)
+
+
+def after_cuts(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve], candidates: list[Serve], hits=(), cuts=(),
+               accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
+    """In Videos, bei denen die Zeit zwischen den Punkten herausgeschnitten ist, kommt der Aufschlag nach jedem Schnitt etwa gleich
+    spät. Diesen Vorlauf verraten die gefundenen Aufschläge. Fehlt in einem Stück einer, wird er dort gesucht, wo er sein müsste:
+    erst unter den Stellen, die choose_serves zu unsicher waren, dann beim ersten Schlag dessen, der aufschlagen müsste. Was danach
+    ohne neuen Schnitt von der anderen Seite kommt oder ein hoher Ball ist, war kein Aufschlag. Sonst bleibt alles, wie es war."""
+    cuts, t = sorted(float(c) for c in cuts), np.asarray(t, float)
+    stretches = [(a, b) for a, b in zip(cuts, [*cuts[1:], float(t[-1])]) if b - a > MIN_STRETCH]
+    first = [next((s for s in serves if a <= s.t < b), None) for a, b in stretches]
+    leads = [s.t - a for s, (a, _) in zip(first, stretches) if s is not None and s.t - a < LEAD_MAX]
+    if len(leads) < max(LEADS, LEAD_SHARE * len(stretches)):
+        return serves
+    lead, out = float(np.median(leads)), list(serves)
+    # Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
+    opening: list[Optional[Serve]] = [
+        s if s is not None and (abs(s.t - a - lead) <= LEAD_SLACK or not any(side is not s.side and a + RUN_UP < h < s.t for h, side in hits)) else None
+        for s, (a, _) in zip(first, stretches)]
+    for k, (a, b) in enumerate(stretches):
+        if opening[k] is None:
+            before = next((s for s in reversed(opening[:k]) if s is not None), None)
+            after = next((s for s in opening[k + 1 :] if s is not None), None)
+            agreed = before is not None and after is not None and before.side is after.side  # dazwischen wechselt der Aufschläger nicht
+            side = before.side if agreed else None if first[k] is None else first[k].side
+            lo, hi = a + max(RUN_UP, lead - LEAD_SLACK), min(b, a + lead + LEAD_SLACK)
+            miss = lambda c: c.cost + OPENING * c.incoming  # noqa: E731
+            found = [c for c in candidates if lo <= c.t <= hi and miss(c) <= MAX_COST and (side is None or c.side is side) and accept(c)]
+            if found:
+                opening[k] = min(found, key=lambda c: miss(c) + 2 * abs(c.t - a - lead))
+            elif side is not None:
+                own = [(h, s) for h, s in hits if a <= h < b]
+                hit = next((h for h, s in own if s is side and (a + RUN_UP if agreed else lo) <= h <= hi
+                            and any(s2 is not side and h + RETURN[0] < h2 < h + RETURN[1] for h2, s2 in own)), None)
+                last = max((s for s in out if s.t < a), key=lambda s: s.t, default=None)
+                new = None if hit is None else _serve_at(cam, t, uv, hit, side, own, last)
+                opening[k] = new if new is not None and accept(new) else None
+            if opening[k] is None and agreed and first[k] is None:
+                # Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
+                found = [c for c in candidates if a + RUN_UP <= c.t < b and miss(c) <= MAX_COST and c.side is side and accept(c)]
+                opening[k] = min(found, key=miss, default=None)
+            if opening[k] is not None and all(s is not opening[k] for s in out):
+                out.append(opening[k])
+        s = opening[k]
+        if s is not None:
+            # Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
+            lob = lambda c: c.smooth and c.toss >= SURE_TOSS and any(side is not c.side and s.t < h < c.t for h, side in hits)  # noqa: B023, E731
+            out = [c for c in out if not (s.t < c.t < b and (lob(c) or c.side is not s.side and c.t < s.t + NEXT_SERVE))]
+    return sorted(out, key=lambda s: s.t)
+
+
 @dataclass
 class Point:
     """Ein Punkt beginnt mit dem 1. Aufschlag. Weitere Aufschläge von derselben Seite gehören dazu (2. Aufschlag oder
-    Wiederholung), denn nach jedem Punkt wechselt die Seite."""
+    Wiederholung), denn nach jedem Punkt wechselt die Seite. Lag ein Ballwechsel dazwischen, wurde ein Punkt übersehen."""
 
     serves: list[Serve]
 
@@ -341,16 +433,59 @@ class Point:
 
 
 NEXT_SERVE = 35.0  # s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
+RALLY, RALLY_GAP = 4, 2.6  # so oft hin und her geht es nach einem Fehlaufschlag nicht (108 zweite Aufschläge: höchstens 3); s zwischen zwei Schlägen
+RALLY_OVER = 5.0  # s ohne Schlag; früher war der „Aufschlag“ wohl ein Schlag im selben Ballwechsel
 
 
-def group_points(serves: list[Serve]) -> list[Point]:
+def _played_out(serve: Serve, then: Serve, hits: Sequence[tuple[float, Side]], cuts: Sequence[float]) -> bool:
+    """Wurde der Punkt nach serve ausgespielt, bevor then kam? hits: Schläge ohne Aufschläge als (Zeit, Seite)."""
+    n, last, side = 0, serve.t, serve.side
+    for h, at in hits:
+        if serve.t < h < then.t:
+            if h - last > RALLY_GAP:
+                break
+            if at is not side:
+                n, last, side = n + 1, h, at
+    return n >= RALLY and (then.t - last > RALLY_OVER or any(last < c <= then.t for c in cuts))
+
+
+def group_points(serves: list[Serve], hits: Sequence[tuple[float, Side]] = (), cuts: Sequence[float] = ()) -> list[Point]:
     out: list[Point] = []
     for s in serves:
-        if out and out[-1].side is s.side and out[-1].half is s.half and s.t - out[-1].serves[-1].t < NEXT_SERVE:
+        last = out[-1].serves[-1] if out else None
+        third = last and len(out[-1].serves) >= 2 and any(last.t < c <= s.t for c in cuts)  # ein dritter Aufschlag, und davor ist geschnitten
+        if last and last.side is s.side and last.half is s.half and s.t - last.t < NEXT_SERVE and not third and not _played_out(last, s, hits, cuts):
             out[-1].serves.append(s)
         else:
             out.append(Point([s]))
     return out
+
+
+def jump_cuts(strong: np.ndarray, local: np.ndarray, step: np.ndarray | None = None) -> list[int]:
+    """Schnitte bei gleicher Kamera, auch wenn sich im Bild gerade viel bewegt oder nur der kleine Spieler hinten springt: Ein
+    einziges Bild ändert sich viel stärker als jedes seiner Nachbarn, und zwar im Anteil stark geänderter Pixel (strong) und
+    am am stärksten geänderten Block (local) zusammen. Beides nur unterhalb von court_top gemessen, darüber stehen eingeblendete
+    Spielstände. step: Zeit seit dem Bild davor; wo ein paar Bilder ausgelassen sind, springt es ebenso.
+    In 21 Minuten ohne Schnitt kam das Maß nie über 1,1, an 230 Schnitten in vier Videos fast immer über 1,5."""
+    if len(strong) == 0:
+        return []
+
+    def peak(x, floor):
+        x = np.asarray(x, float)
+        p = np.pad(x, JUMP_AROUND)
+        around = np.max([p[JUMP_AROUND + j : JUMP_AROUND + j + len(x)] for j in range(-JUMP_AROUND, JUMP_AROUND + 1) if j], axis=0)
+        return x / (around + floor)
+
+    hit = peak(strong, JUMP_STRONG) * peak(local, JUMP_LOCAL) > JUMP
+    if step is not None:
+        usual = float(np.median(step))
+        hit &= (step < 1.5 * usual) | (step > 10 * usual)
+    return [int(k) for k in np.nonzero(hit)[0]]
+
+
+def court_top(cam: Camera) -> float:
+    """Oberste Bildzeile, in der noch ein Spieler hinter der Grundlinie gegenüber zu sehen ist."""
+    return max(0.0, float(cam.project([0.0, HALF_LENGTH, OVERHEAD])[0, 1]))
 
 
 def suspected_cuts(d: np.ndarray, local: np.ndarray, cuts: list[int]) -> list[int]:

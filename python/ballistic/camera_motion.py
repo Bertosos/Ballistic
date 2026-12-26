@@ -22,6 +22,7 @@ LEVELS = (16, 8, 4)  # Verkleinerungen, grob nach fein
 CELLS = (24, 14)  # Raster, damit die Vergleichspunkte über das ganze Bild verteilt sind
 PER_CELL = 6
 MATCH = 0.45  # Ähnlichkeit der Vergleichspunkte: richtig ausgerichtet 0,55-0,95, falsch höchstens 0,36
+DOUBT = 0.25  # darunter ist es ein anderer Platz (höchstens 0,16); in anderem Licht hat derselbe Platz 0,39 bis 0,50
 TYPICAL_HFOV = 74.0  # Grad; Hauptkamera des S23 im Video, solange noch nicht kalibriert ist
 
 
@@ -249,32 +250,114 @@ def line_coverage(gray, cam: Camera, lens: Lens, w=None, band: int = 4) -> float
     return good / max(1, total)
 
 
+def lines_fit(cam: Camera, lens: Lens, coverage: float):
+    """Für `MotionTracker`: Liegen die Platzlinien auch in diesem Bild richtig? coverage: Anteil bei der Kalibrierung.
+    15 Pixel daneben sind es höchstens 0,35, an einem fremden Platz 0,16."""
+    return lambda gray, w: line_coverage(gray, cam, lens, w) >= max(0.4, 0.6 * coverage)
+
+
+class StillCheck:
+    """Steht die Kamera noch wie bei der letzten Messung? Dafür genügen die Vergleichspunkte der feinsten Stufe, je 4 x 4 Pixel.
+
+    Bewegt sie sich ein wenig, ändert sich jeder Punkt nach seiner Steigung; daraus folgt die Drehung in einem Schritt. Bei großen
+    Rucken stimmt der Schritt nicht, dafür ändern sich fast alle Punkte."""
+
+    FINE_PX, COARSE_PX = 0.15, 1.0  # echte Bilder ohne Bewegung: höchstens 0,11 und 0,86; um 0,3 bis 60 Pixel verschobene fallen alle auf
+
+    def __init__(self, reference: MotionReference):
+        self.ref = reference
+        self.n = 0
+
+    def _patch(self, gray, u, v):
+        q = LEVELS[-1]
+        return sum(np.asarray(gray[v + j, u + i], float) for j in range(q) for i in range(q)) / q**2
+
+    def remember(self, gray, w) -> None:
+        q, _, X = self.ref.levels[-1]
+        P = X @ _rot(np.asarray(w, float)).T
+        u, v = (np.floor(a + 0.5).astype(int) for a in self.ref._pixels(P, q))
+        ok = (u >= 1) & (v >= 1) & (u < self.ref.w // q - 1) & (v < self.ref.h // q - 1)
+        u, v, x, y = u[ok] * q, v[ok] * q, (P[:, 0] / P[:, 2])[ok], (P[:, 1] / P[:, 2])[ok]
+        f = self.ref.f
+        ix = (self._patch(gray, u + q, v) - self._patch(gray, u - q, v)) / (2 * q)
+        iy = (self._patch(gray, u, v + q) - self._patch(gray, u, v - q)) / (2 * q)
+        self.at, self.value, self.n = (u, v), self._patch(gray, u, v), len(u)
+        self.J = f * np.c_[-ix * x * y - iy * (1 + y * y), ix * (1 + x * x) + iy * x * y, -ix * y + iy * x]
+        self.slope = float(np.median(np.hypot(ix, iy))) if self.n else 0.0
+
+    def moved_px(self, gray) -> tuple[float, float]:
+        """Verschiebung seit `remember`: genau für kleine Bewegungen, und grob aus der Änderung aller Punkte."""
+        if self.n < 100:
+            return np.inf, np.inf
+        e = self._patch(gray, *self.at) - self.value
+        e = e - np.median(e)  # Belichtungsautomatik
+        mid = float(np.median(np.abs(e)))
+        g = (1 / (1 + (e / (1.5 * (1.4826 * mid + 1.0))) ** 2) ** 2)[:, None]
+        d = np.linalg.solve((self.J * g).T @ self.J + 1e-3 * np.eye(3), -(self.J * g).T @ e)
+        return float(np.linalg.norm(d) * self.ref.f), mid / max(self.slope, 1e-9)
+
+    def still(self, gray) -> bool:
+        fine, coarse = self.moved_px(gray)
+        return fine <= self.FINE_PX and coarse <= self.COARSE_PX
+
+
 class MotionTracker:
-    """Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde gemessen."""
+    """Kameradrehung über ein ganzes Video, etwa zehnmal je Sekunde.
+
+    Voll gemessen wird nur, wenn sich etwas bewegt hat, und sonst einmal je Sekunde; dazwischen genügt `StillCheck`. Solange die
+    Kamera steht, zählen alle Messungen dieser Zeit gemeinsam: Läuft jemand dicht vor der Kamera vorbei, liegt eine einzelne bis zu
+    10 Pixel daneben und passt dann auch schlechter zum Bezugsbild."""
 
     STILL_PX = 1.0  # so wenig gilt als unbewegt; dann bleibt die Auswertung unverändert
+    SETTLED = 5  # so viele volle Messungen braucht es nach einer Bewegung, erst dann genügt die Probe
+    TOGETHER_S = 10  # so lange zählt eine Messung mit, falls sich das Handy unmerklich langsam neigt
+    WORSE = 0.05  # Ähnlichkeit; wer mehr unter der besten liegt, hatte etwas vor der Kamera
+    AGREE_PX = 0.5
 
-    def __init__(self, reference: MotionReference, fps: float):
-        self.ref, self.fps = reference, fps
+    def __init__(self, reference: MotionReference, fps: float, always_full: bool = False, lines=None):
+        """lines(gray, w) -> bool: Liegen bei dieser Drehung die Platzlinien richtig? Damit findet er den Platz auch wieder, wenn sich
+        das Licht stark geändert hat; siehe `lines_fit`."""
+        self.ref, self.fps, self.always_full, self.lines = reference, fps, always_full, lines
         self.every = max(1, round(fps / 10))
         self.w = np.zeros(3)
         self.measured: list[tuple[int, np.ndarray]] = []
+        self.full = 0  # so oft wurde voll gemessen
         self._lost = 0
+        self._check = StillCheck(reference)
+        self._calm: list[tuple[int, np.ndarray, float]] = []  # volle Messungen seit der letzten Bewegung
+        self._agrees = False  # passte die letzte zu den anderen?
 
     def feed(self, i: int, gray) -> np.ndarray:
         """Bild i ansehen; gibt die aktuelle Drehung zurück. Unklare Bilder ändern nichts."""
         if i % self.every:
             return self.w
+        still = not self.always_full and not self._lost and bool(self._calm) and self._check.still(gray)
+        if still and self._agrees and len(self._calm) >= self.SETTLED and i - self._calm[-1][0] < self.fps:
+            self.measured.append((i, self.w))
+            return self.w
+        self.full += 1
         gray = np.asarray(gray, float)
         w, s = self.ref.refine(gray, self.w, LEVELS[1:] if not self._lost else LEVELS)
-        if s < MATCH and self._lost % 5 == 0:  # Ruck: überall suchen, aber höchstens zweimal je Sekunde
+        found = self._found(gray, w, s)
+        if not found and self._lost % 5 == 0:  # Ruck: überall suchen, aber höchstens zweimal je Sekunde
             w, s = self.ref.locate(gray, self.w)
-        if s >= MATCH:
-            self.w, self._lost = w, 0
-            self.measured.append((i, w))
-        else:
+            found = self._found(gray, w, s)
+        if not found:
             self._lost += 1
+            return self.w
+        self._lost = 0
+        self._calm = [m for m in self._calm if i - m[0] <= self.TOGETHER_S * self.fps] if still else []
+        self._calm.append((i, w, s))
+        best = max(m[2] for m in self._calm)
+        self.w = np.median([m[1] for m in self._calm if m[2] >= best - self.WORSE], 0)
+        self._agrees = shift_px(relative(self.w, w), self.ref.f, self.ref.w, self.ref.h) <= self.AGREE_PX
+        self.measured.append((i, self.w))
+        if not self.always_full:
+            self._check.remember(gray, self.w)
         return self.w
+
+    def _found(self, gray, w, s) -> bool:
+        return s >= MATCH or (s >= DOUBT and self.lines is not None and bool(self.lines(gray, w)))
 
     def per_frame(self, n: int) -> Optional[np.ndarray]:
         """Geglättete Drehung je Bild (n x 3); None, wenn die Kamera stillstand. Der Median erhält Rucke als Stufe."""

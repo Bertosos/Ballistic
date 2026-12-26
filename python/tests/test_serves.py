@@ -3,7 +3,8 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
-from ballistic.serves import Serve, find_serves, group_points, half_of, suspected_cuts
+from ballistic.points import find_winners
+from ballistic.serves import Serve, after_cuts, choose_serves, court_top, find_serves, group_points, half_of, jump_cuts, suspected_cuts
 from ballistic.shots import analyze_segments
 from ballistic.synthetic import make_rally, observe, slice_serve
 
@@ -139,6 +140,106 @@ def test_high_toss_is_no_running_rally(cam, monkeypatch):
         assert not serves(1.4)[0]
 
 
+@pytest.mark.parametrize("fps", [30.0, 60.0, 120.0])
+def test_frame_rate_does_not_matter(fps, monkeypatch):
+    """Ein schneller, tiefer Ballwurf: Die Hand hebt den Ball, das sieht aus wie ein Ball von unten. In einem Video mit 60 Bildern/s
+    zählte das doppelt so viel wie bei 30, und fast alle Aufschläge von hinten fehlten."""
+    n = int(2 * fps)
+    r = make_rally(FAR[0], [((3.6, -5.8), 170, 0.0)], fps=fps)
+    t = np.arange(n + len(r.t)) / fps
+    lift = np.nonzero((t > 1.2) & (t < 1.45))[0]
+    k = np.nonzero((t >= 1.45) & (t < 1.99))[0]
+    hand = np.column_stack([np.full(len(lift), r.pos[0, 0] - 0.2), np.full(len(lift), r.pos[0, 1]), np.interp(t[lift], [1.2, 1.45], [0.9, 1.6])])
+    uv = np.vstack([np.full((n, 2), np.nan), LOW.project(r.pos)])
+    uv[lift], uv[k] = LOW.project(hand), LOW.project(_toss(t[k], r.pos[0], 2.0, 0.55))
+    uv += np.random.default_rng(4).normal(0, 0.6, uv.shape)
+    s = find_serves(LOW, t, uv)
+    assert len(s) == 1 and abs(s[0].t - 2.0) < 0.08
+    assert 5 <= s[0].incoming <= 9, s[0].incoming
+    monkeypatch.setattr("ballistic.serves._per_frame", lambda t: 1)
+    assert len(find_serves(LOW, t, uv)) == (fps == 30.0)
+
+
+def test_first_shot_after_a_cut_is_the_serve():
+    """In geschnittenen Videos beginnt jeder Punkt kurz vor dem Aufschlag. Was dort beim Aufschläger zu sehen ist, ist der Ballwurf:
+    Angeflogen sein kann der Ball nicht, solange der Gegner seit dem Schnitt keinen geschlagen hat."""
+    t = np.arange(0, 20, 1 / 30)
+    uv = np.full((len(t), 2), 500.0)
+
+    def kept(hits=(), cuts=(), suspected=(), **k):
+        c = [Serve(x, Side.FAR, half, np.zeros(3), np.zeros(2), x + 0.6, 120.0, 0.5, **k) for x, half in at]
+        return [s.t for s in choose_serves(c, t, uv, hits, cuts, suspected)]
+
+    at = [(10.0, CourtHalf.DEUCE)]
+    assert kept(incoming=15) == [] and kept(cuts=[8.5], incoming=15) == [10.0]
+    assert kept(cuts=[6.0], incoming=15) == []  # zu lange her
+    assert kept(suspected=[8.5], incoming=15) == []  # in ungeschnittenen Videos gibt es Hunderte davon
+    assert kept([(9.0, Side.NEAR)], [8.5], incoming=15) == []  # der Gegner hat geschlagen, der Ball kann angeflogen sein
+    # Ein Schlag gleich nach einem Schnitt ist keiner: Niemand hat den Ball kommen sehen
+    at = [(10.0, CourtHalf.DEUCE)]
+    assert kept([(8.8, Side.NEAR)], suspected=[8.5], incoming=3) == [10.0]
+    assert kept([(9.2, Side.NEAR)], suspected=[8.5], incoming=3) == []
+    # Der nächste Punkt beginnt auf der anderen Hälfte, auch wenn der Schnitt nur vermutet ist
+    at = [(10.0, CourtHalf.DEUCE), (13.7, CourtHalf.AD)]
+    assert kept() == [10.0] and kept(suspected=[12.0]) == [10.0, 13.7]
+
+
+def _edited(n=8, lead=1.5, length=10.0):
+    """Stücke von je 10 s, in jedem schlägt hinten 1,5 s nach dem Schnitt auf, der Return kommt 1,2 s danach."""
+    cuts = [length * k + 1.0 for k in range(n)]
+    serves = [Serve(c + lead, Side.FAR, CourtHalf.AD if k % 2 else CourtHalf.DEUCE, np.zeros(3), np.zeros(2), c + lead + 0.6, 150.0, 1.0) for k, c in enumerate(cuts)]
+    hits = [h for c in cuts for h in ((c + lead, Side.FAR), (c + lead + 1.2, Side.NEAR), (c + lead + 2.5, Side.FAR))]
+    t = np.arange(0, cuts[-1] + length, 1 / 30)
+    return cuts, serves, hits, t, np.full((len(t), 2), np.nan)
+
+
+def test_every_piece_between_cuts_starts_with_a_serve():
+    """Herausgeschnitten wird bis kurz vor den Aufschlag. Fehlt er in einem Stück, ist es der erste Schlag dessen, der gerade aufschlägt."""
+    cuts, serves, hits, t, uv = _edited()
+    lost, others = serves[3], [s for k, s in enumerate(serves) if k != 3]
+    after = lambda chosen, spots=(), h=hits, **k: after_cuts(HIGH, t, uv, chosen, [*chosen, *spots], h, cuts, **k)  # noqa: E731
+    assert after(serves) == serves
+    # Der Sucher hatte ihn, war sich aber zu unsicher
+    got = after(others, [lost])
+    assert got == serves
+    lost.cost = 20.0  # passt gar nicht: dann zählt der Schlag, und die Hälfte wechselt gegenüber dem Punkt davor
+    new = after(others, [lost])[3]
+    assert new is not lost and (new.t, new.side, new.half) == (lost.t, Side.FAR, CourtHalf.AD)
+    # Ohne Return war es wohl keiner
+    alone = [h for h in hits if not cuts[3] < h[0] < cuts[4] or h[1] is Side.FAR]
+    assert after(others, h=alone) == others
+    # Ein Knall wäre zu hören gewesen
+    assert after(others, [lost], accept=lambda s: False) == others
+    # Den Scheinaufschlag des Gegners danach ersetzt der richtige
+    fake = Serve(cuts[3] + 2.7, Side.NEAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), cuts[3] + 3.3, 120.0, 3.0)
+    assert [(s.t, s.side) for s in after(sorted([*others, fake], key=lambda s: s.t))] == [(s.t, s.side) for s in serves]
+    # Auch ein hoher Ball später im Ballwechsel ist kein Aufschlag
+    lob = Serve(cuts[5] + 6.0, Side.FAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), cuts[5] + 6.6, 120.0, 3.0, toss=30, smooth=True)
+    assert after(sorted([*serves, lob], key=lambda s: s.t)) == serves
+    # Hat der Gegner nicht geschlagen, war es ein zweiter Aufschlag mit hohem Ballwurf
+    second, fault = sorted([*serves, lob], key=lambda s: s.t), [h for h in hits if not cuts[5] < h[0] < cuts[6]]
+    assert after(second, h=fault) == second
+
+
+def test_the_return_tells_the_half_of_a_missed_serve():
+    cuts, serves, hits, t, uv = _edited()
+    for x, half in ((-3.0, CourtHalf.AD), (3.0, CourtHalf.DEUCE)):  # hinten schlägt über Kreuz auf
+        back = cuts[4] + 2.7
+        k = (t > back - 0.2) & (t < back)
+        uv[k] = HIGH.project([[x, -11.6, 1.0]])[0]
+        got = after_cuts(HIGH, t, uv, serves[:4] + serves[5:], [], hits, cuts)
+        assert got[4].half is half
+
+
+def test_uncut_videos_stay_as_they_are():
+    """Ein paar Schnitte irgendwo sagen nichts über den Vorlauf."""
+    cuts, serves, hits, t, uv = _edited()
+    others = serves[:3] + serves[4:]
+    assert after_cuts(HIGH, t, uv, others, serves, hits, cuts[:4]) is others
+    late = [c - 5.0 for c in cuts[1:]]  # hier kommt der Aufschlag erst 6,5 s nach dem Schnitt
+    assert after_cuts(HIGH, t, uv, others, serves, hits, late) is others
+
+
 def test_nobody_serves_again_from_the_other_half_within_seconds():
     """Ein hoher Ball im Ballwechsel sah im ganzen Match aus wie ein zweiter Aufschlag, 3,5 s nach dem ersten und von der anderen Hälfte."""
     first = _track(LOW, FAR[0], FAR[1][:1], pause=1.0)[1]
@@ -169,6 +270,19 @@ def test_halves_and_points():
     assert [len(x.serves) for x in p] == [2, 1]
 
 
+def test_a_rally_ends_the_point_even_if_the_next_one_was_missed():
+    s = lambda t: Serve(t, Side.FAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), t + 0.6, 120.0, 0.0)  # noqa: E731
+    hits = lambda n, every=1.4: [(1.0 + every * (k + 1), Side.FAR if k % 2 else Side.NEAR) for k in range(n)]  # noqa: E731
+    points = lambda then, h, cuts=(): len(group_points([s(1.0), s(then)], h, cuts))  # noqa: E731
+    assert points(14.0, hits(4)) == 2  # letzter Schlag bei 6,6 s, dann Pause
+    assert points(14.0, hits(3)) == 1  # so viel wird auch nach einem Fehlaufschlag noch geschlagen
+    assert points(10.0, hits(4)) == 1  # eher ein hoher Schlag im selben Ballwechsel
+    assert points(10.0, hits(4), [8.0]) == 2  # außer es wurde geschnitten
+    assert points(10.0, hits(4), [4.0]) == 1  # ein Schnitt mitten im Ballwechsel sagt nichts
+    assert points(14.0, [(t, Side.NEAR) for t, _ in hits(4)]) == 1  # nur eine Seite: Bälle auftippen, zuspielen
+    assert points(25.0, hits(4, 3.0)) == 1  # zu lange Pausen: kein Ballwechsel
+
+
 def test_analysis_marks_serve_and_keeps_speed():
     t, uv, r, pause = _track(HIGH, *FAR, seed=3)
     res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
@@ -177,6 +291,17 @@ def test_analysis_marks_serve_and_keeps_speed():
     assert res.hits[0].metrics.launch_kmh == pytest.approx(125, rel=0.12)
     assert res.bounces[0].area == "Aufschlagfeld deuce" and res.bounces[0].call.is_in
     assert all(b.area == "Feld" for b in res.bounces[1:])
+
+
+def test_a_cut_ends_the_point_even_if_the_next_serve_was_missed():
+    """Herausgeschnitten wird zwischen den Punkten: Was danach kommt, gehört nicht mehr zu diesem."""
+    t, uv, r, pause = _track(HIGH, *FAR, seed=3)
+    res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
+    whole = find_winners(HIGH, t, uv, res)[0].end
+    res.cuts = [0.5, (res.hits[1].t + res.hits[2].t) / 2]  # der erste liegt vor dem Punkt
+    end = find_winners(HIGH, t, uv, res)[0].end
+    assert (whole.strokes, end.strokes) == (len(res.hits), 2)
+    assert end.t <= res.cuts[1] < whole.t
 
 
 def test_long_serve_is_judged_by_the_service_box_even_if_the_hit_was_missed(monkeypatch):
@@ -198,3 +323,50 @@ def test_suspected_cut_is_a_single_frame_jump():
     local[180:190] = 60.0  # schnelle Bewegung über mehrere Bilder ist kein Schnitt
     d[250] = local[250] = 80.0  # schon als sicherer Schnitt bekannt
     assert suspected_cuts(d, local, [250]) == [100]
+
+
+def test_cut_with_the_camera_standing_still_is_a_single_frame_jump():
+    """Nur die Spieler springen. Gemessen wird gegen die Nachbarbilder, nicht gegen eine halbe Sekunde: Es darf vorher und nachher gelaufen werden."""
+    rng = np.random.default_rng(0)
+    strong, local = 0.004 + 0.002 * rng.random(300), 30.0 + 10 * rng.random(300)
+    strong[100], local[100] = 0.012, 80.0
+    strong[180:190], local[180:190] = 0.012, 80.0  # schnelle Bewegung über mehrere Bilder
+    local[250] = 80.0  # nur an einer Stelle blitzt etwas auf
+    assert jump_cuts(strong, local) == [100]
+    step = np.full(300, 33.3)
+    step[100] = 100.0  # zwei Bilder ausgelassen: Dann springt auch eine echte Aufnahme
+    assert jump_cuts(strong, local, step) == []
+    step[100] = 5000.0  # so lange fehlt nur etwas, wenn die Aufnahme angehalten war
+    assert jump_cuts(strong, local, step) == [100]
+    assert jump_cuts(np.zeros(0), np.zeros(0)) == []
+
+
+def test_overlays_above_the_court_are_ignored():
+    top = court_top(HIGH)
+    assert top == pytest.approx(HIGH.project([[0.0, HALF_LENGTH, 3.0]])[0][1]) and 0 < top < HIGH.project([[0.0, HALF_LENGTH, 0.0]])[0][1]
+    down = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, -8.0, 0], hfov_deg=40)
+    assert court_top(down) == 0.0
+
+
+def test_a_late_serve_is_found_anywhere_in_its_piece():
+    """Vor diesem Aufschlag tippte der Spieler den Ball noch auf: Er kommt 4 s später als sonst, und das Auftippen galt als Schlag."""
+    cuts, serves, hits, t, uv = _edited()
+    late = Serve(cuts[3] + 5.5, Side.FAR, CourtHalf.AD, np.zeros(3), np.zeros(2), cuts[3] + 6.1, 150.0, 6.0)
+    worse = Serve(cuts[3] + 7.5, Side.FAR, CourtHalf.AD, np.zeros(3), np.zeros(2), cuts[3] + 8.1, 150.0, 8.0)
+    other = Serve(cuts[3] + 4.5, Side.NEAR, CourtHalf.AD, np.zeros(3), np.zeros(2), cuts[3] + 5.1, 150.0, 1.0)
+    others = [s for k, s in enumerate(serves) if k != 3]
+    hits = [h for h in hits if not cuts[3] < h[0] < cuts[4]]
+    after = lambda **k: after_cuts(HIGH, t, uv, others, [*others, worse, other, late], hits, cuts, **k)  # noqa: E731
+    assert after() == [*serves[:3], late, *serves[4:]]
+    assert after(accept=lambda s: s is not late and s is not worse) == others
+    # Wechselt dazwischen der Aufschläger, ist die Seite offen: Dann bleibt es bei der üblichen Zeit
+    turned = [*others[:3], *(Serve(s.t, Side.NEAR, s.half, s.pos, s.landing, s.t_landing, s.speed_kmh, s.cost) for s in others[3:])]
+    assert after_cuts(HIGH, t, uv, turned, [*turned, late], hits, cuts) == turned
+
+
+def test_a_third_serve_after_a_cut_is_the_next_point():
+    s = lambda t: Serve(t, Side.FAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), t + 0.6, 120.0, 0.0)  # noqa: E731
+    sizes = lambda *a, cuts=(): [len(p.serves) for p in group_points([s(t) for t in a], [], cuts)]  # noqa: E731
+    assert sizes(1, 10, 20) == [3]  # der erste Versuch wurde wiederholt
+    assert sizes(1, 10, 20, cuts=[15.0]) == [2, 1]
+    assert sizes(1, 10, cuts=[5.0]) == [2]  # auch vor dem 2. Aufschlag wird geschnitten

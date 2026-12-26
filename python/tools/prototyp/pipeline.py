@@ -7,7 +7,7 @@ punkte.json: mindestens 5 grob angetippte Linienkreuzungen {"near_left_singles":
 (Namen siehe ballistic/court.py) und optional "overlay": [x0, y0, x1, y1] für eingeblendete Spielstände.
 
 Schritte (Zwischenergebnisse im Ordner; vorhandene werden wiederverwendet, --fresh rechnet neu):
-  1. Übersicht: Schnitte und Hintergrund ohne Spieler        -> scan.json, bg.png
+  1. Übersicht: Bildänderungen und Hintergrund ohne Spieler   -> scan.json, aenderung.npz, bg.png
   2. Kalibrierung: Kamera + Objektiv aus den Platzlinien     -> calib.json, lens.json
   3. Ballerkennung in EINEM Durchlauf: WASB + große Bälle    -> cands.json
   4. Spur, Schläge, Aufsprünge, In/Out                       -> spur.csv, schlaege.csv, punkte.csv, bericht.txt
@@ -31,24 +31,26 @@ _h = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(_h, "..", ".."), _h]
 
 from ballistic.autocalib import calibrate_from_lines  # noqa: E402
-from ballistic.camera_motion import MotionReference, MotionTracker, jumps, line_coverage, line_mismatch, relative, rotate_points, shift_px, stabilize, still_image  # noqa: E402
+from ballistic.camera_motion import MotionReference, MotionTracker, jumps, line_coverage, line_mismatch, lines_fit, relative, rotate_points, shift_px, stabilize, still_image  # noqa: E402
 from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.points import find_winners  # noqa: E402
-from ballistic.serves import suspected_cuts  # noqa: E402
+from ballistic.camera import Camera  # noqa: E402
+from ballistic.serves import court_top, jump_cuts, suspected_cuts  # noqa: E402
 from ballistic.shots import analyze_segments, call_text  # noqa: E402
 from ballistic.sound import Sound  # noqa: E402
 from detectors import MotionDetector, WasbDetector, refine  # noqa: E402
 
 
 def scan(video: str, start: int, n_bg: int = 90):
-    """Ein Durchlauf in klein: harte Schnitte finden und Bilder für den Hintergrund-Median sammeln."""
+    """Ein Durchlauf in klein: messen, wie stark sich jedes Bild gegenüber dem vorigen ändert (für all_cuts), und Bilder für den
+    Hintergrund-Median sammeln."""
     cap = cv2.VideoCapture(video)
     n, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS)
     want = set(np.linspace(start, max(start, n - 2), n_bg).astype(int).tolist())
-    prev, diff, strong, local, keep, i = None, [], [], [], [], 0
+    prev, diff, rows, blocks, times, keep, i = None, [], [], [], [], [], 0
     while cap.grab():
         ok, f = cap.retrieve()
         if not ok:
@@ -56,14 +58,25 @@ def scan(video: str, start: int, n_bg: int = 90):
         g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (320, 180), interpolation=cv2.INTER_AREA)
         a = np.zeros_like(g) if prev is None else cv2.absdiff(g, prev)
         diff.append(float(a.mean()))
-        strong.append(float((a > 25).mean()))
-        local.append(float(cv2.resize(a.astype(np.float32), (45, 26), interpolation=cv2.INTER_AREA).max()))
+        rows.append((a > 25).sum(axis=1).astype(np.uint16))
+        blocks.append(cv2.resize(a.astype(np.float32), (45, 26), interpolation=cv2.INTER_AREA).max(axis=1))
+        times.append(cap.get(cv2.CAP_PROP_POS_MSEC))
         prev = g
         if i in want:
             keep.append(f)
         i += 1
-    cuts = find_cuts(np.array(diff), np.array(strong))
-    return dict(frames=i, fps=fps, cuts=cuts, suspected=suspected_cuts(np.array(diff), np.array(local), cuts)), background(keep)
+    change = dict(diff=np.array(diff), rows=np.array(rows), blocks=np.array(blocks), step=np.diff(times, prepend=times[:1]))
+    return dict(frames=i, fps=fps), change, background(keep)
+
+
+def all_cuts(change, cam: Camera) -> tuple[list[int], list[int]]:
+    """Sichere und vermutete Schnitte. change: je Bild mittlere Änderung, stark geänderte Pixel je Zeile, stärkster Block je
+    Blockzeile und Zeit seit dem Bild davor (aus scan)."""
+    d, rows, blocks = change["diff"], change["rows"] / 320 / 180, change["blocks"]
+    cuts, top = find_cuts(d, rows.sum(axis=1)), court_top(cam) / cam.height
+    low = jump_cuts(rows[:, int(np.ceil(top * 180)) :].sum(axis=1), blocks[:, int(np.ceil(top * 26)) :].max(axis=1), change["step"])
+    cuts = sorted([*cuts, *(k for k in low if all(abs(k - c) > 5 for c in cuts))])
+    return cuts, suspected_cuts(d, blocks.max(axis=1), cuts)
 
 
 def read_sound(video: str, fps: float) -> Sound | None:
@@ -109,7 +122,8 @@ def background(keep: list) -> np.ndarray:
 def detect(video: str, bg, args, overlay, w: int, h: int, cam, lens: Lens, fps: float):
     net = WasbDetector(args.wasb, w, h, step=args.step, stride=args.stride, threads=args.threads)
     mot = MotionDetector(bg, overlay, fps=fps, camera=cam)
-    turn = MotionTracker(MotionReference(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), cam.focal_px, lens), fps)
+    still = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY)
+    turn = MotionTracker(MotionReference(still, cam.focal_px, lens), fps, lines=lines_fit(cam, lens, line_coverage(still, cam, lens)))
     bg_w, lines = np.zeros(3), []
     cap = cv2.VideoCapture(video)
     keep: dict[int, np.ndarray] = {}
@@ -169,6 +183,20 @@ def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: 
         return float(np.median(ys)) if ys else None
 
     return f
+
+
+def straight_balls(net: list, lens: Lens, turn, cam, mismatch=()) -> list[np.ndarray]:
+    """Alle Treffer des Netzes je Bild, wie die Ballspur ohne Verzeichnung und Kamerabewegung (für `find_winners`)."""
+    n = [len(b) for b in net]
+    p = np.array([q[:2] for b in net for q in b], float).reshape(-1, 2)
+    if len(p):
+        p = lens.undistort(p)
+        if turn is not None:
+            p = stabilize(p, np.repeat(np.asarray(turn), n, axis=0), cam.focal_px, cam.width, cam.height)
+    out = np.split(p, np.cumsum(n)[:-1])
+    for lo, hi in mismatch:
+        out[lo : hi + 1] = [np.zeros((0, 2))] * len(out[lo : hi + 1])
+    return out
 
 
 def player_reach(players, cal: Calibration, lens: Lens, fps: float, uv: np.ndarray, turn=None):
@@ -291,16 +319,16 @@ def main() -> None:
     pts = json.load(open(args.points, encoding="utf-8")) if args.points else {}
     overlay = pts.pop("overlay", None)
 
-    if not cached("scan.json", "bg.png"):
-        info, bg = scan(args.video, args.start)
+    if not cached("scan.json", "bg.png", "aenderung.npz"):
+        info, change, bg = scan(args.video, args.start)
+        np.savez_compressed(path("aenderung.npz"), **change)
         cv2.imwrite(path("bg.png"), bg)
         json.dump(info, open(path("scan.json"), "w"))
     info, bg = json.load(open(path("scan.json"))), cv2.imread(path("bg.png"))
     fps, (h, w) = info["fps"], bg.shape[:2]
     if args.stride is None:
         args.stride = max(1, int(round(fps / 30)))
-    cuts = [int(c) for c in args.cuts.split(",")] if args.cuts else info["cuts"]
-    print(f"{info['frames']} Bilder, {fps:.2f} fps, Schnitte: {cuts or 'keine'}")
+    print(f"{info['frames']} Bilder, {fps:.2f} fps")
 
     if not cached("calib.json", "lens.json"):
         if not pts:
@@ -313,6 +341,12 @@ def main() -> None:
     cal, k = Calibration.load(path("calib.json")), json.load(open(path("lens.json")))
     lens, c = Lens(k["k1"], k["k2"], w, h), cal.camera.center
     print(f"Kamera {c[2]:.2f} m hoch, {-c[1] - 11.885:.1f} m hinter der Grundlinie, Bildwinkel {cal.camera.hfov_deg:.0f}°, Linienfehler {k['rms_px']:.1f} px")
+    if args.cuts:
+        cuts, suspected = [int(c) for c in args.cuts.split(",")], []
+    else:
+        cuts, suspected = all_cuts(np.load(path("aenderung.npz")), cal.camera)
+        json.dump(dict(info, cuts=cuts, suspected=suspected), open(path("scan.json"), "w"))  # für eval_serves.py
+    print(f"Schnitte: {cuts or 'keine'}")
 
     if not cached("cands.json"):
         if not args.wasb:
@@ -338,9 +372,10 @@ def main() -> None:
         flat[lo : hi + 1] = np.nan
     t1 = time.time()
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
-                           suspected=() if args.cuts else info.get("suspected", []), sound=None if args.no_sound else read_sound(args.video, fps))
+                           suspected=suspected, sound=None if args.no_sound else read_sound(args.video, fps))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
-    winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn))
+    winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn),
+                           balls=straight_balls(det["net"], lens, turn, cal.camera, line_mismatch(det.get("lines", []), len(flat), fps)))
     text = "\n".join(res.log + describe_points(res.points) + describe_winners(winners))
     print(text)
     open(path("bericht.txt"), "w", encoding="utf-8").write(text + "\n")

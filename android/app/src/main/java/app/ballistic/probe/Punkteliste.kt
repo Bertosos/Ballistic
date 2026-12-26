@@ -26,7 +26,6 @@ import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Satzbeginn
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Seite
-import app.ballistic.kern.Stand
 import java.util.Locale
 
 /**
@@ -101,8 +100,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     private fun flaeche(farbe: Int, rand: Int = 0) = GradientDrawable().apply { setColor(farbe); cornerRadius = 6 * dp; if (rand != 0) setStroke(px(2), rand) }
 
     private fun aendere(tu: () -> Unit) {
+        val zuSehen = felder[gewaehlt]?.let { it.bottom > rolle.scrollY && it.top < rolle.scrollY + rolle.height } ?: false
         tu()
         baue()
+        if (zuSehen && gewaehlt >= 0) zeige(gewaehlt, sofort = true) // mit der Änderung kann der offene Punkt gewachsen sein
         beiAenderung()
     }
 
@@ -128,6 +129,13 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (filter != null && zeigen.isEmpty()) zeilen.addView(text(14f, HELL).apply {
             text = "Dazu passt kein Punkt mehr."
             setPadding(px(10), px(8), px(10), px(8))
+        })
+        // Womit alles Weitere steht und fällt, steht ganz oben und lässt sich jederzeit neu machen
+        if (filter == null && alle.any { it.gewertet != null }) zeilen.addView(LinearLayout(context).apply {
+            isBaselineAligned = false
+            setPadding(px(8), px(4), px(3), px(4))
+            addView(wahl("Anfang ${Anfangsfrage.kurz(wertung)} ✎", false) { waehleAnfang() }.apply { contentDescription = "Stand am Anfang ändern" }, LayoutParams(0, px(38), if (wertung.anfang.vorsprung != null) 1.3f else 1f).apply { marginEnd = px(5) })
+            addView(wahl(if (wertung.namen == null) "Namen eingeben ✎" else "Wer ist wer? ✎", false) { if (wertung.namen == null) nenne() else frageWerIstWer() }, LayoutParams(0, px(38), 1f).apply { marginEnd = px(5) })
         })
         val saetze = wertung.saetze
         val ergebnis = wertung.satzstaende
@@ -199,9 +207,13 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         })
         addView(LinearLayout(context).apply {
             isBaselineAligned = false
-            for (s in listOf(Seite.HINTEN, Seite.VORN)) addView(wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
-                aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
-            }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
+            for (s in listOf(Seite.HINTEN, Seite.VORN)) {
+                addView(wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
+                    aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
+                }, LayoutParams(0, px(40), 1f).apply { marginEnd = px(5) })
+                if (s == Seite.HINTEN && wertung.istA(z, s) != null) addView(wahl("⇄", false) { vertausche(z) }.apply { contentDescription = "Vorn steht der andere" },
+                    LayoutParams(px(36), px(40)).apply { marginEnd = px(5) })
+            }
         })
         // Womit er endete. Erkannt: heller Rand; angegeben: blau. Doppelfehler und Ass stehen im Text darüber.
         if (g != null) addView(LinearLayout(context).apply {
@@ -229,19 +241,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         })
     }
 
-    /** Schaltfläche mit Rand; blau gefüllt, wenn sie gilt. */
-    private fun wahl(s: String, gilt: Boolean, haken: Boolean = true, tu: () -> Unit) = Button(context).apply {
-        text = if (gilt && haken) "✓ $s" else s
-        isAllCaps = false
-        textSize = 13f
-        maxLines = 1
-        setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP) // lange Namen kleiner statt abgeschnitten
-        setPadding(px(2), 0, px(2), 0)
-        stateListAnimator = null
-        setTextColor(Color.WHITE)
-        background = flaeche(if (gilt) Anzeigetafel.BLAU else Color.TRANSPARENT, if (gilt) Anzeigetafel.BLAU else Anzeigetafel.STRICH)
-        setOnClickListener { tu() }
-    }
+    private fun wahl(s: String, gilt: Boolean, haken: Boolean = true, tu: () -> Unit) = wahlknopf(context, s, gilt, haken, tu)
 
     fun waehle(i: Int) {
         gewaehlt = if (i == gewaehlt) -1 else i
@@ -249,6 +249,13 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         if (gewaehlt < 0) return
         zeige(i)
         zeigeEnde(wertung.zeilen[i])
+    }
+
+    private fun vertausche(z: Punktzeile) {
+        val hinten = wertung.wer(z, Seite.VORN) // wer jetzt noch vorn steht
+        AlertDialog.Builder(context).setTitle("Stehen die beiden andersherum?")
+            .setMessage("Dann steht im ganzen Spiel ${wertung.wer(z, Seite.HINTEN)} vorn und $hinten hinten. Den Spielstand rechnet die App neu.")
+            .setPositiveButton("Tauschen") { _, _ -> aendere { wertung.vertausche(z) } }.setNegativeButton("Abbrechen", null).show()
     }
 
     /** Als Highlight markieren oder nicht mehr. */
@@ -265,10 +272,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     }
 
     /** Zeile ganz ins Bild rollen, sobald sie ihre Größe hat. */
-    private fun zeige(i: Int) = rolle.post {
+    private fun zeige(i: Int, sofort: Boolean = false) = rolle.post {
         val f = felder[i] ?: return@post
         val ziel = if (f.top < rolle.scrollY) f.top - px(24) else if (f.bottom > rolle.scrollY + rolle.height) minOf(f.top - px(24), f.bottom - rolle.height + px(8)).let { maxOf(it, f.bottom - rolle.height) } else return@post
-        rolle.smoothScrollTo(0, maxOf(0, ziel))
+        if (sofort) rolle.scrollTo(0, maxOf(0, ziel)) else rolle.smoothScrollTo(0, maxOf(0, ziel))
     }
 
     /** Beim Öffnen und Abspielen: den Punkt hervorheben, der gerade läuft. */
@@ -318,7 +325,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     private fun menue() {
         val t = zeit()
         val eintraege = ArrayList<Pair<String, () -> Unit>>()
-        eintraege += "Punkt ab ${Ergebnis.uhr(t)} hinzufügen" to { fuegeHinzu(t) }
+        eintraege += "Fehlenden Punkt ab ${Ergebnis.uhr(t)} hinzufügen" to { fuegeHinzu(t) }
         val i = if (gewaehlt >= 0) gewaehlt else laeuft
         val z = wertung.zeilen.getOrNull(i)
         val zweiter = z?.zweiter
@@ -329,10 +336,9 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             eintraege += (if (z.wechsel) "Kein Seitenwechsel vor Punkt ${i + 1}" else "Seitenwechsel vor Punkt ${i + 1}") to { aendere { wertung.setzeWechsel(z, !z.wechsel) } }
         }
         if (z?.gewertet != null) eintraege += "Neuer Satz oder Tiebreak ab Punkt ${i + 1}" to { waehleBeginn(i) }
+        eintraege += "Stand am Anfang oder Vorsprung" to ::waehleAnfang
+        if (wertung.namen != null) eintraege += "Bilder neu zuordnen: Wer ist wer?" to { frageWerIstWer() }
         eintraege += "Spielernamen und Linkshänder" to ::nenne
-        if (wertung.namen != null) eintraege += "Wer ist auf welchem Bild?" to ::frageWerIstWer
-        eintraege += "Spielstand am Anfang" to ::waehleAnfang
-        eintraege += "Gewonnene Spiele am Anfang" to ::waehleSpiele
         eintraege += "Alle meine Angaben verwerfen" to {
             AlertDialog.Builder(context).setMessage("Alle Gewinner, Seitenwechsel und Satzanfänge, die du angegeben hast, und selbst hinzugefügte Punkte entfernen? Highlights bleiben.")
                 .setPositiveButton("Verwerfen") { _, _ -> aendere { wertung.verwirf() } }.setNegativeButton("Abbrechen", null).show()
@@ -345,44 +351,50 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         frageWerIstWer()
     }
 
-    /** Die eingegebenen Namen den beiden Spielern zuordnen, wenn das noch fehlt oder schon einmal gefragt wurde. */
-    fun frageWerIstWer() = Spielerfrage.werIstWer(context, wertung) { aendere { } }
+    /** Die eingegebenen Namen den beiden Spielern zuordnen, das erste Mal oder noch einmal. nurNeue: nur, wo noch kein Bild zugeordnet ist. */
+    fun frageWerIstWer(nurNeue: Boolean = false) = Spielerfrage.werIstWer(context, wertung, if (nurNeue) 2 else 1) { aendere { } }
 
-    /** Ein Aufschlag wurde nicht erkannt. Am wahrscheinlichsten kommt er vom selben Ende wie der davor, aber von der anderen Hälfte. */
+    /**
+     * Ein Aufschlag wurde nicht erkannt. Vorgeschlagen ist der wahrscheinlichste. Wer aufschlägt und von wo, sind zwei Fragen:
+     * Vielleicht wurden gerade davor die Seiten gewechselt.
+     */
     private fun fuegeHinzu(t: Double) {
-        val davor = wertung.zeilen.lastOrNull { it.punkt.t < t }?.punkt
-        val seite = davor?.seite ?: Seite.HINTEN
-        val haelfte = if (davor?.haelfte == Haelfte.EINSTAND) Haelfte.VORTEIL else Haelfte.EINSTAND
-        fun andere(h: Haelfte) = if (h == Haelfte.EINSTAND) Haelfte.VORTEIL else Haelfte.EINSTAND
-        val moeglich = listOf(seite to haelfte, seite to andere(haelfte), seite.andere to haelfte, seite.andere to andere(haelfte))
-        AlertDialog.Builder(context).setTitle("Aufschlag bei ${Ergebnis.uhr(t)} von …").setItems(moeglich.map { (s, h) ->
-            "${Punktzeile.wer(s)}, ${if (h == Haelfte.EINSTAND) "Einstandseite (0:0, 15:15, 40:40)" else "Vorteilseite (15:0, 30:15, Vorteil)"}"
-        }.toTypedArray()) { _, i ->
-            val (s, h) = moeglich[i]
-            val schonDa = wertung.zeilen.indexOfFirst { it.punkt.hatAufschlag(t, s) }
+        val (f, werAuf) = wertung.fehlender(t)
+        var istA = werAuf
+        var seite = f.seite
+        var haelfte = f.haelfte
+        val inhalt = LinearLayout(context).apply { orientation = VERTICAL; setPadding(px(20), px(2), px(20), 0) }
+        fun zeige() {
+            inhalt.removeAllViews()
+            fun frage(s: String, knoepfe: List<Triple<String, Boolean, () -> Unit>>) {
+                inhalt.addView(text(14f, HELL).apply { text = s; setPadding(0, px(6), 0, px(3)) })
+                inhalt.addView(LinearLayout(context).apply {
+                    isBaselineAligned = false
+                    for ((was, gilt, tu) in knoepfe) addView(wahl(was, gilt) { tu(); zeige() }, LayoutParams(0, px(42), 1f).apply { marginEnd = px(5) })
+                })
+            }
+            val n = wertung.namen?.takeIf { istA != null }
+            if (n != null) frage("Wer schlägt auf?", listOf(true to n.a, false to n.b).map { (ist, name) -> Triple(name, ist == istA) { istA = ist } })
+            frage(if (n != null) "Von wo?" else "Wer schlägt auf?", listOf(Seite.HINTEN, Seite.VORN).map { s ->
+                Triple(if (n == null) "Der Spieler ${Punktzeile.wer(s)}" else if (s == Seite.VORN) "Vorn, nah an der Kamera" else "Hinten", s == seite) { seite = s }
+            })
+            frage("Bei welchem Stand?", listOf(Triple("0:0, 15:15, 30:0, 40:40 …", haelfte == Haelfte.EINSTAND) { haelfte = Haelfte.EINSTAND }, Triple("15:0, 30:15, 40:0, Vorteil …", haelfte == Haelfte.VORTEIL) { haelfte = Haelfte.VORTEIL }))
+        }
+        zeige()
+        AlertDialog.Builder(context).setTitle("Fehlenden Punkt ab ${Ergebnis.uhr(t)} hinzufügen").setView(ScrollView(context).apply { addView(inhalt) }).setPositiveButton("Hinzufügen") { _, _ ->
+            val schonDa = wertung.zeilen.indexOfFirst { it.punkt.hatAufschlag(t, seite) }
             if (schonDa >= 0) Toast.makeText(context, "Dieser Aufschlag gehört schon zu Punkt ${schonDa + 1}.", Toast.LENGTH_LONG).show()
-            else aendere { wertung.fuegeHinzu(t, s, h) }
+            else aendere { wertung.fuegeHinzu(t, seite, haelfte, istA) }
             gewaehlt = if (schonDa >= 0) schonDa else wertung.zeilen.indexOfFirst { it.eigen && it.punkt.t == t }
             baue()
             zeige(gewaehlt)
+        }.setNegativeButton("Abbrechen", null).apply {
+            // Wer am Anfang des Videos Punkte nachträgt, will vielleicht nur den Stand eingeben. Später nimmt der Knopf nur Platz weg
+            if (wertung.zeilen.count { it.punkt.t < t } <= 1) setNeutralButton("Stand am Anfang eingeben") { _, _ -> waehleAnfang() }
         }.show()
     }
 
-    private fun waehleAnfang() {
-        val erster = wertung.zeilen.firstOrNull { it.gewertet != null }?.punkt ?: return
-        val moeglich = listOf(null) + Stand.ALLE.filter { ((it.auf + it.rueck) % 2 == 0) == (erster.haelfte == Haelfte.EINSTAND) }.sortedBy { it.auf + it.rueck }
-        val namen = moeglich.map { if (it == null) "weiß ich nicht" else Punktzeile.text(it, erster.seite) + if (it == Stand(0, 0)) " (Spielbeginn)" else "" }
-        AlertDialog.Builder(context).setTitle("Stand vor dem ersten Punkt (Aufschläger zuerst)")
-            .setSingleChoiceItems(namen.toTypedArray(), moeglich.indexOf(wertung.anfang)) { d, i -> aendere { wertung.beginneBei(moeglich[i]) }; d.dismiss() }
-            .setNegativeButton("Abbrechen", null).show()
-    }
-
-    /** Das Video beginnt mitten im Satz: Wie viele Spiele hatte jeder schon? */
-    private fun waehleSpiele() {
-        val erste = wertung.zeilen.indexOfFirst { it.gewertet != null }
-        if (erste < 0) return
-        frageSpiele("Gewonnene Spiele vor dem ersten Punkt", wertung.zeilen[erste], wertung.spieleAnfang, 6) { aendere { wertung.beginneMitSpielen(it) } }
-    }
+    private fun waehleAnfang() = Anfangsfrage.frage(context, wertung) { neu -> aendere { wertung.beginneMit(neu) } }
 
     /** werte, fertig: Spiele je Spieler (siehe [Punktzeile.werVorn]). z: Bei diesem Punkt stehen sie, wie es bei fehlenden Namen dasteht. */
     private fun frageSpiele(titel: String, z: Punktzeile, werte: List<Int>, hoechstens: Int, fertig: (List<Int>) -> Unit) {
@@ -452,6 +464,26 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
     }
 
     companion object {
+        /** Schaltfläche mit Rand; blau gefüllt, wenn sie gilt. */
+        internal fun wahlknopf(ctx: Context, s: String, gilt: Boolean, haken: Boolean = true, tu: () -> Unit) = Button(ctx).apply {
+            val dp = resources.displayMetrics.density
+            text = if (gilt && haken) "✓ $s" else s
+            isAllCaps = false
+            textSize = 13f
+            maxLines = 1
+            minWidth = 0; minimumWidth = 0
+            setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP) // lange Namen kleiner statt abgeschnitten
+            setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+            stateListAnimator = null
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(if (gilt) Anzeigetafel.BLAU else Color.TRANSPARENT)
+                cornerRadius = 6 * dp
+                setStroke((2 * dp).toInt(), if (gilt) Anzeigetafel.BLAU else Anzeigetafel.STRICH)
+            }
+            setOnClickListener { tu() }
+        }
+
         private const val KURZ = 4 // Spiele; so weit kommt in einem richtigen Satz immer jemand
         private const val ZEILE_DP = 19
         private val GRAU = Color.rgb(150, 162, 178)

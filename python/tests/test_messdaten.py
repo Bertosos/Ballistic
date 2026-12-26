@@ -64,3 +64,8 @@ def test_claps_are_optional():
     heard = messdaten.parse(MEASURED.replace("bilder 0", "knalle 12346,123 25000,300\nbilder 0")).sound
     assert heard.t.tolist() == [1.2346, 2.5] and heard.rise.tolist() == [12.3, 30.0]
     assert len(messdaten.parse(MEASURED.replace("bilder 0", "knalle\nbilder 0")).sound.t) == 0
+
+
+def test_posture_is_skipped():
+    after = messdaten.parse(MEASURED.replace("bilder 0", "knalle 12346,123\nhaltung 25000,1,210,-5 31000,0,,\nbilder 0"))  # App ab 0.24.0
+    assert after.sound.t.tolist() == [1.2346] and len(after.net) == len(messdaten.parse(MEASURED).net)

@@ -2,15 +2,17 @@ package app.ballistic.probe
 
 import android.content.Context
 import android.net.Uri
+import app.ballistic.kern.Anfangsstand
 import app.ballistic.kern.Angabe
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Punktetafel
+import app.ballistic.kern.Punktetafel.hatAufschlag
 import app.ballistic.kern.Punktfilter
+import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Punktzeile
 import app.ballistic.kern.Schlagart
 import app.ballistic.kern.Satzbeginn
 import app.ballistic.kern.Seite
-import app.ballistic.kern.Stand
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Tafelstand
 import org.json.JSONArray
@@ -36,29 +38,60 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     private var angaben = emptyList<Angabe>()
     val uri get() = erg.uri
 
-    /** So viele Spiele hatten die beiden (siehe [Punktzeile.werVorn]) schon vor dem Video gewonnen. */
-    var spieleAnfang = listOf(0, 0); private set
     var namen: Spielernamen? = null; private set
 
     /** Namen sind eingegeben, aber noch niemandem zugeordnet. */
     val ungeklaert get() = namen != null && namen?.anker == null && zeilen.isNotEmpty()
 
-    /** Spielstand beim ersten Punkt des Videos; null: unbekannt. */
-    var anfang: Stand? = Stand(0, 0); private set
+    /** Nach einer neuen Auswertung gibt es Abschnitte, aus denen noch niemand ein Bild zugeordnet hat; gefragt wird danach nur einmal. */
+    val neueBilder get() = !ungeklaert && namen != null && gefragtNach != kennung && Spielersuche.abschnitte(zeilen).any { b -> b.none { it.angabe?.aVorn != null } }
+    private val kennung = erg.punkte.map { Math.round(it.t * 10) }.hashCode()
+    private var gefragtNach: Int? = null
+
+    /** Gehört den Spielern, nicht den Seiten: Sind die Namen zugeordnet, kommt der erste zuerst, sonst der, der beim ersten Punkt vorn steht. */
+    private var beginn = Anfangsstand()
+
+    /** Spielstand beim ersten Punkt des Videos, je Spieler wie bei [Punktzeile.werVorn]. */
+    val anfang: Anfangsstand get() = if (a == 1) beginn.umgekehrt else beginn
+
+    /** Welcher Spieler (siehe [Punktzeile.werVorn]) der erste der beiden Namen ist; null: noch nicht zugeordnet. */
+    private var a: Int? = null
     var zeilen = emptyList<Punktzeile>(); private set
     val offen get() = zeilen.count { !it.sicher }
 
     init {
-        runCatching { if (datei.exists()) lies(JSONObject(datei.readText()))
+        val j = runCatching { if (datei.exists()) JSONObject(datei.readText()) else null }.getOrNull()
+        runCatching { if (j != null) lies(j)
             angaben = Punktetafel.rette(angaben, erg.punkte) }
         rechne()
+        if (j != null && !j.has("beginn")) runCatching { uebernimmAlten(j) }
     }
 
-    private fun rechne() { zeilen = Punktetafel.zeilen(erg.punkte, angaben, anfang, spieleAnfang) }
+    private fun rechne() {
+        haltAnker()
+        zeilen = Punktetafel.zeilen(erg.punkte, angaben, beginn)
+        a = werIstA(zeilen.mapNotNull { z -> z.angabe?.aVorn?.let { z to it } })
+    }
 
-    private fun aendere(neu: List<Angabe>, stand: Stand? = anfang) {
+    /** Welcher Spieler ist auf den meisten dieser Bilder der erste der beiden Namen? Sie zeigen je Punkt, ob er vorn steht. */
+    private fun werIstA(bilder: List<Pair<Punktzeile, Boolean>>): Int? {
+        if (namen == null || bilder.isEmpty()) return null
+        return if (bilder.count { (z, aVorn) -> (z.werVorn == 0) == aVorn } * 2 >= bilder.size) 0 else 1
+    }
+
+    /** Erkennt eine neue Auswertung keinen Punkt mit Bild wieder, gilt für den nächsten, was der Nutzer damals sagte. */
+    private fun haltAnker() {
+        val n = namen ?: return
+        val anker = n.anker ?: return
+        fun List<Punktvorschlag>.von(x: Angabe) = firstOrNull { p -> p.seite == x.seite && p.hatAufschlag(x.t, x.seite) }
+        if (angaben.any { it.aVorn != null && (it.eigen || erg.punkte.von(it) != null) }) return
+        val p = erg.punkte.minByOrNull { abs(it.t - anker) } ?: return
+        val schon = angaben.firstOrNull { p.hatAufschlag(it.t, it.seite) }
+        angaben = angaben.filter { it !== schon } + (schon ?: Angabe(p.t, p.seite, p.haelfte)).copy(aVorn = n.aVorn)
+    }
+
+    private fun aendere(neu: List<Angabe>) {
         angaben = neu
-        anfang = stand
         rechne()
         speichere()
     }
@@ -73,7 +106,10 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Endete der Punkt mit einem Winner oder mit einem Fehler des anderen? Damit steht auch der Gewinner fest. null: wie erkannt. */
     fun setzeEnde(z: Punktzeile, winner: Boolean?) = sage(z) { copy(gewinner = if (winner == null) gewinner else z.gewertet?.gewinner, winner = winner) }
 
-    fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte) = aendere(angaben + Angabe(t, seite, haelfte, eigen = true))
+    /** istA: Schlägt der erste der beiden Namen auf? null, solange sie nicht zugeordnet sind. */
+    fun fuegeHinzu(t: Double, seite: Seite, haelfte: Haelfte, istA: Boolean?) =
+        aendere(angaben + Angabe(t, seite, haelfte, eigen = true, aVorn = istA?.let { it == (seite == Seite.VORN) }))
+
     fun loesche(z: Punktzeile) = aendere(angaben.filter { it !== z.angabe })
 
     /** Haben die Spieler vor diesem Punkt die Seiten gewechselt? */
@@ -106,13 +142,14 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         for (m in erg.marken) {
             val s = m.seite ?: continue
             val z = zeilen.lastOrNull { it.punkt.t <= m.t } ?: zeilen.firstOrNull()
-            Schlagart.aus(m.rechts, links[z?.spieler(s) ?: 0])?.let { put(m.t, it) }
+            Schlagart.aus(m.rechts, m.haltung, links[z?.spieler(s) ?: 0])?.let { put(m.t, it) }
         }
     }
 
     /** Neue Namen gelten erst, wenn sie zugeordnet sind; dieselben bleiben, wie sie waren. */
     fun nenne(neu: Spielerpaar?) {
         val alt = namen?.takeIf { it.a == neu?.a && it.b == neu.b }
+        if (alt == null) beginn = anfang
         namen = neu?.let { Spielernamen(it, alt?.anker, alt?.aVorn ?: false) }
         aendere(if (alt == null) angaben.map { it.copy(aVorn = null) }.filter { !it.leer } else angaben)
     }
@@ -125,31 +162,41 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         if (neu.isEmpty()) return
         val bleibt = angaben.filter { a -> neu.keys.none { it.angabe === a } }.map { if (ersetze) it.copy(aVorn = null) else it }
         val (z, aVorn) = neu.entries.first()
-        if (ersetze) namen = Spielernamen(n.paar, z.punkt.t, aVorn)
+        if (a == null && werIstA(neu.toList()) == 1) beginn = beginn.umgekehrt // ab jetzt gehört er dem Namen
+        if (ersetze || n.anker == null) namen = Spielernamen(n.paar, z.punkt.t, aVorn)
         aendere((bleibt + neu.map { (q, a) -> (q.angabe ?: Angabe(q.punkt.t, q.punkt.seite, q.punkt.haelfte)).copy(aVorn = a) }).filter { !it.leer })
     }
 
     /** wer (0 oder 1, siehe [Punktzeile.werVorn]) ist der erste der beiden Namen oder der zweite. */
     fun ordneZu(wer: Int, istA: Boolean) {
-        val n = namen ?: return
         val z = zeilen.firstOrNull() ?: return
-        namen = Spielernamen(n.paar, z.punkt.t, (z.werVorn == wer) == istA)
-        speichere()
+        zeige(listOf(Triple(z, if (z.werVorn == wer) Seite.VORN else Seite.HINTEN, istA)), ersetze = true)
     }
 
+    /** Bei diesem Punkt stehen die beiden andersherum. Das gilt für das ganze Spiel, denn darin wechselt niemand die Seiten. */
+    fun vertausche(z: Punktzeile) {
+        val istA = istA(z, Seite.VORN) ?: return
+        val g = z.gewertet
+        val spiel = if (g == null || g.vorher.tiebreak) listOf(z) else zeilen.filter { it.gewertet?.spiel == g.spiel }
+        zeige(spiel.map { Triple(it, Seite.VORN, !istA) }, ersetze = false)
+    }
+
+    fun frageErledigt() { gefragtNach = kennung; speichere() }
+
     /** Ist es der erste der beiden Namen, der bei diesem Punkt auf dieser Seite steht? null: noch nicht zugeordnet. */
-    fun istA(z: Punktzeile, s: Seite): Boolean? {
-        val n = namen ?: return null
-        val anker = n.anker ?: return null
-        val bezug = zeilen.minByOrNull { abs(it.punkt.t - anker) } ?: return null
-        return ((z.werVorn == bezug.werVorn) == n.aVorn) == (s == Seite.VORN)
+    fun istA(z: Punktzeile, s: Seite): Boolean? = a?.let { z.spieler(s) == it }
+
+    /** Welcher Aufschlag zur Zeit t am ehesten fehlt, und ob ihn der erste der beiden Namen schlägt; null: noch nicht zugeordnet. */
+    fun fehlender(t: Double): Pair<Punktetafel.Fehlender, Boolean?> {
+        val f = Punktetafel.fehlender(zeilen, t)
+        return f to a?.let { (f.werVorn == it) == (f.seite == Seite.VORN) }
     }
 
     /** Name des Spielers auf dieser Seite, sonst "vorn" oder "hinten". */
     fun wer(z: Punktzeile, s: Seite): String = istA(z, s)?.let { if (it) namen!!.a else namen!!.b } ?: Punktzeile.wer(s)
 
     /** Je Punkt, zu welchem Satz im Video er gehört (ab 0). */
-    val saetze: List<Int> get() = Punktetafel.saetze(zeilen, spieleAnfang)
+    val saetze: List<Int> get() = Punktetafel.saetze(zeilen, anfang.spiele)
 
     /** Spiele je Satz, im Match-Tiebreak Punkte, jeweils für beide Spieler (siehe [Punktzeile.werVorn]). Der letzte Satz ist vielleicht noch nicht zu Ende. */
     val satzstaende: List<List<Int>> get() = staende().lastOrNull()?.let { t ->
@@ -161,7 +208,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
 
     /** Nummern der Punkte, auf die der Filter passt. */
-    fun finde(f: Punktfilter): List<Int> = f.finde(zeilen, spieleAnfang, erg.ball, linkshaender)
+    fun finde(f: Punktfilter): List<Int> = f.finde(zeilen, anfang.spiele, erg.ball, linkshaender)
 
     /** Name eines der beiden Spieler (siehe [Punktzeile.werVorn]) ohne Bezug auf einen Punkt, denn die Seiten wechseln. */
     fun spieler(p: Int, mitNamen: Boolean = true): String {
@@ -183,7 +230,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     private var gemerkt: Pair<List<Punktzeile>, List<Tafelstand>>? = null
     private fun staende(): List<Tafelstand> = gemerkt?.takeIf { it.first === zeilen }?.second
-        ?: Punktetafel.tafel(zeilen, spieleAnfang).also { gemerkt = zeilen to it }
+        ?: Punktetafel.tafel(zeilen, anfang.spiele, anfang.vorsprung).also { gemerkt = zeilen to it }
 
     /** Die beiden Spieler (siehe [Punktzeile.werVorn]) von oben nach unten. */
     val reihe: List<Int> get() {
@@ -200,13 +247,13 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun grund(z: Punktzeile) = if (istA(z, Seite.VORN) == null) z.ausgang.grund
     else z.ausgang.grund.replace(Regex("\\b(vorn|hinten)\\b")) { wer(z, if (it.value == "vorn") Seite.VORN else Seite.HINTEN) }
 
-    fun beginneBei(s: Stand?) = aendere(angaben, s)
-    fun beginneMitSpielen(spiele: List<Int>) { spieleAnfang = spiele; aendere(angaben, anfang) }
+    /** So steht es beim ersten Punkt, je Spieler wie bei [Punktzeile.werVorn]. */
+    fun beginneMit(s: Anfangsstand) { beginn = if (a == 1) s.umgekehrt else s; aendere(angaben) }
 
     /** Highlights bleiben, und wer auf den Bildern zu sehen ist. */
     fun verwirf() {
-        spieleAnfang = listOf(0, 0)
-        aendere(angaben.filter { !it.eigen }.map { Angabe(it.t, it.seite, it.haelfte, favorit = it.favorit, aVorn = it.aVorn) }.filter { !it.leer }, Stand(0, 0))
+        beginn = Anfangsstand()
+        aendere(angaben.filter { !it.eigen }.map { Angabe(it.t, it.seite, it.haelfte, favorit = it.favorit, aVorn = it.aVorn) }.filter { !it.leer })
     }
 
     fun fehlt(z: Punktzeile) = if (z.fehltDavor == 1) "Hier fehlt wohl ein Punkt" else "Hier fehlen wohl ${z.fehltDavor} Punkte"
@@ -215,12 +262,13 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun bei(t: Double): Int = zeilen.indexOfLast { it.punkt.t <= t + 0.3 }
 
     private fun speichere() {
-        val j = JSONObject().put("anfang", anfang?.let { "${it.auf},${it.rueck}" } ?: "?").put("angaben", JSONArray(angaben.map {
+        val j = JSONObject().put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
                 .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit).putOpt("aVorn", it.aVorn)
                 .putOpt("beginn", it.beginn?.art?.name).putOpt("satzDavor", it.beginn?.davor?.joinToString(","))
         }))
-        j.put("spiele", spieleAnfang.joinToString(","))
+        j.put("beginn", beginn.run { JSONObject().putOpt("punkte", punkte?.joinToString(",")).put("spiele", spiele.joinToString(",")).putOpt("vorsprung", vorsprung?.joinToString(",")).put("angegeben", angegeben) })
+        j.putOpt("gefragt", gefragtNach)
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
         val neu = File(datei.path + ".neu")
         neu.writeText(j.toString())
@@ -228,9 +276,8 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     }
 
     private fun lies(j: JSONObject) {
-        anfang = j.getString("anfang").takeIf { it != "?" }?.split(",")?.let { (a, b) -> Stand(a.toInt(), b.toInt()) }
-        fun paar(s: String) = s.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }
-        spieleAnfang = paar(j.optString("spiele")) ?: listOf(0, 0)
+        j.optJSONObject("beginn")?.run { beginn = Anfangsstand(paar(optString("punkte")), paar(optString("spiele")) ?: listOf(0, 0), paar(optString("vorsprung")), optBoolean("angegeben")) }
+        gefragtNach = if (j.has("gefragt")) j.getInt("gefragt") else null
         val l = j.getJSONArray("angaben")
         angaben = List(l.length()) { i ->
             l.getJSONObject(i).run {
@@ -241,6 +288,16 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
             }
         }
         namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
+    }
+
+    private fun paar(s: String) = s.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }
+
+    /** Bis 0.24 stand hier der Aufschläger zuerst, und die Spiele waren schon damals je Spieler gezählt. */
+    private fun uebernimmAlten(j: JSONObject) {
+        val erster = zeilen.firstOrNull { it.gewertet != null } ?: return
+        val punkte = paar(j.optString("anfang"))?.let { if (erster.spieler(erster.punkt.seite) == 0) it else it.reversed() }
+        val alt = Anfangsstand(punkte, paar(j.optString("spiele")) ?: listOf(0, 0), angegeben = punkte != null && punkte.any { it > 0 })
+        if (alt != Anfangsstand()) { beginn = if (a == 1) alt.umgekehrt else alt; rechne() }
     }
 
     /** Bericht mit der Punkteliste, wie sie gerade ist. Die Messdaten-Datei bekommt ihn ohne Namen. */
@@ -257,7 +314,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         val kopf = erg.bericht.substringBefore("\n\n")
         val spieler = reihe.map { it to spieler(it, mitNamen) }
         val je = (saetze.maxOrNull() ?: 0).let { letzter -> if (letzter == 0) "" else (0..letzter).joinToString("") { "\n\n${it + 1}. Satz · " + statistik(it).text(spieler) } }
-        return "$kopf\n\nPunkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" +
+        return "$kopf\n\n" + (if (anfang == Anfangsstand()) "" else "Stand am Anfang (${reihe.joinToString(" : ") { spieler(it, mitNamen) }}): ${Anfangsfrage.kurz(this)}\n\n") + "Punkte (Stand nach dem Punkt, Aufschläger zuerst; ? = unsicher):$punkte\n\n" +
             statistik().text(spieler) + je + "\n\nLinkshänder: " +
             reihe.filter { linkshaender[it] }.joinToString { spieler(it, mitNamen) }.ifEmpty { "keiner" } + "\n\n" + erg.bericht.substringAfter("\n\n", "")
     }

@@ -26,8 +26,8 @@ class Aufschlag(
         gehoert = true
     }
 
-    var wurf = 0 // Bilder, in denen der Ballwurf zu sehen ist
-    var anflug = 0 // Bilder, in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
+    var wurf = 0 // Bilder (gerechnet mit 30 je Sekunde), in denen der Ballwurf zu sehen ist
+    var anflug = 0 // Bilder (ebenso), in denen kurz davor ein Ball angeflogen kommt (dann war es kein Aufschlag)
     var glatt = false // Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     var unterwegs = false // … und zwar ganz glatt: Wann er getroffen wurde, ist nicht zu sehen
     var amNetz = Double.NaN // m; Höhe der Bahn am Netz
@@ -57,8 +57,9 @@ class Aufschlagsuche(private val kam: Kamera) {
     /** Beginnt an idx[m] ein neues Flugstück? Falsch, wenn die Punkte davor auf derselben glatten Bahn liegen. */
     private fun beginnt(s: Reihe, idx: IntArray, m: Int): Boolean {
         val t0 = s.t[idx[m]]
-        val a = (max(0, m - 4) until m).map { idx[it] }.filter { s.t[it] > t0 - 0.15 }
-        val b = (m until min(idx.size, m + 7)).map { idx[it] }
+        val r = jeBild(s)
+        val a = (max(0, m - 4 * r) until m).map { idx[it] }.filter { s.t[it] > t0 - 0.15 }
+        val b = (m until min(idx.size, m + 7 * r)).map { idx[it] }
         if (a.size < 2 || b.size < 5) return true
         val tb = DoubleArray(b.size) { s.t[b[it]] }
         val cu = ausgleich(tb, DoubleArray(b.size) { s.u[b[it]] }, t0, 2)
@@ -137,6 +138,9 @@ class Aufschlagsuche(private val kam: Kamera) {
         return beste
     }
 
+    /** So viele Bilder der Spur zählen wie eines bei 30 Bildern/s: Sonst sähe derselbe Ballwurf bei 60 Bildern/s doppelt so lang aus. */
+    private fun jeBild(s: Reihe) = if (s.t.size < 2) 1 else max(1, Math.round((s.t.size - 1) / (s.t.last() - s.t[0]) / 30).toInt())
+
     /**
      * Was tat der Ball vor dem Treffen? Beim Aufschlag ist er in der letzten halben Sekunde über dem Treffpunkt (Wurf), beim
      * Grundschlag kommt er angeflogen: von der Seite, von unten oder als Lob von weit oben.
@@ -155,9 +159,10 @@ class Aufschlagsuche(private val kam: Kamera) {
             return max(um.maxOf { dx[it] } - um.minOf { dx[it] }, um.maxOf { dy[it] } - um.minOf { dy[it] }) > 0.15
         }
         val andere = k.indices.filter { !wurf(it) && bewegt(it) }
-        a.wurf = k.indices.count { wurf(it) && kurz(it) }
+        val r = jeBild(s)
+        a.wurf = k.indices.count { wurf(it) && kurz(it) } / r
         // Der Ball muss es bis zum Schläger schaffen; sonst folgte die Spur einem anderen
-        a.anflug = andere.lastOrNull()?.takeIf { hypot2(dx[it], dy[it]) <= 45 * (a.t - s.t[k[it]]) + 0.5 }?.let { andere.size } ?: 0
+        a.anflug = andere.lastOrNull()?.takeIf { hypot2(dx[it], dy[it]) <= 45 * (a.t - s.t[k[it]]) + 0.5 }?.let { (andere.size + r - 1) / r } ?: 0
     }
 
     /**
@@ -171,7 +176,7 @@ class Aufschlagsuche(private val kam: Kamera) {
         val k = s.zwischen(ab, a.t).filter { s.t[it] > ab && s.t[it] < a.t - 0.02 && !s.u[it].isNaN() }
         val meter = kam.f / abs(a.ort[1] - c[1])
         val p = kam.projiziere(a.ort[0], a.ort[1], a.ort[2])
-        for (von in 0..k.size - SICHERER_WURF) { // Davor kann er den Ball noch aufgetippt haben
+        for (von in 0..k.size - SICHERER_WURF * jeBild(s)) { // Davor kann er den Ball noch aufgetippt haben
             val q = k.subList(von, k.size)
             val t0 = s.t[q[0]]
             if (a.t - t0 < MIN_HOCHWURF) return false
@@ -280,7 +285,7 @@ class Aufschlagsuche(private val kam: Kamera) {
      * Scheinschläge, wenn jemand den Ball zuspielt oder auftippt. schnitt: letzter Schnitt vor a.
      */
     private fun laeuft(s: Reihe, a: Aufschlag, t: Double, seite: Seite, schnitt: Double): Boolean {
-        if (t <= max(a.t - LAEUFT, schnitt)) return false
+        if (t <= max(a.t - LAEUFT, schnitt + ANLAUF)) return false
         // derselbe Spieler: Bis 1 s davor kann es der Ballwurf sein, der als Schlag gezählt wurde
         if (t >= a.t - if (seite == a.seite) 1.0 else 0.5) return false
         // Im Ballwechsel kam der Ball vor dem Schlag angeflogen; gleich nach einem Schnitt springt er nur
@@ -308,13 +313,90 @@ class Aufschlagsuche(private val kam: Kamera) {
             // Vor einem hohen Ballwurf wurde nicht eben noch geschlagen, das war der Wurf selbst
             val laeuft = !a.hochwurf && schlaege.any { (t, seite) -> laeuft(s, a, t, seite, schnitt) } || aus.any { it.t > max(a.t - LAEUFT, schnitt) } // so schnell folgt kein zweiter
             val davor = aus.lastOrNull()
-            if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitte.filter { it <= a.t }.maxOrNull() ?: Double.NEGATIVE_INFINITY)) continue
+            if (davor != null && davor.seite == a.seite && davor.haelfte != a.haelfte && davor.t > max(a.t - HAELFTENWECHSEL, schnitt)) continue
             // Ballwurf lange gesehen: Der Schlag davor war wohl keiner. Ohne Knick beim Treffen war es aber kein Wurf, sondern ein Lob
             val sicher = a.wurf >= SICHERER_WURF && a.anflug == 0 && !a.glatt
-            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
+            // Kurz nach einem Schnitt kann noch kein Ball angeflogen kommen, wenn der Gegner seither keinen geschlagen hat: Das ist der Ballwurf
+            val hart = schnitte.filter { it <= a.t }.maxOrNull()
+            val beginn = hart != null && a.t - hart < NACH_SCHNITT && schlaege.none { (t, seite) -> seite != a.seite && t > hart && t < a.t }
+            val kosten = a.kosten + a.anflug * (if (a.glatt) GLATT_KOSTEN else 1.0) * (if (beginn) ANFANG else 1.0) + (if (laeuft) LAEUFT_KOSTEN * (if (sicher) 0.4 else 1.0) else 0.0)
             if (kosten <= MAX_KOSTEN && gilt(a)) aus += a
         }
         return aus
+    }
+
+    /** Wie weit rechts (x) war der Ball in dieser Zeit, wenn er über der Grundlinie dieser Seite war? null: nicht zu sehen. */
+    private fun quer(s: Reihe, von: Double, bis: Double, seite: Seite): Double? {
+        val y = (if (seite == Seite.HINTEN) 1 else -1) * (Platz.HALBE_LAENGE - VOR_LINIE)
+        val x = s.zwischen(von, bis).filter { !s.u[it].isNaN() }.map { val d = kam.strahl(s.u[it], s.v[it]); d[0] / d[1] * (y - c[1]) + c[0] }
+        return if (x.isEmpty()) null else median(x.toDoubleArray())
+    }
+
+    /** Aufschlag, von dem nur der Schlag bekannt ist. Die Hälfte sagt der Ball beim Treffen, sonst der Return, sonst der Punkt davor. */
+    private fun aufschlagBei(s: Reihe, t: Double, seite: Seite, schlaege: List<Pair<Double, Seite>>, davor: Aufschlag?): Aufschlag {
+        val x = quer(s, t - 0.35, t + 0.12, seite)
+        val return_ = schlaege.firstOrNull { (q, wo) -> wo != seite && q > t + RETURN_AB && q < t + RETURN_BIS }?.first
+        val drueben = if (seite == Seite.VORN) Seite.HINTEN else Seite.VORN
+        val z = return_?.let { quer(s, it - 0.25, it + 0.05, drueben) }
+        val haelfte = when {
+            x != null && abs(x) > NEBEN_MITTE -> haelfte(x, seite)
+            z != null && abs(z) > RETURN_NEBEN_MITTE -> haelfte(-z, seite)
+            else -> if (davor == null || davor.haelfte == Haelfte.VORTEIL) Haelfte.EINSTAND else Haelfte.VORTEIL
+        }
+        val ort = doubleArrayOf(x ?: 0.0, (if (seite == Seite.HINTEN) 1 else -1) * (Platz.HALBE_LAENGE - VOR_LINIE), HOEHE)
+        return Aufschlag(t, seite, haelfte, ort, doubleArrayOf(0.0, 0.0), t, 0.0, MAX_KOSTEN)
+    }
+
+    /**
+     * In Videos, bei denen die Zeit zwischen den Punkten herausgeschnitten ist, kommt der Aufschlag nach jedem Schnitt etwa gleich
+     * spät. Diesen Vorlauf verraten die gefundenen Aufschläge. Fehlt in einem Stück einer, wird er dort gesucht, wo er sein müsste:
+     * erst unter den [stellen], die [waehle] zu unsicher waren, dann beim ersten Schlag dessen, der aufschlagen müsste. Was danach
+     * ohne neuen Schnitt von der anderen Seite kommt oder ein hoher Ball ist, war kein Aufschlag. Sonst bleibt alles, wie es war.
+     */
+    fun nachSchnitten(
+        aufschlaege: List<Aufschlag>, stellen: List<Aufschlag>, s: Reihe, schlaege: List<Pair<Double, Seite>>, schnitte: List<Double>,
+        gilt: (Aufschlag) -> Boolean = { true },
+    ): List<Aufschlag> {
+        if (s.t.isEmpty()) return aufschlaege
+        val sortiert = schnitte.sorted()
+        val stuecke = sortiert.zip(sortiert.drop(1) + s.t.last()).filter { (a, b) -> b - a > MIN_STUECK }
+        val erste = stuecke.map { (a, b) -> aufschlaege.firstOrNull { it.t >= a && it.t < b } }
+        val vorlaeufe = erste.zip(stuecke).mapNotNull { (q, st) -> q?.let { it.t - st.first }?.takeIf { it < MAX_VORLAUF } }
+        if (vorlaeufe.size < max(VORLAEUFE.toDouble(), VORLAUF_ANTEIL * stuecke.size)) return aufschlaege
+        val vorlauf = median(vorlaeufe.toDoubleArray())
+        var aus: List<Aufschlag> = aufschlaege
+        // Kommt der erste Aufschlag später und hat der Gegner vorher schon geschlagen, wurde der richtige übersehen
+        val beginn = erste.zip(stuecke).map { (q, st) ->
+            q?.takeIf { abs(q.t - st.first - vorlauf) <= VORLAUF_SPIEL || schlaege.none { (t, seite) -> seite != q.seite && t > st.first + ANLAUF && t < q.t } }
+        }.toMutableList()
+        fun fehlt(a: Aufschlag) = a.kosten + ANFANG * a.anflug
+        for ((k, stueck) in stuecke.withIndex()) {
+            val (a, b) = stueck
+            if (beginn[k] == null) {
+                val davor = beginn.subList(0, k).lastOrNull { it != null }
+                val danach = beginn.subList(k + 1, beginn.size).firstOrNull { it != null }
+                val einig = davor != null && danach != null && davor.seite == danach.seite // dazwischen wechselt der Aufschläger nicht
+                val seite = if (einig) davor!!.seite else erste[k]?.seite
+                val von = a + max(ANLAUF, vorlauf - VORLAUF_SPIEL); val bis = min(b, a + vorlauf + VORLAUF_SPIEL)
+                beginn[k] = stellen.filter { it.t in von..bis && fehlt(it) <= MAX_KOSTEN && (seite == null || it.seite == seite) && gilt(it) }
+                    .minByOrNull { fehlt(it) + 2 * abs(it.t - a - vorlauf) }
+                if (beginn[k] == null && seite != null) {
+                    val eigene = schlaege.filter { it.first >= a && it.first < b }
+                    beginn[k] = eigene.firstOrNull { (t, wo) ->
+                        wo == seite && t >= (if (einig) a + ANLAUF else von) && t <= bis && eigene.any { (q, wer) -> wer != seite && q > t + RETURN_AB && q < t + RETURN_BIS }
+                    }?.let { (t, _) -> aufschlagBei(s, t, seite, eigene, aus.filter { it.t < a }.maxByOrNull { it.t }) }?.takeIf(gilt)
+                }
+                // Diesmal ließ sich der Aufschläger Zeit. Seine Seite ist bekannt, also ist es die beste Stelle im ganzen Stück
+                if (beginn[k] == null && einig && erste[k] == null)
+                    beginn[k] = stellen.filter { it.t >= a + ANLAUF && it.t < b && fehlt(it) <= MAX_KOSTEN && it.seite == seite && gilt(it) }.minByOrNull(::fehlt)
+                beginn[k]?.let { q -> q.unterwegs = true; if (aus.none { it === q }) aus = aus + q } // wann genau er getroffen wurde, ist unsicher
+            }
+            val q = beginn[k] ?: continue
+            // Vor einem Lob hat der Gegner geschlagen, vor einem zweiten Aufschlag nicht
+            fun lob(x: Aufschlag) = x.glatt && x.wurf >= SICHERER_WURF && schlaege.any { (t, wo) -> wo != x.seite && t > q.t && t < x.t }
+            aus = aus.filterNot { it.t > q.t && it.t < b && (lob(it) || it.seite != q.seite && it.t < q.t + NAECHSTER) }
+        }
+        return aus.sortedBy { it.t }
     }
 
     companion object {
@@ -350,11 +432,28 @@ class Aufschlagsuche(private val kam: Kamera) {
         private const val LAEUFT = 3.0 // s seit dem letzten Schlag
         private const val LAEUFT_KOSTEN = 10.0 // Aufschlag auf die Kosten, wenn der Ballwechsel läuft
         private const val HAELFTENWECHSEL = 4.0 // s; so schnell schlägt niemand von der anderen Hälfte noch einmal auf: Das war ein hoher Ball im Ballwechsel
-        private const val SICHERER_WURF = 8 // Bilder
+        private const val SICHERER_WURF = 8 // Bilder, gerechnet mit 30 je Sekunde
         private const val GLATT_PX = 2.6 // bei 1920 px Bildbreite; echte Aufschläge knicken beim Treffen um mehr ab
         private const val UNTERWEGS_PX = 1.0 // ebenso; höchstens das Rauschen der Spur
         private const val GLATT_KOSTEN = 4.0 // je Bild Anflug, wenn die Bahn glatt durch den Treffpunkt läuft (sonst 1)
+        private const val ANLAUF = 0.4 // s; so kurz nach einem Schnitt kann noch kein Ball angeflogen und zurückgeschlagen sein
+        private const val NACH_SCHNITT = 2.5 // s; so kurz nach einem Schnitt ist der erste Schlag meist der Aufschlag
+        private const val ANFANG = 0.3 // so viel zählt ein Anflug dann noch
         private const val MAX_KOSTEN = 11.0
+        private const val NACHBARN = 3 // Bilder davor und danach
+        private const val STARK_SOCKEL = 0.002 // Anteil der Pixel
+        private const val BLOCK_SOCKEL = 8.0 // Helligkeitsstufen
+        private const val SPRUNG = 1.4
+        private const val UEBER_KOPF = 3.0 // m
+        private const val VORLAEUFE = 5 // in so vielen Stücken …
+        private const val VORLAUF_ANTEIL = 0.6 // … und diesem Anteil davon muss kurz nach dem Schnitt ein Aufschlag kommen
+        private const val MAX_VORLAUF = 4.0 // s; so spät höchstens …
+        private const val VORLAUF_SPIEL = 1.1 // … und so weit darf es vom üblichen Vorlauf abweichen
+        private const val MIN_STUECK = 2.5 // s; kürzere Stücke zwischen zwei Schnitten sagen nichts
+        private const val RETURN_AB = 0.6 // s nach dem Aufschlag schlägt der Gegner zurück …
+        private const val RETURN_BIS = 3.0
+        private const val NEBEN_MITTE = 0.3 // m; erst dann verrät der Ball beim Aufschlag …
+        private const val RETURN_NEBEN_MITTE = 1.0 // … oder beim Return die Hälfte
         private const val GLEICHE_LANDUNG = 0.1215 // s; liegt absichtlich zwischen den Rasterpunkten, sonst entscheidet die Rundung
         private const val K = Flug.K_LUFT * Flug.CD
 
@@ -365,14 +464,57 @@ class Aufschlagsuche(private val kam: Kamera) {
 
         internal const val NAECHSTER = 35.0 // s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
 
-        fun punkte(a: List<Aufschlag>): List<Punktbeginn> {
+        private const val BALLWECHSEL = 4 // so oft hin und her geht es nach einem Fehlaufschlag nicht (108 zweite Aufschläge: höchstens 3)
+        private const val SCHLAGPAUSE = 2.6 // s zwischen zwei Schlägen
+        private const val VORBEI = 5.0 // s ohne Schlag; früher war der „Aufschlag“ wohl ein Schlag im selben Ballwechsel
+
+        /** Wurde der Punkt nach dem Aufschlag a ausgespielt, bevor b kam? schlaege: ohne Aufschläge, als (Zeit, Seite). */
+        private fun ausgespielt(a: Aufschlag, b: Aufschlag, schlaege: List<Pair<Double, Seite>>, schnitte: List<Double>): Boolean {
+            var n = 0; var letzter = a.t; var seite = a.seite
+            for ((t, q) in schlaege) {
+                if (t <= a.t || t >= b.t) continue
+                if (t - letzter > SCHLAGPAUSE) break
+                if (q != seite) { n++; letzter = t; seite = q }
+            }
+            return n >= BALLWECHSEL && (b.t - letzter > VORBEI || schnitte.any { it > letzter && it <= b.t })
+        }
+
+        /**
+         * Weitere Aufschläge von derselben Stelle gehören zum Punkt (2. Aufschlag oder Wiederholung). Lag ein Ballwechsel dazwischen
+         * (schlaege, schnitte), wurde ein Punkt übersehen.
+         */
+        fun punkte(a: List<Aufschlag>, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList()): List<Punktbeginn> {
             val aus = ArrayList<ArrayList<Aufschlag>>()
             for (s in a) {
                 val p = aus.lastOrNull()
-                if (p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER) p += s else aus += arrayListOf(s)
+                val dazu = p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER && !ausgespielt(p.last(), s, schlaege, schnitte) &&
+                    !(p.size >= 2 && schnitte.any { it > p.last().t && it <= s.t }) // ein dritter Aufschlag, und davor ist geschnitten
+                if (dazu) p!! += s else aus += arrayListOf(s)
             }
             return aus.map { Punktbeginn(it) }
         }
+
+        /**
+         * Schnitte bei gleicher Kamera, auch wenn sich im Bild gerade viel bewegt oder nur der kleine Spieler hinten springt: Ein
+         * einziges Bild ändert sich viel stärker als jedes seiner Nachbarn, und zwar im Anteil stark geänderter Pixel (stark) und
+         * am am stärksten geänderten Block (block) zusammen. Beides nur unterhalb von [obenAmPlatz] gemessen, darüber stehen
+         * eingeblendete Spielstände. abstand: Zeit seit dem Bild davor; wo ein paar Bilder ausgelassen sind, springt es ebenso.
+         * In 21 Minuten ohne Schnitt kam das Maß nie über 1,1, an 230 Schnitten in vier Videos fast immer über 1,5.
+         */
+        fun spruenge(stark: DoubleArray, block: DoubleArray, abstand: DoubleArray? = null): List<Int> {
+            fun spitze(x: DoubleArray, k: Int, sockel: Double): Double {
+                var m = 0.0
+                for (j in max(0, k - NACHBARN)..min(x.size - 1, k + NACHBARN)) if (j != k) m = max(m, x[j])
+                return x[k] / (m + sockel)
+            }
+            val ueblich = abstand?.takeIf { it.isNotEmpty() }?.let { median(it) }
+            return stark.indices.filter { k ->
+                spitze(stark, k, STARK_SOCKEL) * spitze(block, k, BLOCK_SOCKEL) > SPRUNG && (ueblich == null || abstand[k].let { it < 1.5 * ueblich || it > 10 * ueblich })
+            }
+        }
+
+        /** Oberste Bildzeile, in der noch ein Spieler hinter der Grundlinie gegenüber zu sehen ist. */
+        fun obenAmPlatz(kam: Kamera): Double = max(0.0, kam.projiziere(0.0, Platz.HALBE_LAENGE, UEBER_KOPF)[1])
 
         /**
          * Versteckte Schnitte bei gleicher Kamera und gleicher Szene: Nur die Spieler springen in einem einzigen Bild an eine

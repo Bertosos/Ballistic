@@ -78,7 +78,8 @@ object Spielerfrage {
 
     /**
      * Bilder aus dem ganzen Video zeigen; der Nutzer tippt alle an, auf denen der erste der beiden Namen zu sehen ist. Daran richtet
-     * sich, wer bei welchem Punkt wo steht. Findet die App damit Seitenwechsel, die sie vorher nicht kannte, fragt sie nach.
+     * sich, wer bei welchem Punkt wo steht. Das geht beliebig oft; was zuletzt galt, ist angekreuzt. runde ab 2: nur Abschnitte, aus
+     * denen er noch kein Bild zugeordnet hat, etwa weil die App erst durch seine Antworten einen Seitenwechsel gefunden hat.
      */
     fun werIstWer(ctx: Context, w: Wertung, runde: Int = 1, fertig: () -> Unit) {
         val n = w.namen ?: return
@@ -87,7 +88,7 @@ object Spielerfrage {
         if (fragen.isEmpty()) { if (runde == 1) ohneBilder(ctx, w, fertig); return }
         val dp = ctx.resources.displayMetrics.density
         fun px(d: Int) = (d * dp).toInt()
-        val wahl = Array(fragen.size) { i -> if (runde == 1 && w.istA(fragen[i].zeile, fragen[i].seite) == true) Bildwahl.ERSTER else Bildwahl.ZWEITER }
+        val wahl = Array(fragen.size) { i -> if (w.istA(fragen[i].zeile, fragen[i].seite) == true) Bildwahl.ERSTER else Bildwahl.ZWEITER }
         fun kachel(i: Int) = TextView(ctx).apply {
             val bild = BitmapDrawable(ctx.resources, fragen[i].bild)
             val rand = GradientDrawable()
@@ -98,13 +99,15 @@ object Spielerfrage {
                 setLayerGravity(1, Gravity.CENTER)
             }
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            textSize = 13f
-            maxLines = 1
+            textSize = 12f
+            maxLines = 2
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
             setShadowLayer(4 * dp, 0f, 0f, Color.BLACK)
             fun zeige() {
-                text = when (wahl[i]) { Bildwahl.ERSTER -> "✓ ${n.a}"; Bildwahl.ZWEITER -> ""; Bildwahl.UNKLAR -> "?" }
+                val zeit = Wertung.uhr(fragen[i].zeile.punkt.t).substringBefore(',')
+                text = zeit + "\n" + when (wahl[i]) { Bildwahl.ERSTER -> "✓ ${n.a}"; Bildwahl.ZWEITER -> n.b; Bildwahl.UNKLAR -> "?" }
+                setTextColor(if (wahl[i] == Bildwahl.ERSTER) Color.WHITE else Color.LTGRAY)
                 contentDescription = "Bild ${i + 1}: " + when (wahl[i]) { Bildwahl.ERSTER -> n.a; Bildwahl.ZWEITER -> "nicht ${n.a}"; Bildwahl.UNKLAR -> "nicht zu erkennen" }
                 rand.setColor(if (wahl[i] == Bildwahl.UNKLAR) 0xAA000000.toInt() else Color.TRANSPARENT)
                 rand.setStroke(px(if (wahl[i] == Bildwahl.ERSTER) 4 else 1), if (wahl[i] == Bildwahl.ERSTER) Anzeigetafel.BLAU else Color.GRAY)
@@ -118,7 +121,7 @@ object Spielerfrage {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(20), 0, px(20), 0)
                 addView(TextView(ctx).apply {
-                    text = (if (runde == 1) "Tippe alle an." else "Hier haben sie doch noch einmal gewechselt. Tippe wieder alle an.") + " Zweimal tippen: nicht zu erkennen."
+                    text = (if (runde == 1) "Tippe alle an, auf denen ${n.a} zu sehen ist." else "Aus diesen Abschnitten fehlt noch ein Bild. Stimmen die Namen? Sonst antippen.") + " Zweimal tippen: nicht zu erkennen."
                     textSize = 13f
                     setPadding(0, 0, 0, px(6))
                 })

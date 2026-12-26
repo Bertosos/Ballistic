@@ -18,6 +18,7 @@ class Messdaten(
     /** Bild und Pixel */ val rucke: List<Pair<Int, Double>>,
     /** Hier passen die Linien nicht zum Platz. */ val daneben: List<IntRange>,
     /** null: Video ohne Ton oder Messdaten aus der Zeit vor 0.21.0 */ knalle: Knalle? = null,
+    /** Körperhaltung bei den Schlägen, bei denen das Gelenknetz schon hingesehen hat */ haltungen: List<Haltung> = emptyList(),
 ) {
     /** je Bild: Bälle laut Netz */
     val netz = netz.map { runde(it, 1000.0) }
@@ -26,25 +27,29 @@ class Messdaten(
     val lagen = lagen?.let { runde(it, 1e6) }
 
     val knalle = knalle?.gerundet()
+    val haltungen = haltungen.map { Haltung(Math.round(it.t * 1e4) / 1e4, it.seite, runde(it.rechteHand), runde(it.linkeHand)) }
+    private fun runde(x: Double) = if (x.isNaN()) x else Math.round(x * 1e3) / 1e3
 
-    /** Dieselben Messdaten mit den Knallen aus dem Ton. */
-    fun mitTon(knalle: Knalle?) = Messdaten(fps, w, h, kamera, linse, doppel, netz, bewegt, schnitte, vermutet, lagen, rucke, daneben, knalle)
+    /** Dieselben Messdaten mit dem, was erst die Auswertung am Ton und an der Körperhaltung nachgesehen hat. */
+    fun mit(knalle: Knalle?, haltungen: List<Haltung>) = Messdaten(fps, w, h, kamera, linse, doppel, netz, bewegt, schnitte, vermutet, lagen, rucke, daneben, knalle, haltungen)
 
     private fun runde(l: List<DoubleArray>, fein: Double) = l.map { p -> DoubleArray(p.size) { Math.round(p[it] * fein) / fein } }
 
-    /** hoere: an diesen Stellen (in der Zeit der Ballspur) in den Ton des Videos hineinhören; null: ging nicht, dann zählt, was schon da ist. */
-    fun werteAus(hoere: (List<Stueck>) -> Knalle? = { null }): Auswerter.Ergebnis {
+    /**
+     * hoere: an diesen Stellen (in der Zeit der Ballspur) in den Ton des Videos hineinhören; null: ging nicht, dann zählt, was schon da ist.
+     * sieh: bei diesen Schlägen die Körperhaltung ansehen; was fehlt, bleibt offen.
+     */
+    fun werteAus(hoere: (List<Stueck>) -> Knalle? = { null }, sieh: (List<Blick>) -> List<Haltung> = { emptyList() }): Auswerter.Ergebnis {
         val n = netz.size
         val kand = List(n) { Verknuepfung.vereine(netz[it], bewegt[it].baelle, bewegt[it].spieler) }
         val amSpieler = bewegt.map { it.amSpieler }
         val roh = Verknuepfung.spur(kand, fps, schnitte, Verknuepfung.schwerkraftPx(kamera), amSpieler)
         Verknuepfung.fuelleAmSpieler(roh, amSpieler, fps, schnitte)
         val zurueck = lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+        fun entzerrt(i: Int, u: Double, v: Double) = linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h) }
         val gerade = Spur(roh.u.copyOf(), roh.v.copyOf())
         for (i in 0 until n) if (gerade.da(i)) {
-            var p = linse.entzerre(gerade.u[i], gerade.v[i])
-            if (zurueck != null) p = Drehung.punkt(p[0], p[1], zurueck[i], kamera.f, w, h)
-            if (daneben.any { i in it }) p = doubleArrayOf(Double.NaN, Double.NaN)
+            val p = if (daneben.any { i in it }) doubleArrayOf(Double.NaN, Double.NaN) else entzerrt(i, gerade.u[i], gerade.v[i])
             gerade.u[i] = p[0]; gerade.v[i] = p[1]
         }
         val a = Schlagauswertung(kamera, doppel) { t, seite -> spielerY(t, seite, zurueck) }
@@ -52,14 +57,18 @@ class Messdaten(
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet) { stellen -> (hoere(stellen)?.gerundet() ?: knalle).also { gehoert = it } }
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
         fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
-        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
+        val gemerkt = HashMap<Pair<Int, Seite>, Kasten?>()
+        fun schlaegt(i: Int, seite: Seite) = gemerkt.getOrPut(i to seite) { schlaeger(i, seite) }
+        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { schlaegt(it, e.seite) }, e.t, fps), e.seite)
         fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
         val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
-        val punkte = Aufschlagsuche.punkte(a.aufschlaege)
-        val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte)
+        val punkte = Aufschlagsuche.punkte(a.aufschlaege, ereignisse.filter { !it.aufsprung && !it.aufschlag }.map { it.t to it.seite }, schnitte.map { it / fps })
+        val vorschlaege = Gewinnersuche(kamera, doppel) { t, seite -> spielerNah(t, seite, gerade, zurueck) }
+            .finde(gerade, fps, ereignisse, punkte, schnitte.map { it / fps }) { i -> if (daneben.any { i in it }) emptyList() else netz[i].map { entzerrt(i, it[0], it[1]) } }
+        fun imPunkt(e: Ereignis) = !e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }
         // Zwischen den Punkten spielen sie sich die Bälle am Netz zu, das sind keine Volleys
-        for ((k, e) in ereignisse.withIndex()) if (!e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }) {
+        for ((k, e) in ereignisse.withIndex()) if (imPunkt(e)) {
             val vor = (k - 1 downTo 0).firstOrNull { !ereignisse[it].aufsprung } ?: continue
             val flug = if (ereignisse[vor].aufschlag || ereignisse[vor].seite == e.seite) null else e.t - ereignisse[vor].t
             val aufsprung = (vor + 1 until k).any { ereignisse[it].seite == e.seite }
@@ -67,7 +76,13 @@ class Messdaten(
             val netzabstand = Schlagart.netzabstand({ i -> kasten(i, e.seite)?.let { fuesse(i, it, zurueck) } }, n, e.t, fps) ?: Math.abs(e.ort[1]).takeIf { it > 0 }
             e.volley = Schlagart.volley(aufsprung, flug, netzabstand)
         }
-        return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, if (gehoert === knalle) this else mitTon(gehoert))
+        val offen = ereignisse.filter { imPunkt(it) && it.rechts == null }
+        fun zu(l: List<Haltung>, e: Ereignis) = l.filter { it.seite == e.seite && Math.abs(it.t - e.t) < DERSELBE_S }.minByOrNull { Math.abs(it.t - e.t) }
+        val neu = offen.filter { zu(haltungen, it) == null }.mapNotNull { e -> Koerper.blick(e.t, e.seite, fps, n) { schlaegt(it, e.seite) } }
+        val gesehen = if (neu.isEmpty()) haltungen else haltungen + sieh(neu)
+        val aus = if (gehoert === knalle && gesehen.size == haltungen.size) this else mit(gehoert, gesehen)
+        for (e in offen) e.haltung = zu(aus.haltungen, e)
+        return Auswerter.Ergebnis(roh, ereignisse, hinweise + a.protokoll, schnitte, lagen, punkte, vorschlaege, aus)
     }
 
     /** Abstand der Füße vom Netz [m] in Bild i. */
@@ -120,6 +135,26 @@ class Messdaten(
     }
 
     /**
+     * Der Spieler, der in Bild i schlägt. Vorn genügt er auch mit weitem Ausfallschritt, oder wenn unten die Beine fehlen: Für die
+     * Körperseite des Balls und die Haltung reicht das, für seinen Standort nicht. Der Kasten geht dann bis zu den Füßen.
+     */
+    fun schlaeger(i: Int, seite: Seite): Kasten? {
+        spieler(i)[seite]?.let { return it }
+        if (seite == Seite.HINTEN) return null
+        val zurueck = lagen?.let { Drehung.matrix(Drehung.minus(it[i])) }
+        return bewegt[i].spieler.mapNotNull { k ->
+            // Wo stünde jemand mit 1,80 m, dessen Kopf hier ist, und wie groß wäre er im Bild?
+            val kopf = linse.entzerre(k.x + k.b / 2, k.y).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck, kamera.f, w, h) }
+            val o = kamera.vorne(kopf[0], kopf[1], 1.8)?.takeIf { Math.abs(it[0]) <= 9 && it[1] > -19 && it[1] < -3 } ?: return@mapNotNull null
+            val soll = kamera.projiziere(o[0], o[1], 0.0)[1] - kopf[1]
+            val unten = k.y + k.h > (1 - AM_RAND) * h
+            val hoch = if (unten) max(k.h, soll) else k.h
+            val gut = if (unten) k.h > MIN_SICHTBAR * h else k.h > 0.6 * soll && k.h < 1.45 * soll
+            if (gut && k.b < 1.1 * hoch) k.b * k.h to Kasten(k.x, k.y, k.b, hoch) else null
+        }.maxByOrNull { it.first }?.second
+    }
+
+    /**
      * In welchen Bildern um einen Aufschlag zur Zeit t sind die Spieler gut zu sehen? Je Seite höchstens [ANSICHTEN], gleichmäßig
      * verteilt und nie über einen Schnitt hinweg: Davor steht vielleicht noch der andere dort.
      */
@@ -151,6 +186,10 @@ class Messdaten(
         knalle?.let { k -> append("knalle ab${Math.round(k.ab * 10)}"); for (i in k.t.indices) append(" ${Math.round(k.t[i] * 1e4)},${Math.round(k.anstieg[i] * 10)}"); append('\n')
             k.gehoert?.let { l -> append("gehoert"); for (s in l) append(" ${Math.round(s.start * 1e4)},${Math.round(s.endInclusive * 1e4)}"); append('\n') }
         }
+        if (haltungen.isNotEmpty()) {
+            fun hand(x: Double) = if (x.isNaN()) "" else "${Math.round(x * 1e3)}"
+            append("haltung"); for (q in haltungen) append(" ${Math.round(q.t * 1e4)},${if (q.seite == Seite.VORN) 1 else 0},${hand(q.rechteHand)},${hand(q.linkeHand)}"); append('\n')
+        }
         append("bilder ${netz.size}\n")
         for (i in netz.indices) {
             liste(netz[i], 1000.0); append(';')
@@ -173,7 +212,9 @@ class Messdaten(
 
     companion object {
         const val ANSICHTEN = 8
+        private const val AM_RAND = 0.0075; private const val MIN_SICHTBAR = 0.046 // Bildhöhen; so nah am unteren Rand ist der Spieler abgeschnitten, und so viel von ihm muss zu sehen sein
         const val KENNUNG = "ballistic-messdaten 1"
+        private const val DERSELBE_S = 0.1 // so weit kann eine neue Fassung einen Schlag verschieben, ohne dass noch einmal hingesehen wird
 
         fun lies(zeilen: Sequence<String>): Messdaten {
             val z = zeilen.iterator()
@@ -200,6 +241,11 @@ class Messdaten(
                 // 0.21.0 merkte sich nur die lauten
                 Knalle(DoubleArray(l.size) { l[it][0].toLong() / 1e4 }, DoubleArray(l.size) { l[it][1].toLong() / 10.0 }, ab?.drop(2)?.toInt()?.div(10.0) ?: Schlagton.LAUT, gehoert)
             }
+            val haltungen = if (t[0] != "haltung") emptyList() else t.drop(1).map { s ->
+                val (wann, vorn, r, l) = s.split(",")
+                fun hand(x: String) = if (x.isEmpty()) Double.NaN else x.toLong() / 1e3
+                Haltung(wann.toLong() / 1e4, if (vorn == "1") Seite.VORN else Seite.HINTEN, hand(r), hand(l))
+            }.also { t = z.next().trim().split(" ") }
             require(t[0] == "bilder") { "bilder fehlt" }
             val n = t[1].toInt()
             fun liste(s: String, fein: Double) = if (s.isEmpty()) emptyList() else s.split(" ").map { p -> p.split(",").map { it.toLong() / fein }.toDoubleArray() }
@@ -213,7 +259,7 @@ class Messdaten(
             return Messdaten(
                 fps.toDouble(), w.toInt(), h.toInt(), Kamera(k[0], k.copyOfRange(1, 10), k.copyOfRange(10, 13), w.toInt(), h.toInt()),
                 Linse(k1.toDouble(), k2.toDouble(), w.toInt(), h.toInt()), doppel == "1",
-                netz, bewegt, schnitte, vermutet, lagen.ifEmpty { null }, rucke, daneben, knalle,
+                netz, bewegt, schnitte, vermutet, lagen.ifEmpty { null }, rucke, daneben, knalle, haltungen,
             )
         }
     }

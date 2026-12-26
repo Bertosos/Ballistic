@@ -44,7 +44,7 @@ class Auftrag internal constructor(val uri: Uri, val art: Art, val name: String,
     @Volatile private var verdecktSeit = 0L
 
     /** So lange lief die Arbeit bisher, ohne dass die App zu sehen war. */
-    val hintergrundS get() = (verdecktMs + if (sichtbar) 0 else SystemClock.elapsedRealtime() - verdecktSeit) / 1000
+    val hintergrundMs get() = verdecktMs + if (sichtbar) 0 else SystemClock.elapsedRealtime() - verdecktSeit
 
     fun melde(stand: String, prozent: Int) {
         this.stand = stand

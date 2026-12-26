@@ -141,7 +141,8 @@ class Anzeige(
         if (art != null) { // Der Punkt erklärt zugleich die Farben der Karte
             voll.color = farbeFuer(art)
             c.drawCircle((RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.7f * p, voll)
-            return zeile(if (m.zusatz.isEmpty()) art.text else "${art.text} · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
+            val name = art.text + if (m.rechts == null) "?" else "" // nur an der Körperhaltung erkannt
+            return zeile(if (m.zusatz.isEmpty()) name else "$name · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
         }
         val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
         zeile(if (zweiter == null) m.zusatz else "${if (zweiter) 2 else 1}. Aufschlag", 6.6f, klein)

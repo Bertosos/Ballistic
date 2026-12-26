@@ -7,6 +7,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
 import app.ballistic.kern.Nativ
 import app.ballistic.kern.YuvBild
@@ -27,6 +28,11 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
     private var kamEtwas = false // seit dem Start schon etwas herausgekommen?
     private var eingabeZuEnde = false
     private var zuEnde = false
+    private var sprung = -1L // dorthin ging es zuletzt, bis das erste Bild von dort kommt
+    private var versuche = 0
+
+    /** So oft meldete der Decoder nach einem Sprung noch das alte Ende des Videos. */
+    @Volatile var altesEnde = 0; private set
 
     private val vollBreite: Int
     private val vollHoehe: Int
@@ -82,6 +88,12 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
 
     /** Zum Schlüsselbild vor dieser Zeit; danach liefert [naechstes] die Bilder ab dort. */
     fun springe(us: Long) {
+        sprung = us
+        versuche = 0
+        suche(us)
+    }
+
+    private fun suche(us: Long) {
         quelle.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         if (gefuettert) {
             codec.flush()
@@ -126,9 +138,15 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
                 zuEnde = true
                 if (info.size == 0) {
                     codec.releaseOutputBuffer(o, false)
-                    return -1
+                    // Ab einem Schlüsselbild gibt es immer mindestens eines. Kam keines, stammt die Meldung noch von vor dem Sprung
+                    if (sprung < 0 || ++versuche > 3) return -1
+                    altesEnde++
+                    Log.w("Dekoder", "Altes Ende nach dem Sprung zu $sprung")
+                    suche(sprung)
+                    continue
                 }
             }
+            sprung = -1
             return o
         }
         return -1
@@ -149,6 +167,16 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
     }
 
     private var zeile = ByteArray(0)
+
+    /** Vorwärts bis zum Bild mit dieser Zeit; false: Das Video ist vorher zu Ende. */
+    fun lies(us: Long, ziel: YuvBild): Boolean {
+        while (true) {
+            val o = naechstes()
+            if (o < 0) return false
+            if (zeitUs >= us) { kopiere(o, ziel); return true }
+            zeige(o, false)
+        }
+    }
 
     private fun ebene(b: Image, nr: Int, ziel: ByteArray, w: Int, h: Int) {
         val p = b.planes[nr]
