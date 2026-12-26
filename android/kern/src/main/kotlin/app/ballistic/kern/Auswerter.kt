@@ -46,7 +46,7 @@ class Streifen(val ab: Int, val hoehe: Int) {
 /** Wie oft das Netz jedes Bild sieht. In den Pausen zwischen den Ballwechseln genügt außer bei [DREIMAL] eine Stichprobe, siehe [Fensterwahl]. */
 enum class Durchlaeufe {
     EINMAL,
-    /** Einmal; Bilder ohne Ball noch bis zu zweimal in anderer Gesellschaft, wenn dort ein Ball fliegen müsste. */
+    /** Einmal; Bilder ohne Ball noch bis zu zweimal in anderer Gesellschaft, wenn der Ball kurz davor oder danach zu sehen ist. */
     LUECKEN,
     DREIMAL,
 }
@@ -528,7 +528,7 @@ class Auswerter(
         /** Ausschnitt für Lücken der Ballspur im selben Maßstab, siehe [Fensterwahl] */
         const val KLEIN_B = 192
         const val KLEIN_H = 144
-        private const val STICHPROBE = 3 // in den Pausen jedes dritte Fenster
+        private const val STICHPROBE = 2 // in den Pausen jedes zweite Fenster
         private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
         private const val BLOCK_Y = 26
     }

@@ -2034,9 +2034,14 @@ class KernTest {
             assertEquals(((90..110) - 105).toList(), da.indices.filter { da[it] })
             assertEquals(3, oft.count { 105 in it }) // vergeblich, aber alle Möglichkeiten versucht
             assertTrue((82..118).all { i -> oft.any { i in it } }) // rund um den Ball alles
-            assertEquals(6, oft.count { it[0] < 54 }) // weit weg davon nur jedes dritte von 18 Fenstern
+            assertEquals(9, oft.count { it[0] < 54 }) // weit weg davon nur jedes zweite von 18 Fenstern
             val (einmal, nur) = fenster(fps, Durchlaeufe.EINMAL, 151, ::ball)
-            assertTrue("${einmal.size} und ${oft.size} Fenster", einmal.size < oft.size && oft.size < 151 / 3)
+            assertTrue("${einmal.size} und ${oft.size} Fenster", einmal.size < oft.size)
+            val nah = rundeGanz(0.35 * fps) + 2 * d; fun fern(a: Int) = a + 2 * d < 90 - nah || a > 110 + nah
+            val gesamt = (0..151 - 3 * d).count { it % (3 * d) < d && fern(it) }; val davon = einmal.count { fern(it[0]) && it[2] < 150 }
+            assertTrue("$davon von $gesamt", gesamt >= 15 && davon <= gesamt / 2 + d) // abseits vom Ball nur die Stichprobe
+            val weit = 10 * d; val dazu = oft - einmal.toSet()
+            assertTrue("$dazu", dazu.isNotEmpty() && dazu.all { it[2] >= 90 - weit && it[0] <= 110 + weit }) // nachgesehen nur 0,33 s um den Ball
             assertEquals(19, nur.count { it }) // auch Bild 100 fehlt
             assertEquals(151 - 2 * d, fenster(fps, Durchlaeufe.DREIMAL, 151, ::ball).first.size)
         }

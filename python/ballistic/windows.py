@@ -6,9 +6,9 @@ Fenster. Zwei Dinge kosten mehr oder weniger, als sie bringen:
 - Pausen: Zwischen den Ballwechseln ist kein Ball zu sehen. Dort genügt eine Stichprobe, jedes `every`-te Fenster. Zeigt eines einen
   Ball, der nicht nur daliegt, kommen alle Fenster im Umkreis von `AROUND_S` dazu, auch die davor. So wächst der gerechnete Bereich
   an jedem Fund weiter, bis der Ball weg ist.
-- Lücken: Fehlt der Ball in einzelnen Bildern, findet ihn das Netz oft in anderer Gesellschaft (versetztes Fenster). Das lohnt nur, wo
-  davor und danach ein bewegter Ball zu sehen war (`GAP_S`), oder gleich am Ende einer Bahn (`TAIL_S`). An liegenden Bällen, Linien
-  und lange nach dem letzten Ballbild ist es vergeblich.
+- Lücken: Fehlt der Ball in einzelnen Bildern, findet ihn das Netz oft in anderer Gesellschaft (versetztes Fenster). Nachgesehen wird,
+  wo kurz davor oder danach (`GAP_S`) ein Ball war. Strengere Regeln (nur bewegte Bälle, nur kurz nach dem Ende einer Bahn) sparen
+  weitere 9 bis 20 % der Durchläufe, kosteten aber echte Punkte: einen in 17 min Sand, vier in 21 min Halle.
 
 Bei einer Lücke ist bekannt, wo der Ball sein müsste. Dafür genügt dem Netz ein kleiner Ausschnitt um diese Stelle, ein Fünftel des Bildes.
 
@@ -20,15 +20,11 @@ import math
 
 from .court import HALF_LENGTH
 
-GAP_S = 0.33  # so weit weg darf der nächste Ball davor und danach sein
-TAIL_S = 0.07  # so lange nach dem letzten oder vor dem ersten Ballbild lohnt es noch
+GAP_S = 0.33  # so nahe an einem gefundenen Ball lohnt es, noch einmal hinzusehen
 AROUND_S = 0.35  # um jeden Fund herum wird alles gerechnet
-SLOWEST = 45.0  # px/s bei 1920 Spalten; langsamer fliegt kein Ball
-FASTEST = 5400.0
 LIES_PX, LIES_FROM_S, LIES_TO_S = 4.0, 0.4, 1.2  # War vor so langer Zeit an derselben Stelle ein Ball, liegt er dort
 SMALL = 192, 144  # Ausschnitt für Lücken im 512 Spalten breiten Netzbild
 ROOM = [(s - 40) * 1920 / 512 for s in SMALL]  # so weit dürfen die erwarteten Orte darin auseinanderliegen
-TRIES = 2  # so oft wird ein Bild ohne Ball noch einmal angesehen
 
 STRIPS = 192, 224  # Zeilen des Netzbilds, für die es eigene Fassungen des Netzes gibt; durch 8 teilbar, weil es dreimal halbiert
 HIGH, ABOVE = 6.0, 20  # [m] über dem Netz; so viele Zeilen darüber beginnt der Streifen
@@ -51,17 +47,16 @@ class WindowChooser:
     found(i, Punkte) für jedes Bild mit Treffern. where: Mitte (u, v) des Ausschnitts, der genügt; None: das ganze Bild. done: Bilder
     davor braucht kein Fenster mehr."""
 
-    def __init__(self, fps: float, width: int, run, every: int = 3, gaps: bool = True):
+    def __init__(self, fps: float, width: int, run, every: int = 2, gaps: bool = True):
         self.fps, self.run, self.every, self.gaps = fps, run, max(1, every), gaps
         self.stride = max(1, round(fps / 30))
         self.px = width / 1920
-        self.gap, self.tail, self.around = round(GAP_S * fps), max(1, round(TAIL_S * fps)), round(AROUND_S * fps)
+        self.gap, self.around = round(GAP_S * fps), round(AROUND_S * fps)
         self.wait = self.around + 4 * self.stride + (self.gap if gaps else 0)
         self.n = self.once = self.done = self.checked = 0  # once: so weit reicht der erste Durchgang, checked: so weit sind die Lücken geprüft
         self.hits: dict[int, list] = {}
         self.ran: set[int] = set()  # gerechnete Fenster
         self.skipped: list[int] = []  # Fenster des ersten Durchgangs, die noch dazukommen könnten
-        self.tried: dict[int, int] = {}
         self.count = 0
 
     @property
@@ -136,8 +131,6 @@ class WindowChooser:
                 continue
             ids = range(a, a + 3 * self.stride, self.stride)
             if any(self._worth(i) for i in ids):
-                for i in ids:
-                    self.tried[i] = self.tried.get(i, 0) + 1
                 self._run(a, self._where(ids))
         self.done = max(self.done, self.checked)
 
@@ -161,7 +154,7 @@ class WindowChooser:
                 w = (i - before) / (after - before)
                 spots.append((p[0] + w * (q[0] - p[0]), p[1] + w * (q[1] - p[1])))
             elif before is not None or after is not None:
-                spots.append(self.hits[before if before is not None else after][0])
+                spots.append(self.hits[before if before is not None else after][0])  # weit kommt er in der kurzen Zeit nicht
         lo, hi = [min(p[c] for p in spots) for c in (0, 1)], [max(p[c] for p in spots) for c in (0, 1)]
         room = [ROOM[c] * self.px for c in (0, 1)]
         if any(b - a > r for a, b, r in zip(lo, hi, room)):
@@ -174,18 +167,5 @@ class WindowChooser:
                     lo, hi = lo2, hi2
         return (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
 
-    def _speed(self, i: int, j: int) -> float:
-        """Kleinster Weg zwischen den Bällen zweier Bilder in px/s."""
-        return min(((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 for p in self.hits[i] for q in self.hits[j]) / abs(i - j) * self.fps / self.px
-
     def _worth(self, i: int) -> bool:
-        if i in self.hits or self.tried.get(i, 0) >= TRIES or not self._seen(i):
-            return False
-        before, after = self._next(i, -1), self._next(i, 1)
-        if before is not None and after is not None:
-            return self._speed(before, after) >= SLOWEST
-        j, d = (before, -1) if before is not None else (after, 1)
-        if j is None or abs(i - j) > self.tail:
-            return False
-        k = next((j + d * k for k in range(1, round(0.12 * self.fps) + 2) if j + d * k in self.hits), None)
-        return k is not None and SLOWEST <= self._speed(j, k) <= FASTEST
+        return i not in self.hits and self._seen(i) and (self._next(i, -1) is not None or self._next(i, 1) is not None)

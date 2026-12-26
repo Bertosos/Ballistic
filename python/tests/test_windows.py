@@ -31,7 +31,7 @@ def play(fps, n, ball, **kw):
 @pytest.mark.parametrize("fps", [30.0, 50.0, 60.0, 120.0])
 def test_empty_video_is_only_sampled(fps):
     c, ran = play(fps, 900, lambda i, k, a: None)
-    assert len(ran) == pytest.approx(900 / 9, abs=2)
+    assert len(ran) == pytest.approx(900 / 6, abs=2)
 
 
 @pytest.mark.parametrize("fps", [30.0, 50.0, 60.0])
@@ -40,13 +40,17 @@ def test_everything_around_a_flight_is_looked_at(fps):
     c, ran = play(fps, round(20 * fps), lambda i, k, a: (300 + 600 * i / fps % 1500, 400.0) if first <= i <= last else None)
     seen = {a + k * c.stride for a in ran for k in range(3)}
     assert set(range(first - round(0.3 * fps), last + round(0.3 * fps))) <= seen
-    assert len(ran) < 0.6 * 20 * fps / 3  # der Rest bleibt Stichprobe
+    first_pass = [a for a in ran if a % (3 * c.stride) < c.stride]
+    assert len(first_pass) < 0.56 * 20 * fps / 3  # der Rest bleibt Stichprobe, jedes zweite Fenster
+    again = [a for a in ran if a not in first_pass]
+    assert again and all(first - c.gap <= a + 2 * c.stride and a <= last + c.gap for a in again)  # nachgesehen nur nahe am Ball
 
 
 def test_a_ball_lying_around_wakes_nobody():
     _, lying = play(30.0, 900, lambda i, k, a: (500.0, 600.0))
     _, flying = play(30.0, 900, lambda i, k, a: (500.0 + 20 * (i % 60), 600.0))
-    assert len(lying) < 0.45 * len(flying)
+    assert len(flying) == 300  # alles
+    assert len(lying) <= 155  # jedes zweite Fenster und der Anfang, bis er als liegend gilt
 
 
 def test_gap_in_a_flight_gets_two_more_looks_in_a_small_cut_out():
@@ -58,7 +62,8 @@ def test_gap_in_a_flight_gets_two_more_looks_in_a_small_cut_out():
         if a <= 130 <= a + 2:
             assert ran[a] is not None and np.hypot(*np.subtract(ran[a], path(130))) < 40
     assert all(ran[a] is None for a in ran if a % 3 == 0)  # im ersten Durchgang immer das ganze Bild
-    assert all(a > 94 and a < 166 for a in again)
+    assert all(100 - c.gap <= a + 2 and a <= 160 + c.gap for a in again)
+    assert {a for a in range(100, 159) if a % 3} & set(ran) == {128, 130}  # mitten im Flug nur um die Lücke
     assert max(SMALL) <= 288
 
 

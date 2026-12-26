@@ -68,7 +68,7 @@ class Modell private constructor(
         const val BILDER = "testbilder.bin"
         const val BAELLE = "testbaelle.csv"
         const val ZIP = "ballistic-modell-2.zip"
-        private val NAMEN = setOf(U16, U8, BILDER, BAELLE)
+        val NAMEN = setOf(U16, U8, BILDER, BAELLE)
         private const val LANGSAM_MS = 150.0
 
         fun ordner(ctx: Context) = File(ctx.filesDir, "ki-test").apply { mkdirs() }
@@ -120,21 +120,22 @@ class Modell private constructor(
         /**
          * Eine bestimmte Art öffnen. Ein Fehler im Treiber beendet die ganze App; deshalb steht vorher ein Merker im
          * Speicher. Nach einem Absturz versucht dieselbe App-Version die Art nicht noch einmal. zusatz: weitere Einstellungen für den Chip.
+         * merken: Der KI-Test führt selbst Buch. Stürzt er ab, etwa mit zwei Sitzungen zugleich, soll das die Auswertung nicht umstellen.
          */
-        fun oeffne(ctx: Context, a: Art, hinweis: String = "", breite: Int = Auswerter.B, hoehe: Int = Auswerter.H, zusatz: Map<String, String> = emptyMap()): Modell {
+        fun oeffne(ctx: Context, a: Art, hinweis: String = "", breite: Int = Auswerter.B, hoehe: Int = Auswerter.H, zusatz: Map<String, String> = emptyMap(), merken: Boolean = true): Modell {
             val env = OrtEnvironment.getEnvironment()
             val ganz = breite == Auswerter.B && hoehe == Auswerter.H
             val datei = if (ganz) File(ordner(ctx), a.datei) else umgeschrieben(ctx, a.datei, breite, hoehe)
-            fun andere(b: Int, h: Int) = oeffne(ctx, a, hinweis, b, h, zusatz)
+            fun andere(b: Int, h: Int) = oeffne(ctx, a, hinweis, b, h, zusatz, merken)
             if (!a.npu) return Modell(OrtSession.SessionOptions().use { it.setIntraOpNumThreads(4); env.createSession(datei.path, it) }, a.titel, false, hinweis, breite, hoehe, ::andere)
 
             val prefs = ctx.getSharedPreferences("modell", Context.MODE_PRIVATE)
             val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
             val name = a.name + (if (ganz) "" else "_${breite}x$hoehe") + zusatz.entries.joinToString("") { "_${it.key}_${it.value}" }
             val merker = "versuch_${name}_$version"
-            val letzter = prefs.getLong(merker, 0)
+            val letzter = if (merken) prefs.getLong(merker, 0) else 0L
             check(letzter == 0L || !abgestuerztSeit(ctx, letzter)) { "die App ist dabei abgestürzt" }
-            prefs.edit().putLong(merker, System.currentTimeMillis()).commit()
+            if (merken) prefs.edit().putLong(merker, System.currentTimeMillis()).commit()
             try {
                 // Hier suchen Qualcomms Bibliotheken den Teil, der auf dem Chip selbst läuft.
                 Os.setenv("ADSP_LIBRARY_PATH", ctx.applicationInfo.nativeLibraryDir, true)
@@ -142,16 +143,17 @@ class Modell private constructor(
                 runCatching { m.rechne(ByteArray(9 * breite * hoehe)) }.onFailure { m.close(); throw it }
                 return m
             } finally {
-                prefs.edit().remove(merker).commit()
+                if (merken) prefs.edit().remove(merker).commit()
             }
         }
 
         /** Das Modell für eine andere Bildgröße, neben dem Original aufgehoben. Kommt eine neue ZIP-Datei, verschwindet es mit den übrigen. */
         private fun umgeschrieben(ctx: Context, name: String, breite: Int, hoehe: Int): File {
             val datei = File(ordner(ctx), "${breite}x${hoehe}_$name")
-            if (datei.length() == 0L) {
+            val neu = Netzdatei.mitGroesse(File(ordner(ctx), name).readBytes(), breite, hoehe)
+            if (!datei.exists() || !datei.readBytes().contentEquals(neu)) { // sonst stehen lassen: Am Datum hängt die Übersetzung für den Chip
                 val halb = File(datei.path + ".neu")
-                halb.writeBytes(Netzdatei.mitGroesse(File(ordner(ctx), name).readBytes(), breite, hoehe))
+                halb.writeBytes(neu)
                 check(halb.renameTo(datei)) { "Speichern fehlgeschlagen" }
             }
             return datei
