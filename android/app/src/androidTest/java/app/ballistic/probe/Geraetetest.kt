@@ -467,7 +467,7 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Finger von a nach b ziehen (je ein Paar x, y); zwei Finger zoomen. Punkte bezogen auf die Ansicht v. */
-    private fun ziehe(v: View, vararg finger: Pair<FloatArray, FloatArray>) {
+    private fun ziehe(v: View, vararg finger: Pair<FloatArray, FloatArray>, haltMs: Long = 0) {
         val ort = IntArray(2)
         runOnMainSync { v.getLocationOnScreen(ort) }
         val t = SystemClock.uptimeMillis()
@@ -487,6 +487,7 @@ class Geraetetest : Instrumentation() {
         val zweiter = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
         sende(MotionEvent.ACTION_DOWN, 0f, 1)
         if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_DOWN or zweiter, 0f)
+        Thread.sleep(haltMs)
         for (i in 1..10) { sende(MotionEvent.ACTION_MOVE, i / 10f); Thread.sleep(15) }
         if (finger.size > 1) sende(MotionEvent.ACTION_POINTER_UP or zweiter, 1f)
         sende(MotionEvent.ACTION_UP, 1f, 1)
@@ -655,6 +656,11 @@ class Geraetetest : Instrumentation() {
             ziehe(sicht, floatArrayOf(bx, by) to floatArrayOf(bx + 150, by))
             check(sicht.lupe.mx < mx - 5) { "Schieben wirkt nicht: ${sicht.lupe.mx} statt vorher $mx" }
             lupePasst("Geschoben")
+            // Auch wenn der Finger erst still liegt: Android hält das für langes Drücken
+            val mx2 = sicht.lupe.mx
+            ziehe(sicht, floatArrayOf(bx, by) to floatArrayOf(bx - 150, by), haltMs = 900)
+            check(sicht.lupe.mx > mx2 + 5) { "Schieben nach Stillhalten wirkt nicht: ${sicht.lupe.mx} statt vorher $mx2" }
+            lupePasst("Nach Stillhalten geschoben")
             ziehe(sicht, floatArrayOf(0.15f * bx, by) to floatArrayOf(0.45f * bx, by), floatArrayOf(1.85f * bx, by) to floatArrayOf(1.55f * bx, by))
             check(sicht.lupe.faktor < 0.9 * vorher && sicht.lupe.an) { "Zoomen wirkt nicht: ${sicht.lupe.faktor} statt vorher $vorher" }
             lupePasst("Gezoomt")
