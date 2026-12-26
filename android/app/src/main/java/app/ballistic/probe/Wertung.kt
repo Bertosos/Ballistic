@@ -58,6 +58,9 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** Welcher Spieler (siehe [Punktzeile.werVorn]) der erste der beiden Namen ist; null: noch nicht zugeordnet. */
     private var a: Int? = null
+
+    /** Zeiten [s] der Aufsprünge, deren Animation der Nutzer im gespeicherten Video haben will. */
+    private var baelle = emptyList<Double>()
     var zeilen = emptyList<Punktzeile>(); private set
     val offen get() = zeilen.count { !it.sicher }
 
@@ -124,9 +127,6 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun setzeBeginn(z: Punktzeile, beginn: Satzbeginn?) = sage(z) { copy(beginn = beginn) }
 
     fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja) }
-
-    /** Zeiten [s] der Aufsprünge, deren Animation der Nutzer im gespeicherten Video haben will. */
-    private var baelle = emptyList<Double>()
 
     /** Eine neue Auswertung kann den Aufsprung ein wenig verschieben. */
     private fun derselbe(t: Double, m: Marke) = abs(t - m.t) < 0.15

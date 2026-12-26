@@ -127,6 +127,7 @@ class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung,
                             if (ende) break
                             val f = wunsch ?: continue
                             wunsch = null
+                            fertig = false
                             film.beginne(f)
                             val start = SystemClock.elapsedRealtimeNanos()
                             while (!ende && wunsch == null) {

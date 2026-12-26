@@ -76,7 +76,7 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
         rand.strokeWidth = 2 * p
         c.drawRoundRect(f, 14 * p, 14 * p, rand)
         gross.textSize = 40 * p
-        klein.textSize = 23 * p
+        klein.textSize = 28 * p
         fun Paint.mitte() = f.centerY() - (ascent() + descent()) / 2
         /** Mit einer breiten Schriftart des Handys wird der Text schmaler statt das Schild größer. */
         fun Paint.passe(s: String, platz: Float) { textScaleX = 1f; textScaleX = minOf(1f, platz / measureText(s)) }
