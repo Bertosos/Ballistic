@@ -129,7 +129,6 @@ Ab v0.31.0 zählt das Auftippen des Balls vor dem Aufschlag nicht mehr als Aufsp
 Ab v0.31.1 bleiben beim Antippen eines Gewinners alle Spieler, wo sie stehen. Die Seiten tauschen nur **⇄**, die Bilder unter „Wer ist wer?“ und „Seitenwechsel“ im Menü ⋮. Ein Bild, das du mit „?“ markierst, kommt nicht noch einmal.
 Ab v0.32.0 erkennt die App Vorhand und Rückhand daran, wie die Schultern beim Ausholen gedreht sind. Es sind deutlich weniger falsch und weniger offen; ein Fragezeichen steht nur noch, wenn sie sich nicht sicher ist. Das Auswerten dauert dafür etwas länger. Schon ausgewertete Videos musst du nur öffnen, das Video muss dafür noch auf dem Handy sein.
 Ab v0.33.0 hat die App ein neues, dunkles Aussehen. Links steht immer dieselbe Leiste: auf dem Startbildschirm Videos, Aufnehmen und Technik, im Video Punkte, Statistik, Export und Bericht. Fragen erscheinen rechts neben dem Video. Auf den Karten hat jede Schlagart eine eigene Form: Kreis Vorhand, Quadrat Rückhand, Dreieck Aufschlag, Raute nicht erkannt. Beim Aufnehmen warnt ein gelbes Feld, wenn das Handy zu heiß wird oder der Speicher knapp ist.
-
 Ab v0.35.0 findet die App in geschnittenen Videos mehr Punkte und verwechselt seltener, wer aufschlägt; Aufschläge, die nicht zu sehen sind, ergänzt sie ohne Tempo. Auch dafür genügt Öffnen, deine Angaben bleiben.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
