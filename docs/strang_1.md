@@ -48,6 +48,9 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
   - Nur der Streifen, ohne Ausschnitt: 85 % bei drei Videos, sonst rund 100 %.
   - Ausschnitt nur, wenn der Ball davor und danach zu sehen war: 66 bis 88 %. Genähert kippt an sechs Videos kein Gewinner, **echt gerechnet** am neuen Sandvideo aber 1 aus dem Ball und 2 mit Spielstand, alle von richtig zu falsch.
   - Die Näherung (`genaehert.py`) ist also zu optimistisch: Auch im Ausschnitt selbst rechnet das Netz etwas anders als im ganzen Bild. Fassungen immer echt nachrechnen: `REGEL=<Name> streifenlauf.py <Video>`, dauert mit vorab gerechneten Fenstern nur Minuten.
+  - **Ursache:** Nahe am Rand des Ausschnitts fehlt dem Netz die Umgebung (`rand.py`, neues Sandvideo): ab 48 Netzpunkten Abstand 14309 von 14312 Treffern wie im ganzen Bild, bei 32 bis 48 noch 97,6 %, bei 16 bis 32 nur gut 80 %. Die eingebaute Regel lässt 20 zu.
+  - **Kandidat `rand48beid`:** alle Bälle 48 Punkte vom Rand, und der Ball davor und danach zu sehen. Echt gerechnet am neuen Sandvideo kein Aufschlag, Punkt oder Gewinner anders, Schlagarten gleich, 3 Schläge weg und 2 neu; Netzzeit geschätzt 767 → 631 s. Nur der Abstand (`rand48`, 526 s) reicht nicht: 1 Gewinner aus dem Ball und 2 mit Spielstand von richtig zu falsch.
+    Die übrigen fünf Videos laufen, dazu `rand48kurz` (einseitig nur bis 0,1 s nach dem letzten Ball).
 - **Verworfen, weil dabei etwas verloren ging:**
   - *Stichprobe in Pausen (jedes 2. Fenster):* spart weitere 0 bis 12 Prozentpunkte (am meisten bei Halle 9 min, ungeschnitten), verliert in Halle 21 min den Punkt 32 und in Halle 5 min zwei Schläge.
   - *Ausschnitt immer um den nächstgelegenen Ball:* 3 Prozentpunkte weniger Fläche, verliert auf Sand den Aufschlag bei 8,4 s. Am Rand lag ein zweiter Ball, der Ausschnitt richtete sich nach ihm.
