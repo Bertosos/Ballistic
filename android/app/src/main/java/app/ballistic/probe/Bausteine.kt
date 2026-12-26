@@ -123,7 +123,7 @@ internal object Bausteine {
         setPadding(rand, rand, rand, rand)
         showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
         dividerDrawable = GradientDrawable().apply { setColor(FEIN); setSize(max(1, px(1)), 0) }
-        for ((i, s) in namen.withIndex()) addView(schalter(s) { tippe(i) }.apply { art = Art.IN_REIHE }, LinearLayout.LayoutParams(0, MATCH_PARENT, s.length + 4f))
+        for ((i, s) in namen.withIndex()) addView(schalter(s) { tippe(i) }.apply { art = Art.IN_REIHE }, LinearLayout.LayoutParams(0, MATCH_PARENT, s.length + 6f))
         minimumHeight = px(KNOPF_ENG)
     }
 

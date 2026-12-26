@@ -2,13 +2,11 @@ package app.ballistic.probe
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Matrix
 import android.media.AudioManager
 import android.net.Uri
@@ -30,7 +28,6 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
@@ -595,24 +592,26 @@ class VideoActivity : Activity() {
             werkzeuge.layoutParams = if (offen) LinearLayout.LayoutParams(MATCH_PARENT, px(TASTE_DP)).apply { topMargin = px(4) } else LinearLayout.LayoutParams(0, px(TASTE_DP), 1f).apply { marginStart = px(4) }
             leiste.zeige(if (offen) Bereich.PUNKTE else null)
         }
-        leiste = Leiste(this, Bereich.entries, null, ::finish) { b ->
+        fun zeigeListe(an: Boolean) {
+            liste.visibility = if (an) View.VISIBLE else View.GONE
+            if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
+            prefs.edit().putBoolean("zeige_punkte", an).apply()
+            ordne()
+        }
+        /** ausFenster: aus einem der anderen Bereiche hierher. Dann soll „Punkte“ die Liste zeigen und nicht wegblenden. */
+        fun gehe(b: Bereich, ausFenster: Boolean = false) {
+            fun weiter(x: Bereich) = gehe(x, ausFenster = true)
+            halte()
             when (b) {
-                Bereich.PUNKTE -> if (!hatPunkte) Blatt.frage(this, "Noch keine Punkte", "Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.", "OK", nein = null)
-                else {
-                    val an = liste.visibility != View.VISIBLE
-                    liste.visibility = if (an) View.VISIBLE else View.GONE
-                    if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
-                    prefs.edit().putBoolean("zeige_punkte", an).apply()
-                    ordne()
-                }
-                Bereich.STATISTIK -> { halte(); statistik = Statistikfenster.zeige(this, wertung) { t -> liste.filtere(null); spieleAb(t - 1) } }
-                Bereich.EXPORT -> {
-                    halte()
-                    exportwahl = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
-                }
-                Bereich.BERICHT -> zeigeBericht(e, wertung)
+                Bereich.PUNKTE -> if (!hatPunkte) melde("Noch keine Punkte", "Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
+                else zeigeListe(ausFenster || liste.visibility != View.VISIBLE)
+                Bereich.STATISTIK -> if (hatPunkte) statistik = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }
+                else melde("Noch keine Punkte", "Ohne Punkteliste gibt es keine Statistik.")
+                Bereich.EXPORT -> exportwahl = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
+                Bereich.BERICHT -> Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }
             }
         }
+        leiste = Leiste(this, Bereich.entries, null, ::finish) { b -> if (b == Bereich.PUNKTE && hatPunkte) zeigeListe(liste.visibility != View.VISIBLE) else gehe(b) }
         if (!hatPunkte) leiste.knopf(Bereich.STATISTIK).visibility = View.GONE
         ordne()
         // Feste Breite: Sonst ordnete sich bei jedem Bild alles neu an
@@ -736,33 +735,6 @@ class VideoActivity : Activity() {
     }
 
     private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
-
-    private fun teileBericht(w: Wertung) =
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, w.bericht()), "Bericht teilen"))
-
-    private fun waehleTeilen(e: Ergebnis, w: Wertung) {
-        AlertDialog.Builder(this).setTitle("Teilen")
-            .setItems(arrayOf("Bericht als Text", "Messdaten als Datei (ohne Bilder, zur Fehlersuche)")) { _, i ->
-                if (i == 0) teileBericht(w) else runCatching { Ergebnis.messdatenAblegen(this, e.uri, e.name, w) }
-                    .onSuccess { datei ->
-                        AlertDialog.Builder(this).setTitle("Messdaten gespeichert").setMessage("Die Datei liegt im Ordner „Download/Ballistic“.")
-                            .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
-                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, datei)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Messdaten teilen"))
-                            }.show()
-                    }
-                    .onFailure {
-                        AlertDialog.Builder(this).setTitle("Speichern hat nicht geklappt").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show()
-                    }
-            }.show()
-    }
-
-    private fun zeigeBericht(e: Ergebnis, w: Wertung) {
-        AlertDialog.Builder(this).setTitle(e.name).setMessage(w.bericht())
-            .setPositiveButton("Schließen", null)
-            .setNeutralButton("Teilen") { _, _ -> if (Ergebnis.hatMessdaten(this, e.uri)) waehleTeilen(e, w) else teileBericht(w) }
-            .setNegativeButton("Neu auswerten") { _, _ -> spieler?.spiele(false); bereiteVor() }.show()
-    }
 
     companion object {
         /** Zusatz beim Öffnen: gleich anbieten, die unterbrochene Auswertung fortzusetzen, auch wenn es noch eine ältere fertige gibt. */
