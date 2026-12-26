@@ -9,15 +9,14 @@ from ballistic.court import Side
 from ballistic.strokes import Look
 FENSTER = [(m + 3, m, m - 3) for m in range(12, 4, -1)]  # (15, 12, 9) bis (8, 5, 2) Dreißigstelsekunden vor dem Treffer
 NAH = 16 / 30
-rund = lambda x: int((x + 0.5) // 1)
 def teil(job):
     d, blicke, kaesten, video, zeiten = job
     fps, n, net, aus = d["fps"], d["n"], Net(os.environ["BALLISTIC_DATEN"] + "/modell/gelenke.tflite"), []
     for b in blicke:
-        hit, B = rund(b["t"] * fps), kaesten[f"{b['t']:.4f} {b['seite']}"]
+        hit, B = b["bilder"][-1] + round(6 / 30 * fps), kaesten[f"{b['t']:.4f} {b['seite']}"]
         def kasten(i):
-            return next((B[j] for a in range(rund(NAH * fps) + 1) for j in (i - a, i + a) if j in B), None)
-        nr = {k: hit - rund(k / 30 * fps) for w in FENSTER for k in w}
+            return next((B[j] for a in range(round(NAH * fps) + 1) for j in (i - a, i + a) if j in B), None)
+        nr = {k: hit - round(k / 30 * fps) for w in FENSTER for k in w}
         fr = sorted({i for i in nr.values() if 0 <= i < len(zeiten)}); img = dict(zip(fr, frames(video, fr, zeiten, d["w"], d["h"]))) if fr else {}
         merk, werte = {}, []
         def sieh(i, x, y, s):

@@ -1,24 +1,22 @@
-# Strang 2, Schlagarten: Übergabe – Stand 26.12.2026
+# Strang 2, Schlagarten: Übergabe – Stand 26.12.2026, abends
 
 Zweig `claude/schlagarten`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
 
 ## In Kürze
 
-- **Neue Regel:** Vorhand oder Rückhand entscheidet zuerst die **Drehung der Schultern beim Ausholen**, der Ball hilft nur noch. Entwicklungsdaten, 539 Schläge aus fünf Videos: 489 richtig, 6 falsch, 44 offen statt 384 / 49 / 106.
-- **Fertig und geprüft:** Python (`strokes.py`) und Kotlin-Kern, 107 Kern-Tests grün (Commit 4379d20).
-- **Nicht fertig:** die App. `:app` baut nicht, es fehlen zwei Stellen in `Ergebnis.kt`. Am S23 ist nichts gelaufen.
-- **Ehrlicher Schlusstest am neuen Sandvideo steht aus.** Die neue Regel ist dort noch nie gelaufen.
+- **Neue Regel:** Vorhand oder Rückhand entscheidet zuerst die **Drehung der Schultern beim Ausholen**, der Ball hilft nur noch. Entwicklungsdaten, 539 Schläge aus fünf Videos: 490 richtig, 8 falsch, 41 offen statt 384 / 49 / 106.
+- **Fertig:** Python, Kotlin-Kern (108 Tests grün) und App. Der Gerätetest ist grün (Commit 56d7af4, Lauf 51965526474), `Haltungssuche` und `Gelenknetz` sind darin gelaufen.
+- **Alte Auswertungen ohne Video** behalten jede Vorhand und Rückhand von 0.31.1.
+- **Ein Match ausgelassen:** 491 / 9 / 39 statt 489 / 7 / 43. Bei den Volleys ist der Unterschied größer: 18 statt 22 von 24 erkannt.
+- **Offen:** der Schlusstest am neuen Sandvideo, erst nach Zustimmung der Koordination, und die Rechenzeit am S23. Die neue Regel ist auf beidem noch nie gelaufen.
 
-## Was baut und was nicht
+## Alte Auswertungen
 
-| Teil | Stand |
-|---|---|
-| Python `strokes.py`, Tests | fertig, `pytest tests/test_strokes.py` grün. Die übrigen Python-Tests liefen nach der Änderung nicht, außer `test_messdaten.py` |
-| Kern (`Haltung`, `Schlagart`, `Messdaten`) | fertig, alle 107 Tests grün mit 4379d20 |
-| Kern, schnellerer `Koerper.ausschnitt` | danach geändert. Nur die Tests zu Schlagart, Ausschnitt und Volley liefen (grün), nicht alle 107 |
-| `Gelenknetz.kt`, `Haltungssuche.kt` | umgeschrieben, übersetzen ohne Fehler, sind aber **nie gelaufen** |
-| `Ergebnis.kt` | Zeile 101 und 275 benutzen noch die Hände: die einzigen Übersetzungsfehler |
-| `Geraetetest.kt`, `haltung()` | prüft noch die Hände und ruft `netz.haende` auf, übersetzt also nicht |
+- **Messdaten:** Die Zeile `haltung` (Hände, bis 0.31) wird weiter gelesen und geschrieben, bis nach den Schultern gesehen wurde; die stehen in der Zeile `schultern`. In der Auswertung sind es die JSON-Felder `haende` und `schultern`. `FORMAT` ist unverändert.
+- **Nicht angesehen** (`Haltung` fehlt oder `drehung` ist null): genau die Regel von 0.31.1, zuerst der Ball, sonst die Schlaghand. Beim nächsten Nachrechnen wird wieder nachgesehen.
+- **Niemand erkannt** (`drehung` ist NaN): nur der Ball. Die alten Hände zählen dann nicht mehr; im NTRP-Video brachten sie da einen richtigen und zwei falsche.
+- **Geprüft:** alter gegen neuen Kern ohne Video an allen sechs Messdaten, 2151 Schläge: keine Vorhand oder Rückhand anders (NTRP 146 / 28 / 27, Sand 17 min 116 / 9 / 17 und einer nicht gefunden). Die neue Volleyregel gilt auch hier: neun gemeldete Volleys weniger, keiner mehr.
+- **Fragezeichen in der Einblendung** (`Schlagart.unsicher`): Drehung unter der Schwelle, niemand erkannt, oder nur aus den Händen. Nicht angesehen und vom Ball bestimmt gilt wie bisher als sicher.
 
 ## Wie die Regel arbeitet
 
@@ -31,24 +29,24 @@ Zweig `claude/schlagarten`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 
 ## Messwerte
 
-**Vorhand/Rückhand, richtig / falsch / offen.** „Neu“ ist die ganze Kette: Kotlin-Kern wählt die Bilder, das Gelenknetz sieht sie am PC an (nach `Look` in Python), der Kotlin-Kern entscheidet. `Blick.sieh` in Kotlin ist dabei nicht gelaufen, nur in den Tests.
+**Vorhand/Rückhand, richtig / falsch / offen.** „Neu“ ist die ganze Kette: Kotlin-Kern wählt die Bilder, das Gelenknetz sieht sie am PC an (nach `Look` in Python), der Kotlin-Kern entscheidet. `Blick.sieh` in Kotlin lief mit dem echten Netz an gezeichneten Figuren, am PC und im Gerätetest mit denselben Werten.
 
 | Video | 0.31.1 | neu |
 |---|---|---|
 | Sand 17 min (143) | 123 / 9 / 11 | 138 / 0 / 5 |
-| Halle 5 min (47) | 32 / 4 / 11 | 38 / 1 / 8 |
+| Halle 5 min (47) | 32 / 4 / 11 | 37 / 2 / 8 |
 | Halle 9 min (42) | 39 / 1 / 2 | 41 / 0 / 1 |
 | NTRP 4.0 (201) | 149 / 27 / 25 | 189 / 4 / 8 |
-| Hartplatz (106) | 41 / 8 / 57 | 83 / 1 / 22 |
-| zusammen (539) | 384 / 49 / 106 | **489 / 6 / 44** |
+| Hartplatz (106) | 41 / 8 / 57 | 85 / 2 / 19 |
+| zusammen (539) | 384 / 49 / 106 | **490 / 8 / 41** |
 
-- Die Spalte 0.31.1 ist mit dem Gelenknetz am PC gerechnet. Mit der Haltung vom S23: NTRP 146 / 28 / 27. Sand 17 min: dokumentiert 124 / 8 / 11, allein aus den Messdaten 116 / 9 / 17 (gemessen von der Koordination), weil dort die Haltung bei 24 Schlägen fehlt.
+- **Bis Commit 56d7af4 stand hier 489 / 6 / 44.** Damals las `haltung.py` manche Bilder um eins versetzt, im NTRP-Video durchweg eins zu früh. Jetzt zählen die genauen Bildzeiten wie in der App. Ein Bild Versatz ändert also rund zwei Schläge; kleinere Unterschiede sagen nichts.
+- Die Spalte 0.31.1 ist mit dem Gelenknetz am PC gerechnet, noch mit den ungenauen Bildzeiten. Mit der Haltung vom S23: NTRP 146 / 28 / 27.
 - NTRP und Hartplatz waren für **0.31.1** ein ehrlicher Test, für die neue Regel sind sie Entwicklungsdaten.
 - **Linkshänder** (nur in Sand 17 min): 71 / 0 / 2, Rechtshänder dort 67 / 0 / 3.
-- **Die sechs falschen:** NTRP 610,7 / 628,2 / 994,4 / 1024,1 s, Hartplatz 47,5 s, Halle 5 min 256,3 s, alle vorn. Dreimal war die Drehung deutlich und falsch, dreimal niemand zu erkennen und der Ball falsch.
-- **Drehung deutlich:** 470 von 473 richtig. Niemand erkannt, nur Ball: 10 richtig, 3 falsch.
+- **Falsch:** NTRP 610,7 / 628,2 / 994,4 / 1024,1 s, Hartplatz 47,5 / 277,1 s, Halle 5 min 61,6 / 256,3 s.
 
-**Niemand schlägt** (94 Fälle „keiner“): 44 trotzdem benannt statt 41. Von 4 Aufschlägen, die als Schlag gemeldet sind, werden 4 benannt statt 0. Hier ist die neue Regel etwas schlechter.
+**Niemand schlägt** (94 Fälle „keiner“): 45 trotzdem benannt statt 41 mit 0.31.1. Von 4 Aufschlägen, die als Schlag gemeldet sind, wurden vor der Umstellung der Bildzeiten 4 benannt statt 0. Hier ist die neue Regel etwas schlechter.
 
 **Volley:** 22 von 24 erkannt wie bisher, 11 statt 17 zu viel.
 
@@ -62,9 +60,38 @@ Zweig `claude/schlagarten`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 
 Bei Sand 899,3 s kommt wirklich ein Schmetterball, aber erst 1,0 s später.
 
+## Ein Match ausgelassen
+
+Zeitfenster (acht), Schwelle (sechs) und Volleyregel (Flugzeit, Fallhöhe, Netzabstand) an den übrigen Videos gewählt, am ausgelassenen gemessen (`ohne_eins.py`). Vorher festgelegt: größtes richtig − 3 × falsch, bei Volleys kleinstes übersehen + zu viel. Halle 5 und 9 min zählen als ein Match.
+
+| Ausgelassen | Regel der App | an den übrigen gewählt | gewählte Einstellung |
+|---|---|---|---|
+| Sand 17 min | 138 / 0 / 5 | 139 / 2 / 2 | 12, 9, 6 Bilder; 0,05 |
+| Halle 5 min | 37 / 1 / 9 | 37 / 1 / 9 | 12, 9, 6; 0,15 |
+| Halle 9 min | 40 / 0 / 2 | 40 / 0 / 2 | dieselbe |
+| NTRP 4.0 | 189 / 4 / 8 | 190 / 4 / 7 | 12, 9, 6; 0,05 |
+| Hartplatz | 85 / 2 / 19 | 85 / 2 / 19 | 12, 9, 6; 0,1 |
+| zusammen | 489 / 7 / 43 | **491 / 9 / 39** | |
+
+- **Das Zeitfenster ist stabil**, die Schwelle schwankt zwischen 0,05 und 0,15. Zählt ein falscher Schlag nur einfach, ergibt das Auslassen 499 / 9 / 31, zählt er fünffach, 485 / 9 / 45.
+- **Die App bleibt bei 0,15**: weniger falsche. 0,05 brächte an allen Videos zehn richtige und zwei falsche mehr.
+- **Was das nicht prüft:** Das Merkmal selbst (Schulterdrehung) und die Suche am Ball sind an allen fünf Videos zugleich ausgewählt worden.
+- Zwei Schläge weniger entschieden als in der Kette, weil hier nur Schläge in erkannten Ballwechseln zählen.
+
+| Volley, erkannt / übersehen / zu viel | 0.31.1 | Regel der App | an den übrigen gewählt |
+|---|---|---|---|
+| Sand 17 min | 3 / 0 / 6 | 3 / 0 / 3 | 3 / 0 / 3 |
+| Halle 5 min | 8 / 1 / 0 | 8 / 1 / 0 | 5 / 4 / 0 |
+| Halle 9 min | 2 / 0 / 1 | 2 / 0 / 1 | 1 / 1 / 0 |
+| NTRP 4.0 | 7 / 1 / 3 | 7 / 1 / 3 | 7 / 1 / 2 |
+| Hartplatz | 2 / 0 / 7 | 2 / 0 / 4 | 2 / 0 / 3 |
+| zusammen | 22 / 2 / 17 | 22 / 2 / 11 | **18 / 6 / 8** |
+
+**Die Volleyregel ist nicht abgesichert.** Fast die Hälfte der Volleys kommt aus dem Hallenmatch. Ohne dieses Match würde man höchstens 1,6 s Flug und 8,0 m Netzabstand wählen und dort vier von elf Volleys mehr verlieren. An einem fremden Video kann sie also deutlich schlechter sein als 22 von 24.
+
 ## Wie Zeitfenster, Schwelle und Volleyregel gewählt wurden
 
-**Alles an denselben fünf Videos zugleich. Kein Video war dabei ausgelassen.** Die Tabelle oben ist deshalb optimistisch, wie sehr, ist nicht gemessen.
+**Alles an denselben fünf Videos zugleich.** Was das ausmacht, steht unter „Ein Match ausgelassen“. Die Zahlen in diesem Abschnitt entstanden noch mit den ungenauen Bildzeiten.
 
 - **Merkmal:** 42 Größen aus dem Gelenknetz einzeln verglichen (Hände, Ellbogen, Schultern in sechs Zeitfenstern). Die Schulterdrehung trennte bis 0,13 s vor dem Treffer mit 0,98 bis 1,00 (AUC) am besten, die bisher benutzte Hand mit 0,85 bis 0,94.
 - **Zeitfenster:** acht Fenster von 0,47 bis 0,07 s vor dem Treffer verglichen (`fenster.py`). Bis 0,13 s davor kaum ein Unterschied (AUC je Video 0,974 bis 1,000), näher am Treffer im NTRP-Video schlechter. Drei Bilder statt fünf oder neun nur wegen der Rechenzeit.
@@ -93,7 +120,16 @@ Bei Sand 899,3 s kommt wirklich ein Schmetterball, aber erst 1,0 s später.
 
 Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu Volleys in `sand_17min_schlagart.json`. In den drei neuen Dateien steht jeder Schlag, den 0.31.1 im Ballwechsel meldet, blind markiert und vor dem Messen committet.
 
-- **Unscharfe Trennung im Hallen- und Hartplatzvideo:** Verlässt der Spieler kurz vor dem Treffer das Bild, zählte beim Markieren die Ausholbewegung. Genau die nutzt auch die neue Regel, diese Schläge prüfen sie also nicht unabhängig. Sie sind nicht einzeln gekennzeichnet.
+- **Treffer außerhalb des Bilds:** Verlässt der Spieler kurz vor dem Treffer das Bild, zählte beim Markieren die Ausholbewegung. Genau die nutzt auch die neue Regel. Diese Schläge sind jetzt einzeln gekennzeichnet, `nach_ausholen` (NTRP 8, Hartplatz 10), dazu `angeschnitten`, wenn der Spieler nur teilweise und der Schlagarm nicht zu sehen ist (7 und 1). Betroffen ist nur der vordere Spieler. Beurteilt an vier Bildern von −0,25 bis +0,1 s; vorgelegt wurden alle Schläge ohne Spielerkasten nah am Treffer oder mit einem am Bildrand.
+
+  | | alle | ohne `nach_ausholen` | ohne beide |
+  |---|---|---|---|
+  | NTRP, 0.31.1 (S23) | 146 / 28 / 27 | 144 / 27 / 22 | 144 / 21 / 21 |
+  | NTRP, neu | 189 / 4 / 8 | 183 / 4 / 6 | 180 / 1 / 5 |
+  | Hartplatz, 0.31.1 (nur Messdaten, ohne Haltung) | 35 / 7 / 64 | 33 / 7 / 56 | 33 / 7 / 55 |
+  | Hartplatz, neu | 85 / 2 / 19 | 81 / 2 / 13 | 81 / 2 / 12 |
+
+  Die gekennzeichneten Schläge haben das Ergebnis also nicht geschönt. Drei der vier falschen im NTRP-Video sind angeschnittene Spieler.
 - **Volleys** nur unter den gemeldeten Schlägen gesucht. Was der Kern gar nicht meldet, fehlt. Darum hatte die Koordination gebeten.
 - **Volleys in Sand 17 min sind nicht blind:** angesehen nur die zehn Fälle nah am Netz ohne erkannten Aufsprung. Übersehene Volleys fielen dort nicht auf.
 - `versatz_s` ist geschätzt.
@@ -115,17 +151,9 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 
 ## Nächste Schritte
 
-1. **Alte Auswertungen ohne Video** (Auflage der Koordination, in 4379d20 **verletzt**): Die alte Zeile `haltung` wird beim Lesen übersprungen, und die Hände gehen verloren. Verlangt ist:
-   - `haltung` und das JSON-Feld `haende` weiter lesen und schreiben, solange es keine Schulterdrehung gibt.
-   - Ohne lesbares Video gilt genau die Regel von 0.31.1.
-   - „Nicht angesehen“ und „niemand erkannt“ unterscheiden.
-   - Test: Alte Messdaten ergeben dieselben Schlagarten wie 0.31.1 (NTRP 146 / 28 / 27, Sand 17 min 116 / 9 / 17).
-   - Der Kern-Test `Schläge im Ballwechsel werden angesehen, und nur einmal` prüft heute das Gegenteil und muss mit.
-2. **Ein Video auslassen:** Fenster, Schwelle und Volleyregel an den übrigen wählen, am ausgelassenen messen. Halle 5 und 9 min sind dasselbe Match und zählen als eins.
-3. **App, je nur die genannten Stellen** (freigegeben, in einem eigenen Commit): `Ergebnis.kt` Speichern und Laden, neues Feld neben `haende`, `FORMAT` nicht anfassen; `Einblendung.kt` eine Zeile, die Entscheidung „unsicher“ kommt in den Kern zu `Schlagart`; `Statistikfenster.kt` ein Satz; `Geraetetest.kt` nur `haltung()`, mindestens so streng wie heute. Unsicher heißt: Drehung unter der Schwelle und nur vom Ball gestützt, nur aus den Händen, oder nur aus dem Ball ohne erkannte Haltung.
-4. **`kernlauf/` auflösen:** `Messlauf.kt` der Koordination (Zweig `claude/relaxed-brown-79lf9d`, Commit 88b8830) tut fast dasselbe. Dort ergänzen, was `haltung.py` braucht: die Liste `blicke` und das Einlesen der gesehenen Drehungen.
-5. Alle Kern- und Python-Tests, App bauen, Gerätetest, dann einmal der Schlusstest.
-6. **Für `UEBERGABE.md` und `README.md`** (macht die Koordination): neue Regel, Tabelle oben, Rechenzeit. Alte Auswertungen brauchen keine neue Ballsuche, nur die Haltung wird einmal neu angesehen, wenn das Video da ist.
+1. **Schlusstest am neuen Sandvideo**, einmal, erst nach Zustimmung der Koordination. Bis dahin bleibt an der Regel alles, wie es ist.
+2. **Rechenzeit am S23 messen** lassen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
+3. **Für `UEBERGABE.md` und `README.md`** (macht die Koordination): neue Regel, Tabelle oben, Rechenzeit. Alte Auswertungen brauchen keine neue Ballsuche. Damit sie die neue Regel bekommen, muss `FORMAT` steigen; ohne Video bleiben sie, wie sie sind.
 
 ## Läufe wiederholen
 
@@ -145,14 +173,17 @@ Videos, Messdaten und Gewichte liegen im Release-Entwurf, Abruf siehe `UEBERGABE
 pip install numpy opencv-python-headless ai-edge-litert scikit-learn pytest      # dazu ffmpeg
 export BALLISTIC_DATEN=/pfad/zum/datenordner
 cd python/tools/prototyp
-(cd kernlauf && gradle installDist)
-nohup bash studie_schlagart/kette.sh > $BALLISTIC_DATEN/neu/kette.txt &           # Tabelle oben; 5 bis 10 min auf 4 Kernen
+bash studie_schlagart/android_sdk.sh; export ANDROID_HOME=$BALLISTIC_DATEN/sdk   # braucht schon Gradle zum Übersetzen des Kerns
+./messlauf.sh --baue                                                             # nach jeder Änderung am Kern
+nohup bash studie_schlagart/kette.sh > $BALLISTIC_DATEN/neu/kette.txt &           # Tabelle oben; rund 7 min auf 4 Kernen
 OHNE=1 bash studie_schlagart/kette.sh                                            # nur neu entscheiden, unter 1 min
-bash studie_schlagart/android_sdk.sh                                             # Android-SDK, danach ANDROID_HOME=$BALLISTIC_DATEN/sdk
+python eval_app.py $BALLISTIC_DATEN/neu/ntrp.json --arten pruefdaten/halle_21min_schlagart.json --ohne nach_ausholen angeschnitten
 ```
 
-`studie_schlagart/` sind die Skripte dieser Sitzung, wenig aufgeräumt:
-- **Markieren:** `probe.py`, `bogen.py`, `lupe.py`, `flug.py`, `schreibe.py`. Blinde Ausgabe mit `lauf … --blind`; `probe.py` erwartet noch das Format aus `Lauf_0311.kt.txt`.
-- **Studie zur Regel:** Eingang ist `dev/<Video>.json` aus `Lauf_0311.kt.txt`, das nur mit dem Kern von 7920173 übersetzt (statt `kernlauf/src/Lauf.kt` einsetzen und den Pfad zum Kern in `build.gradle.kts` auf einen Arbeitsbaum dieses Stands richten). Dann `alle_haltungen.sh`, `suche_am_ball.py` je Video, danach `fenster.py`, `fenster_regeln.py`, `wahl.py`, `kopf.py`, `offen.py`, `fehler.py`.
+`kernlauf/` gibt es nicht mehr, `Messlauf.kt` in den Kern-Tests hat es ersetzt (`messlauf.sh`, `eval_app.py`).
+
+`studie_schlagart/` sind die Skripte zur Regel, wenig aufgeräumt:
+- **Ein Match auslassen:** `fensterdaten.py` je Video (rund 4 min zusammen), `Volleydaten.kt.txt` zum Kern dazulegen und je Video laufen lassen, dann `ohne_eins.py`.
+- **Markieren:** `probe.py`, `bogen.py`, `lupe.py`, `flug.py`, `schreibe.py`. Blinde Ausgabe mit `messlauf.sh … --blind`; `probe.py` erwartet noch das Format aus `Lauf_0311.kt.txt`.
+- **Erste Studie zur Regel:** Eingang ist `dev/<Video>.json` aus `Lauf_0311.kt.txt`, das nur mit dem Kern von 7920173 übersetzt: ein kleines Gradle-Projekt mit dieser Datei und den Kern-Quellen aus einem Arbeitsbaum dieses Stands. Dann `alle_haltungen.sh`, `suche_am_ball.py` je Video, danach `fenster.py`, `fenster_regeln.py`, `wahl.py`, `kopf.py`, `offen.py`, `fehler.py`.
 - **Volley:** `vregel.py`, `volley.py`.
-- Vom Datenordner dieser Sitzung ist nichts erhalten, das Gelenknetz muss für die Studie neu laufen (grob 10 min).
