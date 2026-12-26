@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import app.ballistic.kern.Auswerter
-import app.ballistic.kern.Fensterwahl
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -38,10 +37,10 @@ class ModelBench(private val ctx: Context, private val log: (String) -> Unit) {
             heute,
             Fassung("224 Zeilen, 16 Bit", n16, b, 224),
             Fassung("192 Zeilen, 16 Bit", n16, b, 192),
-            Fassung("kleiner Ausschnitt, 16 Bit", n16, Fensterwahl.KLEIN_B, Fensterwahl.KLEIN_H),
+            Fassung("kleiner Ausschnitt, 16 Bit", n16, Auswerter.KLEIN_B, Auswerter.KLEIN_H),
             Fassung("ganzes Bild, 8 Bit", n8, b, h),
             Fassung("192 Zeilen, 8 Bit", n8, b, 192),
-            Fassung("kleiner Ausschnitt, 8 Bit", n8, Fensterwahl.KLEIN_B, Fensterwahl.KLEIN_H),
+            Fassung("kleiner Ausschnitt, 8 Bit", n8, Auswerter.KLEIN_B, Auswerter.KLEIN_H),
             Fassung("ganzes Bild, 16 Bit, zwei überlappend", n16, b, h, faeden = 2),
             Fassung("192 Zeilen, 16 Bit, zwei überlappend", n16, b, 192, faeden = 2),
             Fassung("ganzes Bild, 16 Bit, 8 MB Chipspeicher", n16, b, h, mapOf(SPEICHER to "8")),

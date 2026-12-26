@@ -1991,7 +1991,7 @@ class KernTest {
         val klein = lauf(true)
         val hoehe = Streifen.fuer(kamera).hoehe
         assertTrue("$hoehe", hoehe < Auswerter.H)
-        assertTrue("$groessen", (Auswerter.B to Auswerter.H) !in groessen && groessen.getValue(Auswerter.B to hoehe) > 5 && groessen.getValue(Fensterwahl.KLEIN_B to Fensterwahl.KLEIN_H) > 0)
+        assertTrue("$groessen", (Auswerter.B to Auswerter.H) !in groessen && groessen.getValue(Auswerter.B to hoehe) > 5 && groessen.getValue(Auswerter.KLEIN_B to Auswerter.KLEIN_H) > 0)
         assertEquals(ganz.netz.map { it.size }, klein.netz.map { it.size })
         for ((g, k) in ganz.netz.zip(klein.netz)) for ((p, q) in g.zip(k)) assertTrue(hypot2(p[0] - q[0], p[1] - q[1]) < 0.01)
     }
@@ -2172,7 +2172,7 @@ class KernTest {
                     val hart = k % 2 == 0
                     neu(stand(if (hart) 0 else 60_000)).use { a ->
                         assertEquals("$art, Teil $k", weiter, stand(0).bis())
-                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 25..weiter)
+                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 28..weiter) // so viele Bilder hält die Fensterwahl bei 30/s bereit
                         assertEquals(1000L * a.weiterAb - (if (a.weiterAb == weiter && weiter > 0) 999 else 0), a.weiterZeit)
                         for (i in a.weiterAb until bis) a.bild(a.leeresBild().also { bild(it, i) }, 1000L * i)
                         if (bis == zahl) assertEquals("$art", ganz, a.fertig().messdaten!!.text()) else if (!hart) a.unterbrich()

@@ -176,16 +176,14 @@ internal class Fensterwahl(
         repeat(d.readInt()) { versuche[d.readInt()] = d.readInt() }
     }
 
-    companion object {
-        /** Ausschnitt für Lücken im 512 Spalten breiten Netzbild */
-        const val KLEIN_B = 192; const val KLEIN_H = 144
-        private const val PLATZ_X = (KLEIN_B - 40) * 1920.0 / 512; private const val PLATZ_Y = (KLEIN_H - 40) * 1920.0 / 512 // so weit dürfen die erwarteten Orte darin auseinanderliegen
-        private const val LUECKE_S = 0.33 // so weit weg darf der nächste Ball davor und danach sein
-        private const val ENDE_S = 0.07 // so lange nach dem letzten oder vor dem ersten Ballbild lohnt es noch
-        private const val UMKREIS_S = 0.35 // um jeden Fund herum wird alles gerechnet
-        private const val BAHN_S = 0.12
-        private const val LANGSAM = 45.0; private const val SCHNELL = 5400.0 // Pixel je Sekunde bei 1920 Spalten
-        private const val LIEGT_PX = 4.0; private const val LIEGT_AB_S = 0.4; private const val LIEGT_BIS_S = 1.2 // War vor so langer Zeit an derselben Stelle ein Ball, liegt er dort
-        private const val VERSUCHE = 2
+    private companion object {
+        const val PLATZ_X = (Auswerter.KLEIN_B - 40) * 1920.0 / 512; const val PLATZ_Y = (Auswerter.KLEIN_H - 40) * 1920.0 / 512 // so weit dürfen die erwarteten Orte darin auseinanderliegen
+        const val LUECKE_S = 0.33 // so weit weg darf der nächste Ball davor und danach sein
+        const val ENDE_S = 0.07 // so lange nach dem letzten oder vor dem ersten Ballbild lohnt es noch
+        const val UMKREIS_S = 0.35 // um jeden Fund herum wird alles gerechnet
+        const val BAHN_S = 0.12
+        const val LANGSAM = 45.0; const val SCHNELL = 5400.0 // Pixel je Sekunde bei 1920 Spalten
+        const val LIEGT_PX = 4.0; const val LIEGT_AB_S = 0.4; const val LIEGT_BIS_S = 1.2 // War vor so langer Zeit an derselben Stelle ein Ball, liegt er dort
+        const val VERSUCHE = 2
     }
 }

@@ -90,7 +90,7 @@ class Auswerter(
         val n = if (s.hoehe < H) netz.fuer(B, s.hoehe) else null
         streifennetz = n ?: netz; streifen = if (n == null) Streifen.GANZ else s
     }
-    private val kleinnetz = netz.fuer(Fensterwahl.KLEIN_B, Fensterwahl.KLEIN_H)
+    private val kleinnetz = netz.fuer(KLEIN_B, KLEIN_H)
     private val hoch = streifen.hoehe
     private val versatzY = H / 2.0 - massstab * h / 2 - streifen.ab
 
@@ -137,7 +137,7 @@ class Auswerter(
     private var geprueft = 0 // Bilder davor braucht kein Fenster mehr
     private var frei = 0
     private val fenster = ByteArray(9 * B * hoch)
-    private val kleinfenster = ByteArray(9 * Fensterwahl.KLEIN_B * Fensterwahl.KLEIN_H)
+    private val kleinfenster = ByteArray(9 * KLEIN_B * KLEIN_H)
     private val maske = ByteArray(B * hoch)
     private val stapel = IntArray(B * hoch)
     private val spalten = Stuetzstellen(B, w, versatzX)
@@ -400,7 +400,7 @@ class Auswerter(
             for ((k, i) in ids.withIndex()) eingaben.getValue(i).copyInto(fenster, k * 3 * n)
             lies(streifennetz.rechne(fenster), ids, 0, 0, B, hoch)
         } else {
-            val b = Fensterwahl.KLEIN_B; val h = Fensterwahl.KLEIN_H
+            val b = KLEIN_B; val h = KLEIN_H
             // Das Netz halbiert dreimal: Nur auf Achterschritten sieht es dasselbe wie im ganzen Bild
             fun ab(m: Double, laenge: Int, ganz: Int) = 8 * rundeGanz((m - laenge / 2).coerceIn(0.0, (ganz - laenge).toDouble()) / 8)
             val x = ab(mitte[0] * massstab + versatzX, b, B); val y = ab(mitte[1] * massstab + versatzY, h, hoch)
@@ -525,6 +525,9 @@ class Auswerter(
     companion object {
         const val B = 512
         const val H = 288
+        /** Ausschnitt für Lücken der Ballspur im selben Maßstab, siehe [Fensterwahl] */
+        const val KLEIN_B = 192
+        const val KLEIN_H = 144
         private const val STICHPROBE = 3 // in den Pausen jedes dritte Fenster
         private const val BLOCK_X = 45 // Blöcke je Zeile und Spalte wie in pipeline.py
         private const val BLOCK_Y = 26
