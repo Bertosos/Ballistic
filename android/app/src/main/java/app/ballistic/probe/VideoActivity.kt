@@ -606,18 +606,27 @@ class VideoActivity : Activity() {
             prefs.edit().putBoolean("zeige_punkte", an).apply()
             ordne()
         }
+        var offen: Bereichsfenster? = null
         /** ausFenster: aus einem der anderen Bereiche hierher. Dann soll „Punkte“ die Liste zeigen und nicht wegblenden. */
         fun gehe(b: Bereich, ausFenster: Boolean = false) {
             fun weiter(x: Bereich) = gehe(x, ausFenster = true)
+            val alt = offen?.takeIf { it.isShowing }
+            if (alt != null && !ausFenster) return // schon angetippt, das Fenster kommt gerade
             halte()
+            leiste.zeige(b)
+            var neu: Bereichsfenster? = null
             when (b) {
                 Bereich.PUNKTE -> if (!hatPunkte) melde("Noch keine Punkte", "Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
                 else zeigeListe(ausFenster || liste.visibility != View.VISIBLE)
-                Bereich.STATISTIK -> if (hatPunkte) statistik = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }
+                Bereich.STATISTIK -> if (hatPunkte) neu = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }.also { statistik = it }
                 else melde("Noch keine Punkte", "Ohne Punkteliste gibt es keine Statistik.")
-                Bereich.EXPORT -> exportwahl = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
-                Bereich.BERICHT -> berichtfenster = Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }
+                Bereich.EXPORT -> neu = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }.also { exportwahl = it }
+                Bereich.BERICHT -> neu = Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }.also { berichtfenster = it }
             }
+            offen = neu
+            // Erst wenn das neue Fenster alles verdeckt, geht das alte zu, und im Player gilt wieder, was dort zu sehen ist
+            val raeume = { ordne(); alt?.dismiss(); Unit }
+            neu?.deckt(raeume) ?: raeume()
         }
         leiste = Leiste(this, Bereich.entries, null, ::finish) { b -> if (b == Bereich.PUNKTE && hatPunkte) zeigeListe(liste.visibility != View.VISIBLE) else gehe(b) }
         if (!hatPunkte) leiste.knopf(Bereich.STATISTIK).visibility = View.GONE

@@ -1,7 +1,6 @@
 package app.ballistic.probe
 
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -56,7 +55,7 @@ private typealias Zeichen = Pair<Form, Fuellung>
 @SuppressLint("SetTextI18n")
 object Statistikfenster {
     /** spieleAb: Das Fenster ist zu, das Video soll ab dieser Zeit [s] laufen. */
-    internal fun zeige(ctx: Context, wertung: Wertung, gehe: (Bereich) -> Unit = {}, spieleAb: (Double) -> Unit): Dialog = with(ctx) {
+    internal fun zeige(ctx: Context, wertung: Wertung, gehe: (Bereich) -> Unit = {}, spieleAb: (Double) -> Unit): Bereichsfenster = with(ctx) {
         fun px(x: Int) = ctx.px(x)
         val dialog = Bereichsfenster(ctx, Bereich.STATISTIK, gehe)
         val saetze = (wertung.saetze.maxOrNull() ?: 0) + 1

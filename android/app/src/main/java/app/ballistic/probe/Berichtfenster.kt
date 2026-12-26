@@ -1,6 +1,5 @@
 package app.ballistic.probe
 
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.view.View
@@ -21,7 +20,7 @@ internal object Berichtfenster {
     /** Zeile eines Punkts: Nummer, Zeit, Stand, was geschah */
     private val PUNKT = Regex("\\s*(\\d+)\\.\\s+(\\S+)\\s+(.+?)\\s{2,}(\\S.*)")
 
-    fun zeige(ctx: Context, e: Ergebnis, w: Wertung, gehe: (Bereich) -> Unit, neu: () -> Unit): Dialog = with(ctx) {
+    fun zeige(ctx: Context, e: Ergebnis, w: Wertung, gehe: (Bereich) -> Unit, neu: () -> Unit): Bereichsfenster = with(ctx) {
         val fenster = Bereichsfenster(ctx, Bereich.BERICHT, gehe)
         fun teile(art: String, titel: String, was: Intent.() -> Unit) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(art).apply(was), titel))
         val zeilen = w.bericht().trim()

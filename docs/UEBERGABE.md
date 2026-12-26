@@ -49,13 +49,16 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.33.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.33.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.33.1** (Strang 3): **Zwei Fehler, die der Nutzer am S23 mit 0.33.0 gefunden hat.**
+  - **Flackern in der Leiste:** Beim Wechsel Statistik ↔ Export ↔ Bericht war kurz der Player mit „Punkte“ zu sehen, weil das alte Fenster zuging, bevor das neue gezeichnet war. Jetzt geht das alte erst zu, wenn das neue es verdeckt (`Bereichsfenster.deckt`), und die Fenster erscheinen ohne Einblendung. Der Gerätetest sieht beim Wechseln jedes Bild der App an und dazu eine Aufnahme des Bildschirms.
+  - **Bildrate bei der Aufnahme:** Die Seite zeigte rund 59 statt 113 bis 118 Bilder/s. Die Aufnahme selbst war in Ordnung: Die Kamera des S23 meldet ihre Angaben im High-Speed-Modus nur zu jedem zweiten Bild. Anzeige und Protokollzeile je Minute zählen jetzt die Bilder in der Datei (`FpsTest.Aufnahmetakt`).
 - **v0.33.0** (Strang 3; am S23 noch nicht gelaufen; Fotos des Gerätetests dem Nutzer gezeigt: „Oberfläche passt so“): **Neue dunkle Oberfläche „Schaltpult“.** Aufbau, Regeln der Bausteine, Bauen und Fotos: [strang_3.md](strang_3.md).
   - **Aussehen:** dunkelgrün mit Gelb, Schrift Barlow Condensed (OFL, `assets/LIZENZ_SCHRIFT.txt`). Links eine feste Leiste, Fragen als `Blatt` am rechten Rand neben dem Video. Farben und Maße nur aus `Bausteine.kt`.
   - **Start mit drei Seiten:** Videos (Vorschaubild, Namen, Spielstand, zwischengespeichert in `files/uebersicht`), Aufnehmen (große Uhr, Bildrate, gelbe Warnung bei Hitze und wenig Speicher), Technik (Ballmodell, KI-Test, Kamera-Tests, Protokoll). Prozentzahl und Balken beim Auswerten und Speichern, Bericht als eigenes Fenster.

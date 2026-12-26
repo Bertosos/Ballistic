@@ -82,6 +82,12 @@ Zweig `claude/oberflaeche`, ab Hauptbranch 7920173 (App 0.31.1). Auftrag und Reg
 - Schneller am PC: `gradle :app:testDebugUnitTest` (rund 40 s) baut die Fenster mit Robolectric, prüft Knöpfe (40 dp, nichts abgeschnitten) bei Schrift 1,15 und 1,3 und legt Bilder nach `android/app/build/outputs/fensterbilder/`. Video und System-Leisten fehlen dort. In GitHub Actions läuft das im Job „build“ mit.
 - Entwürfe neu fotografieren: `node docs/entwuerfe/fotografieren.js a`.
 
+## Wechsel zwischen den Bereichen (0.33.1)
+
+- Der Player (`gehe` in `zeigePlayer`) öffnet das neue `Bereichsfenster`, danach räumt `deckt` auf: Ist das neue gezeichnet, geht das alte zu und im Player gilt wieder „Punkte“. Geht das neue vorher zu, wird zuerst aufgeräumt, so bleibt nie ein Fenster darunter liegen.
+- Der Stil `Schaltpult.Fenster` hat keine Fensteranimation.
+- Prüfung „Wechsel zwischen den Bereichen ohne Flackern“: zählt Bilder der App ohne fertig gezeichnetes Fenster über dem Player und sucht in einer Bildschirmaufnahme (`screenrecord`) nach gelbem „Punkte“. Commit 33c1ff3 hat die Prüfung noch ohne Behebung.
+
 ## Statusleiste über dem Player
 
 Öffnet man den Player gleich nach dem Umstellen der Schriftgröße, führt Android die Statusleiste manchmal als ausgeblendet und zeichnet sie trotzdem weiter (in 3 von 5 Läufen vor der Behebung). `hide` allein wirkt dann nicht, `show` und gleich `hide` schon. Das macht `Statusleiste.kt`, nur nach einer solchen Umstellung. Der Gerätetest misst nach jedem Wechsel (`nichtsDarueber`). Im grünen Lauf trat der Fehler bei der ersten Messung gar nicht auf: Dass die Behebung greift, zeigt bisher nur der Versuch im Lauf 51970389038.

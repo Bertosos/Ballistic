@@ -30,6 +30,11 @@
         <item name="android:windowFullscreen">true</item>
     </style>
 
+    <!-- Bereiche über dem Player: ohne Einblendung, sonst schiene er beim Wechsel durch -->
+    <style name="Schaltpult.Fenster" parent="Schaltpult.Voll">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- Kurze Rückfragen -->
     <style name="Schaltpult.Frage" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorBackgroundFloating">@color/flaeche</item>
