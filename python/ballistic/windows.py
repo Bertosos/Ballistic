@@ -52,7 +52,9 @@ class WindowChooser:
         self.stride = max(1, round(fps / 30))
         self.px = width / 1920
         self.gap, self.around = round(GAP_S * fps), round(AROUND_S * fps)
-        self.wait = self.around + 4 * self.stride + (self.gap if gaps else 0)
+        # So lange bleiben Bilder liegen. In Lücken muss die Spur davor und danach bekannt sein; weiter zurück weckt auch kein Fund mehr.
+        # Mehr Vorrat (für beides nacheinander) kostete nur Speicher und nach einem Abbruch doppelte Arbeit.
+        self.wait = self.gap + 2 * self.stride if gaps else self.around + 4 * self.stride
         self.n = self.once = self.done = self.checked = 0  # once: so weit reicht der erste Durchgang, checked: so weit sind die Lücken geprüft
         self.hits: dict[int, list] = {}
         self.ran: set[int] = set()  # gerechnete Fenster

@@ -2177,7 +2177,7 @@ class KernTest {
                     val hart = k % 2 == 0
                     neu(stand(if (hart) 0 else 60_000)).use { a ->
                         assertEquals("$art, Teil $k", weiter, stand(0).bis())
-                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 28..weiter) // so viele Bilder hält die Fensterwahl bei 30/s bereit
+                        assertTrue("$art: Bild ${a.weiterAb} statt kurz vor $weiter", a.weiterAb in weiter - 25..weiter)
                         assertEquals(1000L * a.weiterAb - (if (a.weiterAb == weiter && weiter > 0) 999 else 0), a.weiterZeit)
                         for (i in a.weiterAb until bis) a.bild(a.leeresBild().also { bild(it, i) }, 1000L * i)
                         if (bis == zahl) assertEquals("$art", ganz, a.fertig().messdaten!!.text()) else if (!hart) a.unterbrich()

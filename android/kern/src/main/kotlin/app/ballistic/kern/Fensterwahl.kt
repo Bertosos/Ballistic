@@ -24,7 +24,7 @@ internal class Fensterwahl(
     private val px = breite / 1920.0
     private val weit = rundeGanz(LUECKE_S * fps)
     private val umkreis = rundeGanz(UMKREIS_S * fps)
-    private val warten = umkreis + 4 * abstand + if (luecken) weit else 0
+    private val warten = if (luecken) weit + 2 * abstand else umkreis + 4 * abstand // weiter zurück weckt auch kein Fund mehr
 
     /** So viele Bilder hält das Netz höchstens gleichzeitig fest. */
     val vorrat get() = warten + block

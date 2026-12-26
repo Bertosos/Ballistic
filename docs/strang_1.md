@@ -21,7 +21,9 @@ Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 - **Messlauf:** Eine gescheiterte Fassung bekommt eine Zeile mit dem Grund. Beendet ein Treiberfehler die App, geht es beim nächsten Start dahinter weiter (`Messreihe` im Kern, 4 Tests). Nach 4 min kommt nur noch die Kontrollmessung. Prüfsumme über die Dateien des Nutzers vorher und nachher.
 - **Chip-Angaben belegt:** `qc_schema.py` aus dem Paket `executorch` 1.7.0 (Qualcomm-Teil): SM8550 = 43, Bauart V73, 8 MB.
 - **Haltungsvarianten nicht im Messlauf:** Das Gelenknetz ist eine TFLite-Datei mit Kommazahlen. Für den KI-Chip bräuchte es eine neu gebaute und geeichte ONNX-Datei, dazu Dateien von Strang 2. Kommazahlen auf dem Chip bringen das S23 zum Absturz.
-- **Gerätetest zu 8f52613:** rot, weil die Verbindung zum Emulator mitten in einem Foto abriss, alle Prüfungen davor waren grün.
+- **Gerätetest:** Der Lauf zu 8f52613 riss mitten in einem Foto ab (Verbindung zum Emulator), bevor er zu den beiden Prüfungen kam, die dann bei b027a16 scheiterten: „läuft im Hintergrund weiter“ und „Abgebrochene Auswertung geht dort weiter“.
+  Ursache war die Fensterwahl, nicht der Test: Sie hielt bei 60 Bildern/s 55 Bilder zurück, nach einem Abbruch an Bild 44 ging es deshalb von vorn los. Jetzt sind es wieder so viele wie vor dem Umbau (30, bei 50 Bildern/s 26), damit ist auch der Speicherbedarf wieder der alte.
+  An Halle 5 min und Hartplatz ändert das kein Ereignis (4709 → 4627 und 15100 → 15030 Fenster).
 
 ## Befund in Kürze
 
@@ -42,7 +44,7 @@ Geprüft am 26.12.2026 im Container: 108 Kern-Tests und 228 Python-Tests grün, 
 | Bildstreifen aus der Kamera | `windows.strip`, `Streifen` in `Auswerter.kt` | fertig (`streifen` in `referenz.txt`) |
 | Netz in mehreren Bildgrößen: `Ballnetz.fuer(breite, hoehe)` | `Auswerter.kt`, App `Modell.kt` | fertig, am Handy nie gelaufen |
 | Modelldatei für andere Größen umschreiben, der Nutzer braucht **keine neue ZIP-Datei** | Kern `Netzdatei.kt` | Test mit nachgebautem Gerüst; mit der echten Datei und ONNX Runtime **nicht** geprüft |
-| Fortsetzen nach Abbruch | `Zwischenstand.FASSUNG` 6 → 7 | fertig. Der Test lässt jetzt 28 statt 25 Bilder Rückstand zu, so viele hält die Fensterwahl bei 30 Bildern/s bereit |
+| Fortsetzen nach Abbruch | `Zwischenstand.FASSUNG` 6 → 7 | fertig. Der Test verlangt wieder höchstens 25 Bilder Rückstand |
 | Messlauf „KI-Test starten“ mit 13 Fassungen | App `ModelBench.kt` | baut, nie gelaufen |
 
 **Messlauf:** heute (16 Bit, ganzes Bild), 224 und 192 Zeilen, kleiner Ausschnitt, dasselbe in 8 Bit, zwei Durchläufe überlappend (zwei Sitzungen), drei Einstellungen des Chips (`vtcm_mb` 8, `soc_model` 43 mit `htp_arch` 73, `rpc_control_latency` 100), am Ende noch einmal heute.
@@ -52,7 +54,7 @@ Je Fassung ms, Ladezeit, gleicher Ball wie am PC, Wärme. Geschätzt 5 min beim 
 
 - **`VideoActivity.fuehreAus`:** noch nicht geändert. `gemessen = Ballnetz { … }` verdeckt `fuer`, deshalb rechnet die App bisher weiter ganze Bilder; nur die Fensterwahl wirkt. Die Koordination hat erlaubt: Zeitmessung, Aufruf des `Auswerter` und Berichtszeile zum Netz, sonst nichts in der Datei. Im Bericht je Netzgröße Anzahl und ms (`Auswerter.fensterzahl`, `kleinzahl` gibt es schon).
 - **Haltung im Messlauf:** Strang 2 will alle Schläge mit 3 Bildern ansehen (seine Schätzung für 17 min Sand: rund 1270 statt 350 Netzläufe, etwa 100 s). Gewünscht sind Varianten im selben Messlauf: Lesen und Netz nebeneinander, Haltungsnetz auf dem KI-Chip, 8 Bit. **Noch nichts davon begonnen.** `Haltungssuche`, `Gelenknetz` und `Messdaten.kt` gehören Strang 2.
-- **Speicher:** Die Fensterwahl hält mehr Bilder fest: bei 50 Bildern/s höchstens 56 statt 34 Vollbilder, gerechnet rund 175 statt 105 MB bei 1080p. Am Gerät nicht geprüft.
+- **Speicher:** Vorrat wieder wie vor dem Umbau, siehe oben. Neu dazu kommen nur zwei weitere Sitzungen des Netzes; am Gerät nicht geprüft.
 
 ## Messwerte
 
