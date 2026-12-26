@@ -59,7 +59,7 @@ Vom Nutzer am 26.12.2026 beschlossen. Er beginnt erst, wenn der erste der drei S
 
 - **Oberfläche:** Entwurf A „Schaltpult“, ohne die großen Namensflächen aus B. Tempo und Minikarte im Bild bleiben so groß wie heute, ebenso der Spielstand (so gab es die Koordination weiter). Der Matchbogen kommt vorerst nicht.
 - **Schlagarten:** Die bessere Erkennung ist 1 bis 2 Minuten mehr Rechenzeit je 17 Minuten Video wert.
-- **Aufwand:** alle Stränge laufen mit „high“, auch Strang 4. Der Aufwand lässt sich nur beim Anlegen einer Sitzung festlegen, deshalb haben am 26.12.2026 neue Sitzungen übernommen. Ihr Stand steht auf den Zweigen in `docs/strang_1.md`, `strang_2.md` und `strang_3.md`; beim Zusammenführen kommt daraus nach `UEBERGABE.md`, was bleibt, dann werden sie gelöscht.
+- **Aufwand:** alle Stränge laufen mit „high“, auch Strang 4. Der Aufwand lässt sich nur beim Anlegen einer Sitzung festlegen, deshalb haben am 26.12.2026 neue Sitzungen übernommen. Ihr Stand steht auf den Zweigen in `docs/strang_1.md`, `strang_2.md` und `strang_3.md`; beim Zusammenführen kommt das Wichtige nach `UEBERGABE.md`.
 
 ## Daten
 

@@ -1,0 +1,38 @@
+package app.ballistic.kern
+
+import java.io.File
+
+/** Lauf <Messdaten.txt> <Ausgabe.json> [blind]: Ereignisse aus dem Rechenkern der App. blind: ohne jede Angabe zur Schlagart. */
+fun main(a: Array<String>) {
+    val start = System.nanoTime()
+    val m = File(a[0]).useLines { Messdaten.lies(it) }
+    val blind = a.size > 2 && a[2] == "blind"
+    val e = m.werteAus()
+    val zurueck = m.lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+    fun fuss(i: Int, k: Kasten): Double {
+        val p = m.linse.entzerre(k.x + k.b / 2, k.y + k.h).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], m.kamera.f, m.w, m.h) }
+        return Math.abs(m.kamera.aufHoehe(p[0], p[1], 0.0)[1])
+    }
+    val n = m.netz.size
+    fun z(x: Double) = if (x.isNaN()) "null" else String.format(java.util.Locale.US, "%.4f", x)
+    File(a[1]).printWriter().use { w ->
+        w.println("{\"fps\": ${m.fps}, \"w\": ${m.w}, \"h\": ${m.h}, \"bilder\": $n, \"schnitte\": ${m.schnitte},")
+        w.println("\"punkte\": [${e.vorschlaege.joinToString(", ") { "[${z(it.aufschlaege.last())}, ${z(it.ende.t)}]" }}],")
+        w.println("\"ereignisse\": [")
+        w.print(e.ereignisse.joinToString(",\n") { q ->
+            val s = if (q.seite == Seite.VORN) "vorn" else "hinten"
+            val kopf = "{\"t\": ${z(q.t)}, \"seite\": \"$s\", \"aufsprung\": ${q.aufsprung}, \"aufschlag\": ${q.aufschlag}, \"ort\": [${q.ort.joinToString(", ") { z(it) }}]"
+            if (q.aufsprung || q.aufschlag) "$kopf}" else {
+                val punkt = e.vorschlaege.any { q.t > it.aufschlaege.last() && q.t < it.ende.t + 0.05 }
+                val nah = Math.round((if (blind) 0.6 else 1.1) * m.fps).toInt(); val mitte = rundeGanz(q.t * m.fps)
+                val bereich = maxOf(0, mitte - nah)..minOf(n - 1, mitte + nah)
+                val kaesten = bereich.mapNotNull { i -> m.schlaeger(i, q.seite)?.let { "[$i, ${z(it.x)}, ${z(it.y)}, ${z(it.b)}, ${z(it.h)}]" } }
+                val tiefe = Schlagart.netzabstand({ i -> m.spieler(i)[q.seite]?.let { fuss(i, it) } }, n, q.t, m.fps) ?: Math.abs(q.ort[1]).takeIf { it > 0 }
+                val art = if (blind) "" else ", \"ball\": [${bereich.filter { e.spur.da(it) }.joinToString(", ") { "[$it, ${z(e.spur.u[it])}, ${z(e.spur.v[it])}]" }}], \"rechts\": ${q.rechts}, \"volley\": ${q.volley}, \"haltung\": ${q.haltung?.let { "[${z(it.rechteHand)}, ${z(it.linkeHand)}]" }}"
+                "$kopf, \"punkt\": $punkt, \"netz\": ${tiefe?.let { z(it) }}, \"kaesten\": [${kaesten.joinToString(", ")}]$art}"
+            }
+        })
+        w.println("\n]}")
+    }
+    println("${a[1].substringAfterLast('/')}: $n Bilder, ${e.ereignisse.count { !it.aufsprung }} Schläge, ${e.vorschlaege.size} Punkte, ${(System.nanoTime() - start) / 1_000_000_000} s")
+}

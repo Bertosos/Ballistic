@@ -1,0 +1,28 @@
+package app.ballistic.kern
+
+import java.io.File
+
+/** Volleydaten <Ausgabe.json> <Messdaten.txt>: was die Volleyregel in Messdaten.werteAus sieht, je Schlag im Ballwechsel. Für ohne_eins.py; zum Kern (Test) dazulegen. */
+object Volleydaten {
+    @JvmStatic fun main(a: Array<String>) {
+        val m = File(a[1]).useLines { Messdaten.lies(it) }
+        val r = m.werteAus(); val ev = r.ereignisse; val n = m.netz.size
+        val zurueck = m.lagen?.map { Drehung.matrix(Drehung.minus(it)) }
+        fun gerade(i: Int, u: Double, v: Double) = m.linse.entzerre(u, v).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck[i], m.kamera.f, m.w, m.h) }
+        fun fuesse(i: Int, k: Kasten) = gerade(i, k.x + k.b / 2, k.y + k.h).let { Math.abs(m.kamera.aufHoehe(it[0], it[1], 0.0)[1]) }
+        val zeilen = ev.indices.filter { k -> !ev[k].aufsprung && !ev[k].aufschlag && r.vorschlaege.any { ev[k].t > it.aufschlaege.last() && ev[k].t < it.ende.t + 0.05 } }.map { k ->
+            val e = ev[k]; val vor = (k - 1 downTo 0).firstOrNull { !ev[it].aufsprung }
+            val flug = if (vor == null || ev[vor].aufschlag || ev[vor].seite == e.seite) null else e.t - ev[vor].t
+            val auf = vor != null && (vor + 1 until k).any { ev[it].seite == e.seite }
+            val netz = Schlagart.netzabstand({ i -> m.spieler(i)[e.seite]?.let { fuesse(i, it) } }, n, e.t, m.fps) ?: Math.abs(e.ort[1]).takeIf { it > 0 }
+            val hoehen = if (flug == null || netz == null) emptyList() else {
+                val y = if (e.seite == Seite.HINTEN) netz else -netz
+                val fuss = m.kamera.projiziere(0.0, y, 0.0)[1]; val hoch = fuss - m.kamera.projiziere(0.0, y, 1.8)[1]
+                (maxOf(0, rundeGanz((e.t - flug) * m.fps))..minOf(n - 1, rundeGanz(e.t * m.fps))).filter { r.spur.da(it) }.map { i -> listOf(i / m.fps - e.t, (fuss - gerade(i, r.spur.u[i], r.spur.v[i])[1]) / hoch) }
+            }
+            "{\"t\": ${e.t}, \"seite\": \"${if (e.seite == Seite.VORN) "vorn" else "hinten"}\", \"flug\": $flug, \"auf\": $auf, \"netz\": $netz, \"volley\": ${e.volley}, \"rechts\": ${e.rechts}, \"hoehen\": $hoehen}"
+        }
+        File(a[0]).writeText("[" + zeilen.joinToString(",\n") + "]")
+        println("${a[0].substringAfterLast('/')}: ${zeilen.size} Schläge")
+    }
+}

@@ -28,7 +28,7 @@ Am PC läuft dieselbe Auswertung in einem Befehl (`python/tools/prototyp/`).
 | Spieler an der Kleidung unterscheiden, Seitenwechsel, Namen, Anzeigetafel im Video | `python/ballistic/players.py`, `Kleidung.kt`, `Anzeigetafel.kt` | 🔧 in der App ab v0.8.0; an zwei Hallenvideos richtig, ähnliche Kleidung ungeprüft |
 | Statistik je Spieler mit Aufschlagkarte, Schnitt ohne Pausen, Clip je Punkt | `Statistik.kt`, `Schnitt.kt`, `Statistikfenster.kt`, `Export.kt` | 🔧 in der App ab v0.9.0; Zahlen an der Punktliste eines Spielers geprüft |
 | Highlights, Export nach Wunsch, Karten der Schläge; Auswertung in C und im Hintergrund | `Exportfenster.kt`, `Arbeitsdienst.kt`, `kern/src/main/c/` | 🔧 in der App ab v0.10.0 / v0.11.0; 5-min-Video am S23 in 175 s |
-| Vorhand/Rückhand an der Körperseite des Balls, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt` | 🔧 in der App ab v0.12.0; ehrlicher Test: 27 richtig, 3 falsch, 17 offen |
+| Vorhand/Rückhand an der Schulterdrehung beim Ausholen, sonst am Ball, auch für Linkshänder | `python/ballistic/strokes.py`, `Schlagart.kt`, `Haltung.kt` | 🔧 in der App ab v0.12.0, Schulterdrehung ab v0.32.0; ehrlicher Test an einem neuen Video: 191 richtig, 5 falsch, 44 offen |
 | Volley, Tiebreak, Statistik je Satz, Filter beim Speichern (Breakbälle, längste Ballwechsel …) | `strokes.py`, `Punktetafel.kt`, `Punktfilter.kt` | 🔧 in der App ab v0.13.0 |
 | Winner und Fehler je Spieler | `points.py`, `Gewinner.kt`, `Statistik.kt` | 🔧 in der App ab v0.15.0; Fehler meist richtig (25 von 28), Winner oft übersehen, zum Antippen |
 | Spielstand trotz Fehlalarmen und übersehener Punkte, Spieler per Bild zuordnen | `points.py`, `players.py`, `Spielstand.kt`, `Spielerfrage.kt` | 🔧 in der App ab v0.16.0; an einem ganzen Match nachgerechnet, nur zum Teil geprüft |
@@ -127,6 +127,7 @@ Ab v0.29.0 gibt es zu knappen Bällen auf der vorderen Platzhälfte eine **Anima
 Ab v0.30.0 gibt es die Animation auch zu knappen Aufschlägen, dort auf beiden Platzhälften. Ein Ball mit „★ Beim Speichern dabei“ kommt immer mit ins Video, auch in Clips. Unter „Export → ★ Highlights“ steht eine Liste: **Antippen** spielt den Ballwechsel, **★** nimmt ihn heraus oder wieder dazu.
 Ab v0.31.0 zählt das Auftippen des Balls vor dem Aufschlag nicht mehr als Aufsprung und steht nicht mehr in der Liste der Animationen. Auch dafür genügt Öffnen.
 Ab v0.31.1 bleiben beim Antippen eines Gewinners alle Spieler, wo sie stehen. Die Seiten tauschen nur **⇄**, die Bilder unter „Wer ist wer? ✎“ und „Seitenwechsel“ im Menü ⋮. Ein Bild, das du mit „?“ markierst, kommt nicht noch einmal.
+Ab v0.32.0 erkennt die App Vorhand und Rückhand daran, wie die Schultern beim Ausholen gedreht sind. Es sind deutlich weniger falsch und weniger offen; ein Fragezeichen steht nur noch, wenn sie sich nicht sicher ist. Das Auswerten dauert dafür etwas länger. Schon ausgewertete Videos musst du nur öffnen, das Video muss dafür noch auf dem Handy sein.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

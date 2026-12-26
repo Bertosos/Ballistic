@@ -49,13 +49,32 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.31.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.32.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.32.0** (Strang 2; am S23 noch nicht gelaufen): **Vorhand und Rückhand an der Schulterdrehung.** Einzelheiten, Prüfdaten, verworfene Ideen und wie man die Läufe wiederholt: [strang_2.md](strang_2.md).
+  - **Regel** (`strokes.stroke_by_body`, `Look`; Kern `Schlagart.aus`, `Koerper`, `Blick`): Beim Rechtshänder geht zur Vorhand die rechte Schulter nach hinten, zur Rückhand die linke. Das Gelenknetz sieht jetzt **jeden** Schlag im Ballwechsel an, in drei Bildern 0,4 bis 0,2 s vor dem Treffer. Ab 0,15 Körperhöhen Drehung entscheidet sie allein, darunter muss der Ball dazu passen, sonst bleibt es offen. Ist niemand zu erkennen, entscheidet der Ball allein wie bisher. Fehlt der Spielerkasten, wird der Spieler neben dem Ball gesucht.
+  - **Ehrlicher Test** am neuen Sandvideo, ein einziger Durchlauf nach dem Festlegen (richtig / falsch / offen, Gelenknetz am PC):
+
+    | | v0.31.1 | v0.32.0 |
+    |---|---|---|
+    | vorn (121) | 88 / 20 / 13 | 110 / 3 / 8 |
+    | hinten (119) | 47 / 22 / 50 | 81 / 2 / 36 |
+    | zusammen (240) | 135 / 42 / 63 | **191 / 5 / 44** |
+    | niemand schlägt, trotzdem benannt | 10 von 15 | 8 von 15 |
+    | Volley | 3 von 4, 1 zu viel | 3 von 4, 1 zu viel |
+
+  - **Entwicklungsdaten** (539 Schläge, fünf Videos): 490 / 8 / 41 statt 384 / 49 / 106. Schwellen ohne das gemessene Match gewählt: 491 / 9 / 39 von 539, das Merkmal selbst wurde aber an allen fünf ausgesucht.
+  - **Offen bleibt vor allem hinten:** Dort war im neuen Sandvideo bei 36 von 119 Schlägen niemand zu erkennen, in den Entwicklungsvideos bei 21 von 282. Warum, ist nicht untersucht. Das Sandvideo ist als ehrlicher Test für Schlagarten jetzt verbraucht.
+  - **Volley:** höchstens 1,8 s Flug statt 2,0, und ein Ball, der fällt und tiefer im Bild ist als die Füße des hinteren Spielers, zählt als aufgesprungen. Entwicklungsdaten 22 von 24 erkannt wie bisher, 11 statt 17 zu viel. **An fremden Videos nicht abgesichert:** Mit ausgelassenem Match gewählt, waren es 18 von 24.
+  - **Alte Auswertungen:** Format 25, Öffnen genügt. Ist das Video da, wird die Haltung einmal neu angesehen (Messdaten: Zeile `schultern` neben `haltung`, Auswertung: Feld `schultern` neben `haende`). Ohne Video gilt für Vorhand und Rückhand genau die Regel von v0.31.1; die Volleyregel gilt auch dort. Nachgerechnet von der Koordination an NTRP 4.0, Sand 17 min und Hartplatz: Vorhand/Rückhand gleich, bei Sand und Hartplatz je drei vermeintliche Volleys weniger.
+  - **Fragezeichen** hinter der Schlagart (`Schlagart.unsicher`): kaum gedreht, niemand erkannt oder nur an den Händen erkannt.
+  - **Rechenzeit am S23 noch nicht gemessen** (Zeile „Körperhaltung“ im Bericht). Geschätzt 1,5 bis 2,5 Minuten statt 46 bis 52 s beim Sandvideo mit 17 min; der Nutzer hat 1 bis 2 Minuten mehr freigegeben.
+  - **Beim Nachmessen am PC:** Bilder aus Videos nur nach genauen Bildzeiten lesen (`frame_times`), nicht nach Bildnummer durch Bildrate. Das lag im NTRP-Video durchweg ein Bild daneben.
 - **v0.31.1** (Gerätetest grün, Commit d1960a2; zwei Rückmeldungen des Nutzers zum neuen Sandvideo): **Einen Gewinner anzutippen vertauscht niemanden mehr, und ein unklares Bild kommt nicht wieder.**
   - **Ursache 1:** Wer wo steht, rechnete die App nach jeder Angabe neu, auch aus dem Spielstand. Im Sandvideo las sich der Anfang mit dem berichtigten ersten Punkt als ganzes Spiel (3 Punkte), daraus folgte ein Seitenwechsel, und die Namen kippten. Die Kleidung konnte nicht widersprechen: Vor Punkt 3 war sie nicht gemessen, das erste zugeordnete Bild stammte von Punkt 5.
   - **Regel** (`Punktetafel.ohneTausch`): Beim Antippen von Gewinner, Winner/Fehler, „zählt nicht“ und 2. Aufschlag bleibt jeder, wo er stand. Was dafür festzuhalten ist, steht als `gesehen` in der Angabe und gilt wie ein zugeordnetes Bild. Die Kleidungsrechnung erfährt davon nur, wo sie es anders sieht, und rechnet dann nach, bis alles passt: Von einem Punkt zu wissen, ordnete sonst die daneben um. Seiten ändern nur ⇄, neue Bilder (`gesehenNach` dreht Gesehenes mit um), „Seitenwechsel“ und „Neuer Satz oder Tiebreak“.
@@ -686,6 +705,8 @@ Ein Seitenwechsel gilt, wenn hinten und vorn gegenläufig die Farbe tauschen und
 - **Grenzen:** Ähnliche Kleidung ist nicht an echten Videos geprüft. Zieht sich der hintere Spieler um, während der vordere nicht ganz im Bild ist, gilt das in 23 von 100 Proben als Seitenwechsel.
 - **Wirkung auf die Gewinner:** 5-min-Video weiter 17 von 17. Im 9-min-Video stimmen jetzt Zahl der Spiele und Endstand, die Gewinner aber nur bei 15 statt 16 von 17 (Punkt 13 und 15, beide als unsicher markiert).
 - **„Sicher“ neu:** Wahrscheinlichkeit des Gewinners über alle möglichen Spielstände ≥ 0,9 (`CERTAIN`). 15 von 15 und 9 von 9 richtig statt 10 von 10 und 9 von 10; optimistisch, weil an denselben Videos gewählt.
+
+**Seit v0.32.0 entscheidet zuerst die Schulterdrehung** (siehe v0.32.0 oben und [strang_2.md](strang_2.md)); der folgende Teil zu Ball und Händen gilt noch, wenn niemand zu erkennen ist oder das Video fehlt.
 
 **Vorhand und Rückhand** (Studie vom 24.12.2026, `ballistic/strokes.py`, in der App seit v0.12.0; nachmessen mit `prototyp/schlagart.py`): Der Ball entscheidet, **ohne weiteres KI-Modell**; wo er nichts verrät, seit v0.24.0 die Körperhaltung (siehe dort, die Zahlen hier sind ohne sie). Kurz vor dem Treffer liegt der Ball beim Rechtshänder auf der Vorhandseite rechts vom Körper, beim
 Spieler hinten, der zur Kamera schaut, links. Gemessen wird der Abstand zur Mitte des Spielerkastens; unter 0,12 Körperhöhen, ohne Ball oder ohne Spieler bleibt die Schlagart offen.
