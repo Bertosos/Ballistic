@@ -814,6 +814,16 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Ball und Haltung zusammen:** die Haltung für alle Schläge rechnen und bei Widerspruch „offen“ melden: 120 / 4 / 19 statt 124 / 8 / 11, also halb so viele falsche. Kostet am S23 grob das Vierfache der heutigen 46 s Haltungsarbeit, nicht gemessen.
    - **Weniger Netz-Durchläufe:** Der KI-Chip braucht drei Viertel der Zeit. Zwischen den Punkten seltener hinsehen, wo sich niemand bewegt; vorher messen, dass kein Aufschlag verloren geht.
 
+13. **Knapper Ball als Animation** (Wunsch des Nutzers, 26.12.2026: wie die Einspielung im Fernsehen, vom echten Bild in einen gezeichneten Platz bis zum Abdruck an der Linie). **Machbarkeit geprüft: geht, für Bälle auf der vorderen Platzhälfte. Noch nicht in der App, erst nach Zustimmung bauen.**
+   - **Probe:** `python tools/prototyp/knapper_ball.py <Messdaten.zip> <Video> --t <s>` rechnet aus echten Messdaten einen Clip von 7,5 s. Die gezeichneten Linien decken sich beim Übergang mit den echten. Ablauf: 1,5 s echtes Bild in Zeitlupe mit Ballspur, 0,5 s Überblendung aus derselben Kamera, 2,3 s Kamerafahrt, Aufsprung, Abdruck mit Urteil und Unsicherheitsring.
+   - **Keine Physik-Engine, kein 3D-Paket:** Bullet, Jolt oder Rapier würden eine Bahn erfinden, die hier gemessen ist (`Flugbahn`, `AufsprungTest.an/ab`). Filament wäre klein (Bibliothek für arm64 rund 1,2 MB gepackt), ist für eine Ebene mit Linien, Ball und Abdruck aber unnötig. Three.js, React Native und Flutter passen nicht zur App (reines Kotlin).
+     Empfohlen: ein eigener OpenGL-ES-Shader, der dasselbe rechnet wie `Scene.ground`, für den Export in `Export.kt` (`Mischer`) und für den Player. Rechenzeit am S23 nicht gemessen.
+   - **Wie viele Bälle:** Aufsprünge bis 30 cm neben einer Linie, vorn: 15 (Halle, 21 min), 15 (Sand, 17 min), 27 (ganzes Match, 74 min). Davon ist der Abstand größer als die Unsicherheit bei 13, 13 und 12. Hinten sind nur 7 von 34, 1 von 6 und 0 von 15 auf 10 cm genau, dort keine Animation.
+   - **Wie genau:** Aus geraden und ungeraden Bildern getrennt gerechnet, streut der Abstand zur Linie vorn um 0,7 / 1,2 / 2,5 cm (50 / 68 / 90 %, Sand, 107 Bälle), beim 60-fps-Video 0,4 / 0,8 / 2,2 cm (40 Bälle). Die angegebenen ± 4 cm sind also eher vorsichtig.
+     Darin fehlen Fehler der Kalibrierung (Linien vorn 1 bis 2 cm) und jeder Vergleich mit einem echten Abdruck. **Auf Sand leicht nachzuholen:** Abstand einiger Abdrücke zur Linie mit dem Maßband messen, Uhrzeit im Video notieren.
+   - **Ehrlich bleiben:** IN oder OUT nur, wenn der Abstand größer ist als die Unsicherheit, sonst „ZU KNAPP“. Länge und Breite des Abdrucks sind eine Faustformel. Die App misst bis zur **Ballmitte**, zu sehen ist aber die Lücke bis zum Rand des Abdrucks (im Beispiel 9,5 gegen 7 cm); die Animation nennt bei OUT die sichtbare Lücke, das muss dann in Tafel und Bericht zusammenpassen.
+   - **Vorschlag für die App:** Knopf „Animation“ bei knappen Bällen im Player, Häkchen „Knappe Bälle zeigen“ beim Speichern, zusätzlich Filter in der Punkteliste. Eigenes Schild, keine fremden Marken nachbauen.
+
 ## Umgebungshinweise für den nächsten Chat
 
 - **CI „Android-Apps“:** Die Oberflächentests der Zähl-App laden ein ganzes Android (Robolectric, 350 MB) nach. Maven Central drosselte die GitHub-Rechner mehrmals (alle Tests rot mit

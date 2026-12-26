@@ -155,6 +155,8 @@ Ab App v0.10.0 steht in `punkte.csv` zusätzlich `favorit` (1 = als Highlight ma
 Vorhand, Rückhand und Volley nachmessen (Regel in `ballistic/strokes.py`): `schlagart.py <Messdaten.zip> [--truth pruefdaten/halle_5min_schlagart.json]`, Ergebnisse in `docs/UEBERGABE.md`.
 
 Was der Schlagton an den Aufschlägen ändert: `messdaten.py <Messdaten.zip> --video <Video>`.
+
+Knapper Ball als kurze Animation (Machbarkeitsprobe, noch nicht in der App): `knapper_ball.py <Messdaten.zip> <Video> --t <Sekunde>`, siehe [UEBERGABE.md](../../../docs/UEBERGABE.md), offener Punkt 13. Braucht zusätzlich `pillow` und `ffmpeg`.
 Studien vom 24.12.2026: `studie_ton.py` (Schlagton als Trefferzeit, genaue Zeiten in `pruefdaten/halle_treffer_genau.json`; beim Aufschlag in der App), noch nicht in der App `studie_pose.py` (Körperhaltung). Ergebnisse in `docs/RECHERCHE_OPEN_SOURCE.md`, Nachtrag.
 Ab App v0.9.0 hat `punkte.csv` zwei Spalten mehr: `schlaege` (Länge des Ballwechsels, 0 = unbekannt) und `zweiter_angabe` (vom Nutzer berichtigt: 1 = 2. Aufschlag).
 
