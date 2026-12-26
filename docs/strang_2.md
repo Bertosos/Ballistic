@@ -9,7 +9,7 @@ Zweig `claude/schlagarten`, ausgehend von 7920173 (App 0.31.1). Auftrag und Rege
 - **Alte Auswertungen ohne Video** behalten jede Vorhand und Rückhand von 0.31.1.
 - **Ein Match ausgelassen:** 491 / 9 / 39 statt 489 / 7 / 43. Bei den Volleys ist der Unterschied größer: 18 statt 22 von 24 erkannt.
 - **Ehrlicher Schlusstest am neuen Sandvideo:** 191 richtig, 5 falsch, 44 offen statt 135 / 42 / 63.
-- **Offen:** die Rechenzeit am S23, und beim Schlusstest wurde der hintere Spieler oft nicht erkannt.
+- **Offen:** Beim Schlusstest wurde der hintere Spieler oft nicht erkannt.
 
 ## Alte Auswertungen
 
@@ -167,11 +167,11 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 - **Lesen bremst, nicht das Netz.** Das Video hat nur alle 5,4 s ein Schlüsselbild. Mit der alten Sprungregel (ab 0,7 s Abstand springen) wären 54689 Bilder zu lesen, mehr als das Video hat; wird nur gesprungen, wenn ein Schlüsselbild dazwischenliegt, sind es 34356. Eigene Aufnahmen mit häufigen Schlüsselbildern sind viel günstiger. Simuliert aus den Schlüsselbildern.
 - **Neu in `Haltungssuche`:** dieses klügere Springen, und das Netz läuft neben dem Lesen. `Dekoder` ist unverändert.
 - **Ausschnitt** am PC 1,7 statt 6,5 ms bei 300 Pixeln Körperhöhe, 1,7 statt 2,7 ms bei 60 Pixeln. Mittlere Abweichung der Farben unter 0,001.
-- **Am S23 geschätzt, nicht gemessen:** 1,5 bis 2,5 Minuten statt 46 bis 52 s bei diesem Video, mit den Änderungen vielleicht 1,5. Der Nutzer hat 1 bis 2 Minuten mehr freigegeben (26.12.2026).
+- **Am S23 gemessen:** 52 s für ein ganzes Match (74 min, 30 Bilder/s, 463 Schläge). **Vorher geschätzt:** 1,5 bis 2,5 Minuten statt 46 bis 52 s bei diesem Video, mit den Änderungen vielleicht 1,5. Der Nutzer hat 1 bis 2 Minuten mehr freigegeben (26.12.2026).
 
 ## Nächste Schritte
 
-1. **Rechenzeit am S23 messen** lassen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
+1. **Rechenzeit am S23 bei 60 oder 120 Bildern/s** ansehen, die Zeile „Körperhaltung“ im Bericht. Mehr als 1 bis 2 Minuten zusätzlich je 17 Minuten Video melden.
 2. **Keine Änderung mehr an Regel und Schwellen:** Bilder 12 / 9 / 6, Drehung 0,15, Volley höchstens 1,8 s Flug, 9,5 m Netzabstand, Fallhöhe 0,3.
 
 **Für `UEBERGABE.md`** (macht die Koordination):
@@ -181,7 +181,7 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 - **Alte Auswertungen:** Messdaten behalten die Zeile `haltung`, neu ist `schultern`; in der Auswertung neben `haende` das Feld `schultern`. Keine neue Ballsuche nötig. Mit Video wird die Haltung einmal neu angesehen, dafür muss `FORMAT` steigen. Ohne Video bleiben Vorhand und Rückhand wie mit 0.31.1; die neue Volleyregel gilt auch dort, dadurch fallen vermeintliche Volleys weg.
 - **Fragezeichen** hinter der Schlagart: kaum gedreht, niemand erkannt oder nur an den Händen erkannt.
 - **Werkzeuge:** `messlauf.sh`, `haltung.py`, `eval_app.py`; Bilder aus Videos nur nach genauen Bildzeiten lesen (`frame_times`), nicht nach Bildnummer durch Bildrate.
-- **Rechenzeit am S23** ist noch nicht gemessen.
+- **Rechenzeit am S23** ist nur an einem Video mit 30 Bildern/s gemessen (52 s für 74 min), nicht bei 60 oder 120.
 
 **Für `README.md`:** Vorhand und Rückhand erkennt die App an der Schulterdrehung beim Ausholen und sonst am Ball; an einem Video, das beim Entwickeln nicht benutzt wurde, stimmten 191 von 240, 5 waren falsch, 44 blieben offen.
 
