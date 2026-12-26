@@ -708,6 +708,51 @@ class KernTest {
         assertEquals("15:0", z[4].stand) // neuer Aufschläger, also wieder bei null
     }
 
+    /**
+     * Eine neue Auswertung findet mehr Punkte, trennt zusammengezogene und nennt beim Aufschläger die richtige Seite. Alles, was der Nutzer
+     * angegeben hat, bleibt an seinem Punkt, und was er selbst nachgetragen hat, steht danach nicht doppelt da.
+     */
+    @Test
+    fun `Angaben bleiben erhalten, wenn eine neue Auswertung Punkte dazufindet`() {
+        // Zwei Spiele, hinten schlägt auf, dann vorn, alle 20 s ein Punkt. Gewinner nach der Wahrheit des Nutzers
+        val sieger = "HHVHVH" + "VVHVV"; val haelften = listOf(E, V, E, V, E, V, E, V, E, V, E)
+        fun wo(i: Int) = if (i < 6) Seite.HINTEN else Seite.VORN
+        fun wer(i: Int) = if (sieger[i] == 'V') Seite.VORN else Seite.HINTEN
+        fun t(i: Int) = 20.0 * (i + 1)
+        fun punkt(i: Int, seite: Seite = wo(i), um: Double = 0.0) = vorschlag(t(i) + um, haelften[i], 0.5, seite)
+        // Alt: 2 und 8 fehlen, bei 4 gilt der Rückschläger als Aufschläger, bei 150 s ein Fehlalarm
+        val alt = (sieger.indices - setOf(2, 8)).map { if (it == 4) punkt(it, Seite.VORN) else punkt(it) } + vorschlag(150.0, V, 0.5, Seite.HINTEN)
+        val neu = sieger.indices.map { punkt(it, um = if (it % 2 == 0) 0.6 else -0.4) }
+        val satz = Satzbeginn(Satzbeginn.Art.SATZ, listOf(4, 6))
+        for (daneben in listOf(0.0, 1.4, -3.0, 3.0)) { // so ungenau trägt er die fehlenden Punkte nach
+            val angaben = (sieger.indices - setOf(2, 8)).map { i -> Angabe(t(i), if (i == 4) Seite.VORN else wo(i), haelften[i], wer(i), gesehen = i < 6) }.map { a ->
+                when (a.t) {
+                    t(0) -> a.copy(aVorn = true, favorit = true); t(1) -> a.copy(winner = true); t(3) -> a.copy(zweiter = true); t(6) -> a.copy(beginn = satz, aVorn = false, gesehen = null); else -> a
+                }
+            } + listOf(2, 8).map { i -> Angabe(t(i) + daneben, wo(i), haelften[i], wer(i), eigen = true) } + Angabe(150.0, Seite.HINTEN, V, zaehlt = false)
+            val vorher = Punktetafel.zeilen(alt, Punktetafel.rette(angaben, alt)).filter { it.gewertet != null }
+            assertEquals("$daneben", 11, vorher.size)
+            val gerettet = Punktetafel.rette(angaben, neu)
+            assertEquals(angaben.size, gerettet.size)
+            val z = Punktetafel.zeilen(neu, gerettet)
+            assertEquals("$daneben: ${z.map { it.punkt.t }}", neu.map { it.t }, z.map { it.punkt.t }) // kein Punkt doppelt
+            assertEquals(sieger.indices.map(::wer), z.map { it.gewertet!!.gewinner })
+            assertTrue(z.all { it.bestaetigt && it.sicher })
+            assertEquals(vorher.map { it.werVorn }, z.map { it.werVorn }) // Namen
+            assertEquals(Punktetafel.saetze(vorher), Punktetafel.saetze(z)); assertEquals(satz, z[6].angabe!!.beginn)
+            assertEquals(listOf(true, false, true), listOf(z[0].angabe!!.aVorn, z[6].angabe!!.aVorn, z[0].favorit))
+            assertEquals(true to true, z[1].angabe!!.winner to z[3].angabe!!.zweiter)
+            // Noch einmal öffnen ändert nichts mehr
+            assertEquals(gerettet, Punktetafel.rette(gerettet, neu))
+        }
+        // Weiter weg nachgetragen ist es ein anderer Punkt: lieber doppelt, wo er es sieht und löschen kann, als still verschwunden
+        val fern = Angabe(t(2) + 8, Seite.HINTEN, E, Seite.VORN, eigen = true)
+        assertEquals(12, Punktetafel.zeilen(neu, Punktetafel.rette(listOf(fern), neu)).size)
+        // Hat er zu dem erkannten Punkt selbst schon etwas gesagt, bleibt sein eigener daneben ebenfalls stehen
+        val beide = listOf(Angabe(neu[2].t, Seite.HINTEN, E, Seite.VORN), Angabe(neu[2].t + 3, Seite.HINTEN, E, Seite.HINTEN, eigen = true))
+        assertEquals(beide, Punktetafel.rette(beide, neu))
+    }
+
     /** Im ganzen Match erkannte eine neue Auswertung zwei Aufschläge nicht mehr: Beide Punkte fehlten, und mit ihnen ein ganzes Spiel. */
     @Test
     fun `Angaben überstehen eine neue Auswertung, die den Aufschlag nicht mehr erkennt`() {
