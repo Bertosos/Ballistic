@@ -1966,6 +1966,7 @@ class KernTest {
     @Test
     fun `Kleinere Bilder fuers Netz liefern dasselbe`() {
         val fps = 60.0
+        val szene = Szene(W, H, NACH_UNTEN); val kamera = szene.kamera // so passt der Platz in 192 Zeilen
         val groessen = HashMap<Pair<Int, Int>, Int>()
         /** Wie [Szene.GELB_NETZ] für jede Größe; in manchen Spalten übersieht es den Ball, wenn das Bild in der Mitte des Fensters steht. */
         fun netz(b: Int, h: Int, teilen: Boolean): Ballnetz = object : Ballnetz {
@@ -1994,6 +1995,26 @@ class KernTest {
         assertTrue("$groessen", (Auswerter.B to Auswerter.H) !in groessen && groessen.getValue(Auswerter.B to hoehe) > 5 && groessen.getValue(Auswerter.KLEIN_B to Auswerter.KLEIN_H) > 0)
         assertEquals(ganz.netz.map { it.size }, klein.netz.map { it.size })
         for ((g, k) in ganz.netz.zip(klein.netz)) for ((p, q) in g.zip(k)) assertTrue(hypot2(p[0] - q[0], p[1] - q[1]) < 0.01)
+    }
+
+    @Test
+    fun `Netzuhr trennt nach Bildgroesse`() {
+        val netz = object : Ballnetz {
+            override fun rechne(eingabe: ByteArray) = eingabe
+            override fun fuer(breite: Int, hoehe: Int) = if (hoehe == 144) Ballnetz { Thread.sleep(3); it } else null
+        }
+        val u = Netzuhr(netz)
+        assertEquals("0,0 ms je Durchlauf (0)", u.text())
+        val x = ByteArray(1)
+        assertTrue(u.rechne(x) === x)
+        assertEquals("0,0 ms je Durchlauf (1)", u.text())
+        assertNull(u.fuer(512, 192))
+        val klein = u.fuer(192, 144)!!
+        assertTrue(klein === u.fuer(192, 144))
+        repeat(4) { klein.rechne(x) }
+        val t = Regex("(\\d+,\\d) ms je Durchlauf \\(5\\), davon 1 zu 0,0 ms \\(512 × 288\\), 4 zu (\\d+,\\d) ms \\(192 × 144\\)").matchEntire(u.text())
+        assertNotNull(u.text(), t)
+        assertTrue(u.text(), t!!.groupValues[2].replace(',', '.').toDouble() >= 3.0)
     }
 
     /** Ein nachgebautes ONNX-Gerüst: Maße an Ein- und Ausgang ersetzt, Zwischenergebnisse weg, alles andere Byte für Byte wie vorher. */
@@ -2482,6 +2503,7 @@ class KernTest {
         const val W = 1280
         const val H = 720
         val VERRUTSCHT = doubleArrayOf(0.035, -0.008, 0.03)
+        val NACH_UNTEN = doubleArrayOf(0.17, 0.0, 0.0)
         const val ABENDLICHT = 0.27 // so viel bleibt von den Schatten und Lichtern übrig
         val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
     }

@@ -1,6 +1,7 @@
 package app.ballistic.kern
 
 import java.io.Closeable
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -20,14 +21,37 @@ import kotlin.math.min
 fun interface Ballnetz {
     fun rechne(eingabe: ByteArray): ByteArray
 
-    /** Dasselbe Netz für ein kleineres Bild, schneller im selben Verhältnis; null: gibt es hier nicht. Höhe und Breite durch 8 teilbar. */
+    /** Dasselbe Netz für ein kleineres Bild; null: gibt es hier nicht. Höhe und Breite durch 8 teilbar. */
     fun fuer(breite: Int, hoehe: Int): Ballnetz? = null
+}
+
+/** Rechnet wie [netz] und misst dabei die Zeit, für jede Bildgröße getrennt. */
+class Netzuhr(private val netz: Ballnetz, private val groesse: String = "${Auswerter.B} × ${Auswerter.H}") : Ballnetz {
+    private var ns = 0L
+    private var zahl = 0
+    private val andere = LinkedHashMap<String, Netzuhr?>()
+    private val alle: List<Netzuhr> get() = listOf(this) + andere.values.filterNotNull()
+
+    override fun rechne(eingabe: ByteArray): ByteArray {
+        val t = System.nanoTime()
+        return netz.rechne(eingabe).also { ns += System.nanoTime() - t; zahl++ }
+    }
+
+    override fun fuer(breite: Int, hoehe: Int): Ballnetz? = "$breite × $hoehe".let { g -> andere.getOrPut(g) { netz.fuer(breite, hoehe)?.let { Netzuhr(it, g) } } }
+
+    /** Für den Bericht, etwa: 8,1 ms je Durchlauf (5297), davon 3026 zu 12,0 ms (512 × 192), 2271 zu 3,0 ms (192 × 144) */
+    fun text(): String {
+        val teile = alle.filter { it.zahl > 0 }
+        fun ms(ns: Long, zahl: Int) = String.format(Locale.GERMANY, "%.1f ms", ns / 1e6 / max(1, zahl))
+        return ms(teile.sumOf { it.ns }, teile.sumOf { it.zahl }) + " je Durchlauf (${teile.sumOf { it.zahl }})" +
+            if (teile.size < 2) "" else ", davon " + teile.joinToString { "${it.zahl} zu ${ms(it.ns, it.zahl)} (${it.groesse})" }
+    }
 }
 
 /** Zeilen [ab] bis ab + [hoehe] des Netzbilds. */
 class Streifen(val ab: Int, val hoehe: Int) {
     companion object {
-        private val HOEHEN = intArrayOf(192, 224)
+        private const val HOEHE = 192 // am S23 12,0 statt rund 14,2 ms; 224 Zeilen brächten fast nichts
         private const val HOCH = 6.0 // m über dem Netz
         private const val DARUEBER = 20 // Zeilen
 
@@ -35,8 +59,8 @@ class Streifen(val ab: Int, val hoehe: Int) {
         fun fuer(kam: Kamera): Streifen {
             fun zeile(y: Double, z: Double) = (kam.projiziere(0.0, y, z)[1] - kam.hoehe / 2.0) * Auswerter.B / max(kam.breite, kam.hoehe) + Auswerter.H / 2
             val oben = max(0.0, zeile(0.0, HOCH) - DARUEBER)
-            val hoehe = HOEHEN.firstOrNull { zeile(-Platz.HALBE_LAENGE, 0.0) - oben <= it } ?: return GANZ
-            return Streifen(floor(min(oben, (Auswerter.H - hoehe).toDouble()) / 8).toInt() * 8, hoehe)
+            if (zeile(-Platz.HALBE_LAENGE, 0.0) - oben > HOEHE) return GANZ
+            return Streifen(floor(min(oben, (Auswerter.H - HOEHE).toDouble()) / 8).toInt() * 8, HOEHE)
         }
 
         val GANZ = Streifen(0, Auswerter.H)
@@ -90,7 +114,7 @@ class Auswerter(
         val n = if (s.hoehe < H) netz.fuer(B, s.hoehe) else null
         streifennetz = n ?: netz; streifen = if (n == null) Streifen.GANZ else s
     }
-    private val kleinnetz = netz.fuer(KLEIN_B, KLEIN_H)
+    private val kleinnetz = if (durchlaeufe == Durchlaeufe.LUECKEN) netz.fuer(KLEIN_B, KLEIN_H) else null
     private val hoch = streifen.hoehe
     private val versatzY = H / 2.0 - massstab * h / 2 - streifen.ab
 

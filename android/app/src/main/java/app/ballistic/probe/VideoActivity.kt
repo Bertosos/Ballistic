@@ -36,6 +36,7 @@ import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Durchlaeufe
 import app.ballistic.kern.Kalibrierung
+import app.ballistic.kern.Netzuhr
 import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Standbild
@@ -731,9 +732,8 @@ class VideoActivity : Activity() {
             abbruch: AtomicBoolean, hintergrundMs: () -> Long, stand: Zwischenstand?, fortschritt: (String, Int) -> Unit,
         ): Ergebnis {
             val fps = auftrag.fps; val bg = auftrag.hintergrund; val k = auftrag.kal; val doppel = auftrag.doppel
-            var netzNs = 0L
             var lesenNs = 0L
-            val gemessen = Ballnetz { x -> val a = System.nanoTime(); netz.rechne(x).also { netzNs += System.nanoTime() - a } }
+            val gemessen = Netzuhr(netz)
             fun auswerter() = Auswerter(fps, bg, k, gemessen, auftrag.ausblenden, auftrag.durchlaeufe, doppel, stand)
             val a = runCatching { auswerter() }.getOrElse { t ->
                 Log.w("VideoActivity", "Zwischenstand unbrauchbar, von vorn", t)
@@ -783,8 +783,8 @@ class VideoActivity : Activity() {
             val s = (SystemClock.elapsedRealtime() - start) / 1000.0
             val kopf = String.format(
                 Locale.GERMANY,
-                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s, App %s\n%.0f Bilder je Sekunde; Netz %.1f ms je Durchlauf (%d), je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f, Kamera %.1f ms%s\n",
-                name, bg.w, bg.h, fps, alle / fps, s, chip, Ergebnis.fassung(ctx), n / s, netzNs / 1e6 / maxOf(1, a.fensterzahl), a.fensterzahl, lesenNs / 1e6 / n,
+                "%s\n%d × %d, %.1f Bilder/s, %.1f s lang\nAusgewertet in %.1f s auf %s, App %s\n%.0f Bilder je Sekunde; Netz %s, je Bild: Lesen %.1f, Verkleinern %.1f, Bewegung %.1f, Kamera %.1f ms%s\n",
+                name, bg.w, bg.h, fps, alle / fps, s, chip, Ergebnis.fassung(ctx), n / s, gemessen.text(), lesenNs / 1e6 / n,
                 a.verkleinernNs / 1e6 / n, a.bewegungNs / 1e6 / n, a.lageNs / 1e6 / n,
                 (if (ab > 0) "\nNach einer Unterbrechung ab ${Ergebnis.uhr(ab / fps)} fortgesetzt; die Zeiten gelten nur für den Rest" else "") +
                     (a.sicherungsfehler?.let { "\nZwischenspeichern ging nicht: ${it.message}" }.orEmpty()) +

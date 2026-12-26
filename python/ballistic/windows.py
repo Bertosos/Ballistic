@@ -22,7 +22,9 @@ AROUND_S = 0.1  # so weit ringsum müssen alle Bälle in den Ausschnitt passen
 SMALL = 192, 144  # Ausschnitt für Lücken im 512 Spalten breiten Netzbild
 ROOM = [(s - 40) * 1920 / 512 for s in SMALL]  # so weit dürfen die Bälle darin auseinanderliegen
 
-STRIPS = 192, 224  # Zeilen des Netzbilds, für die es eigene Fassungen des Netzes gibt; durch 8 teilbar, weil es dreimal halbiert
+# Zeilen des Netzbilds, für die es eine eigene Fassung des Netzes gibt; durch 8 teilbar, weil es dreimal halbiert. Am S23 12,0 statt rund
+# 14,2 ms je Durchlauf; 224 Zeilen brächten mit 13,6 ms fast nichts.
+STRIP = 192
 HIGH, ABOVE = 6.0, 20  # [m] über dem Netz; so viele Zeilen darüber beginnt der Streifen
 
 
@@ -32,10 +34,7 @@ def strip(cam) -> tuple[int, int]:
     s = 512 / max(cam.width, cam.height)
     row = lambda y, z: float(cam.project([[0.0, y, z]])[0, 1] - cam.height / 2) * s + 144  # noqa: E731
     top, bottom = max(0.0, row(0.0, HIGH) - ABOVE), row(-HALF_LENGTH, 0.0)
-    for h in STRIPS:
-        if bottom - top <= h:
-            return 8 * math.floor(min(top, 288 - h) / 8), h
-    return 0, 288
+    return (8 * math.floor(min(top, 288 - STRIP) / 8), STRIP) if bottom - top <= STRIP else (0, 288)
 
 
 class WindowChooser:
