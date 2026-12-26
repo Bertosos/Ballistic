@@ -124,6 +124,27 @@ class Fensterbilder {
     @Test fun `wie am S23`() = pruefe(1.15f)
     @Test fun `grosse Schrift`() = pruefe(1.3f)
 
+    /** Was ins Video gezeichnet wird, einmal so groß wie im Player neben der Punkteliste und einmal wie im gespeicherten Video. */
+    @Test fun `Videobild`() {
+        val k = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, 1920, 1080)
+        val marken = ArrayList<Marke>()
+        for (i in 0 until 9) {
+            val y = if (i % 2 == 0) 1 else -1; val urteil = if (i == 8) "OUT" else if (i == 5) "?" else "IN"
+            marken += Marke(false, 1.0 + 2 * i, 1.0, -12.0 * y, 1.0, "~87 km/h", if (i == 0) "Aufschlag" else if (i == 8) "Topspin" else "", "", 0.0, if (y > 0) Seite.VORN else Seite.HINTEN, i == 0, 87.0, true, if (i in setOf(0, 3, 6)) null else i % 4 < 2)
+            marken += Marke(true, 2.0 + 2 * i, -3.0 + 0.8 * i, (6.5 + i % 4 * 1.2) * y, 0.0, urteil, "7 ± 4 cm im ${if (urteil == "OUT") "Aus" else "Feld"}", urteil, 2.0, if (y > 0) Seite.HINTEN else Seite.VORN)
+        }
+        val e = Ergebnis(uri, "Bild", 1920, 1080, 50.0, LongArray(1000) { it * 20_000L }, DoubleArray(1000) { Double.NaN }, DoubleArray(1000) { Double.NaN }, k, Linse(0.0, 0.0, 1920, 1080), marken, "", punkte = listOf(Punktvorschlag(listOf(1.0), Seite.VORN, Haelfte.EINSTAND, Punktende(0.97, 18.0, "Test", 9))))
+        val anzeige = Anzeige(e, Wertung(ctx, e).punktbild(), spur = false)
+        for ((b, h) in listOf(1080 to 607, 1920 to 1080)) {
+            val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
+            for ((name, t) in listOf("aus" to 18.1, "in" to 16.1)) {
+                bild.eraseColor(android.graphics.Color.rgb(176, 104, 66))
+                anzeige.zeichne(Canvas(bild), b, h, (t * 50).toInt())
+                File(System.getProperty("fensterbilder")!!, "video").apply { mkdirs() }.resolve("${name}_$h.png").outputStream().use { bild.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            }
+        }
+    }
+
     private fun pruefe(s: Float) {
         durchgang(s)
         assertTrue(maengel.distinct().joinToString("\n", "${maengel.size} Mängel:\n"), maengel.isEmpty())
