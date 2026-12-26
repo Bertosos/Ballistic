@@ -55,6 +55,7 @@ import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Nativ
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
+import app.ballistic.kern.Punktetafel
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Punktvorschlag
 import app.ballistic.kern.Reihe
@@ -106,6 +107,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Player trifft jedes Bild", ::player)
         pruefe("Vom Ende des Videos zurück", ::vomEnde)
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
+        pruefe("Gewinner antippen vertauscht niemanden", ::gewinnerTauschtNicht)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
@@ -300,6 +302,19 @@ class Geraetetest : Instrumentation() {
             Spielersuche.suche(ctx, video, d, e.zeitenUs, e.messdaten!!, listOf(p, p), leer, false, AtomicBoolean(false), listOf(p.mit(null, doubleArrayOf(1.0, 2.0, 3.0)), null)) {}
         }
         check(halb[0].run { hemdHinten == null && hemdVorn!!.toList() == listOf(1.0, 2.0, 3.0) } && halb[1].hemdVorn.contentEquals(p.hemdVorn) && fragen().size == 2) { "Nachmessen einzelner Punkte" }
+        // Zwei Punkte, zu beiden gibt es Bilder. Beim zweiten war vorn keine Kleidung zu messen: Da ist vielleicht nur leerer Platz zu sehen
+        val spaeter = p.t + 20
+        for (b in bilder.listFiles()!!) b.name.split("_").let { (t, wo) -> b.copyTo(File(bilder, "${t.toLong() + 20_000}_$wo")) }
+        val zwei = Punktetafel.zeilen(listOf(p, Punktvorschlag(listOf(spaeter), p.seite, Haelfte.VORTEIL, Punktende(0.9, spaeter + 1, "Test"), p.hemdHinten, null)), emptyList())
+        fun vorn(alle: Boolean, unklar: Set<String>) = Spielersuche.fragen(ctx, video, zwei, alle, unklar).filter { it.seite == Seite.VORN }
+        val gut = vorn(false, emptySet()).single()
+        check(gut.zeile === zwei[0]) { "Zuerst kommt das Bild bei ${gut.zeile.punkt.t} s" }
+        // Nicht zu erkennen: Dann kommt ein anderes und nie wieder dasselbe. Nur wer alle sehen will, bekommt es noch einmal
+        val anderes = vorn(false, setOf(gut.name)).single()
+        check(anderes.zeile === zwei[1] && vorn(false, setOf(gut.name, anderes.name)).isEmpty()) { "Unklares Bild kommt wieder" }
+        check(vorn(true, setOf(gut.name, anderes.name)).size == 1) { "Unklares Bild lässt sich nicht berichtigen" }
+        bilder.listFiles()!!.filter { it.name.substringBefore('_').toLong() > spaeter * 1000 - 2000 }.forEach { it.delete() }
+        check(fragen().size == 2) { "Aufräumen" }
         ergebnis = g
     }
 
@@ -793,8 +808,7 @@ class Geraetetest : Instrumentation() {
             warte("Bild 2 gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Bild 2: Anna")?.firstOrNull() }
             Thread.sleep(500)
             foto("wer_ist_wer")
-            klicke("Bild 1: nicht zu erkennen")
-            klicke("Fertig")
+            klicke("Fertig") // Bild 1 bleibt unklar; Bild 2 genügt, um beide zuzuordnen
             warte("Frage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(Wertung(ctx, e).zeilen.single().angabe?.aVorn == false) { "Zuordnung nicht gespeichert" }
             m.wertung.zeilen.single().let { z -> check(m.wertung.wer(z, Seite.VORN) == "Ben" && m.wertung.wer(z, Seite.HINTEN) == "Anna") { "Namen falsch zugeordnet" } }
@@ -806,9 +820,11 @@ class Geraetetest : Instrumentation() {
             // Vertippt: Die Bilder lassen sich jederzeit neu zuordnen, und was bisher galt, ist angekreuzt
             fun annaVorn() = Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Anna"
             tippe(b, "Wer ist wer? ✎")
-            klicke("Bild 1: nicht Anna"); klicke("Bild 2: Anna"); klicke("Bild 2: nicht zu erkennen")
+            check(Wertung(ctx, e).unklar.size == 1) { "Unklares Bild nicht gemerkt: ${Wertung(ctx, e).unklar}" }
+            klicke("Bild 1: nicht zu erkennen"); klicke("Bild 1: nicht Anna"); klicke("Bild 2: Anna"); klicke("Bild 2: nicht zu erkennen")
             klicke("Fertig")
             warte("Frage wieder geschlossen") { if (b.hasWindowFocus()) true else null }
+            check(Wertung(ctx, e).unklar.isEmpty()) { "Bild gilt noch als unklar" }
             check(annaVorn() && m.wertung.wer(m.wertung.zeilen.single(), Seite.VORN) == "Anna") { "Neu zuordnen wirkt nicht" }
             // Oder direkt beim Punkt; alles muss auch mit Namen aufs Mal zu sehen sein
             tippe(mitte(b, zeile(b, 1), "Zeile 1"))
@@ -857,7 +873,7 @@ class Geraetetest : Instrumentation() {
                 ZipInputStream(ctx.contentResolver.openInputStream(ablage)!!).use { z ->
                     val inhalt = generateSequence { z.nextEntry }.associate { it.name to String(z.readBytes()) }
                     val zeilen = inhalt.getValue("punkte.csv").trim().lines()
-                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0;0.00;0;0;;")) { "Punkteliste in der Datei: $zeilen" }
+                    check(zeilen.size == 2 && zeilen[1].endsWith(";0:0;hinten;0:15;hinten;0;0;;1;;1;fehler;0;0.00;0;0;;;")) { "Punkteliste in der Datei: $zeilen" }
                     check(inhalt.getValue("spieler.csv").trim().lines().size == 3) { "Farben in der Datei: ${inhalt["spieler.csv"]}" }
                     check(inhalt.values.none { "Anna" in it || "Ben" in it }) { "Namen in der geteilten Datei" }
                 }
@@ -866,6 +882,48 @@ class Geraetetest : Instrumentation() {
             check(Wertung(ctx, e).zeilen.single().let { !it.bestaetigt && it.stand == "15:0" && it.favorit }) { "Verwerfen wirkt nicht" }
         } finally {
             runOnMainSync { b.finish() }
+        }
+    }
+
+    /** Ein langes Spiel ohne messbare Kleidung, gezeigt ist nur auf dem fünften Punkt, wer vorn steht: Einen Gewinner anzutippen darf niemanden vertauschen. */
+    private fun gewinnerTauschtNicht() {
+        val v = ergebnis ?: error("keine Auswertung")
+        val uri = video.buildUpon().fragment("langesspiel").build()
+        val e = Ergebnis(uri, "Langes Spiel", v.breite, v.hoehe, 1.0, v.zeitenUs, v.u, v.v, v.kamera, v.linse, emptyList(), "Test\n\n",
+            punkte = listOf(0.2, 0.7, 0.5, 0.05, 0.55, 0.3, 0.75, 0.7, 0.02, 0.8, 0.6, 0.75, 0.95).mapIndexed { i, p ->
+                Punktvorschlag(listOf(1.0 + 4 * i), if (i < 9) Seite.HINTEN else Seite.VORN, if (i == 0 || i % 2 == 1) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(p, 3.0 + 4 * i, "Test", 4))
+            })
+        e.speichere(ctx)
+        Wertung(ctx, e).run {
+            nenne(Spielerpaar("Anna", "Ben"))
+            zeige(listOf(Triple(zeilen[4], Seite.VORN, false)), ersetze = true)
+            frageErledigt()
+        }
+        val a = oeffne(VideoActivity::class.java, uri) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            fun vorn(w: Wertung) = w.zeilen.map { w.wer(it, Seite.VORN) }
+            check(vorn(l.wertung) == List(13) { "Ben" }) { "Am Anfang vorn: ${vorn(l.wertung)}" }
+            tippe(mitte(a, warte("Zeile 1") { suche<View>(a) { it.contentDescription == "Punkt 1" && it.width > 0 } }, "Zeile 1"))
+            Thread.sleep(500) // bis die Liste gerollt ist
+            tippe(a, "Ben (vorn)")
+            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "Winner Ben", "Fehler Anna")) mitte(a, k)
+            check(vorn(l.wertung) == List(13) { "Ben" } && l.wertung.zeilen[0].gewertet!!.gewinner == Seite.VORN) { "Nach dem Antippen vorn: ${vorn(l.wertung)}" }
+            tippe(a, "Winner Ben")
+            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "✓ Winner Ben")) mitte(a, k)
+            Thread.sleep(300)
+            foto("gewinner_ohne_tausch")
+            check(vorn(Wertung(ctx, e)) == List(13) { "Ben" }) { "Nach dem Neustart vorn: ${vorn(Wertung(ctx, e))}" }
+            // Reihum jeden Gewinner angeben: Alle bleiben, wo sie sind
+            for (i in 0 until 13) for (s in Seite.entries) {
+                runOnMainSync { l.wertung.setze(l.wertung.zeilen[i], s) }
+                check(vorn(l.wertung) == List(13) { "Ben" }) { "Punkt ${i + 1} an ${s.name}: ${vorn(l.wertung)}" }
+            }
+            // Einen Seitenwechsel sagt nur der Nutzer selbst an; das Bild zum fünften Punkt gilt weiter
+            runOnMainSync { l.wertung.setzeWechsel(l.wertung.zeilen[3], true) }
+            check(vorn(l.wertung).take(5) == listOf("Anna", "Anna", "Anna", "Ben", "Ben")) { "Seitenwechsel wirkt nicht: ${vorn(l.wertung)}" }
+        } finally {
+            runOnMainSync { a.finish() }
         }
     }
 

@@ -79,16 +79,17 @@ object Spielerfrage {
     /**
      * Bilder aus dem ganzen Video zeigen; der Nutzer tippt alle an, auf denen der erste der beiden Namen zu sehen ist. Daran richtet
      * sich, wer bei welchem Punkt wo steht. Das geht beliebig oft; was zuletzt galt, ist angekreuzt. runde ab 2: nur Abschnitte, aus
-     * denen er noch kein Bild zugeordnet hat, etwa weil die App erst durch seine Antworten einen Seitenwechsel gefunden hat.
+     * denen er noch kein Bild zugeordnet hat, etwa weil die App erst durch seine Antworten einen Seitenwechsel gefunden hat. War jemand
+     * nicht zu erkennen, zeigt sie dann ein anderes Bild oder fragt nicht mehr.
      */
     fun werIstWer(ctx: Context, w: Wertung, runde: Int = 1, fertig: () -> Unit) {
         val n = w.namen ?: return
         if (w.zeilen.isEmpty()) return
-        val fragen = Spielersuche.fragen(ctx, w.uri, w.zeilen, alle = runde == 1)
+        val fragen = Spielersuche.fragen(ctx, w.uri, w.zeilen, alle = runde == 1, w.unklar)
         if (fragen.isEmpty()) { if (runde == 1) ohneBilder(ctx, w, fertig); return }
         val dp = ctx.resources.displayMetrics.density
         fun px(d: Int) = (d * dp).toInt()
-        val wahl = Array(fragen.size) { i -> if (w.istA(fragen[i].zeile, fragen[i].seite) == true) Bildwahl.ERSTER else Bildwahl.ZWEITER }
+        val wahl = Array(fragen.size) { i -> if (fragen[i].name in w.unklar) Bildwahl.UNKLAR else if (w.istA(fragen[i].zeile, fragen[i].seite) == true) Bildwahl.ERSTER else Bildwahl.ZWEITER }
         fun kachel(i: Int) = TextView(ctx).apply {
             val bild = BitmapDrawable(ctx.resources, fragen[i].bild)
             val rand = GradientDrawable()
@@ -134,6 +135,7 @@ object Spielerfrage {
         }).setPositiveButton("Fertig", null).setNegativeButton("Später", null).show()
         dialog.window?.setLayout((ctx.resources.displayMetrics.widthPixels * BREITE).toInt(), WRAP_CONTENT)
         fun uebernimm() {
+            w.merkeUnklar(fragen.indices.associate { fragen[it].name to (wahl[it] == Bildwahl.UNKLAR) })
             w.zeige(fragen.zip(wahl).filter { it.second != Bildwahl.UNKLAR }.map { (f, x) -> Triple(f.zeile, f.seite, x == Bildwahl.ERSTER) }, ersetze = runde == 1)
             dialog.dismiss()
             fertig()

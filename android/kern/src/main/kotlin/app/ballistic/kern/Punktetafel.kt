@@ -24,18 +24,22 @@ data class Satzbeginn(val art: Art, val davor: List<Int>? = null) {
  * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert. winner:
  * Endete der Punkt mit einem unerreichbaren Ball des Gewinners und nicht mit einem Fehler des anderen? null: wie erkannt. aVorn:
  * Auf einem Bild von diesem Punkt hat er gezeigt, ob der erste der beiden Namen vorn steht. beginn: Mit diesem Punkt beginnt ein
- * Satz oder ein Tiebreak; null: wie gezählt.
+ * Satz oder ein Tiebreak; null: wie gezählt. gesehen: Stand der erste der beiden Namen vorn, als der Nutzer einen Gewinner antippte?
+ * Dabei bleibt es, auch wenn sich der Spielstand nun anders liest (siehe [Punktetafel.ohneTausch]).
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
     val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
-    val winner: Boolean? = null, val aVorn: Boolean? = null, val beginn: Satzbeginn? = null,
+    val winner: Boolean? = null, val aVorn: Boolean? = null, val beginn: Satzbeginn? = null, val gesehen: Boolean? = null,
 ) {
+    /** Steht der erste der beiden Namen vorn? Das Bild geht vor. */
+    val vornIstA get() = aVorn ?: gesehen
+
     /** Was er über den Punkt sagt, setzt voraus, dass es einer war. Ein Highlight oder ein Bild geht auch ohne. */
     val istPunkt get() = gewinner != null || eigen || wechsel != null || zweiter != null || winner != null || beginn != null
 
     /** Sagt sie überhaupt etwas? */
-    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null && aVorn == null && beginn == null
+    val leer get() = gewinner == null && zaehlt && !eigen && wechsel == null && zweiter == null && !favorit && winner == null && aVorn == null && beginn == null && gesehen == null
 }
 
 /**
@@ -169,6 +173,7 @@ class Tafelstand(
 )
 
 object Punktetafel {
+    private const val TAUSCH = 6 // so oft höchstens nachsehen, ob noch jemand woanders steht; an echten Matches genügte zweimal
     private const val DERSELBE = 1.5 // s; so weit kann ein Aufschlag nach einer neuen Auswertung verschoben sein
 
     private fun gehoert(a: Angabe, p: Punktvorschlag) = p.hatAufschlag(a.t, a.seite)
@@ -191,12 +196,71 @@ object Punktetafel {
         }
     }
 
-    @Volatile private var gemerkt: Pair<List<List<Any?>>, Kleidung.Seiten>? = null
+    @Volatile private var gemerkt = emptyList<Pair<List<List<Any?>>, Kleidung.Seiten>>()
 
     /** Dauert bei einem ganzen Match länger als alles andere, ändert sich aber nicht, wenn der Nutzer nur einen Gewinner angibt. */
     private fun kleidung(hinten: List<DoubleArray?>, vorn: List<DoubleArray?>, beginnt: List<Boolean>, bilder: List<Boolean?>): Kleidung.Seiten {
         val frage = listOf(hinten, vorn, beginnt, bilder)
-        return gemerkt?.takeIf { it.first == frage }?.second ?: Kleidung.seiten(hinten, vorn, beginnt, bilder).also { gemerkt = frage to it }
+        return gemerkt.firstOrNull { it.first == frage }?.second ?: Kleidung.seiten(hinten, vorn, beginnt, bilder).also { gemerkt = (listOf(frage to it) + gemerkt).take(4) }
+    }
+
+    /**
+     * Die Kleidung ordnet alle Punkte so ein, wie der Nutzer sie auf Bildern gezeigt und beim Antippen gesehen hat. Gesehenes erfährt sie
+     * nur, wo sie es anders sieht: Sonst ändert eine Angabe zum Gewinner nichts an ihr, und sie ist nicht neu zu rechnen. Von einem Punkt
+     * zu wissen, ordnet vielleicht die daneben anders ein, deshalb mehrmals.
+     */
+    private fun kleidung(bilder: List<Boolean?>, gesehen: List<Boolean?>, rechne: (List<Boolean?>) -> Kleidung.Seiten): Kleidung.Seiten {
+        var gezeigt = bilder
+        repeat(3) {
+            val k = rechne(gezeigt)
+            val bezug = bilder.indices.firstOrNull { bilder[it] != null && k.vorn[it] != null }?.let { (k.vorn[it] == 0) == bilder[it] }
+            val fehlt = gesehen.indices.filter { i -> gesehen[i] != null && gezeigt[i] == null && (bezug == null || k.vorn[i] == null || ((k.vorn[i] == 0) == bezug) != gesehen[i]) }
+            if (fehlt.isEmpty()) return k
+            gezeigt = gezeigt.mapIndexed { i, b -> if (i in fehlt) gesehen[i] else b }
+        }
+        return rechne(bilder.mapIndexed { i, b -> b ?: gesehen[i] })
+    }
+
+    /** Welcher Spieler (siehe [Punktzeile.werVorn]) ist auf den meisten dieser Bilder der erste der beiden Namen? Sie zeigen je Punkt, ob er vorn steht. */
+    fun werIstA(bilder: List<Pair<Punktzeile, Boolean>>): Int? =
+        if (bilder.isEmpty()) null else if (bilder.count { (z, aVorn) -> (z.werVorn == 0) == aVorn } * 2 >= bilder.size) 0 else 1
+
+    /** Steht der erste der beiden Namen vorn, je Zeile? null: noch nicht zugeordnet. */
+    fun aVorn(zeilen: List<Punktzeile>): List<Boolean>? = werIstA(zeilen.mapNotNull { z -> z.angabe?.aVorn?.let { z to it } })?.let { a -> zeilen.map { it.werVorn == a } }
+
+    /**
+     * neu: Angaben, nachdem der Nutzer etwas zum Gewinner eines Punkts gesagt hat; zeilen: wie die Liste davor aussah. Liest sich der
+     * Spielstand damit anders, etwa als Ende eines Spiels, folgte daraus oft ein Seitenwechsel, und die Namen sprangen hin und her. Dazu
+     * hat er aber nichts gesagt: Jeder bleibt, wo er stand. An drei Matches mit bekanntem Ergebnis war der Spielstand danach nie schlechter.
+     */
+    fun ohneTausch(vorschlaege: List<Punktvorschlag>, zeilen: List<Punktzeile>, neu: List<Angabe>, anfang: Anfangsstand = Anfangsstand()): List<Angabe> {
+        val vorher = aVorn(zeilen) ?: return neu
+        var angaben = neu
+        repeat(TAUSCH) {
+            val z = zeilen(vorschlaege, angaben, anfang)
+            val jetzt = aVorn(z)
+            if (jetzt == null || jetzt.size != vorher.size) return angaben // selbst hinzugefügte Punkte
+            val gekippt = z.indices.filter { jetzt[it] != vorher[it] && z[it].angabe?.gesehen != vorher[it] }
+            if (gekippt.isEmpty()) return angaben
+            val alt = gekippt.mapNotNull { z[it].angabe }
+            angaben = angaben.filter { a -> alt.none { it === a } } + gekippt.map { i -> (z[i].angabe ?: z[i].punkt.run { Angabe(t, seite, haelfte) }).copy(gesehen = vorher[i]) }
+        }
+        return angaben
+    }
+
+    /**
+     * Der Nutzer ordnet Bilder neu zu. Waren die Namen bis dahin vertauscht, hat er sie auch beim Antippen der Gewinner falsch gesehen
+     * ([Angabe.gesehen]). Es entscheidet das nächste neue Bild, zu dem kein Seitenwechsel dazwischen liegt; ohne ein solches, ob die
+     * meisten neuen Bilder den Namen widersprechen. aVorn: Stand nach der bisherigen Zuordnung der erste Name vorn, je Zeile. bilder: je
+     * Nummer der Zeile, was das neue Bild zeigt. Heraus kommt je Zeile, was dort jetzt als gesehen gilt.
+     */
+    fun gesehenNach(zeilen: List<Punktzeile>, aVorn: List<Boolean>, bilder: Map<Int, Boolean>): Map<Int, Boolean> {
+        val anders = bilder.filter { (i, b) -> aVorn[i] != b }.keys
+        fun ohneWechsel(i: Int, j: Int) = (min(i, j)..max(i, j)).all { zeilen[it].werVorn == zeilen[i].werVorn }
+        return zeilen.indices.filter { zeilen[it].angabe?.gesehen != null }.associateWith { i ->
+            val nah = bilder.keys.filter { ohneWechsel(i, it) }.minByOrNull { abs(it - i) }
+            zeilen[i].angabe!!.gesehen!! xor if (nah != null) nah in anders else anders.size * 2 > bilder.size
+        }
     }
 
     /** Was der Nutzer als [Satzbeginn] angibt, geht vor. */
@@ -222,9 +286,10 @@ object Punktetafel {
         }
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
         val beginnt = zaehlen.indices.map { k -> punkte[zaehlen[k]].haelfte == Haelfte.EINSTAND && (k == 0 || punkte[zaehlen[k]].seite == punkte[zaehlen[k - 1]].seite) }
-        val kleidung = kleidung(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, beginnt, zaehlen.map { sagt[it]?.aVorn })
+        val bilder = zaehlen.map { sagt[it]?.aVorn }
+        val kleidung = kleidung(bilder, zaehlen.map { sagt[it]?.gesehen }) { gezeigt -> kleidung(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, beginnt, gezeigt) }
         val gesagt = zaehlen.map { sagt[it]?.wechsel }
-        val bild = zaehlen.map { sagt[it]?.aVorn?.let { a -> if (a) 0 else 1 } }
+        val bild = zaehlen.map { sagt[it]?.vornIstA?.let { a -> if (a) 0 else 1 } }
         val beginn = arrayOfNulls<Satzbeginn>(zaehlen.size)
         for (i in punkte.indices) sagt[i]?.beginn?.let { b -> val k = zaehlen.indexOfFirst { it >= i }; if (k >= 0) beginn[k] = b }
         val stand = Zaehlung(
@@ -548,7 +613,7 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe;beginn_angabe;satz_davor_angabe\n")
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe;beginn_angabe;satz_davor_angabe;gesehen_angabe\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
@@ -558,7 +623,7 @@ object Punktetafel {
                 p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0,
                 z.abschluss?.text?.lowercase() ?: "", z.angabe?.winner?.let { if (it) 1 else 0 } ?: "",
                 "%.2f".format(java.util.Locale.US, z.fehlalarm), z.fehltDavor, z.angabe?.aVorn?.let { if (it) 1 else 0 } ?: "",
-                z.angabe?.beginn?.art?.name?.lowercase() ?: "", z.angabe?.beginn?.davor?.joinToString(":") ?: "").joinToString(";")).append('\n')
+                z.angabe?.beginn?.art?.name?.lowercase() ?: "", z.angabe?.beginn?.davor?.joinToString(":") ?: "", z.angabe?.gesehen?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
         }
     }
 

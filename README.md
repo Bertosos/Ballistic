@@ -126,6 +126,7 @@ Ab v0.28.0 erkennt die App Schnitte auch, wenn die Kamera still steht und nur di
 Ab v0.29.0 gibt es zu knappen Bällen auf der vorderen Platzhälfte eine **Animation** bis zum Abdruck an der Linie: im Player der Knopf **„Animation“**, beim Speichern die Frage „Knappe Bälle als Animation zeigen?“ (alle oder nur die mit „☆“ markierten), in der Punkteliste der Filter „Knapper Ball“. Schon ausgewertete Videos musst du nur öffnen.
 Ab v0.30.0 gibt es die Animation auch zu knappen Aufschlägen, dort auf beiden Platzhälften. Ein Ball mit „★ Beim Speichern dabei“ kommt immer mit ins Video, auch in Clips. Unter „Export → ★ Highlights“ steht eine Liste: **Antippen** spielt den Ballwechsel, **★** nimmt ihn heraus oder wieder dazu.
 Ab v0.31.0 zählt das Auftippen des Balls vor dem Aufschlag nicht mehr als Aufsprung und steht nicht mehr in der Liste der Animationen. Auch dafür genügt Öffnen.
+Ab v0.31.1 bleiben beim Antippen eines Gewinners alle Spieler, wo sie stehen. Die Seiten tauschen nur **⇄**, die Bilder unter „Wer ist wer? ✎“ und „Seitenwechsel“ im Menü ⋮. Ein Bild, das du mit „?“ markierst, kommt nicht noch einmal.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

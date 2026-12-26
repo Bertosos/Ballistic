@@ -621,7 +621,7 @@ class KernTest {
         assertEquals(Seite.HINTEN, beide[1].gewertet!!.gewinner)
         assertTrue(beide[1].bestaetigt)
         val datei = Punktetafel.datei(y).trim().lines()
-        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;;;", datei[2])
+        assertEquals("2;20.00;hinten;vorteil;0.500;20.00;kein Vorschlag;0:1;vorn;0:30;vorn;1;0;;0;;0;;;0.00;0;;;;", datei[2])
         assertEquals(7, datei.size)
     }
 
@@ -814,6 +814,97 @@ class KernTest {
         assertEquals(listOf(0, 0, 0, 1), listOf(1, 3, 5, 11).map { anders[it].werVorn })
     }
 
+    /** Ein langes Spiel mit Aufschlag von hinten, dann schlägt vorn auf. Die Kleidung ist nicht zu messen. */
+    private val langesSpiel = listOf(0.2, 0.7, 0.5, 0.05, 0.55, 0.3, 0.75, 0.7, 0.02, 0.8, 0.6, 0.75, 0.95).mapIndexed { i, p ->
+        vorschlag(10.0 * (i + 1), if (i == 0 || i % 2 == 1) E else V, p, if (i < 9) Seite.HINTEN else Seite.VORN)
+    }
+
+    @Test
+    fun `Gewinner antippen vertauscht die Spieler nicht`() {
+        // Gezeigt ist nur auf dem fünften Punkt, dass Ben vorn steht. Am Anfang weiß die App es nur aus dem Spielstand
+        fun an(i: Int) = langesSpiel[i].run { Angabe(t, seite, haelfte) }
+        val bild = an(4).copy(aVorn = false)
+        val vorher = Punktetafel.zeilen(langesSpiel, listOf(bild))
+        assertEquals(List(13) { false }, Punktetafel.aVorn(vorher))
+        // Mit dem ersten Punkt für vorn liest sich der Anfang als ein ganzes Spiel, danach hätten die beiden gewechselt
+        val getippt = listOf(bild, an(0).copy(gewinner = Seite.VORN))
+        assertTrue(Punktetafel.aVorn(Punktetafel.zeilen(langesSpiel, getippt))!![0]) // das war der Fehler
+        for (i in langesSpiel.indices) for (g in Seite.entries) {
+            val neu = listOf(bild).filter { it.t != langesSpiel[i].t } + (if (i == 4) bild else an(i)).copy(gewinner = g)
+            val z = Punktetafel.zeilen(langesSpiel, Punktetafel.ohneTausch(langesSpiel, vorher, neu))
+            assertEquals("Punkt ${i + 1} an $g", List(13) { false }, Punktetafel.aVorn(z))
+            assertEquals(g, z[i].gewertet!!.gewinner)
+            assertTrue(z[i].bestaetigt && z.count { it.bestaetigt } == 1)
+        }
+        // Kippt niemand, kommt nichts dazu; ohne Namen gibt es nichts festzuhalten
+        val harmlos = listOf(bild, an(0).copy(gewinner = Seite.HINTEN))
+        assertEquals(harmlos, Punktetafel.ohneTausch(langesSpiel, vorher, harmlos))
+        val ohneNamen = listOf(an(0).copy(gewinner = Seite.VORN))
+        assertEquals(ohneNamen, Punktetafel.ohneTausch(langesSpiel, Punktetafel.zeilen(langesSpiel, emptyList()), ohneNamen))
+        // Was die Kleidung zeigt, ändert sich dadurch nicht: Gesehenes, das dazu passt, zählt nicht extra
+        val p = mitWechsel(true)
+        fun auf(i: Int) = p[i].run { Angabe(t, seite, haelfte) }
+        val z = Punktetafel.zeilen(p, listOf(auf(0).copy(aVorn = true), auf(7).copy(gewinner = Seite.VORN, gesehen = false)))
+        assertEquals(List(5) { 0 } + List(7) { 1 }, z.map { it.werVorn })
+        assertTrue(Punktetafel.datei(z).trim().lines().run { first().endsWith(";gesehen_angabe") && this[1].endsWith(";1;;;") && this[8].endsWith(";;;;0") })
+    }
+
+    /** Fünf Spiele nach den Regeln. Die Hemden sind sich ähnlich, schwanken stark und sind oft gar nicht zu messen, wie auf Sand in Sonne und Schatten. */
+    private fun schlechtZuSehen(saat: Long): List<Punktvorschlag> {
+        val z = java.util.Random(saat)
+        val hemden = listOf(doubleArrayOf(85.0, 131.0, 133.0), doubleArrayOf(110.0, 134.0, 141.0))
+        fun hemd(wer: Int, da: Double) = if (z.nextDouble() > da) null else DoubleArray(3) { hemden[wer][it] + z.nextGaussian() * (if (it == 0) 16 else 6) }
+        val aus = ArrayList<Punktvorschlag>()
+        var vorn = 0; var auf = 1
+        for (spiel in 0 until 5) {
+            val p = intArrayOf(0, 0)
+            while (max(p[0], p[1]) < 4 || abs(p[0] - p[1]) < 2) {
+                val sieger = z.nextInt(2)
+                val ball = if (sieger == vorn) 0.5 + z.nextDouble() * 0.45 else 0.5 - z.nextDouble() * 0.45
+                val v = vorschlag(10.0 * (aus.size + 1), if (p.sum() % 2 == 0) E else V, ball, if (auf == vorn) Seite.VORN else Seite.HINTEN)
+                aus += v.mit(hemd(1 - vorn, 0.85), hemd(vorn, 0.65))
+                p[sieger]++
+            }
+            auf = 1 - auf
+            if (spiel % 2 == 0) vorn = 1 - vorn
+        }
+        return aus
+    }
+
+    @Test
+    fun `Gewinner antippen vertauscht auch niemanden, wo die Kleidung schwer zu messen ist`() {
+        for (saat in listOf(2L, 4L, 9L)) {
+            val p = schlechtZuSehen(saat)
+            fun an(i: Int) = p[i].run { Angabe(t, seite, haelfte) }
+            val bild = an(4).copy(aVorn = true)
+            val zeilen = Punktetafel.zeilen(p, listOf(bild))
+            val vorher = Punktetafel.aVorn(zeilen)!!
+            var kippte = 0
+            for (i in p.indices) for (g in Seite.entries) {
+                val neu = (if (i == 4) emptyList() else listOf(bild)) + (if (i == 4) bild else an(i)).copy(gewinner = g, gesehen = vorher[i])
+                if (Punktetafel.aVorn(Punktetafel.zeilen(p, neu)) != vorher) kippte++
+                assertEquals("Match $saat, Punkt ${i + 1} an $g", vorher, Punktetafel.aVorn(Punktetafel.zeilen(p, Punktetafel.ohneTausch(p, zeilen, neu))))
+            }
+            assertTrue("Match $saat prüft nichts: $kippte", kippte >= 4)
+        }
+    }
+
+    @Test
+    fun `Neue Bilder berichtigen auch, was beim Antippen zu sehen war`() {
+        val p = mitWechsel(true)
+        fun an(i: Int) = p[i].run { Angabe(t, seite, haelfte) }
+        // Die Namen waren vertauscht: In Wahrheit steht zuerst Anna vorn, nach fünf Punkten Ben
+        val z = Punktetafel.zeilen(p, listOf(an(1).copy(gesehen = false), an(3).copy(aVorn = false), an(8).copy(gesehen = true), an(11).copy(gesehen = true)))
+        val bisher = Punktetafel.aVorn(z)!!
+        assertEquals(List(5) { false } + List(7) { true }, bisher)
+        assertEquals(mapOf(1 to true, 8 to false, 11 to false), Punktetafel.gesehenNach(z, bisher, mapOf(2 to true, 7 to false)))
+        // Ein Bild gilt nur bis zum nächsten Seitenwechsel; sonst entscheidet, was die meisten zeigen
+        assertEquals(mapOf(1 to false, 8 to false, 11 to true), Punktetafel.gesehenNach(z, bisher, mapOf(2 to false, 7 to false, 10 to true)))
+        assertEquals(mapOf(1 to true, 8 to false, 11 to false), Punktetafel.gesehenNach(z, bisher, mapOf(2 to true, 4 to true)))
+        assertEquals(mapOf(1 to false, 8 to true, 11 to true), Punktetafel.gesehenNach(z, bisher, mapOf(2 to false, 4 to true)))
+        assertEquals(mapOf(1 to false, 8 to true, 11 to true), Punktetafel.gesehenNach(z, bisher, emptyMap()))
+    }
+
     /**
      * Spielt ein Match nach den Regeln durch. Spieler 0 beginnt vorn, Spieler 1 schlägt zuerst auf. Merkt sich, wer wirklich wo stand.
      * vorsprung: Mit so vielen Punkten beginnt jedes Spiel.
@@ -977,7 +1068,7 @@ class KernTest {
         val weg = punkte.filter { it !== neu }
         val gerettet = Punktetafel.rette(listOf(beginn(neu, Satzbeginn.Art.SATZ)), weg)
         assertEquals(listOf(5, 3), Punktetafel.tafel(Punktetafel.zeilen(weg, gerettet)).last().saetze[0])
-        assertTrue(Punktetafel.datei(z).lines()[40].endsWith(";satz;") && Punktetafel.datei(Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))).lines()[40].endsWith(";satz;6:3"))
+        assertTrue(Punktetafel.datei(z).lines()[40].endsWith(";satz;;") && Punktetafel.datei(Punktetafel.zeilen(punkte, listOf(beginn(neu, Satzbeginn.Art.SATZ, listOf(6, 3))))).lines()[40].endsWith(";satz;6:3;"))
     }
 
     @Test
@@ -1193,7 +1284,7 @@ class KernTest {
         assertEquals(listOf(null, W), listOf(anders[0], anders[3]).map { it.abschluss })
         assertEquals(listOf(0), Punktfilter(abschluesse = setOf(W)).finde(zeilen()))
         assertEquals(listOf(1), Punktfilter(abschluesse = setOf(F), gewinner = 1).finde(zeilen()))
-        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;;;"))
+        assertTrue(Punktetafel.datei(z).lines()[3].endsWith(";winner;1;0.00;0;;;;"))
     }
 
     @Test

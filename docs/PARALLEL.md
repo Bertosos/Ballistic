@@ -1,4 +1,4 @@
-# Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.0)
+# Drei Arbeitsstränge gleichzeitig – Stand 26.12.2026 (ab App 0.31.1)
 
 Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volley besser erkennen, Oberfläche modern und dunkel. Alles Übrige steht in [UEBERGABE.md](UEBERGABE.md).
 
@@ -24,7 +24,7 @@ Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volle
 
 ## Strang 1: Auswertung am S23 schneller, Ergebnis gleich gut
 
-- **Heute:** 1057 s Video in 604 s, 87 Bilder/s (v0.24.1, 1080p50). Davon KI-Chip 448 s (31561 Durchläufe zu 14,2 ms), Körperhaltung 46 s, Ton 22 s. Bremse ist also der KI-Chip, nicht der Prozessor.
+- **Heute:** 1057 s Video in 604 s, 87 Bilder/s (v0.24.1, 1080p50). Davon KI-Chip 448 s (31561 Durchläufe zu 14,2 ms), Körperhaltung 46 s, Ton 22 s. Neuester Wert (0.30.0, Sandvideo, 1080p50): 1415 s Video in 948 s, 75 Bilder/s; KI-Chip 53974 Durchläufe zu 14,4 ms, also 777 s; Körperhaltung 52 s, Ton 15,5 s; Wärme „mäßig“ 41 % und „stark“ 10 % der Zeit, höchstens 44 °C. Bremse ist also der KI-Chip, nicht der Prozessor.
 - **Zuerst prüfen:** weniger Durchläufe, wo sich zwischen den Punkten niemand bewegt; Netz mit 8 statt 16 Bit oder kleinerem Ausschnitt; Durchläufe überlappend an den Chip geben.
 - **Maßstab:** Aufschläge, Punkte, Gewinner und Schlagarten an allen Prüfdaten nicht schlechter. Kein Aufschlag darf verloren gehen.
 - **Am Handy messen kann nur der Nutzer.** Deshalb die Varianten in einen kurzen Messlauf in der App packen (wie `ModelBench`), damit ein Durchgang von wenigen Minuten alle vergleicht.
@@ -49,7 +49,8 @@ Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volle
 
 - Videos und Gewichte: Release-Entwurf „Testvideo“, Abruf siehe `UEBERGABE.md`, „Testdaten“.
 - Liegt dort `Messdaten-Paket.zip`, enthält es die fertigen Messdaten aller sechs Videos (5 min, 9 min, ganzes Match, Sand 17 min, NTRP 4.0, Hartplatz). Ohne das Paket muss das Ballnetz in der Cloud neu laufen, rund 0,15 s je Bild, also Stunden.
-- **Ein neues Video kommt** (Ankündigung des Nutzers, 26.12.2026), die Messdaten der App dazu folgen gleich danach, beides im Release-Entwurf. Die Koordination sieht beim Start und vor jedem Bericht nach, ob es da ist, und gibt den Strängen Bescheid. Niemand wartet darauf.
-  - Es ist der **ehrliche Test**: zuerst Aufschläge, Punkte, Gewinner und Schlagarten mit der unveränderten Fassung 0.31.0 messen und aufschreiben, erst danach daran lernen.
-  - Strang 2 markiert die Schlagarten darin, ohne das Ergebnis der App zu kennen. Strang 1 nimmt den Bericht der App (Bilder je Sekunde, Zeit je Schritt, Wärme) als neuen Ausgangswert.
+- **Das neue Sandvideo ist da** (AmateurTennis.tv Open, seit dem 26.12.2026 im Entwurf, dazu die Messdaten als ZIP): 23,6 min, 50 Bilder/s, geschnitten, mit eingeblendeter Punktetafel, 108 Punkte, ausgewertet mit 0.30.0.
+  - Es ist der **ehrliche Test**: zuerst Aufschläge, Punkte, Gewinner und Schlagarten mit der unveränderten Fassung 0.31.1 messen und aufschreiben, erst danach daran lernen. Die Erkennung ist dieselbe wie in 0.31.0. Bisher ist daran nur geprüft, wer vorn steht (`UEBERGABE.md`, v0.31.1).
+  - Strang 2 markiert die Schlagarten darin, ohne das Ergebnis der App zu kennen. Strang 1 nimmt den Bericht daraus als Ausgangswert.
+  - Beim Start trotzdem im Entwurf nachsehen: Vielleicht liegen inzwischen neuere Messdaten dort, mit bestätigten Gewinnern.
 - Das Repo ist öffentlich: keine Videos, Messdaten, Gewichte oder echten Namen einchecken.
