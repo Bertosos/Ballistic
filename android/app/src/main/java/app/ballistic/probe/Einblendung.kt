@@ -94,6 +94,7 @@ class Anzeige(
     private val radar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true }
     private val dunkel = Color.argb(175, 18, 24, 32)
     private val anzeigetafel = Anzeigetafel()
+    private val zeichen = Schlagzeichen(Color.rgb(18, 24, 32))
     private var p = 1f // ein Prozent der Bildhöhe
     private var kamera = erg.kamera // beim gerade gezeichneten Bild
 
@@ -138,10 +139,9 @@ class Anzeige(
         }
         zeile(m.titel, 3.8f, radar)
         val art = liste.arten[m.t]
-        if (art != null) { // Der Punkt erklärt zugleich die Farben der Karte
-            voll.color = farbeFuer(art)
-            c.drawCircle((RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.7f * p, voll)
-            val name = art.text + if (m.rechts == null) "?" else "" // nur an der Körperhaltung erkannt
+        if (art != null) { // Das Zeichen erklärt zugleich Form und Farbe auf der Karte
+            zeichen.zeichne(c, (RAND + 1.9f) * p, (RAND + 5.95f) * p, 0.75f * p, Schlagzeichen.form(art), Schlagzeichen.Fuellung.VOLL, farbeFuer(art))
+            val name = art.text + if (Schlagart.unsicher(m.rechts, m.haltung)) "?" else ""
             return zeile(if (m.zusatz.isEmpty()) name else "$name · ${m.zusatz}", 6.6f, klein, ab = 3.2f)
         }
         val zweiter = liste.aufschlaege.firstOrNull { m.aufschlag && abs(it.first - m.t) < 0.05 }?.second
@@ -186,7 +186,7 @@ class Anzeige(
         strich.strokeWidth = (if (nah) 0.25f else 0.4f) * p
         c.drawOval(x - rx, y - ry, x + rx, y + ry, strich)
         if (nah) { voll.color = farbe; c.drawCircle(x, y, 0.4f * p, voll) }
-        val b = maxOf(gross.measureText(m.titel), klein.measureText(m.zusatz)) + 2.4f * p
+        val b = maxOf(gross.measureText(m.titel) + URTEIL * p, klein.measureText(m.zusatz)) + 2.4f * p
         val h = 6.7f * p
         val links = (x - b / 2).coerceIn(p, maxOf(p, breite - b - p))
         // Darunter, denn nach dem Aufsprung steigt der Ball und wäre sonst verdeckt
@@ -194,11 +194,13 @@ class Anzeige(
         voll.color = dunkel
         c.drawRoundRect(links, oben, links + b, oben + h, 1.2f * p, 1.2f * p, voll)
         gross.color = farbe
-        c.drawText(m.titel, links + 1.2f * p, oben + 2.9f * p, gross)
+        voll.color = farbe
+        zeichneUrteil(c, m.urteil, links + 2.05f * p, oben + 2.05f * p, 0.85f * p, voll)
+        c.drawText(m.titel, links + (1.2f + URTEIL) * p, oben + 2.9f * p, gross)
         c.drawText(m.zusatz, links + 1.2f * p, oben + 5.5f * p, klein)
     }
 
-    /** Platz von oben, unten ist die Kameraseite. Gefüllt = IN, Ring = OUT, Raute = zu knapp; die Farbe zeigt den Schlag. */
+    /** Platz von oben, unten ist die Kameraseite. Form und Farbe zeigen den Schlag, siehe [Schlagzeichen]. Gefüllt = IN, leer = OUT, Punkt in der Mitte = zu knapp. */
     private fun karte(c: Canvas, jetzt: Double) {
         val k = RectF(RAND * p, KARTE_Y * p, (RAND + BREITE) * p, (KARTE_Y + KARTE_H) * p)
         voll.color = dunkel
@@ -215,17 +217,11 @@ class Anzeige(
         val auf = erg.marken.filter { it.aufsprung && it.t <= jetzt && (ab == null || it.t >= ab - 1) }.let { if (ab == null) it.takeLast(5) else it }
         for ((i, a) in auf.withIndex()) {
             val letzter = i == auf.size - 1
-            val farbe = farbeVon(schlagZu[a])
+            val schlag = schlagZu[a]
+            val farbe = farbeVon(schlag)
             // Die letzten fünf deutlich, ältere aus demselben Spiel blasser
-            voll.color = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 210 else 120, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
-            strich.color = voll.color
-            strich.strokeWidth = 0.4f * p
-            val r = (if (letzter) 1.1f else 0.75f) * p
-            when (a.urteil) {
-                "IN" -> c.drawCircle(x(a.x), y(a.y), r, voll)
-                "OUT" -> c.drawCircle(x(a.x), y(a.y), r, strich)
-                else -> { c.save(); c.rotate(45f, x(a.x), y(a.y)); c.drawRect(x(a.x) - r, y(a.y) - r, x(a.x) + r, y(a.y) + r, strich); c.restore() }
-            }
+            val blass = if (letzter) farbe else Color.argb(if (auf.size - i <= 5) 210 else 120, Color.red(farbe), Color.green(farbe), Color.blue(farbe))
+            zeichen.zeichne(c, x(a.x), y(a.y), (if (letzter) 1.1f else 0.75f) * p, Schlagzeichen.form(schlag?.let { liste.arten[it.t] }, schlag?.aufschlag == true), Schlagzeichen.fuellung(a.urteil), blass)
         }
         // Flug des letzten Schlags als Linie
         val s = erg.marken.lastOrNull { !it.aufsprung && it.t <= jetzt }?.takeIf { it.ortBekannt } ?: return
@@ -237,5 +233,5 @@ class Anzeige(
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val URTEIL = 2.3f /* Haken oder Kreuz vor IN und OUT */; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */ }
 }

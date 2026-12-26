@@ -61,13 +61,26 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
     fun trenne() { teile?.trenne() }
     @Volatile private var teile: Teilschreiber? = null
 
+    /** Was der Bildschirm während der Aufnahme zeigt. */
+    class Stand(val sekunden: Int, val teil: Int, /** gemessen, null: noch nicht */ val rate: Double?, val waerme: String, val freiGb: Long, /** Android drosselt schon, siehe [PowerManager.THERMAL_STATUS_SEVERE] */ val heiss: Boolean = false)
+
+    @Volatile private var seit = 0L // ms, 0: Es läuft keine Aufnahme
+    @Volatile private var takt: Aufnahmetakt? = null
+
+    /** null, solange keine Aufnahme läuft. */
+    fun stand(): Stand? {
+        val ab = seit.takeIf { it > 0 } ?: return null
+        return Stand(((System.currentTimeMillis() - ab) / 1000).toInt(), teile?.teile ?: 0, takt?.rate(), thermal(), freiGb(),
+            ctx.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
+    }
+
     private val mgr = ctx.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera").apply { start() }
     private val handler = Handler(thread.looper)
     private val executor = Executor { handler.post(it) }
 
     /** Zeitstempel-Statistik (ns). */
-    private class Stamps {
+    internal class Stamps {
         val t: MutableList<Long> = Collections.synchronizedList(ArrayList())
         fun summary(label: String): String {
             val s = synchronized(t) { t.toList() }
@@ -79,6 +92,30 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             val drops = dts.count { it > 1.5 * median }
             return "$label: %.1f fps gemessen (%d Bilder in %.1f s), Abstand median %.2f ms / max %.1f ms, Aussetzer: %d"
                 .format(fps, s.size, span, median / 1e6, dts.last() / 1e6, drops)
+        }
+    }
+
+    /**
+     * Wie schnell die laufende Aufnahme wirklich ist. Es zählen die Bilder, die der Encoder in die Datei schreibt: Im High-Speed-Modus meldet
+     * die Kamera des S23 ihre Angaben nur zu jedem zweiten Bild (docs/MACHBARKEIT.md), daraus kämen rund 60 statt 120.
+     */
+    internal class Aufnahmetakt(private val kamera: Stamps, private val video: Stamps) {
+        private var vorher: Pair<Double, Long>? = null // Bildrate und wann [leere] sie gemerkt hat
+
+        /** Bilder je Sekunde über die letzte Sekunde; null: noch nicht gemessen. */
+        @Synchronized fun rate(jetztNs: Long = System.nanoTime()): Double? {
+            val t = synchronized(video.t) { video.t.takeLast(121) }
+            if (t.size > 30) return (t.size - 1) * 1e9 / (t.last() - t.first())
+            // Gleich nach dem Leeren fehlen kurz die Bilder: So lange gilt der Wert davor
+            return vorher?.takeIf { jetztNs - it.second < 2_000_000_000 }?.first
+        }
+
+        fun bericht(minute: Int) = "  [$minute min] " + video.summary("Video")
+
+        /** Jede Minute, sonst wüchsen die Listen über das ganze Match. */
+        @Synchronized fun leere(jetztNs: Long = System.nanoTime()) {
+            vorher = rate(jetztNs)?.let { it to jetztNs }
+            kamera.t.clear(); video.t.clear()
         }
     }
 
@@ -328,13 +365,15 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             sensorStamps.t.clear(); results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
             stopRecording.set(false)
             val start = System.currentTimeMillis()
+            val messung = Aufnahmetakt(kamera = sensorStamps, video = encoder.stamps)
+            if (ziel != null) { takt = messung; seit = start }
             var naechsterBericht = 60
             while (!stopRecording.get()) {
                 val s = ((System.currentTimeMillis() - start) / 1000).toInt()
                 if (s >= seconds) break
                 if (ziel != null && s >= naechsterBericht) {
-                    log("  [${s / 60} min] " + sensorStamps.summary("Kamera") + " | Temperatur: ${thermal()}, frei: ${freiGb()} GB")
-                    sensorStamps.t.clear(); encoder.stamps.t.clear()
+                    log(messung.bericht(s / 60) + " | Temperatur: ${thermal()}, frei: ${freiGb()} GB")
+                    messung.leere()
                     results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
                     naechsterBericht += 60
                     if (freiGb() < 2) { log("  Speicher fast voll – Aufnahme beendet"); break }
@@ -369,6 +408,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         } catch (t: Throwable) {
             log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
         } finally {
+            seit = 0; takt = null
             teile = null
             ton?.let { log("  " + it.stopp()) }
             schreiber.ende()

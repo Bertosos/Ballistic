@@ -2,13 +2,11 @@ package app.ballistic.probe
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Matrix
 import android.media.AudioManager
 import android.net.Uri
@@ -17,6 +15,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.TextureView
@@ -24,13 +23,12 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballnetz
@@ -42,6 +40,18 @@ import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Standbild
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Zwischenstand
+import app.ballistic.probe.Bausteine.GELB
+import app.ballistic.probe.Bausteine.GRAU
+import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.KNOPF_ENG
+import app.ballistic.probe.Bausteine.flaeche
+import app.ballistic.probe.Bausteine.haken
+import app.ballistic.probe.Bausteine.knopf
+import app.ballistic.probe.Bausteine.px
+import app.ballistic.probe.Bausteine.symbol
+import app.ballistic.probe.Bausteine.text
+import app.ballistic.probe.Bausteine.zeichenknopf
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -57,14 +67,16 @@ class VideoActivity : Activity() {
     internal val spieler get() = sicht?.spieler
     internal var statistik: Dialog? = null
     internal var exportwahl: Dialog? = null
+    internal var berichtfenster: Dialog? = null
     internal var ballfenster: Ballfenster? = null
     internal val nachgezogen get() = sicht?.nachgezogen
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Statusleiste.beobachte(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.setBackgroundColor(Color.BLACK)
+        window.decorView.setBackgroundColor(Bausteine.TIEF)
         volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten hier immer dem Video
         uri = intent.data ?: return finish()
         val laeuft = Arbeitsdienst.laufend?.takeIf { it.uri == uri }
@@ -105,6 +117,11 @@ class VideoActivity : Activity() {
         if (d == null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else if (!d.an) d.hell()
     }
 
+    override fun onWindowFocusChanged(an: Boolean) {
+        super.onWindowFocusChanged(an)
+        if (an) Statusleiste.raeumeWeg(this)
+    }
+
     override fun onPause() {
         spieler?.spiele(false)
         super.onPause()
@@ -127,8 +144,7 @@ class VideoActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0) // geht auch ohne, dann nur ohne Meldung am Ende
         val a = Arbeitsdienst.starte(this, uri, art, dateiname(), tu)
-        if (a == null) AlertDialog.Builder(this).setTitle("Bitte noch warten").setMessage("Es läuft schon: ${Arbeitsdienst.laufend?.run { "${art.laeuft} ($name)" }}")
-            .setPositiveButton("OK", null).show()
+        if (a == null) melde("Bitte noch warten", "Es läuft schon: ${Arbeitsdienst.laufend?.run { "${art.laeuft} ($name)" }}")
         return a
     }
 
@@ -138,39 +154,8 @@ class VideoActivity : Activity() {
     }
 
     // ------------------------------------------------------------ kleine Bausteine
-    private fun knopf(text: String, tu: () -> Unit) = Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        // Klein genug, dass alle Knöpfe nebeneinander passen; Samsungs Vorgabe ist sehr breit
-        textSize = 14f
-        letterSpacing = 0f
-        minWidth = 0
-        minimumWidth = 0
-        val p = (8 * resources.displayMetrics.density).toInt()
-        setPadding(p, paddingTop, p, paddingBottom)
-        setOnClickListener { tu() }
-    }
-
-    /** Für Knöpfe, auf denen nur ein Zeichen steht: Vorlesen und langes Drücken nennen den Namen. */
-    private fun Button.erklaert(name: String) = apply { contentDescription = name; tooltipText = name }
-
-    /** Knopfreihe; wird sie bei sehr großer Schrift zu breit, lässt sie sich seitlich schieben. */
-    private fun zeile(vararg v: View) = HorizontalScrollView(this).apply {
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 4, 12, 4)
-            v.forEach { addView(it) }
-        })
-    }
-
-    /** Eine dehnbare Ansicht und feste daneben. */
-    private fun geteilt(dehnbar: View, vararg fest: View) = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        addView(dehnbar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        fest.forEach { addView(it) }
-    }
-
-    private fun hinweis(s: String) = TextView(this).apply { text = s; setTextColor(Color.WHITE); textSize = 15f; setPadding(20, 8, 20, 8) }
+    /** Mitteilung, die man nur bestätigen kann. */
+    private fun melde(titel: String, text: String) = Blatt.frage(this, titel, text, "OK", nein = null)
 
     private fun imHintergrund(tu: () -> Unit) = Thread {
         try {
@@ -183,8 +168,7 @@ class VideoActivity : Activity() {
     private fun fehler(t: Throwable) {
         if (isDestroyed) return
         val rest = Unterbrochen.zu(this, uri)?.let { "\n\nBis ${it.prozent} % ist alles gespeichert. Öffne das Video noch einmal, dann kannst du dort fortsetzen." }.orEmpty()
-        AlertDialog.Builder(this).setTitle("Das hat nicht geklappt").setMessage((t.message ?: t.toString()) + rest)
-            .setPositiveButton("Zurück") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+        Blatt.frage(this, "Das hat nicht geklappt", (t.message ?: t.toString()) + rest, "Zurück", nein = null, tu = ::finish).setOnCancelListener { finish() }
     }
 
     private fun dateiname(): String = runCatching {
@@ -195,21 +179,38 @@ class VideoActivity : Activity() {
     private fun bereiteVor() = Unterbrochen.zu(this, uri)?.let(::bieteFortsetzen) ?: passeEin()
 
     /** Die letzte Auswertung dieses Videos ist nicht fertig geworden. */
-    private fun bieteFortsetzen(u: Unterbrochen.Eintrag) = setContentView(LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        addView(hinweis("Die Auswertung wurde bei ${u.prozent} % unterbrochen.\n${u.name}"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(zeile(knopf("Fortsetzen ▶") { if (modellDa()) macheWeiter(u) }, knopf("Von vorn beginnen") { passeEin() }), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(hinweis("Beim Fortsetzen gelten die Linien und Einstellungen von vorher.").apply { textSize = 13f; alpha = 0.7f }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-    })
+    private fun bieteFortsetzen(u: Unterbrochen.Eintrag) {
+        val bild = ImageView(this).apply { background = flaeche(Bausteine.FLAECHE); clipToOutline = true; scaleType = ImageView.ScaleType.CENTER_CROP }
+        setContentView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(20), px(10), px(20), px(10))
+            addView(FrameLayout(context).apply {
+                addView(bild, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                addView(Platten(context, GELB).apply { text = "${u.prozent} %" }, FrameLayout.LayoutParams(px(104), px(62), Gravity.BOTTOM or Gravity.START).apply { setMargins(px(8), 0, 0, px(8)) })
+            }, LinearLayout.LayoutParams(px(272), px(153)).apply { marginEnd = px(20) })
+            addView(ScrollView(context).apply { addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(24f, HELL, "Die Auswertung wurde bei ${u.prozent} % unterbrochen.", fett = true))
+                addView(text(17f, GRAU, u.name))
+                addView(LinearLayout(context).apply {
+                    isBaselineAligned = false
+                    fun taste(k: Knopf, breit: Float) = addView(k.apply { setPadding(px(6), 0, px(6), 0); passendeSchrift(18f) }, LinearLayout.LayoutParams(0, px(54), breit).apply { if (childCount > 0) marginStart = px(8) })
+                    taste(knopf("Fortsetzen", R.drawable.sym_start, Art.HAUPT) { if (modellDa()) macheWeiter(u) }, 1.1f)
+                    taste(knopf("Von vorn beginnen", art = Art.LINIE) { passeEin() }, 1f)
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(14); bottomMargin = px(10) })
+                addView(text(16f, GRAU, "Beim Fortsetzen gelten die Linien und Einstellungen von vorher."))
+            }) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        })
+        Thread { Videoeintrag.vorschaubild(applicationContext, uri, 1.0)?.let { b -> runOnUiThread { bild.setImageBitmap(b) } } }.start()
+    }
 
     private fun passeEin() {
-        val text = hinweis("Video wird gelesen …")
-        setContentView(FrameLayout(this).apply { addView(text, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) })
+        val stand = Fortschritt(this, "Video wird gelesen", "Danach legst du die Linien auf den Platz.")
+        setContentView(stand)
         imHintergrund {
             val bg = Dekoder(this, uri, null).use { d ->
                 check(d.drehung % 180 == 0) { "Das Video ist hochkant aufgenommen. Bitte das Handy quer halten." }
-                leererPlatz(d, abbruch) { p -> runOnUiThread { text.text = "Video wird gelesen … $p %" } }
+                leererPlatz(d, abbruch) { p -> runOnUiThread { stand.zeige("Die App sucht den leeren Platz.", p) } }
             }
             val b = bitmap(bg)
             runOnUiThread { if (!isDestroyed) zeigeKalibrierung(bg, b) }
@@ -225,25 +226,29 @@ class VideoActivity : Activity() {
     }.apply()
 
     private fun zeigeKalibrierung(bg: YuvBild, b: Bitmap) {
-        val text = hinweis("")
-        lateinit var ansicht: KalibrierAnsicht
-        lateinit var los: Button
-        lateinit var anpassen: Button
-        lateinit var selbst: Button
-        fun haken(name: String, merker: String) = CheckBox(this).apply {
-            this.text = name
-            setTextColor(Color.WHITE)
-            isChecked = prefs.getBoolean(merker, false)
+        // Immer gleich hoch: Wüchse der Hinweis mit dem Text, rutschte das Bild unter dem Finger weg
+        val text = text(18f, HELL, "").apply { gravity = Gravity.CENTER_VERTICAL; maxLines = 3; includeFontPadding = false; setAutoSizeTextTypeUniformWithConfiguration(11, 18, 1, TypedValue.COMPLEX_UNIT_SP) }
+        val zeichen = ImageView(this)
+        /** gut: null, solange noch nichts feststeht */
+        fun sage(s: String, gut: Boolean?) {
+            text.text = s
+            zeichen.setImageDrawable(symbol(if (gut == true) R.drawable.sym_haken else R.drawable.sym_linien, if (gut == true) Bausteine.GRUEN else GELB))
         }
-        val swing = haken("SwingVision-Einblendung", "swing")
-        val gruendlich = haken("Gründlich (dauert 3×)", "gruendlich")
-        val doppel = haken("Doppel", "doppel")
+        lateinit var ansicht: KalibrierAnsicht
+        lateinit var los: Knopf
+        lateinit var anpassen: Knopf
+        lateinit var selbst: Knopf
+        val swing = haken("SwingVision eingeblendet", prefs.getBoolean("swing", false))
+        val gruendlich = haken("Gründlich (dauert 3×)", prefs.getBoolean("gruendlich", false))
+        val doppel = haken("Doppel", prefs.getBoolean("doppel", false))
+        /** Gelb ist, was als Nächstes dran ist. */
+        fun stelle(bereit: Boolean) { los.isEnabled = bereit; los.art = if (bereit) Art.HAUPT else Art.FLACH; anpassen.art = if (bereit) Art.FLACH else Art.HAUPT }
 
         fun passeAn() {
             anpassen.isEnabled = false
             selbst.visibility = View.GONE
             ansicht.isEnabled = false
-            text.text = "Linien werden gesucht …"
+            sage("Linien werden gesucht …", null)
             val p = ansicht.punkte.mapValues { it.value.copyOf() }
             Thread {
                 val r = runCatching { Kalibrierung.ausLinien(bg.grau(), p) }
@@ -253,15 +258,15 @@ class VideoActivity : Activity() {
                     val k = r.getOrNull()
                     val gut = k != null && k.passt && k.kamera.zentrum[2] in 0.5..15.0
                     ansicht.kalibrierung = if (gut) k else null
-                    los.isEnabled = gut
-                    text.text = if (k != null && gut) {
+                    stelle(gut)
+                    sage(if (k != null && gut) {
                         String.format(Locale.GERMANY, "Kamera %.1f m hoch, Linien auf %.1f Pixel genau. Liegen die grünen Linien richtig?", k.kamera.zentrum[2], k.fehlerPx)
                     } else {
                         selbst.visibility = View.VISIBLE
                         val grund = if (k == null) "Keine Platzlinien gefunden." else
                             String.format(Locale.GERMANY, "Nur %.0f %% der Linien gefunden, nötig sind %.0f %%.", 100 * k.deckung, 100 * Kalibrierung.MIN_DECKUNG)
                         "$grund Kreise genauer setzen oder so übernehmen."
-                    }
+                    }, gut)
                 }
             }.start()
         }
@@ -270,22 +275,22 @@ class VideoActivity : Activity() {
         fun nimmPunkte() {
             val k = runCatching { Kalibrierung.ausPunkten(bg.grau(), ansicht.punkte.mapValues { it.value.copyOf() }) }.getOrNull()
             if (k == null || k.kamera.zentrum[2] !in 0.5..15.0 || k.fehlerPx > bg.w / 100.0) {
-                text.text = "$KEIN_PLATZ Bitte alle Kreise prüfen."
+                sage("$KEIN_PLATZ Bitte alle Kreise prüfen.", false)
                 return
             }
             ansicht.kalibrierung = k
-            los.isEnabled = true
+            stelle(true)
             selbst.visibility = View.GONE
-            text.text = String.format(Locale.GERMANY, "Deine Punkte gelten (Kamera %.1f m hoch). In/Out und Tempo sind damit ungenauer, vor allem hinten.", k.kamera.zentrum[2])
+            sage(String.format(Locale.GERMANY, "Deine Punkte gelten (Kamera %.1f m hoch). In/Out und Tempo sind damit ungenauer, vor allem hinten.", k.kamera.zentrum[2]), true)
         }
 
         ansicht = KalibrierAnsicht(this, b, startpunkte(bg.w, bg.h)) {
-            los.isEnabled = false
-            text.text = "Gelbe Linien grob auf den Platz legen, dann „Linien anpassen“."
+            stelle(false)
+            sage("Gelbe Linien grob auf den Platz legen, dann „Linien anpassen“.", null)
         }
-        anpassen = knopf("Linien anpassen") { passeAn() }
-        selbst = knopf("Meine Punkte verwenden") { nimmPunkte() }.apply { visibility = View.GONE }
-        los = knopf("Auswerten ▶") {
+        anpassen = knopf("Linien anpassen", R.drawable.sym_linien) { passeAn() }
+        selbst = knopf("Meine Punkte verwenden", art = Art.LINIE) { nimmPunkte() }.apply { visibility = View.GONE }
+        los = knopf("Auswerten", R.drawable.sym_start) {
             val k = ansicht.kalibrierung ?: return@knopf
             if (!modellDa()) return@knopf
             merkePunkte(ansicht.punkte, bg.w, bg.h)
@@ -293,12 +298,30 @@ class VideoActivity : Activity() {
             fun los(namen: Spielerpaar?) = werteAus(bg, k, swing.isChecked, gruendlich.isChecked, doppel.isChecked, namen)
             // Im Doppel stehen zwei auf jeder Seite, dafür reichen zwei Namen nicht
             if (doppel.isChecked) los(null) else Spielerfrage.namen(this, Wertung.namen(this, uri), "Auswerten", "Ohne Namen", ::los)
-        }.apply { isEnabled = false }
+        }
+        stelle(false)
         setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(geteilt(text, anpassen, selbst, los))
-            addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(zeile(swing, gruendlich, doppel))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(12), px(4), px(12), px(4))
+                    addView(zeichen, LinearLayout.LayoutParams(px(26), px(26)).apply { marginEnd = px(10) })
+                    addView(text, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, px(66)))
+            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Bausteine.FLAECHE)
+                setPadding(px(10), px(6), px(10), px(8))
+                addView(ScrollView(context).apply { addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text(21f, HELL, "Platz einpassen", fett = true))
+                    for (h in listOf(swing, gruendlich, doppel)) addView(h, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                for (k in listOf(selbst, anpassen, los)) addView(k.apply { setPadding(px(6), 0, px(6), 0); passendeSchrift() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(5) })
+            }, LinearLayout.LayoutParams(px(236), MATCH_PARENT))
         })
         passeAn()
     }
@@ -306,11 +329,9 @@ class VideoActivity : Activity() {
     /** Ohne Ballmodell geht es nicht: dann anbieten, es zu laden. */
     private fun modellDa(): Boolean {
         if (Modell.vorhanden(this)) return true
-        AlertDialog.Builder(this).setTitle("Ballmodell fehlt")
-            .setMessage("Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.")
-            .setPositiveButton("ZIP auswählen") { _, _ ->
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
-            }.setNegativeButton("Abbrechen", null).show()
+        Blatt.frage(this, "Ballmodell fehlt", "Zum Auswerten braucht die App einmalig die Datei ${Modell.ZIP}.", "ZIP auswählen") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), MODELL)
+        }
         return false
     }
 
@@ -320,9 +341,9 @@ class VideoActivity : Activity() {
         val zip = data?.data
         if (requestCode != MODELL || resultCode != RESULT_OK || zip == null) return
         Thread {
-            val meldung = runCatching { Modell.importiere(this, zip) }
-                .fold({ "Ballmodell geladen. Jetzt den Knopf noch einmal antippen." }, { it.message ?: "Die Datei ist nicht lesbar." })
-            runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setMessage(meldung).setPositiveButton("OK", null).show() }
+            val (titel, meldung) = runCatching { Modell.importiere(this, zip) }
+                .fold({ "Ballmodell geladen" to "Jetzt den Knopf noch einmal antippen." }, { "Das hat nicht geklappt" to (it.message ?: "Die Datei ist nicht lesbar.") })
+            runOnUiThread { if (!isDestroyed) melde(titel, meldung) }
         }.start()
     }
 
@@ -360,23 +381,17 @@ class VideoActivity : Activity() {
         a.sichtbar = true
         val d = Dunkel(this)
         dunkel = d
-        val text = hinweis("Modell wird geladen …\nBeim ersten Mal dauert das bis zu einer Minute.")
-        val inhalt = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            addView(text, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(knopf("Abbrechen") { a.abbruch.set(true); finish() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(hinweis("Am schnellsten geht es, wenn du die App offen lässt, am besten am Ladegerät: Der Bildschirm wird von selbst dunkel.\n" +
-                "Schaltest du ihn aus oder öffnest etwas anderes, geht es langsamer weiter.\nNach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.").apply { textSize = 13f; alpha = 0.7f },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        }
+        val stand = Fortschritt(this, a.art.laeuft, "Am schnellsten geht es, wenn du die App offen lässt, am besten am Ladegerät: Der Bildschirm wird von selbst dunkel. " +
+            "Schaltest du ihn aus oder öffnest etwas anderes, geht es langsamer weiter. Nach einer Unterbrechung kannst du dort fortsetzen, wo es aufgehört hat.",
+            knopf("Abbrechen", art = Art.LINIE) { a.abbruch.set(true); finish() })
+        stand.zeige("Modell wird geladen …\nBeim ersten Mal dauert das bis zu einer Minute.", null)
         setContentView(FrameLayout(this).apply {
-            addView(inhalt, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(stand, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(d.decke, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         d.hell()
         a.beiAenderung = {
-            if (a.stand.isNotEmpty()) { text.text = a.stand; d.melde(a.stand) }
+            if (a.stand.isNotEmpty()) { stand.zeige(a.stand, a.prozent); d.melde(a.stand) }
             a.ergebnis?.let { r ->
                 auftrag = null
                 // Niemand sieht zu: Der Player darf den Bildschirm nicht wach halten, erst nach der nächsten Berührung wieder
@@ -392,11 +407,12 @@ class VideoActivity : Activity() {
 
     /** Mit einer älteren Fassung ausgewertet: aus den Messdaten neu rechnen. Klappt das nicht, bleibt die alte Auswertung. */
     private fun frischeAuf(alt: Ergebnis) {
-        val text = hinweis("Auswertung wird auf den neuesten Stand gebracht …\nDas kann eine Minute dauern.")
-        setContentView(FrameLayout(this).apply { addView(text, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) })
+        val stand = Fortschritt(this, "Auswertung wird auf den neuesten Stand gebracht")
+        stand.zeige("Das kann eine Minute dauern.", null)
+        setContentView(stand)
         Thread {
             val neu = runCatching {
-                Ergebnis.frischeAuf(this, alt, abbruch) { s -> runOnUiThread { text.text = "Auswertung wird auf den neuesten Stand gebracht …\n$s" } }
+                Ergebnis.frischeAuf(this, alt, abbruch) { s -> runOnUiThread { stand.zeige(s, null) } }
                     .also { check(!abbruch.get()) { "abgebrochen" }; it.speichere(this) }
             }
             runOnUiThread {
@@ -414,60 +430,62 @@ class VideoActivity : Activity() {
         val anzeige = Anzeige(e, wertung.punktbild(), prefs.getBoolean("zeige_spur", true), prefs.getBoolean("zeige_karte", true), prefs.getBoolean("zeige_linien", false),
             prefs.getBoolean("zeige_inout", true), prefs.getBoolean("zeige_stand", true), prefs.getBoolean("zeige_nurpunkt", false))
         lateinit var video: TextureView
-        lateinit var lupenKnopf: Button
+        lateinit var lupenKnopf: Knopf
         val einblendung = Einblendung(this, anzeige, e.breite, e.hoehe) { l ->
             val p = Einpassung(video.width, video.height, e.breite, e.hoehe, l)
             video.setTransform(Matrix().apply { setScale(l.faktor, l.faktor); postTranslate(p.x0, p.y0) })
             video.invalidate() // sonst bleibt ein angehaltenes Bild stehen, bis das nächste kommt
-            lupenKnopf.setTextColor(if (l.an) Color.rgb(255, 210, 60) else Color.WHITE)
+            lupenKnopf.isSelected = l.an
         }
-        val uhr = hinweis("")
-        val balken = SeekBar(this).apply { max = e.zeitenUs.size - 1 }
-        lateinit var play: Button
+        val bilder = e.zeitenUs.size
+        val uhr = text(20f, HELL, "", fett = true)
+        val bildzahl = text(14f, GRAU, "")
+        val balken = SeekBar(this).apply { max = bilder - 1; contentDescription = "Stelle im Video" }
+        lateinit var play: Knopf
         lateinit var liste: Punkteliste
-        lateinit var stern: Button
-        lateinit var animationsknopf: Button
+        lateinit var stern: Knopf
+        lateinit var animationsknopf: Knopf
         var tempo = 1.0
         var folge: Schnittfolge? = null // nur diese Punkte abspielen, siehe Filter in der Punkteliste
+
+        fun zeigeSpiel(an: Boolean) {
+            play.bild = if (an) R.drawable.sym_pause else R.drawable.sym_start
+            play.contentDescription = if (an) "Anhalten" else "Abspielen"
+        }
 
         /** Der Stern gehört zu dem Ballwechsel, der gerade zu sehen ist. */
         fun zeigeStern() {
             val an = wertung.zeilen.getOrNull(wertung.bei(einblendung.bild / e.fps))?.favorit == true
-            if (stern.isSelected == an && stern.text.isNotEmpty()) return // sonst baut sich die Leiste bei jedem Bild neu auf
             stern.isSelected = an
-            stern.text = if (an) "★ Highlight" else "☆ Highlight"
-            stern.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+            stern.bild = if (an) R.drawable.sym_sternvoll else R.drawable.sym_stern
         }
 
-        /** Gelb, solange im laufenden Punkt ein Ball knapp an der Linie war. */
+        /** Gelber Rand, solange im laufenden Punkt ein Ball knapp an der Linie war. */
         fun zeigeAnimationsknopf() {
-            val an = wertung.knappe(wertung.bei(einblendung.bild / e.fps)).isNotEmpty()
-            if (animationsknopf.isSelected == an) return
-            animationsknopf.isSelected = an
-            animationsknopf.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+            val art = if (wertung.knappe(wertung.bei(einblendung.bild / e.fps)).isNotEmpty()) Art.RUFT else Art.FLACH
+            if (animationsknopf.art != art) animationsknopf.art = art
         }
 
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
-            uhr.text = String.format(Locale.GERMANY, "%s  Bild %d/%d", Ergebnis.uhr(i / e.fps), i + 1, e.zeitenUs.size)
+            uhr.text = Ergebnis.uhr(i / e.fps)
+            bildzahl.text = "Bild ${i + 1}/$bilder"
             liste.stelleZeit(i / e.fps)
             zeigeStern()
             zeigeAnimationsknopf()
         }
 
-        val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo; it.beschraenke(folge) }, beiBild = ::zeigeStand, beiPause = { play.text = "▶" }, beiFehler = ::fehler)
+        val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo; it.beschraenke(folge) }, beiBild = ::zeigeStand, beiPause = { zeigeSpiel(false) }, beiFehler = ::fehler)
         sicht = rahmen
         video = rahmen.video
-        play = knopf("▶") {
-            spieler?.let { it.spiele(!it.spielt); play.text = if (it.spielt) "⏸" else "▶" }
-        }
-        fun schritt(d: Int) { spieler?.schritt(d); play.text = "▶" }
+        play = zeichenknopf("Abspielen", R.drawable.sym_start, Art.HAUPT, 28) { spieler?.let { it.spiele(!it.spielt); zeigeSpiel(it.spielt) } }
+        fun schritt(d: Int) { spieler?.schritt(d); zeigeSpiel(false) }
         fun sekunde(d: Int) { spieler?.ruecke((d * e.fps).roundToInt()) }
         /** Anhalten und die Lupe auf den Aufsprung richten, im Bild mit dem kleinsten Zeitabstand. */
         fun nah(m: Marke) {
             spieler?.spiele(false)
-            play.text = "▶"
+            zeigeSpiel(false)
             spieler?.springe((m.t * e.fps).roundToInt())
             val kamera = e.kameraBei((m.t * e.fps).roundToInt())
             fun bild(x: Double) = kamera.projiziere(x, m.y).let { e.linse.verzerre(it[0], it[1]) }
@@ -497,27 +515,35 @@ class VideoActivity : Activity() {
             val m = (if (d > 0) a.firstOrNull { it.t > jetzt + 0.05 } else a.lastOrNull { it.t < jetzt - 0.05 }) ?: return
             if (einblendung.lupe.an) nah(m) else spieler?.springe(((m.t - vorlauf) * e.fps).toInt())
         }
-        lateinit var tempoKnopf: Button
-        tempoKnopf = knopf("1×") {
-            AlertDialog.Builder(this).setTitle("Tempo").setItems(TEMPI.map { tempoText(it) }.toTypedArray()) { _, i ->
-                tempo = TEMPI[i]
-                spieler?.tempo = tempo
-                tempoKnopf.text = tempoText(tempo)
-            }.show()
+        /** Knopf der unteren Reihe: Zeichen über dem Wort */
+        fun unten(s: String, bild: Int, tu: () -> Unit) = knopf(s, bild, tu = tu).apply {
+            untereinander = true
+            compoundDrawablePadding = px(1)
+            setPadding(px(1), 0, px(1), 0)
+            passendeSchrift(15f)
         }
-        lupenKnopf = knopf("Lupe") { lupe() }
+        lateinit var tempoKnopf: Knopf
+        tempoKnopf = unten(tempoText(tempo), R.drawable.sym_uhr) {
+            waehleTempo(tempoKnopf, tempo) {
+                tempo = it
+                spieler?.tempo = it
+                tempoKnopf.text = tempoText(it)
+                tempoKnopf.isSelected = it != 1.0
+            }
+        }.apply { tooltipText = "Tempo" }
+        lupenKnopf = unten("Lupe", R.drawable.sym_lupe) { lupe() }
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) spieler?.springe(i) }
-            override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); play.text = "▶" }
+            override fun onStartTrackingTouch(b: SeekBar) { spieler?.spiele(false); zeigeSpiel(false) }
             override fun onStopTrackingTouch(b: SeekBar) = liste.stelleZeit(b.progress / e.fps, rollen = true)
         })
         fun spieleAb(t: Double) {
             if (einblendung.lupe.an) einblendung.lupe { aus() }
             spieler?.springe((t * e.fps).roundToInt())
             spieler?.spiele(true)
-            play.text = "⏸"
+            zeigeSpiel(true)
         }
-        fun halte() { spieler?.spiele(false); play.text = "▶" }
+        fun halte() { spieler?.spiele(false); zeigeSpiel(false) }
         /** Der knappe Ball, der gerade zu sehen ist, sonst der nächstgelegene des laufenden Punkts. Gibt es keinen, geht jeder andere, den man gerade sieht. */
         fun animation() {
             val jetzt = einblendung.bild / e.fps
@@ -526,7 +552,7 @@ class VideoActivity : Activity() {
             if (m == null) Toast.makeText(this, if (wertung.baelle(nurMarkierte = false).isEmpty()) "In diesem Video war kein genau gemessener Ball knapp an der Linie." else "In diesem Ballwechsel war kein Ball knapp. Alle findest du in der Punkteliste mit Filter → Knapper Ball.", Toast.LENGTH_LONG).show()
             else { halte(); ballfenster = Ballfenster(this, e, wertung, m).apply { show() } }
         }
-        animationsknopf = knopf("Animation") { animation() }
+        animationsknopf = unten("Animation", R.drawable.sym_knapp) { animation() }
         liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
             halte()
             exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}", wertung.einlagen(Exportfenster.animationen(this, wertung)))
@@ -541,55 +567,135 @@ class VideoActivity : Activity() {
         }
         val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
         liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
-        stern = knopf("") {
+        stern = unten("Highlight", R.drawable.sym_stern) {
             val i = wertung.bei(einblendung.bild / e.fps)
             if (i < 0) Toast.makeText(this, "Hier läuft noch kein Ballwechsel.", Toast.LENGTH_SHORT).show() else liste.markiere(i)
         }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
         zeigeStern()
-        val statistikKnopf = knopf("Statistik") {
-            halte()
-            statistik = Statistikfenster.zeige(this, wertung) { t -> liste.filtere(null); spieleAb(t - 1) }
-        }.apply { visibility = if (hatPunkte) View.VISIBLE else View.GONE }
-        val punkteKnopf = knopf("Punkte") {
-            if (!hatPunkte) AlertDialog.Builder(this).setTitle("Noch keine Punkte").setMessage("Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
-                .setPositiveButton("OK", null).show()
-            else {
-                val an = liste.visibility != View.VISIBLE
-                liste.visibility = if (an) View.VISIBLE else View.GONE
-                if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
-                prefs.edit().putBoolean("zeige_punkte", an).apply()
-            }
+        // Solange die Liste zu ist, stehen beide Reihen nebeneinander, dann wird das Video höher
+        val schritte = LinearLayout(this).apply {
+            fun taste(k: Knopf) = addView(k.apply { setPadding(px(1), 0, px(1), 0) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (childCount > 0) marginStart = px(4) })
+            taste(zeichenknopf("Voriger Aufsprung", R.drawable.sym_aufzurueck, gross = 28) { aufsprung(-1) })
+            taste(knopf("−1 s") { sekunde(-1) }.apply { passendeSchrift() })
+            taste(knopf("−1") { schritt(-1) }.apply { passendeSchrift() })
+            taste(play)
+            taste(knopf("+1") { schritt(1) }.apply { passendeSchrift() })
+            taste(knopf("+1 s") { sekunde(1) }.apply { passendeSchrift() })
+            taste(zeichenknopf("Nächster Aufsprung", R.drawable.sym_aufvor, gross = 28) { aufsprung(1) })
         }
+        val werkzeuge = LinearLayout(this).apply {
+            val anzeigeknopf = unten("Anzeige", R.drawable.sym_anzeige) { waehleAnzeige(anzeige, einblendung) }
+            for ((k, breit) in listOf(stern to 1.15f, lupenKnopf to 0.9f, animationsknopf to 1.2f, tempoKnopf to 0.8f, anzeigeknopf to 1f))
+                addView(k, LinearLayout.LayoutParams(0, MATCH_PARENT, breit).apply { if (childCount > 0) marginStart = px(4) })
+        }
+        val tasten = LinearLayout(this).apply {
+            isBaselineAligned = false
+            setPadding(px(4), 0, px(4), px(4))
+            addView(schritte); addView(werkzeuge)
+        }
+        lateinit var leiste: Leiste<Bereich>
+        fun ordne() {
+            val offen = liste.visibility == View.VISIBLE
+            tasten.orientation = if (offen) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            schritte.layoutParams = if (offen) LinearLayout.LayoutParams(MATCH_PARENT, px(TASTE_DP)) else LinearLayout.LayoutParams(0, px(TASTE_DP), 1.2f)
+            werkzeuge.layoutParams = if (offen) LinearLayout.LayoutParams(MATCH_PARENT, px(TASTE_DP)).apply { topMargin = px(4) } else LinearLayout.LayoutParams(0, px(TASTE_DP), 1f).apply { marginStart = px(4) }
+            leiste.zeige(if (offen) Bereich.PUNKTE else null)
+        }
+        fun zeigeListe(an: Boolean) {
+            liste.visibility = if (an) View.VISIBLE else View.GONE
+            if (an) liste.stelleZeit(einblendung.bild / e.fps, rollen = true)
+            prefs.edit().putBoolean("zeige_punkte", an).apply()
+            ordne()
+        }
+        var offen: Bereichsfenster? = null
+        /** ausFenster: aus einem der anderen Bereiche hierher. Dann soll „Punkte“ die Liste zeigen und nicht wegblenden. */
+        fun gehe(b: Bereich, ausFenster: Boolean = false) {
+            fun weiter(x: Bereich) = gehe(x, ausFenster = true)
+            val alt = offen?.takeIf { it.isShowing }
+            if (alt != null && !ausFenster) return // schon angetippt, das Fenster kommt gerade
+            halte()
+            leiste.zeige(b)
+            var neu: Bereichsfenster? = null
+            when (b) {
+                Bereich.PUNKTE -> if (!hatPunkte) melde("Noch keine Punkte", "Dieses Video wurde mit einer älteren Fassung ausgewertet. Mit „Bericht → Neu auswerten“ bekommst du die Punkteliste.")
+                else zeigeListe(ausFenster || liste.visibility != View.VISIBLE)
+                Bereich.STATISTIK -> if (hatPunkte) neu = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }.also { statistik = it }
+                else melde("Noch keine Punkte", "Ohne Punkteliste gibt es keine Statistik.")
+                Bereich.EXPORT -> neu = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }.also { exportwahl = it }
+                Bereich.BERICHT -> neu = Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }.also { berichtfenster = it }
+            }
+            offen = neu
+            // Erst wenn das neue Fenster alles verdeckt, geht das alte zu, und im Player gilt wieder, was dort zu sehen ist
+            val raeume = { ordne(); alt?.dismiss(); Unit }
+            neu?.deckt(raeume) ?: raeume()
+        }
+        leiste = Leiste(this, Bereich.entries, null, ::finish) { b -> if (b == Bereich.PUNKTE && hatPunkte) zeigeListe(liste.visibility != View.VISIBLE) else gehe(b) }
+        if (!hatPunkte) leiste.knopf(Bereich.STATISTIK).visibility = View.GONE
+        ordne()
+        // Feste Breite: Sonst ordnete sich bei jedem Bild alles neu an
+        val uhrbreite = maxOf(bildzahl.paint.measureText("Bild $bilder/$bilder"), uhr.paint.measureText(Ergebnis.uhr(bilder / e.fps))).toInt() + px(2)
         setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            addView(leiste, LinearLayout.LayoutParams(px(Leiste.BREITE), MATCH_PARENT))
             addView(LinearLayout(context).apply {
-                addView(rahmen, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-                addView(liste, LinearLayout.LayoutParams((LISTE_DP * resources.displayMetrics.density).toInt(), MATCH_PARENT))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
-            addView(zeile(
-                knopf("⏮") { aufsprung(-1) }.erklaert("Voriger Aufsprung"), knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
-                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf, animationsknopf,
-                knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
-                knopf("Export") {
-                    halte()
-                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
-                },
-            ))
+                orientation = LinearLayout.VERTICAL
+                addView(rahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    isBaselineAligned = false
+                    setPadding(0, 0, px(8), 0)
+                    addView(balken, LinearLayout.LayoutParams(0, px(KNOPF_ENG), 1f))
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        for (t in listOf(uhr, bildzahl)) addView(t.apply { includeFontPadding = false; gravity = Gravity.END; maxLines = 1 }, LinearLayout.LayoutParams(uhrbreite, WRAP_CONTENT))
+                    }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addView(tasten, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(liste, LinearLayout.LayoutParams(px(LISTE_DP), MATCH_PARENT))
         })
+        zeigeStand(0)
         if (wertung.ungeklaert) liste.frageWerIstWer()
         else if (wertung.neueBilder) { wertung.frageErledigt(); liste.frageWerIstWer(nurNeue = true) }
         else if (frageNamen && wertung.namen == null && e.punkte.any { it.hemdHinten != null || it.hemdVorn != null }) liste.nenne()
     }
 
     private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {
-        AlertDialog.Builder(this).setTitle("Einblenden")
-            .setMultiChoiceItems(arrayOf("Spielstand", "Ballspur", "Platzkarte", "Platzlinien", "In/Out", "Platzkarte nur mit dem laufenden Ballwechsel"), booleanArrayOf(a.stand, a.spur, a.karte, a.linien, a.inOut, a.nurPunkt)) { _, i, an ->
-                when (i) { 0 -> a.stand = an; 1 -> a.spur = an; 2 -> a.karte = an; 3 -> a.linien = an; 4 -> a.inOut = an; else -> a.nurPunkt = an }
-                prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
-                    .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).putBoolean("zeige_nurpunkt", a.nurPunkt).apply()
-                einblendung.invalidate()
-            }.setPositiveButton("OK", null).show()
+        fun merke() {
+            prefs.edit().putBoolean("zeige_spur", a.spur).putBoolean("zeige_karte", a.karte).putBoolean("zeige_linien", a.linien)
+                .putBoolean("zeige_inout", a.inOut).putBoolean("zeige_stand", a.stand).putBoolean("zeige_nurpunkt", a.nurPunkt).apply()
+            einblendung.invalidate()
+        }
+        Blatt(this, "Einblenden").apply {
+            fun zeile(s: String, an: Boolean, setze: (Boolean) -> Unit) = inhalt.addView(haken(s, an) { setze(it); merke() }.apply { minimumHeight = px(43); minHeight = px(43); setPadding(paddingLeft, 0, 0, 0) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            zeile("Spielstand", a.stand) { a.stand = it }
+            zeile("Ballspur", a.spur) { a.spur = it }
+            zeile("Platzkarte", a.karte) { a.karte = it }
+            zeile("Karte nur für diesen Punkt", a.nurPunkt) { a.nurPunkt = it }
+            zeile("Platzlinien", a.linien) { a.linien = it }
+            zeile("In/Out", a.inOut) { a.inOut = it }
+            antwort("OK", haupt = true)
+        }.show()
+    }
+
+    /** Kleine Auswahl über dem Knopf: Das Bild, um das es geht, bleibt zu sehen. */
+    private fun waehleTempo(ueber: View, jetzt: Double, gewaehlt: (Double) -> Unit) {
+        lateinit var fenster: PopupWindow
+        val b = px(56); val luft = px(5)
+        val inhalt = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = flaeche(Bausteine.FLAECHE, GELB, 2f)
+            setPadding(px(8), px(5), px(8), px(8))
+            addView(text(16f, GRAU, "Tempo"))
+            for (reihe in TEMPI.chunked(3)) addView(LinearLayout(context).apply {
+                isBaselineAligned = false
+                for ((i, t) in reihe.withIndex()) addView(knopf(tempoText(t)) { fenster.dismiss(); gewaehlt(t) }.apply { isSelected = t == jetzt; setPadding(0, 0, 0, 0); passendeSchrift() },
+                    LinearLayout.LayoutParams(b, px(KNOPF)).apply { if (i > 0) marginStart = luft; topMargin = luft })
+            })
+        }
+        fenster = PopupWindow(inhalt, WRAP_CONTENT, WRAP_CONTENT, true)
+        inhalt.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        fenster.elevation = px(8).toFloat()
+        fenster.showAsDropDown(ueber, (ueber.width - inhalt.measuredWidth) / 2, -ueber.height - inhalt.measuredHeight - luft)
     }
 
     /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]; null: alles. */
@@ -608,56 +714,45 @@ class VideoActivity : Activity() {
     private fun zeigeSpeichern(j: Auftrag) {
         auftrag = j
         j.sichtbar = true
-        val stand = AlertDialog.Builder(this).setTitle(j.art.laeuft).setMessage("0 %")
-            .setNegativeButton("Abbrechen") { _, _ -> j.abbruch.set(true) }.setCancelable(false).show()
+        val zahl = Platten(this, GELB).apply { text = "0 %" }
+        val rest = text(18f, HELL, "")
+        val balken = Prozentbalken(this)
+        val stand = Blatt(this, j.art.laeuft).apply {
+            inhalt.addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(zahl, LinearLayout.LayoutParams(px(120), px(68)).apply { marginEnd = px(12) })
+                addView(rest, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4) })
+            inhalt.addView(balken, LinearLayout.LayoutParams(MATCH_PARENT, px(9)).apply { topMargin = px(12); bottomMargin = px(12) })
+            hinweis("Es geht auch bei ausgeschaltetem Bildschirm weiter.")
+            antwort("Abbrechen") { j.abbruch.set(true) }
+            setCancelable(false)
+            show()
+        }
         j.beiAenderung = {
-            stand.setMessage("${j.stand}\nEs geht auch bei ausgeschaltetem Bildschirm weiter.")
+            zahl.text = "${j.prozent} %"
+            balken.prozent = j.prozent
+            rest.text = j.stand.substringAfter(", ", "")
             j.ergebnis?.let { r ->
                 auftrag = null
                 stand.dismiss()
                 val neu = r.getOrNull() as Uri?
-                if (neu != null) {
-                    AlertDialog.Builder(this).setTitle("Gespeichert").setMessage("Das Video liegt in der Galerie im Ordner „Ballistic“.")
-                        .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
-                            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, neu)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Video teilen"))
-                        }.show()
-                } else if (!j.abbruch.get()) {
-                    AlertDialog.Builder(this).setTitle(j.art.fehler)
-                        .setMessage(r.exceptionOrNull()?.let { it.message ?: it.toString() }).setPositiveButton("OK", null).show()
-                }
+                if (neu != null) gespeichert("Gespeichert", "Das Video liegt in der Galerie im Ordner „Ballistic“.", neu, "video/mp4", "Video teilen")
+                else if (!j.abbruch.get()) melde(j.art.fehler, r.exceptionOrNull()?.let { it.message ?: it.toString() }.orEmpty())
             }
         }
     }
 
+    private fun gespeichert(titel: String, text: String, was: Uri, art: String, teilen: String) = Blatt(this, titel).apply {
+        hinweis(text, HELL, 17f)
+        antwort("Teilen") {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(art).putExtra(Intent.EXTRA_STREAM, was).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), teilen))
+        }
+        antwort("OK", haupt = true)
+        show()
+    }
+
     private fun tempoText(t: Double) = t.toString().removeSuffix(".0").replace('.', ',') + "×"
-
-    private fun teileBericht(w: Wertung) =
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, w.bericht()), "Bericht teilen"))
-
-    private fun waehleTeilen(e: Ergebnis, w: Wertung) {
-        AlertDialog.Builder(this).setTitle("Teilen")
-            .setItems(arrayOf("Bericht als Text", "Messdaten als Datei (ohne Bilder, zur Fehlersuche)")) { _, i ->
-                if (i == 0) teileBericht(w) else runCatching { Ergebnis.messdatenAblegen(this, e.uri, e.name, w) }
-                    .onSuccess { datei ->
-                        AlertDialog.Builder(this).setTitle("Messdaten gespeichert").setMessage("Die Datei liegt im Ordner „Download/Ballistic“.")
-                            .setPositiveButton("OK", null).setNeutralButton("Teilen") { _, _ ->
-                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, datei)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Messdaten teilen"))
-                            }.show()
-                    }
-                    .onFailure {
-                        AlertDialog.Builder(this).setTitle("Speichern hat nicht geklappt").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show()
-                    }
-            }.show()
-    }
-
-    private fun zeigeBericht(e: Ergebnis, w: Wertung) {
-        AlertDialog.Builder(this).setTitle(e.name).setMessage(w.bericht())
-            .setPositiveButton("Schließen", null)
-            .setNeutralButton("Teilen") { _, _ -> if (Ergebnis.hatMessdaten(this, e.uri)) waehleTeilen(e, w) else teileBericht(w) }
-            .setNegativeButton("Neu auswerten") { _, _ -> spieler?.spiele(false); bereiteVor() }.show()
-    }
 
     companion object {
         /** Zusatz beim Öffnen: gleich anbieten, die unterbrochene Auswertung fortzusetzen, auch wenn es noch eine ältere fertige gibt. */
@@ -665,7 +760,8 @@ class VideoActivity : Activity() {
         const val KEIN_PLATZ = "Diese vier Punkte ergeben keinen Tennisplatz."
 
         private const val BG_BILDER = 31
-        private const val LISTE_DP = 270
+        private const val LISTE_DP = 256
+        private const val TASTE_DP = 50
         private const val MODELL = 1
         private val TEMPI = listOf(0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 

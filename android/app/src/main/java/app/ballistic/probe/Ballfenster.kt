@@ -3,7 +3,6 @@ package app.ballistic.probe
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
-import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.SystemClock
 import android.util.Log
@@ -15,18 +14,20 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import app.ballistic.kern.KnapperBall
-import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.KNOPF
 import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.text
+import app.ballistic.probe.Bausteine.zeichenknopf
 import java.util.concurrent.Semaphore
 
 /** Zeigt die Animation zu einem Aufsprung und blättert durch die knappen Bälle des Videos. */
 @SuppressLint("SetTextI18n", "ViewConstructor")
-class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung, erster: Marke) : Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung, erster: Marke) : Dialog(ctx, R.style.Schaltpult_Voll) {
     private val alle = (w.baelle(nurMarkierte = false) + erster).distinct().sortedBy { it.t }
     internal var ball = erster; private set
     private var maler: Maler? = null
@@ -41,11 +42,12 @@ class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung,
             setMeasuredDimension((m * e.breite).toInt(), (m * e.hoehe).toInt())
         }
     }
-    private val stand = ctx.text(13f, HELL, "")
-    private val hinweis = ctx.text(14f, HELL, "").apply { gravity = Gravity.CENTER; visibility = View.GONE }
-    private val zurueck = ctx.knopf("⏮") { blaettere(-1) }.apply { contentDescription = "Voriger knapper Ball" }
-    private val vor = ctx.knopf("⏭") { blaettere(1) }.apply { contentDescription = "Nächster knapper Ball" }
-    private val stern = ctx.knopf("") { w.markiere(ball, !w.markiert(ball)); zeigeStand() }
+    private val titel = ctx.text(21f, HELL, "", fett = true).apply { includeFontPadding = false }
+    private val stand = ctx.text(16f, GRAU, "")
+    private val hinweis = ctx.text(17f, HELL, "").apply { gravity = Gravity.CENTER; visibility = View.GONE }
+    private val zurueck = ctx.zeichenknopf("Voriger knapper Ball", R.drawable.sym_zurueck) { blaettere(-1) }
+    private val vor = ctx.zeichenknopf("Nächster knapper Ball", R.drawable.sym_vor) { blaettere(1) }
+    private val stern: Knopf = ctx.knopf("Beim Speichern dabei", R.drawable.sym_stern) { w.markiere(ball, !w.markiert(ball)); zeigeStand() }
 
     init {
         bild.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -59,24 +61,29 @@ class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung,
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
         }
         setContentView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Bausteine.TIEF)
             keepScreenOn = true
             haltAbstand()
             addView(FrameLayout(ctx).apply {
                 addView(bild, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
                 addView(hinweis, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(ctx.px(14), 0, ctx.px(8), 0)
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Bausteine.FLAECHE)
+                setPadding(ctx.px(10), ctx.px(8), ctx.px(10), ctx.px(8))
+                addView(titel)
+                addView(stand)
                 addView(LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(stand)
-                    addView(ctx.text(11f, GRAU, "Flug und Aufsprung sind gemessen, der Ring zeigt die Unsicherheit. Form und Größe des Abdrucks sind geschätzt."))
-                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                for (k in listOf(zurueck, ctx.knopf("Nochmal") { spiele() }, vor, stern, ctx.knopf("Schließen") { dismiss() })) addView(k)
-            })
+                    isBaselineAligned = false
+                    addView(zurueck, LinearLayout.LayoutParams(ctx.px(KNOPF), ctx.px(KNOPF)))
+                    addView(ctx.knopf("Nochmal", R.drawable.sym_nochmal, Art.HAUPT) { spiele() }.apply { setPadding(ctx.px(3), 0, ctx.px(3), 0); passendeSchrift() }, LinearLayout.LayoutParams(0, ctx.px(KNOPF), 1f).apply { setMargins(ctx.px(5), 0, ctx.px(5), 0) })
+                    addView(vor, LinearLayout.LayoutParams(ctx.px(KNOPF), ctx.px(KNOPF)))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(6) })
+                addView(stern.apply { setPadding(ctx.px(4), 0, ctx.px(4), 0); passendeSchrift() }, LinearLayout.LayoutParams(MATCH_PARENT, ctx.px(KNOPF)).apply { topMargin = ctx.px(5) })
+                addView(ScrollView(ctx).apply { addView(ctx.text(15f, GRAU, "Flug und Aufsprung sind gemessen, der Ring zeigt die Unsicherheit. Form und Größe des Abdrucks sind geschätzt.")) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = ctx.px(8) })
+                addView(ctx.knopf("Schließen", art = Art.LINIE) { dismiss() }, LinearLayout.LayoutParams(MATCH_PARENT, ctx.px(KNOPF)).apply { topMargin = ctx.px(5) })
+            }, LinearLayout.LayoutParams(ctx.px(212), MATCH_PARENT))
         })
         zeigeStand()
     }
@@ -95,11 +102,13 @@ class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung,
     private fun zeigeStand() {
         val i = alle.indexOf(ball)
         val punkt = w.bei(ball.t)
-        stand.text = listOfNotNull(if (alle.size > 1) "${i + 1} von ${alle.size}" else null, if (punkt >= 0) "Punkt ${punkt + 1}" else null, Ergebnis.uhr(ball.t)).joinToString(" · ")
-        for ((k, geht) in listOf(zurueck to (i > 0), vor to (i < alle.size - 1))) { k.isEnabled = geht; k.alpha = if (geht) 1f else 0.4f }
+        titel.text = if (alle.size > 1) "Knapper Ball ${i + 1} von ${alle.size}" else "Knapper Ball"
+        stand.text = listOfNotNull(if (punkt >= 0) "Punkt ${punkt + 1}" else null, Ergebnis.uhr(ball.t)).joinToString(" · ")
+        zurueck.isEnabled = i > 0
+        vor.isEnabled = i < alle.size - 1
         val an = w.markiert(ball)
-        stern.text = if (an) "★ Beim Speichern dabei" else "☆ Beim Speichern dabei"
-        stern.setTextColor(if (an) GELB else Color.WHITE)
+        stern.isSelected = an
+        stern.bild = if (an) R.drawable.sym_sternvoll else R.drawable.sym_stern
     }
 
     /** Eigener Thread mit eigenem Decoder, solange das Fenster zu sehen ist. */

@@ -1,9 +1,9 @@
 package app.ballistic.probe
 
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.content.Context
 import android.media.AudioManager
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -22,15 +22,14 @@ import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Tempowahl
 import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
-import app.ballistic.probe.Bausteine.GRUND
 import app.ballistic.probe.Bausteine.HELL
+import app.ballistic.probe.Bausteine.KNOPF
 import app.ballistic.probe.Bausteine.auswahl
-import app.ballistic.probe.Bausteine.faerbe
+import app.ballistic.probe.Bausteine.haken
 import app.ballistic.probe.Bausteine.karte
 import app.ballistic.probe.Bausteine.knopf
-import app.ballistic.probe.Bausteine.nebeneinander
+import app.ballistic.probe.Bausteine.mehrfach
 import app.ballistic.probe.Bausteine.px
-import app.ballistic.probe.Bausteine.schalter
 import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Filterwahl.Companion.SCHNELLSTE
 import app.ballistic.probe.Filterwahl.Companion.schlagname
@@ -72,8 +71,10 @@ object Exportfenster {
     fun uhr(s: Double) = s.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
 
     /** Die große Vorschau schließt sich mit „Zurück“ zuerst selbst. */
-    private class Fenster(ctx: Context) : Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+    private class Fenster(ctx: Context, gehe: (Bereich) -> Unit) : Bereichsfenster(ctx, Bereich.EXPORT, gehe) {
         lateinit var vorschau: Vorschau
+
+        override fun verdeckt() = vorschau.halte()
 
         @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
         @SuppressLint("GestureBackNavigation")
@@ -81,14 +82,14 @@ object Exportfenster {
     }
 
     /** punkt: Nummer des Punkts, der gerade zu sehen ist, oder -1. beiAenderung: Ein Highlight kam dazu oder fiel weg. */
-    fun zeige(ctx: Context, e: Ergebnis, w: Wertung, bisher: Anzeige, punkt: Int, beiAenderung: () -> Unit = {}, speichere: (Wahl) -> Unit): Dialog = with(ctx) {
+    internal fun zeige(ctx: Context, e: Ergebnis, w: Wertung, bisher: Anzeige, punkt: Int, beiAenderung: () -> Unit = {}, gehe: (Bereich) -> Unit = {}, speichere: (Wahl) -> Unit): Bereichsfenster = with(ctx) {
         val merker = merker(ctx)
-        val dialog = Fenster(ctx)
+        val dialog = Fenster(ctx, gehe)
         dialog.volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten der Vorschau
         val anzeige = bisher.kopie()
         val gezaehlt = w.zeilen.indices.filter { w.zeilen[it].gewertet != null }
         val gemerkt = w.favoriten // beim Öffnen; wer hier herausfällt, bleibt in der Liste stehen und kann zurück
-        fun highlights() = "★ Highlights ${w.favoriten.size}"
+        fun highlights() = "Highlights ${w.favoriten.size}"
         val hatPunkte = gezaehlt.isNotEmpty()
         var art = if (hatPunkte) merker.getInt("art", PUNKTE) else GANZ
         lateinit var filterwahl: Filterwahl
@@ -122,10 +123,10 @@ object Exportfenster {
             else -> when (auswahl) { HIGHLIGHTS -> "Highlights"; FILTER -> name(w, filterwahl.filter()); else -> "Punkt ${punkt + 1}" } + if (art == SCHLAEGE) " ${schlagname()}" else ""
         } + if (art == SCHLAEGE && spieler != null) " ${w.spieler(spieler!!)}" else ""
 
-        val stand = text(13f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(px(18), px(2), px(18), px(4)) }
+        val stand = text(16f, GRAU, "").apply { gravity = Gravity.CENTER_VERTICAL; maxLines = 5; includeFontPadding = false; setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP) }
         val nurTeile = ArrayList<View>() // gilt nicht für das ganze Video
         val nurSchlaege = ArrayList<View>()
-        lateinit var speichern: Button
+        lateinit var speichern: Knopf
         val neben = ArrayList<View>() // macht der großen Vorschau Platz
         lateinit var liste: Highlightliste
         val vorschau = Vorschau(ctx, e, w, anzeige, beiGross = { gross -> neben.forEach { it.visibility = if (gross) View.GONE else View.VISIBLE } }, beiPunkt = { liste.laeuft = it })
@@ -152,20 +153,16 @@ object Exportfenster {
             vorschau.zeige(einzeln?.let { Schnittfolge.aus(teile(listOf(it)), e.fps, e.zeitenUs.size) } ?: bilder.takeIf { einzeln == null }, weiter)
             if (liste.visibility == View.VISIBLE) liste.zeige(einzeln, gemerkt.filter { filme(teile(listOf(it))) > 0 }.toSet())
             speichern.isEnabled = !leer
-            speichern.alpha = if (leer) 0.4f else 1f
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(dauer + filme * KnapperBall.DAUER)})"
             stand.setTextColor(if (leer) GELB else GRAU)
             stand.text = when {
-                leer && auswahl == HIGHLIGHTS && gemerkt.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „☆ Highlight“."
-                leer && auswahl == HIGHLIGHTS && w.favoriten.isEmpty() -> "Kein Highlight mehr dabei. Mit ☆ kommt ein Ballwechsel wieder dazu."
+                leer && auswahl == HIGHLIGHTS && gemerkt.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „Highlight“."
+                leer && auswahl == HIGHLIGHTS && w.favoriten.isEmpty() -> "Kein Highlight mehr dabei. Mit dem Stern kommt ein Ballwechsel wieder dazu."
                 leer -> "Dazu gibt es in diesem Video nichts."
                 t == null -> "Das ganze Video, ${uhr(dauer)}."
                 else -> (if (auswahl == FILTER) "${punkte!!.size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}." + tempi(schnell)
             } + if (filme == 0) { if (animationen == Einlage.KEINE || leer) "" else " Ohne Animation: Von den knappen Bällen ist hier keiner dabei." } else " Dazu ${if (filme == 1) "eine Animation" else "$filme Animationen"} nach dem Ballwechsel, die Vorschau zeigt sie nicht."
         }
-
-        fun reihe(vararg v: View) = LinearLayout(ctx).apply { for (x in v) addView(x, nebeneinander(1f)) }
-        fun an(s: String, gilt: Boolean, tu: (Boolean) -> Unit) = schalter(s) { b -> b.faerbe(!b.isSelected); tu(b.isSelected); zeichne() }.apply { faerbe(gilt) }
 
         val beide = w.reihe.map { w.spieler(it) }
         fun wer(i: Int) = if (i == 0) null else w.reihe[i - 1]
@@ -174,8 +171,8 @@ object Exportfenster {
         val sekunden = listOf("0", "1", "2", "3", "4")
         val inhalt = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(12), 0, px(12), px(8))
-            val reihe = auswahl(welche.map { it.first }) { auswahl = it; einzeln = null; zeichne() }
+            setPadding(px(6), 0, px(4), px(8))
+            val reihe = auswahl(welche.map { it.first }) { auswahl = it; einzeln = null; zeichne() }.apply { (getChildAt(HIGHLIGHTS) as Knopf).bild = R.drawable.sym_stern }
             addView(karte("Welche Ballwechsel?", reihe).also { nurTeile += it })
             liste = Highlightliste(ctx, w, gemerkt, spiele = { einzeln = it; zeichne(); vorschau.spieleAb() }, stern = { i ->
                 w.setzeFavorit(w.zeilen[i], !w.zeilen[i].favorit)
@@ -188,45 +185,37 @@ object Exportfenster {
             addView(karte("Welche Schläge?", auswahl(Schnitt.Schlaege.entries.map { it.text }) { schlaege = Schnitt.Schlaege.entries[it]; zeichne() }).also { nurSchlaege += it })
             addView(karte("Nur die schnellsten? (nur mit verlässlichem Tempo)", auswahl(SCHNELLSTE.map { it.first }) { schnellste = SCHNELLSTE[it].second; zeichne() }).also { nurSchlaege += it })
             addView(filterwahl)
-            addView(reihe(
-                karte("Beginn: Sekunden vorher", auswahl(sekunden, regel.vorlauf.toInt()) { regel = regel.copy(vorlauf = it.toDouble()); zeichne() }),
-                karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }),
-            ).also { nurTeile += it })
-            addView(karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }).also { nurTeile += it })
-            if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "★ Markierte $markierte"), animationen) { animationen = it; zeichne() }))
-            addView(karte("Einblenden", LinearLayout(ctx).apply {
-                isBaselineAligned = false
-                for ((name, gilt, setze) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
-                    Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", anzeige.spur) { anzeige.spur = it },
-                    Triple("Platzlinien", anzeige.linien) { anzeige.linien = it }, Triple("In/Out", anzeige.inOut) { anzeige.inOut = it },
-                )) addView(an(name, gilt, setze), LinearLayout.LayoutParams(0, px(36), 1f).apply { marginEnd = px(4) })
-            }))
+            addView(karte("Beginn: Sekunden vorher", auswahl(sekunden, regel.vorlauf.toInt()) { regel = regel.copy(vorlauf = it.toDouble()); zeichne() }).also { nurTeile += it })
+            addView(karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }).also { nurTeile += it })
+            addView(haken("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it); zeichne() }.also { nurTeile += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
+            if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "Markierte $markierte"), animationen) { animationen = it; zeichne() }.apply { (getChildAt(2) as Knopf).bild = R.drawable.sym_stern }))
+            val einblenden = listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
+                Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", anzeige.spur) { anzeige.spur = it },
+                Triple("Platzlinien", anzeige.linien) { anzeige.linien = it }, Triple("In/Out", anzeige.inOut) { anzeige.inOut = it },
+            )
+            addView(karte("Einblenden", mehrfach(einblenden.map { it.first }, { einblenden[it].second }) { i, an -> einblenden[i].third(an); zeichne() }))
         }
-        speichern = knopf("Speichern") {
+        speichern = knopf("Speichern", R.drawable.sym_speicher, Art.HAUPT) {
             merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
             vorschau.beende()
             dialog.dismiss()
             speichere(Wahl(teile(), zusatz(), anzeige, w.einlagen(animationen)))
-        }.apply { faerbe(true); stateListAnimator = null; minimumHeight = px(36); minHeight = px(36) }
-        dialog.setContentView(LinearLayout(ctx).apply {
+        }.apply { passendeSchrift(19f) }
+        val links = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(GRUND)
-            haltAbstand()
-            addView(LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(18), px(2), px(12), 0)
-                if (hatPunkte) addView(auswahl(listOf("Punkt für Punkt", "Schlag für Schlag", "Ganzes Video"), art) { art = it; zeichne() }, nebeneinander(1f))
-                else addView(text(16f, HELL, "Video speichern", fett = true), nebeneinander(1f))
-                addView(knopf("Abbrechen") { dialog.dismiss() })
-                addView(speichern, LinearLayout.LayoutParams(WRAP_CONTENT, px(36)))
-            }.also { neben += it })
-            addView(stand.also { neben += it })
-            addView(LinearLayout(ctx).apply {
-                addView(ScrollView(ctx).apply { addView(inhalt) }.also { neben += it }, LinearLayout.LayoutParams(0, MATCH_PARENT, 4f))
-                addView(vorschau, LinearLayout.LayoutParams(0, MATCH_PARENT, 3f))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        })
+            if (hatPunkte) addView(auswahl(listOf("Punkt für Punkt", "Schlag für Schlag", "Ganzes Video"), art) { art = it; zeichne() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { setMargins(px(12), px(6), px(10), px(2)) })
+            else addView(text(22f, HELL, "Video speichern", fett = true).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { setMargins(px(12), px(6), px(10), px(2)) })
+            addView(ScrollView(ctx).apply { addView(inhalt) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }.also { neben += it }
+        neben += dialog.leiste
+        dialog.stelle(links to 1.32f, LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(6), 0, px(8), 0)
+            addView(speichern.also { neben += it }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(6); bottomMargin = px(6) })
+            addView(vorschau, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(stand.also { neben += it }, LinearLayout.LayoutParams(MATCH_PARENT, px(62)).apply { bottomMargin = px(4) })
+        } to 1f)
         zeichne()
         dialog.show()
         dialog

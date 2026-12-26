@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import app.ballistic.kern.Kalibrierung
@@ -89,7 +88,7 @@ class KalibrierAnsicht(ctx: Context, private val bild: Bitmap, start: Map<String
             linie.color = Color.rgb(80, 230, 120)
             zeichneLinien(c, e, k.kamera, k.linse, linie)
         } else {
-            linie.color = Color.rgb(255, 210, 60)
+            linie.color = Bausteine.GELB
             schablone(c, e)
         }
         griff.strokeWidth = 2 * dichte / lupe

@@ -23,6 +23,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
@@ -44,11 +45,13 @@ import app.ballistic.kern.Blick
 import app.ballistic.kern.Figur
 import app.ballistic.kern.Flugbahn
 import app.ballistic.kern.Haelfte
+import app.ballistic.kern.Haende
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kalibrierung
 import app.ballistic.kern.Knalle
 import app.ballistic.kern.Kasten
 import app.ballistic.kern.KnapperBall
+import app.ballistic.kern.Koerper
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
@@ -109,6 +112,11 @@ class Geraetetest : Instrumentation() {
         pruefe("Punkteliste: ansehen, berichtigen, merken", ::punkteliste)
         pruefe("Gewinner antippen vertauscht niemanden", ::gewinnerTauschtNicht)
         pruefe("Breakbälle durchgehen, Satz und Tiebreak von Hand", ::durchgehen)
+        pruefe("Player und Punkteliste mit Systemschrift 130 %", ::grosseSchrift)
+        pruefe("Statusleiste verdeckt nichts", ::statusleiste)
+        pruefe("Bericht", ::bericht)
+        pruefe("Wechsel zwischen den Bereichen ohne Flackern", ::bereichswechsel)
+        pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
@@ -404,7 +412,22 @@ class Geraetetest : Instrumentation() {
     }
 
     /** Mitte des Knopfs auf dem Bildschirm; er muss ganz zu sehen und frei von System-Leisten und Kameraloch sein. */
-    private fun mitte(a: Activity, text: String): FloatArray = mitte(a, warte("Knopf $text") { suche<Button>(a) { it.text.toString() == text && it.width > 0 } }, text)
+    private fun mitte(a: Activity, text: String): FloatArray = mitte(a, finde(a, text), text)
+
+    /** Was Vorlesen nennt: der eigene Name eines Knopfs, sonst sein Text. */
+    private fun name(b: Button) = (b.contentDescription ?: b.text).toString()
+
+    /** Knopf nach seinem Namen. Trägt ihn keiner, zählt der Text allein, etwa „ganz“ (heißt „Ganzen Ballwechsel abspielen“). */
+    private fun finde(a: Activity, text: String): Button = warte("Knopf $text") {
+        suche<Button>(a) { name(it) == text && it.isShown && it.width > 0 } ?: suche<Button>(a) { it.text.toString() == text && it.isShown && it.width > 0 }
+    }
+
+    /** Der Knopf ist ganz zu sehen, und er ist gewählt (gelb) oder eben nicht. */
+    private fun gilt(a: Activity, text: String, ja: Boolean = true) {
+        val b = finde(a, text)
+        mitte(a, b, text)
+        check(b.isSelected == ja) { "„$text“ ist ${if (ja) "nicht " else ""}gewählt" }
+    }
 
     private fun mitte(a: Activity, b: View, text: String): FloatArray {
         val teil = Rect(); val ganz = Rect(); val frei = Rect()
@@ -484,12 +507,15 @@ class Geraetetest : Instrumentation() {
         waitForIdleSync()
     }
 
-    /** Antippen, auch wenn es schon gewählt ist und deshalb einen Haken trägt. */
+    /** Im offenen Blatt antippen; danach muss es gewählt sein. */
     private fun waehle(text: String) {
-        val n = warte("Auswahl $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString()?.removePrefix("✓ ") == text } }
+        val n = warte("Auswahl $text") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text } }
         check(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "„$text“ lässt sich nicht wählen" }
         waitForIdleSync()
+        gewaehlt(text)
     }
+
+    private fun gewaehlt(text: String) = warte("$text ist gewählt") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull { it.text?.toString() == text && it.isSelected } }
 
     private fun hakeAn(beschreibung: String) {
         val n = warte("Haken $beschreibung") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(beschreibung)?.firstOrNull { it.isCheckable } }
@@ -514,7 +540,7 @@ class Geraetetest : Instrumentation() {
 
     /**
      * Kurz vor dem Schluss hat der Decoder das Video schon bis zum Ende gelesen. Springt man dann zurück, meldete er manchmal noch
-     * dieses Ende, und „▶“ blieb stehen. Nach jedem Sprung muss das gesuchte Bild kommen.
+     * dieses Ende, und „Abspielen“ blieb stehen. Nach jedem Sprung muss das gesuchte Bild kommen.
      */
     private fun vomEnde() {
         val textur = SurfaceTexture(false); val flaeche = Surface(textur)
@@ -560,8 +586,8 @@ class Geraetetest : Instrumentation() {
                 check(hypot2(g[0] - p[0], g[1] - p[1]) < 4) { "Bild $i: Ball bei ${g.toList()} statt ${p.toList()}" }
             }
             warte("erstes Bild") { if (tv.isAvailable && a.hasWindowFocus()) true else null }
-            for (k in listOf("⏮", "1×", "Lupe", "Bericht", "Export")) mitte(a, k)
-            tippe(a, "⏭")
+            for (k in listOf("Voriger Aufsprung", "Abspielen", "1×", "Lupe", "Highlight", "Animation", "Anzeige", "Zurück", "Punkte", "Statistik", "Export", "Bericht")) mitte(a, k)
+            tippe(a, "Nächster Aufsprung")
             val auf = e.marken.first { it.aufsprung }.t
             val i = ((auf - 0.3) * e.fps).toInt()
             bei(i)
@@ -570,7 +596,7 @@ class Geraetetest : Instrumentation() {
                 tippe(a, k)
                 warte("$k: Bild $ziel") { if (sicht.bild == ziel) true else null }
             }
-            tippe(a, "⏭")
+            tippe(a, "Nächster Aufsprung")
             bei(i)
             tippe(a, "+1"); bei(i + 1)
             tippe(a, "+1"); bei(i + 2)
@@ -596,7 +622,7 @@ class Geraetetest : Instrumentation() {
             check(sicht.bild == i + 23 && a.spieler!!.gezeigt == i + 23) { "Lupe springt von Bild ${i + 23} auf ${sicht.bild}" }
             szene.ballBei((i + 23) / FPS.toDouble()).let { q -> check(hypot2(sicht.lupe.mx - q[0], sicht.lupe.my - q[1]) < 5) { "Lupe zeigt auf ${sicht.lupe.mx}, ${sicht.lupe.my} statt auf den Ball ${q.toList()}" } }
             foto("lupe_hier")
-            tippe(a, "⏮")
+            tippe(a, "Voriger Aufsprung")
             warte("Lupe am Aufsprung") { if (sicht.lupe.an && sicht.bild == j) true else null }
             Thread.sleep(300)
             foto("lupe")
@@ -636,7 +662,7 @@ class Geraetetest : Instrumentation() {
             check(!sicht.lupe.an) { "Lupe geht nicht aus" }
             bei(j)
             val t = System.nanoTime()
-            tippe(a, "▶")
+            tippe(a, "Abspielen")
             val verlauf = StringBuilder()
             var naechster = 0L
             try {
@@ -645,7 +671,7 @@ class Geraetetest : Instrumentation() {
                         naechster = System.nanoTime() + 400_000_000
                         a.spieler?.let { verlauf.append(" %.1fs:%d%s".format((System.nanoTime() - t) / 1e9, it.gezeigt, if (it.tonLaeuft) "♪%+.0f".format(it.tonVoraus) else "")) }
                     }
-                    if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { it.text == "▶" } != null) true else null
+                    if (sicht.bild >= e.zeitenUs.size - 3 && suche<Button>(a) { name(it) == "Abspielen" } != null) true else null
                 }
             } finally {
                 melde("  Abspielen ab Bild $j von ${e.zeitenUs.size} (Zeit:Bild, ♪ = Ton voraus in ms):$verlauf")
@@ -666,7 +692,7 @@ class Geraetetest : Instrumentation() {
         val alle = ArrayList<Double>()
         for (versuch in 1..8) {
             warte("Stille nach dem Ende") { if (!s.tonLaeuft && !s.spielt) true else null }
-            tippe(a, "▶") // vom Ende aus beginnt es wieder vorn
+            tippe(a, "Abspielen") // vom Ende aus beginnt es wieder vorn
             val los = warte("Ton beim Abspielen") { if (s.tonLaeuft && s.gezeigt in 6..bilder - 20) true else if (!s.spielt) false else null }
             val verlauf = StringBuilder(); var an = true; var letztes = -1
             while (los && alle.size < 12) {
@@ -713,7 +739,7 @@ class Geraetetest : Instrumentation() {
             val s = a.spieler!!
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
-            for (k in listOf("Anfang 0:0 ✎", "Namen eingeben ✎")) mitte(a, k) // danach rollt der gewählte Punkt sie weg, dann geht es über ⋮
+            for (k in listOf("Anfang 0:0", "Namen eingeben")) mitte(a, k) // danach rollt der gewählte Punkt sie weg, dann geht es über das Menü
             // Antippen spielt den Ballwechsel ab und klappt die Auswahl auf
             val ort = mitte(a, zeile(a, 1), "Zeile 1")
             // Das Testvideo ist nach 1,2 s zu Ende, oft bevor tippe() zurückkehrt: deshalb ab dem Antippen durchgehend mitlesen
@@ -730,20 +756,23 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("punkte")
-            for (k in listOf("Punkt vorn", "▶ ganz", "▶ Ende", "Clip", "☆", "zählt nicht", "☆ Highlight", "Punkte", "Statistik", "Export")) mitte(a, k)
+            for (k in listOf("Punkt vorn", "Punkt hinten", "Winner vorn", "Fehler hinten", "ganz", "Ende", "Clip", "Als Highlight markieren", "zählt nicht", "Highlight")) gilt(a, k, ja = false)
+            for (k in listOf("Punkte", "Statistik", "Export")) mitte(a, k)
             // Als Highlight markieren: am Punkt in der Liste, mit dem Knopf unter dem Video wieder weg und noch einmal hin
-            tippe(a, "☆")
+            tippe(a, "Als Highlight markieren")
             check(l.wertung.favoriten == listOf(0) && !l.wertung.zeilen.single().bestaetigt) { "Highlight nicht gemerkt" }
             for (an in listOf(false, true)) {
-                tippe(a, if (an) "☆ Highlight" else "★ Highlight")
+                gilt(a, "Highlight", !an)
+                tippe(a, "Highlight")
                 check(l.wertung.zeilen.single().favorit == an) { "Knopf für Highlights wirkt nicht" }
+                gilt(a, "Highlight", an); gilt(a, if (an) "Kein Highlight mehr" else "Als Highlight markieren", an)
             }
             foto("highlight")
             tippe(a, "zählt nicht")
             check(l.wertung.zeilen.single().run { gewertet == null && stand == "zählt nicht" }) { "Punkt zählt noch" }
             tippe(a, "Punkt hinten")
             check(l.wertung.zeilen.single().run { bestaetigt && gewertet!!.gewinner == Seite.HINTEN && stand == "0:15" }) { "Angabe gilt nicht: ${l.wertung.zeilen.single().stand}" }
-            mitte(a, "✓ Punkt hinten")
+            gilt(a, "Punkt hinten")
             // Womit der Punkt endete: antippen, umentscheiden, wieder offen lassen
             for ((k, soll) in listOf("Winner hinten" to Abschluss.WINNER, "Fehler vorn" to Abschluss.FEHLER)) {
                 tippe(a, k)
@@ -751,7 +780,8 @@ class Geraetetest : Instrumentation() {
             }
             Thread.sleep(300)
             foto("winner")
-            tippe(a, "✓ Fehler vorn")
+            gilt(a, "Fehler vorn")
+            tippe(a, "Fehler vorn")
             check(l.wertung.zeilen.single().run { angabe!!.winner == null && bestaetigt }) { "Angabe zum Ende bleibt" }
             tippe(a, "Fehler vorn")
             check(l.wertung.tafel().last().zeilen.map { "${it.name} ${it.spiele} ${it.punkte}" } == listOf("vorn 0 0", "hinten 0 15")) { "Anzeigetafel zeigt etwas anderes" }
@@ -760,7 +790,7 @@ class Geraetetest : Instrumentation() {
                 runOnMainSync { s.spiele(false) }
                 s.springe(48)
                 warte("Sprung") { if (s.gezeigt == 48 && suche<Einblendung>(a)!!.bild == 48) true else null }
-                tippe(a, "⋮")
+                tippe(a, "Mehr zur Punkteliste")
                 warte("Menü") { if (!a.hasWindowFocus()) true else null }
                 klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
                 klicke("Hinzufügen", nur = false); waehle(wer); waehle(bei)
@@ -788,7 +818,7 @@ class Geraetetest : Instrumentation() {
             check(m.wertung.zeilen.single().run { bestaetigt && stand == "0:15" && angabe!!.winner == false }) { "Angabe vergessen" }
             check("von dir angegeben: Fehler vorn" in m.wertung.bericht()) { "Angabe fehlt im Bericht: ${m.wertung.bericht()}" }
             // Namen eingeben und an den Bildern zuordnen
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             klicke("Spielernamen und Linkshänder")
             trageEin("Name Spieler 1", "Anna")
             trageEin("Name Spieler 2", "Ben")
@@ -819,7 +849,7 @@ class Geraetetest : Instrumentation() {
             check(Wertung(ctx, e).run { linkshaender == listOf(false, false) && wer(zeilen.single(), Seite.VORN) == "Ben" }) { "Zuordnung vergessen" }
             // Vertippt: Die Bilder lassen sich jederzeit neu zuordnen, und was bisher galt, ist angekreuzt
             fun annaVorn() = Wertung(ctx, e).run { wer(zeilen.single(), Seite.VORN) } == "Anna"
-            tippe(b, "Wer ist wer? ✎")
+            tippe(b, "Wer ist wer?")
             check(Wertung(ctx, e).unklar.size == 1) { "Unklares Bild nicht gemerkt: ${Wertung(ctx, e).unklar}" }
             klicke("Bild 1: nicht zu erkennen"); klicke("Bild 1: nicht Anna"); klicke("Bild 2: Anna"); klicke("Bild 2: nicht zu erkennen")
             klicke("Fertig")
@@ -829,20 +859,21 @@ class Geraetetest : Instrumentation() {
             // Oder direkt beim Punkt; alles muss auch mit Namen aufs Mal zu sehen sein
             tippe(mitte(b, zeile(b, 1), "Zeile 1"))
             Thread.sleep(500) // bis die Liste gerollt ist
-            mitte(b, "✓ Ben (hinten)"); mitte(b, "Anna (vorn)")
-            tippe(b, "⇄")
+            gilt(b, "Ben (hinten)"); gilt(b, "Anna (vorn)", ja = false)
+            tippe(b, "Vorn steht der andere")
             warte("Rückfrage") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Dann steht im ganzen Spiel Ben vorn und Anna hinten.")?.firstOrNull() }
             Thread.sleep(300)
             foto("vertauschen")
             klicke("Tauschen")
             warte("Rückfrage geschlossen") { if (b.hasWindowFocus()) true else null }
             check(!annaVorn()) { "Vertauschen wirkt nicht" }
-            for (k in listOf("✓ Anna (hinten)", "⇄", "Ben (vorn)", "Winner Anna", "✓ Fehler Ben", "▶ ganz", "zählt nicht")) mitte(b, k)
+            for (k in listOf("Anna (hinten)", "Fehler Ben")) gilt(b, k)
+            for (k in listOf("Vorn steht der andere", "Ben (vorn)", "Winner Anna", "ganz", "zählt nicht")) gilt(b, k, ja = false)
             mitte(b, zeile(b, 1), "Zeile 1")
             Thread.sleep(300)
             foto("namen")
             // Über das Menü geht es auch, wenn die Knöpfe oben weggerollt sind
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             klicke("Bilder neu zuordnen: Wer ist wer?")
             warte("Was gilt, ist angekreuzt") { uiAutomation.rootInActiveWindow?.takeIf { r -> listOf("Bild 1: nicht Anna", "Bild 2: Anna").all { r.findAccessibilityNodeInfosByText(it).isNotEmpty() } } }
             // Auf dem einen Bild, das bleibt, ist Ben: Auch das genügt, um beide zu unterscheiden
@@ -854,11 +885,11 @@ class Geraetetest : Instrumentation() {
             // Fehlender Punkt nach einem Seitenwechsel: Wer aufschlägt und von wo, lässt sich beliebig verbinden
             b.spieler!!.springe(48)
             warte("Sprung") { if (b.spieler!!.gezeigt == 48 && suche<Einblendung>(b)!!.bild == 48) true else null }
-            tippe(b, "⋮")
+            tippe(b, "Mehr zur Punkteliste")
             warte("Menü") { if (!b.hasWindowFocus()) true else null }
             klicke("Fehlenden Punkt ab ${Ergebnis.uhr(48 / e.fps)} hinzufügen")
             klicke("Hinzufügen", nur = false)
-            for (k in listOf("✓ Ben", "✓ Vorn, nah an der Kamera")) warte("Vorschlag $k") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(k)?.firstOrNull { it.text?.toString() == k } }
+            for (k in listOf("Ben", "Vorn, nah an der Kamera")) gewaehlt(k)
             waehle("Hinten")
             Thread.sleep(300)
             foto("fehlender_punkt_namen")
@@ -907,10 +938,12 @@ class Geraetetest : Instrumentation() {
             tippe(mitte(a, warte("Zeile 1") { suche<View>(a) { it.contentDescription == "Punkt 1" && it.width > 0 } }, "Zeile 1"))
             Thread.sleep(500) // bis die Liste gerollt ist
             tippe(a, "Ben (vorn)")
-            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "Winner Ben", "Fehler Anna")) mitte(a, k)
+            gilt(a, "Ben (vorn)")
+            for (k in listOf("Anna (hinten)", "Winner Ben", "Fehler Anna")) gilt(a, k, ja = false)
             check(vorn(l.wertung) == List(13) { "Ben" } && l.wertung.zeilen[0].gewertet!!.gewinner == Seite.VORN) { "Nach dem Antippen vorn: ${vorn(l.wertung)}" }
             tippe(a, "Winner Ben")
-            for (k in listOf("Anna (hinten)", "✓ Ben (vorn)", "✓ Winner Ben")) mitte(a, k)
+            for (k in listOf("Ben (vorn)", "Winner Ben")) gilt(a, k)
+            gilt(a, "Anna (hinten)", ja = false)
             Thread.sleep(300)
             foto("gewinner_ohne_tausch")
             check(vorn(Wertung(ctx, e)) == List(13) { "Ben" }) { "Nach dem Neustart vorn: ${vorn(Wertung(ctx, e))}" }
@@ -975,13 +1008,13 @@ class Geraetetest : Instrumentation() {
             warte("Zahl der Breakbälle") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 5 Punkten")?.firstOrNull() }
             Thread.sleep(300)
             foto("filter")
-            pruefe("Breakbälle", gesehen { klicke("▶ Durchgehen") }, 4, 5)
+            pruefe("Breakbälle", gesehen { klicke("Durchgehen") }, 4, 5)
             check(zeilen() == listOf("Punkt 4", "Punkt 5")) { "In der Liste stehen ${zeilen()}" }
             steht("2 von 2\nBreakball")
             foto("filter_liste")
-            // Zurück zum ersten, der zweite kommt von selbst; vom Ende aus beginnt ▶ wieder vorn
+            // Zurück zum ersten, der zweite kommt von selbst; vom Ende aus beginnt Abspielen wieder vorn
             pruefe("Voriger", gesehen { tippe(knopf("Voriger passender Punkt")) }, 4, 5)
-            pruefe("▶ am Ende", gesehen { tippe(a, "▶") }, 4, 5)
+            pruefe("Abspielen am Ende", gesehen { tippe(a, "Abspielen") }, 4, 5)
             // Umentschieden: Endet das Spiel schon mit dem vierten Punkt, ist der fünfte kein Breakball mehr. Was offen ist, bleibt stehen
             gesehen { runOnMainSync { l.waehle(4) } }
             gesehen { runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], Seite.HINTEN); l.waehle(4); l.waehle(4) } }
@@ -991,12 +1024,12 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { l.wertung.setze(l.wertung.zeilen[3], null) }
             s.springe(bilder(4).last)
             warte("Sprung") { if (s.gezeigt == bilder(4).last) true else null }
-            val frei = gesehen { tippe(a, "▶") }
+            val frei = gesehen { tippe(a, "Abspielen") }
             check(frei.any { it in bilder(4).last + 1 until bilder(5).first } && frei.last() == v.zeitenUs.size - 1) { "Ohne Filter fehlt etwas: $frei" }
 
             // Tiebreak und neuer Satz ab Punkt 3
             fun beginne(was: String) {
-                tippe(a, "⋮")
+                tippe(a, "Mehr zur Punkteliste")
                 klicke("Neuer Satz oder Tiebreak ab Punkt 3")
                 warte("Auswahl") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Was beginnt mit Punkt 3?")?.firstOrNull() }
                 Thread.sleep(300)
@@ -1009,17 +1042,17 @@ class Geraetetest : Instrumentation() {
             klicke("OK") // Der abgebrochene Satz davor steht 0:1
             wieder()
             check(l.wertung.zeilen[2].gewertet!!.vorher.matchTiebreak && l.wertung.satzstaende.size == 2) { "Kein Match-Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
-            steht("✓ Match-Tiebreak bis 10, von dir angegeben")
+            steht("Match-Tiebreak bis 10, von dir angegeben")
             beginne("Tiebreak bis 7, entscheidet den laufenden Satz")
             wieder()
             check(l.wertung.zeilen.map { it.stand }.takeLast(3).all { it.startsWith("TB ") } && l.wertung.satzstaende.size == 1) { "Kein Tiebreak: ${l.wertung.zeilen.map { it.stand }}" }
             beginne("Neuer Satz")
             warte("Frage nach dem Ergebnis") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("So ging Satz 1 aus")?.firstOrNull() }
-            fun felder(n: AccessibilityNodeInfo): List<AccessibilityNodeInfo> = if (n.isEditable) listOf(n) else (0 until n.childCount).flatMap { k -> n.getChild(k)?.let(::felder).orEmpty() }
-            val felder = warte("Zwei Zahlen") { uiAutomation.rootInActiveWindow?.let(::felder)?.takeIf { it.size == 2 } }
-            for ((feld, zahl) in felder zip listOf("3", "6")) { // zuerst, wer am Anfang vorn stand
-                feld.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                check(feld.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, zahl) })) { "Zahl $zahl lässt sich nicht eingeben" }
+            fun zahl(beschreibung: String) = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(beschreibung)?.firstOrNull { it.contentDescription?.toString() == beschreibung }
+            // Vorgeschlagen ist, was die App bis dahin gezählt hat
+            for ((wer, von, bis) in listOf(Triple("Zuerst vorn", 0, 3), Triple("Zuerst hinten", 1, 6))) for (n in von..bis) {
+                warte("$wer: $n Spiele") { zahl("$wer Spiele $n") }
+                if (n < bis) klicke("$wer ein Spiel mehr")
             }
             Thread.sleep(300)
             foto("satz_ergebnis")
@@ -1040,7 +1073,7 @@ class Geraetetest : Instrumentation() {
             // Der Spieler hinten beginnt jedes Spiel mit 30:0. Der vorn schlägt auf und verliert die ersten drei Punkte
             fun stand(vorher: String, hinten: String, haken: Boolean, foto: String? = null) {
                 runOnMainSync { alle(l).filterIsInstance<android.widget.ScrollView>().first().scrollTo(0, 0) }
-                tippe(a, "Anfang $vorher ✎")
+                tippe(a, "Anfang $vorher")
                 klicke("Zuerst hinten $hinten")
                 if (haken) hakeAn("Jedes Spiel beginnt mit diesem Stand (Vorsprung)")
                 if (foto != null) { Thread.sleep(300); foto(foto) }
@@ -1074,6 +1107,408 @@ class Geraetetest : Instrumentation() {
             merker.edit().clear().commit()
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
         }
+    }
+
+    private fun befehl(s: String) = ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(s)).use { String(it.readBytes()) }
+
+    private fun stelleSchrift(faktor: Float) {
+        befehl("settings put system font_scale $faktor")
+        warte("Schrift $faktor") { if (kotlin.math.abs(ctx.resources.configuration.fontScale - faktor) < 0.01f) true else null }
+    }
+
+    /** Jeder Knopf, den es gerade gibt: groß genug, ganz zu sehen oder heranzurollen, und nichts von seinem Text fehlt. */
+    private fun alleKnoepfe(a: Activity, wo: String, wurzel: View = a.window.decorView): Int {
+        val dp = a.resources.displayMetrics.density
+        val knoepfe = alle(wurzel).filterIsInstance<Button>().filter { it.isShown && it.width > 0 }.toList()
+        for (b in knoepfe) {
+            val was = "$wo, ${name(b)}"
+            check(b.width >= 40 * dp - 1 && b.height >= 40 * dp - 1) { "„$was“ ist nur ${(b.width / dp).roundToInt()} × ${(b.height / dp).roundToInt()} dp groß" }
+            runOnMainSync {
+                b.layout?.let { l ->
+                    check(l.height <= b.height && (0 until l.lineCount).none { l.getEllipsisCount(it) > 0 } && (b.text.isEmpty() || l.getLineEnd(l.lineCount - 1) >= b.text.length)) { "„$was“: Text abgeschnitten" }
+                }
+            }
+            if (generateSequence(b.parent) { it.parent }.any { it is android.widget.ScrollView }) rolleZu(b)
+            mitte(a, b, was)
+        }
+        return knoepfe.size
+    }
+
+    /** Mit großer Systemschrift muss alles bedienbar bleiben. */
+    private fun grosseSchrift() {
+        val vorher = ctx.resources.configuration.fontScale
+        stelleSchrift(1.3f)
+        val a = oeffne(VideoActivity::class.java, video.buildUpon().fragment("langesspiel").build()) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            check(l.wertung.zeilen.size == 13 && l.wertung.namen != null) { "Es fehlt die Auswertung aus der Prüfung davor" }
+            Thread.sleep(500)
+            foto("gross_player")
+            nichtsDarueber(a, "Nach dem Umstellen der Schrift", 4500)
+            val zahlen = ArrayList<Int>()
+            zahlen += alleKnoepfe(a, "Player")
+            runOnMainSync { l.waehle(4) }
+            warte("Knöpfe zum Punkt") { suche<Button>(a) { it.text.toString() == "zählt nicht" && it.width > 0 } }
+            Thread.sleep(500)
+            foto("gross_punkt")
+            zahlen += alleKnoepfe(a, "Punkt offen")
+            tippe(a, "Punkte")
+            warte("Liste zu") { if (!l.isShown) true else null }
+            Thread.sleep(300)
+            foto("gross_ohne_liste")
+            zahlen += alleKnoepfe(a, "Liste zu")
+            tippe(a, "Punkte")
+            warte("Liste wieder da") { if (l.isShown) true else null }
+            tippe(a, "1×")
+            warte("Auswahl des Tempos") { if (!a.hasWindowFocus()) true else null }
+            Thread.sleep(300)
+            foto("gross_tempo")
+            klicke("0,5×")
+            warte("Tempo gewählt") { if (a.hasWindowFocus() && a.spieler!!.tempo == 0.5) true else null }
+            gilt(a, "0,5×")
+            tippe(a, "Mehr zur Punkteliste")
+            warte("Menü") { if (!a.hasWindowFocus()) true else null }
+            Thread.sleep(300)
+            foto("gross_menue")
+            klicke("Fehlenden Punkt ab ${Ergebnis.uhr(suche<Einblendung>(a)!!.bild / l.wertung.erg.fps)} hinzufügen")
+            klicke("Hinzufügen", nur = false)
+            Thread.sleep(300)
+            foto("gross_fehlender_punkt")
+            klicke("Abbrechen")
+            warte("Blatt zu") { if (a.hasWindowFocus()) true else null }
+            // Von der Statistik geht es über die Leiste gleich weiter zum Export und zurück zu den Punkten
+            tippe(a, "Statistik")
+            val st = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            Thread.sleep(300)
+            foto("gross_statistik")
+            // Leiste 5, Teilen, 3 Karten, 2 Spieler, 3 Aufschläge; die Sätze fehlen, es gibt nur einen
+            alleKnoepfe(a, "Statistik", st.window!!.decorView).let { check(it == 14) { "$it statt 14 Knöpfe in der Statistik" } }
+            fun leiste(d: android.app.Dialog, k: String) = tippe(mitte(a, alle(d.window!!.decorView).filterIsInstance<Button>().first { it.isShown && name(it) == k }, k))
+            leiste(st, "Export")
+            val ex = warte("Export") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            warte("Die Statistik darunter ist zu", 2000) { if (!st.isShowing) true else null }
+            Thread.sleep(300)
+            foto("gross_export")
+            zahlen += alleKnoepfe(a, "Export", ex.window!!.decorView)
+            leiste(ex, "Punkte")
+            warte("Zurück bei den Punkten") { if (a.hasWindowFocus() && l.isShown) true else null }
+            melde("  Geprüfte Knöpfe: $zahlen")
+            check(zahlen.all { it > 15 }) { "Zu wenige Knöpfe geprüft: $zahlen" }
+        } finally {
+            runOnMainSync { a.finish() }
+            stelleSchrift(vorher)
+        }
+    }
+
+    @Volatile private var vorn: Activity? = null
+
+    /** Ändert sich die Schriftgröße, baut Android das Fenster neu auf: Hier steht immer das, was gerade vorn ist. */
+    override fun callActivityOnResume(activity: Activity) {
+        super.callActivityOnResume(activity)
+        vorn = activity
+    }
+
+    /** So viele helle Bildpunkte liegen oben über Leiste und Punkteliste, die nicht von der App stammen, etwa Uhr und Akku. */
+    private fun fremdes(a: Activity): Int {
+        val dp = a.resources.displayMetrics.density
+        val flaechen = listOfNotNull(suche<Leiste<*>>(a), suche<Punkteliste>(a) { it.isShown })
+        val hoehe = (30 * dp).toInt()
+        var n = 0
+        for (v in flaechen) {
+            lateinit var soll: Bitmap
+            val ort = IntArray(2)
+            runOnMainSync {
+                soll = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
+                v.getLocationOnScreen(ort)
+            }
+            val ist = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+            fun hell(b: Bitmap, x: Int, y: Int) = b.getPixel(x, y).let { minOf(Color.red(it), Color.green(it), Color.blue(it)) }
+            for (y in 2 until hoehe step 2) for (x in 3 until v.width - 3 step 2) {
+                if (hell(ist, ort[0] + x, ort[1] + y) < 190) continue
+                // Kanten zeichnet der Bildschirm etwas anders als die Bitmap: In der Nähe darf es nirgends hell sein
+                if ((-2..2).none { dy -> (-2..2).any { dx -> hell(soll, (x + dx).coerceIn(0, v.width - 1), (y + dy).coerceIn(0, v.height - 1)) > 110 } }) n++
+            }
+        }
+        return n
+    }
+
+    /** ms: so lange darf es dauern. Gleich nach dem Umstellen der Schrift länger, siehe [Statusleiste]; ohne Zutun der App bliebe sie dann stehen. */
+    private fun nichtsDarueber(a: Activity, wann: String, ms: Long = 1500) {
+        Thread.sleep(ms)
+        val n = fremdes(a)
+        melde("  $wann: $n fremde Bildpunkte")
+        if (n <= 25) return
+        for (z in befehl("dumpsys window windows").split(Regex("(?=  Window #)")).filter { " StatusBar}" in it || "VideoActivity}" in it }) melde("  " + z.lines().filter { l -> listOf("Window #", "mAttrs", "fl=", "Visib", "isOnScreen", "Insets", "requested").any { it in l } }.joinToString(" | ") { it.trim() }.take(1800))
+        melde("  Insets: " + befehl("dumpsys window displays").lines().filter { "statusBars" in it }.joinToString(" | ") { it.trim() }.take(2500))
+        fun nach(was: String, tu: android.view.WindowInsetsController.() -> Unit) {
+            runOnMainSync { a.window.insetsController!!.tu() }
+            Thread.sleep(1500)
+            melde("  $was: ${fremdes(a)} fremde Bildpunkte")
+        }
+        nach("hide") { hide(WindowInsets.Type.statusBars()) }
+        nach("show, hide") { show(WindowInsets.Type.statusBars()); hide(WindowInsets.Type.statusBars()) }
+        foto("statusleiste")
+        error("$wann: Etwas liegt über den Knöpfen, $n helle Bildpunkte")
+    }
+
+    /** Die Statusleiste bleibt weg, auch nach allem, was sie zeigt: andere App, Benachrichtigungen, geänderte Schriftgröße. */
+    private fun statusleiste() {
+        val start = "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${ctx.packageName}/.MainActivity"
+        val haupt = startActivitySync(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val fehler = ArrayList<String>()
+        val schrift = ctx.resources.configuration.fontScale
+        fun pruefe(wann: String) = runCatching { nichtsDarueber(vorn!!, wann) }.onFailure { fehler += it.message!! }
+        fun da(was: String) = warte(was) { (vorn as? VideoActivity)?.takeIf { it.hasWindowFocus() && !it.isDestroyed && it.spieler != null } }
+        try {
+            runOnMainSync { haupt.startActivity(Intent(haupt, VideoActivity::class.java).setData(video.buildUpon().fragment("langesspiel").build())) }
+            da("Player")
+            pruefe("Frisch geöffnet")
+            foto("leiste_frisch")
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            warte("App verdeckt") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(1000)
+            befehl(start); da("Zurück vom Startbildschirm des Handys")
+            pruefe("Zurück vom Startbildschirm des Handys")
+            befehl("am start -a android.settings.SETTINGS")
+            warte("Einstellungen davor") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(2000)
+            befehl(start); da("Zurück aus einer anderen App")
+            pruefe("Zurück aus einer anderen App")
+            foto("leiste_andere_app")
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            warte("Benachrichtigungen offen") { if (!vorn!!.hasWindowFocus()) true else null }
+            Thread.sleep(1500)
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            da("Benachrichtigungen zu")
+            pruefe("Benachrichtigungen auf und zu")
+            for (f in listOf(1.3f, schrift)) {
+                val vorher = vorn
+                stelleSchrift(f)
+                warte("Neu aufgebaut") { if (vorn !== vorher) true else null }
+                da("Player nach Schrift $f")
+                pruefe("Schrift auf $f bei offenem Player")
+            }
+            // Gleich nach dem Umstellen geöffnet, blieb die Statusleiste in jedem zweiten Lauf stehen: deshalb mehrmals
+            runOnMainSync { vorn!!.finish(); haupt.finish() }
+            for (k in 1..4) {
+                Thread.sleep(1000)
+                stelleSchrift(if (k % 2 == 1) 1.3f else schrift)
+                val b = oeffne(VideoActivity::class.java, video.buildUpon().fragment("langesspiel").build())
+                try {
+                    da("Player nach Umstellen $k")
+                    melde("  Umstellen $k, dann öffnen: zuerst ${fremdes(b)} fremde Bildpunkte")
+                    runCatching { nichtsDarueber(b, "Umstellen $k, dann öffnen", 4500) }.onFailure { fehler += it.message!! }
+                    if (k == 1) foto("leiste_schrift")
+                } finally { runOnMainSync { b.finish() } }
+            }
+            check(fehler.isEmpty()) { fehler.joinToString("; ") }
+        } finally {
+            befehl("am force-stop com.android.settings")
+            stelleSchrift(schrift)
+            runOnMainSync { vorn?.finish(); haupt.finish() }
+        }
+    }
+
+    private fun bericht() {
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            warte("Player") { if (a.hasWindowFocus() && a.spieler != null) true else null }
+            tippe(a, "Bericht")
+            val d = warte("Bericht") { a.berichtfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+            val alles = alle(d.window!!.decorView).toList()
+            val texte = alles.filterIsInstance<TextView>().map { it.text.toString() }
+            Thread.sleep(300)
+            foto("bericht")
+            // Oben der Name, die Punkte als Tabelle: Nummer, Zeit, Stand, was geschah
+            check(texte.first { it !in Bereich.entries.map { b -> b.titel } && it.isNotEmpty() } == "Gerätetest" && alles.filterIsInstance<android.widget.ScrollView>().first().scrollY == 0) { "Der Bericht beginnt nicht oben" }
+            val i = texte.indexOf("1.")
+            check(i > 0 && texte[i + 2] == "15:0" && texte[i + 3].startsWith("Punkt Ben")) { "Tabelle: ${texte.drop(maxOf(0, i)).take(5)}" }
+            check(texte.any { "Ausgewertet in" in it } && texte.any { "Linkshänder: " in it }) { "Im Bericht fehlt etwas" }
+            // Leiste 5, als Text, Messdaten, Neu auswerten
+            alleKnoepfe(a, "Bericht", d.window!!.decorView).let { check(it == 8) { "$it statt 8 Knöpfe im Bericht" } }
+            for (k in listOf("Bericht als Text", "Messdaten als Datei", "Neu auswerten")) mitte(a, alles.filterIsInstance<Button>().single { name(it) == k }, k)
+            tippe(mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Zurück" }, "Zurück"))
+            warte("Bericht zu") { if (!d.isShowing && a.hasWindowFocus()) true else null }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /**
+     * Von einem Bereich in den nächsten darf der Player keinen Augenblick zu sehen sein. Zweimal gemessen: bei jedem Bild der App, ob ein
+     * fertig gezeichnetes Fenster den Player verdeckt, und in einer Aufnahme des Bildschirms, ob links „Punkte“ aufleuchtet. Die erste
+     * Messung sieht nicht, was Android selbst daraus macht (Einblendungen), die zweite nur die Bilder, die der Emulator aufnimmt.
+     */
+    private fun bereichswechsel() {
+        val a = oeffne(VideoActivity::class.java, video) as VideoActivity
+        try {
+            val l = warte("Punkteliste") { if (a.hasWindowFocus() && a.spieler != null) suche<Punkteliste>(a) { it.isShown } else null }
+            fun fenster(b: Bereich) = when (b) { Bereich.STATISTIK -> a.statistik; Bereich.EXPORT -> a.exportwahl; Bereich.BERICHT -> a.berichtfenster; Bereich.PUNKTE -> null }
+            fun offen() = Bereich.entries.mapNotNull(::fenster).distinct().filter { it.isShowing }
+            fun ort(b: Bereich, d: android.app.Dialog?) = (if (d == null) a.window.decorView else d.window!!.decorView).let { v -> mitte(a, alle(v).filterIsInstance<Button>().first { it.isShown && name(it) == b.titel }, b.titel) }
+            fun da(b: Bereich) = warte(b.titel) { fenster(b)?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+
+            // Gelbe Kante vor „Punkte“, solange der Bereich gewählt ist
+            val punkte = suche<Leiste<*>>(a)!!.let { alle(it).filterIsInstance<Button>().first { b -> name(b) == "Punkte" } }
+            val ecke = IntArray(2)
+            runOnMainSync { punkte.getLocationOnScreen(ecke) }
+            val kx = ecke[0] + (2.5f * a.resources.displayMetrics.density).roundToInt(); val ky = ecke[1] + punkte.height / 2
+            val schirm = uiAutomation.takeScreenshot()
+            fun gelbeKante(rot: Int, blau: Int) = rot > 190 && blau < 130
+            check(schirm.copy(Bitmap.Config.ARGB_8888, false).getPixel(kx, ky).let { gelbeKante(Color.red(it), Color.blue(it)) }) { "Im Player ist „Punkte“ nicht gelb" }
+
+            tippe(ort(Bereich.STATISTIK, null))
+            da(Bereich.STATISTIK)
+            Thread.sleep(800)
+
+            // Bei jedem Bild: Welche Fenster liegen fertig gezeichnet über dem Player?
+            val gezeichnet = java.util.WeakHashMap<View, Boolean>()
+            val messen = AtomicBoolean(true)
+            var bilder = 0; var luecken = 0; var laengste = 0; var jetzt = 0
+            val takt = object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(t: Long) {
+                    val player = a.window.decorView
+                    val oben = android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it !== player && it.isShown && it.width >= player.width * 9 / 10 }
+                    for (v in oben) if (v !in gezeichnet) { gezeichnet[v] = false; v.viewTreeObserver.registerFrameCommitCallback { v.post { gezeichnet[v] = true } }; v.invalidate() }
+                    bilder++
+                    if (oben.none { gezeichnet[it] == true }) { jetzt++; luecken++; laengste = maxOf(laengste, jetzt) } else jetzt = 0
+                    if (messen.get()) android.view.Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+            runOnMainSync {
+                a.statistik!!.window!!.decorView.let { gezeichnet[it] = true }
+                android.view.Choreographer.getInstance().postFrameCallback(takt)
+            }
+            val film = "/data/local/tmp/wechsel.mp4"
+            befehl("rm -f $film")
+            val dreh = Thread { befehl("screenrecord --size 1248x576 --time-limit 20 --bit-rate 12000000 $film") }.apply { start() }
+            Thread.sleep(2000)
+            val weg = listOf(Bereich.EXPORT, Bereich.BERICHT, Bereich.STATISTIK, Bereich.BERICHT, Bereich.EXPORT, Bereich.STATISTIK)
+            var von = Bereich.STATISTIK
+            for (b in weg) {
+                val alt = da(von)
+                tippe(ort(b, alt))
+                da(b)
+                warte("${von.titel} zu") { if (!alt.isShowing) true else null }
+                check(offen().size == 1) { "Nach $von → $b sind ${offen().size} Fenster offen" }
+                Thread.sleep(400)
+                von = b
+            }
+            Thread.sleep(500)
+            messen.set(false)
+            dreh.join()
+            runOnMainSync { }
+            // Der Film gehört der Shell: über eine Leitung in den Speicher der App holen
+            val datei = File(ctx.cacheDir, "wechsel.mp4")
+            ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("cat $film")).use { q -> datei.outputStream().use { q.copyTo(it) } }
+            befehl("rm -f $film")
+            var aufgenommen = 0; val aufgeblitzt = ArrayList<Double>()
+            try {
+                Dekoder(ctx, Uri.fromFile(datei), null).use { d ->
+                    d.zeiten()
+                    val b = YuvBild(d.breite, d.hoehe)
+                    val x = kx * d.breite / schirm.width; val y = ky * d.hoehe / schirm.height
+                    while (true) {
+                        val o = d.naechstes()
+                        if (o < 0) break
+                        d.kopiere(o, b)
+                        aufgenommen++
+                        b.rgb(x, y).let { if (gelbeKante(it shr 16 and 255, it and 255)) aufgeblitzt += d.zeitUs / 1e6 }
+                    }
+                }
+            } finally { datei.delete() }
+            melde("  ${weg.size} Wechsel: $luecken von $bilder Bildern ohne Fenster über dem Player, höchstens $laengste hintereinander; „Punkte“ gelb in ${aufgeblitzt.size} von $aufgenommen aufgenommenen Bildern $aufgeblitzt")
+            check(bilder > 100 && aufgenommen > 20) { "Zu wenig gesehen: $bilder und $aufgenommen Bilder" }
+            check(luecken == 0 && aufgeblitzt.isEmpty()) { "Der Player blitzt auf: $luecken Bilder ohne Fenster darüber, $aufgeblitzt" }
+
+            // Zurück führt zum Player, darunter liegt nichts mehr, und dort gilt wieder „Punkte“
+            fun beimPlayer(wie: String) {
+                warte("$wie: Player") { if (a.hasWindowFocus() && offen().isEmpty()) true else null }
+                check(alle(suche<Leiste<*>>(a)!!).filterIsInstance<Button>().filter { it.isSelected }.map(::name).toList() == listOf("Punkte") && l.isShown) { "$wie: gewählt ist etwas anderes" }
+            }
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            beimPlayer("Zurück")
+            // Sofort weiter, noch während das alte Fenster darunter liegen könnte: Auch dann bleibt keines übrig
+            tippe(ort(Bereich.EXPORT, null)); val ex = da(Bereich.EXPORT)
+            tippe(ort(Bereich.STATISTIK, ex)); da(Bereich.STATISTIK)
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            beimPlayer("Schnell zurück")
+            // Die Vorschau im neuen Exportfenster geht, auch wenn gerade ein anderes Fenster zuging
+            tippe(ort(Bereich.BERICHT, null)); val be = da(Bereich.BERICHT)
+            tippe(ort(Bereich.EXPORT, be)); val neu = da(Bereich.EXPORT)
+            Thread.sleep(800)
+            val vorschau = alle(neu.window!!.decorView).filterIsInstance<Vorschau>().single()
+            warte("Vorschau läuft") { vorschau.spieler }
+            tippe(mitte(a, alle(vorschau).filterIsInstance<Button>().single { name(it) == "Abspielen" }, "Abspielen"))
+            warte("Vorschau spielt") { if (vorschau.bild > 5) true else null }
+            tippe(ort(Bereich.PUNKTE, neu))
+            beimPlayer("Punkte")
+            warte("Player spielt noch") { a.spieler }
+        } finally {
+            runOnMainSync { a.finish() }
+        }
+    }
+
+    /** Die Seite „Aufnehmen“ mit nachgemachter Kamera, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. */
+    private fun aufnahmeseite() {
+        val vorher = ctx.resources.configuration.fontScale
+        try {
+            for (schrift in listOf(vorher, 1.3f)) {
+                val wie = if (schrift == vorher) "" else "_gross"
+                if (schrift != vorher) stelleSchrift(schrift)
+                val stand = java.util.concurrent.atomic.AtomicReference(FpsTest.Stand(0, 1, null, "normal", 84))
+                val teile = AtomicInteger(1); val schluss = java.util.concurrent.CountDownLatch(1)
+                var belichtung = Double.NaN
+                val a = oeffne(MainActivity::class.java, null) as MainActivity
+                a.rekorder = object : MainActivity.Rekorder {
+                    override fun nimmAuf(kamera: String, korrektur: Double) { belichtung = korrektur; schluss.await() }
+                    override fun stand() = stand.get()
+                    override fun trenne() { teile.incrementAndGet() }
+                    override fun stoppe() = schluss.countDown()
+                }
+                try {
+                    warte("Fenster") { if (a.hasWindowFocus()) true else null }
+                    fun steht(s: String) = warte(s) { suche<TextView>(a) { it.isShown && it.text.toString() == s } }
+                    fun uhr(s: String) = warte("Uhr $s") { suche<Platten>(a) { it.isShown && it.width > 0 && it.text == s } }
+                    tippe(a, "Aufnehmen")
+                    steht("Bereit"); uhr("00:00")
+                    tippe(a, "−1 EV")
+                    tippe(a, "Aufnahme starten")
+                    steht("Aufnahme läuft · Teil 1")
+                    check(belichtung == -1.0) { "Belichtung $belichtung" }
+                    // Während der Aufnahme lässt sich nichts verstellen, nur stoppen
+                    for (k in listOf("automatisch", "−1 EV", "−2 EV", "Video auswerten")) check(!suche<Button>(a) { name(it) == k }!!.isEnabled) { "„$k“ geht während der Aufnahme" }
+                    check(finde(a, "Aufnahme stoppen").isEnabled) { "Stoppen geht nicht" }
+                    stand.set(FpsTest.Stand(768, 3, 119.94, "leicht warm", 71)); uhr("12:48")
+                    steht("Aufnahme läuft · Teil 3"); steht("119,9 Bilder/s · Temperatur leicht warm · 71 GB frei")
+                    Thread.sleep(300); foto("aufnahme_laeuft$wie")
+                    sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_VOLUME_UP)
+                    check(teile.get() == 2) { "Lauter-Taste: ${teile.get() - 1} neue Teile" }
+                    stand.set(FpsTest.Stand(3759, 14, 97.3, "HEISS (Drosselung)", 38, heiss = true)); uhr("1:02:39")
+                    steht("97,3 Bilder/s · Temperatur zu hoch · 38 GB frei"); steht("Zu heiß, Android bremst. Handy in den Schatten!")
+                    Thread.sleep(300); foto("aufnahme_heiss$wie")
+                    alleKnoepfe(a, "Aufnahme läuft, Schrift $schrift").let { check(it == 7) { "$it statt 7 Knöpfe" } } // Leiste 3, Belichtung 3, Stoppen
+                    for (t in alle(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown && it.width > 0 }) runOnMainSync {
+                        t.layout?.let { l -> check(l.height <= t.height && (0 until l.lineCount).none { l.getEllipsisCount(it) > 0 } && (l.lineCount == 0 || l.getLineEnd(minOf(l.lineCount, t.maxLines) - 1) >= t.text.length)) { "Abgeschnitten: „${t.text}“" } }
+                    }
+                    check(suche<Platten>(a) { it.isShown && it.text == "1:02:39" }!!.height > 60 * a.resources.displayMetrics.density) { "Die Uhr ist zu klein" }
+                    stand.set(FpsTest.Stand(3800, 14, 119.9, "normal", 3)); uhr("1:03:20")
+                    steht("119,9 Bilder/s · Temperatur normal · 3 GB frei"); steht("Speicher fast voll. Unter 2 GB endet die Aufnahme.")
+                    // Eine andere Seite ansehen und zurück: Die Aufnahme läuft weiter
+                    tippe(a, "Videos"); tippe(a, "Aufnehmen")
+                    check(schluss.count == 1L) { "Der Seitenwechsel hat die Aufnahme beendet" }
+                    tippe(a, "Aufnahme stoppen")
+                    warte("gestoppt") { if (schluss.count == 0L) true else null }
+                    steht("Bereit"); uhr("00:00")
+                    warte("wieder frei") { suche<Button>(a) { name(it) == "automatisch" && it.isEnabled } }
+                    gilt(a, "−1 EV")
+                    finde(a, "Aufnahme starten")
+                } finally {
+                    schluss.countDown()
+                    runOnMainSync { a.finish() }
+                }
+            }
+        } finally { stelleSchrift(vorher) }
     }
 
     /** Zwei erfundene Aufschläge knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
@@ -1115,8 +1550,8 @@ class Geraetetest : Instrumentation() {
             check(l.wertung.zeilen.indices.map { l.wertung.knappe(it) } == baelle.map { listOf(it) }) { "Knappe Bälle je Punkt: ${l.wertung.zeilen.indices.map { i -> l.wertung.knappe(i).map { it.t } }}" }
             val zweiter = (1.05 * e.fps).roundToInt()
             a.spieler!!.springe(zweiter)
-            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // gelb ist der Knopf schon beim ersten Punkt
-            warte("Knopf wird gelb") { suche<Button>(a) { it.text.toString() == "Animation" && it.isSelected } }
+            warte("Sprung") { if (a.spieler!!.gezeigt == zweiter && suche<Einblendung>(a)!!.bild == zweiter) true else null } // den gelben Rand hat der Knopf schon beim ersten Punkt
+            warte("Knopf bekommt den gelben Rand") { suche<Button>(a) { name(it) == "Animation" && (it as? Knopf)?.art == Art.RUFT } }
             tippe(a, "Animation")
             val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             check(f.ball === baelle[1] && e.film(f.ball)!!.titel == "KNAPPER AUFSCHLAG") { "Gezeigt wird der Ball bei ${f.ball.t}, ${e.film(f.ball)?.titel}" }
@@ -1128,8 +1563,10 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { schluss = f.bild.getBitmap(W, H)!! }
             pruefeSchluss(schluss, e.film(baelle[1])!!)
             fun knopf(s: String) = mitte(a, warte(s) { alle(f.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.width > 0 && (it.text.toString() == s || it.contentDescription == s) } }, s)
-            tippe(knopf("☆ Beim Speichern dabei"))
-            knopf("★ Beim Speichern dabei")
+            fun dabei(ja: Boolean) = warte("Beim Speichern dabei: $ja") { alle(f.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.text.toString() == "Beim Speichern dabei" && it.isSelected == ja } }
+            dabei(false)
+            tippe(knopf("Beim Speichern dabei"))
+            dabei(true)
             check(Wertung(ctx, e).run { baelle(nurMarkierte = true) == listOf(baelle[1]) && !markiert(baelle[0]) }) { "Markierung nicht gespeichert" }
             tippe(knopf("Voriger knapper Ball"))
             check(f.ball === baelle[0] && !f.fertig) { "Blättern wirkt nicht: ${f.ball.t}" }
@@ -1145,7 +1582,7 @@ class Geraetetest : Instrumentation() {
             warte("Zahl der Punkte") { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("2 von 2 Punkten")?.firstOrNull() }
             Thread.sleep(300)
             foto("animation_filter")
-            klicke("▶ Durchgehen")
+            klicke("Durchgehen")
             warte("Filter gilt") { if (a.hasWindowFocus() && l.passend == listOf(0, 1)) true else null }
             runOnMainSync { l.markiere(0); l.markiere(1) }
             tippe(a, "Export")
@@ -1155,7 +1592,7 @@ class Geraetetest : Instrumentation() {
             fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().lastOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
             steht("Dazu eine Animation") // „Beim Speichern dabei“ gilt, ohne dass man hier etwas umstellt
             druecke("Alle 2"); steht("Dazu 2 Animationen")
-            druecke("★ Markierte 1"); steht("Dazu eine Animation")
+            druecke("Markierte 1"); steht("Dazu eine Animation")
             Thread.sleep(300)
             foto("animation_export")
             highlights(a, d, l)
@@ -1183,7 +1620,7 @@ class Geraetetest : Instrumentation() {
         }
 
         druecke("Schlag für Schlag")
-        druecke("★ Highlights 2")
+        druecke("Highlights 2")
         gewaehlt(bilder(0, 1))
         check(bilder(0, 1) == bilder(0) + bilder(1) && bilder(0).last().last < bilder(1).first().first) { "Punkte nicht getrennt: ${bilder(0)}, ${bilder(1)}" }
         steht("mit Animation")
@@ -1193,10 +1630,10 @@ class Geraetetest : Instrumentation() {
         Thread.sleep(300)
         foto("highlights")
         druecke("Punkt 2: kein Highlight mehr")
-        steht("★ Highlights 1"); steht("Ohne Animation")
+        steht("Highlights 1"); steht("Ohne Animation")
         check(w.favoriten == listOf(0) && sicht.folge!!.teile == bilder(1)) { "Herausgenommen: ${w.favoriten}, Vorschau ${sicht.folge?.teile}" }
-        check(alle(l).filterIsInstance<TextView>().map { it.text.toString() }.toList().let { t -> t.any { it.startsWith("1 ★") } && t.none { it.startsWith("2 ★") } }) { "Die Punkteliste zeigt noch den alten Stern" }
-        druecke("▶ Alle 1")
+        check(alle(l).mapNotNull { it.contentDescription?.toString() }.toList().let { t -> "1, Highlight" in t && "2, Highlight" !in t }) { "Die Punkteliste zeigt noch den alten Stern" }
+        druecke("Alle Highlights abspielen")
         gespielt(bilder(0))
         Thread.sleep(300)
         foto("highlights_ohne")
@@ -1317,7 +1754,8 @@ class Geraetetest : Instrumentation() {
             val s = warte("Abspieler") { if (a.hasWindowFocus()) a.spieler else null }
             s.springe(60)
             warte("Sprung") { if (s.gezeigt == 60) true else null }
-            warte("Uhr in Minuten") { suche<TextView>(a) { it.text.startsWith("0:01,0  Bild 61/") } }
+            warte("Uhr in Minuten") { suche<TextView>(a) { it.isShown && it.text.toString() == "0:01,0" } }
+            warte("Nummer des Bilds") { suche<TextView>(a) { it.isShown && it.text.startsWith("Bild 61/") } }
             tippe(a, "Statistik")
             val d = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             val ansichten = alle(d.window!!.decorView).toList()
@@ -1449,17 +1887,75 @@ class Geraetetest : Instrumentation() {
 
     /** Gezeichnete Figuren, die nach rechts und links ausholen, durch das echte Gelenknetz und die Regel; dann noch einmal aus einem Video gelesen. */
     private fun haltung() {
+        fun figur(h: Double, hand: Double): Pair<YuvBild, Kasten> { val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H)); return b to Figur.zeichne(b, W / 2.0, 60 + h, h, hand) }
         Gelenknetz(ctx).use { netz ->
-            for (h in listOf(90.0, 260.0, 600.0)) for (hand in listOf(-0.3, 0.3)) {
-                val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H))
-                val q = netz.haende(b, Figur.zeichne(b, W / 2.0, 60 + h, h, hand)) ?: error("Figur mit $h Pixeln nicht erkannt")
-                melde("  %.0f Pixel hoch, Hände bei %+.1f: rechts %+.2f, links %+.2f".format(h, hand, q[0], q[1]))
-                // Am PC gerechnet: rechts -0,15 bis -0,06 und +0,24 bis +0,29, links -0,24 bis -0,20 und +0,11 bis +0,13
-                check(if (hand < 0) q[0] in -0.20..-0.03 && q[1] in -0.29..-0.15 else q[0] in 0.19..0.34 && q[1] in 0.06..0.18) { "Hände falsch: ${q.toList()}" }
+            for (h in listOf(90.0, 260.0, 600.0)) for (hand in listOf(-0.4, 0.4)) {
+                val (b, k) = figur(h, hand)
+                val q = Koerper.drehung(netz.punkte(b, k) ?: error("Figur mit $h Pixeln nicht erkannt"))
+                // Dreimal dasselbe Bild ohne Kasten: Gesucht wird neben dem Ball, der etwas daneben ist
+                val blick = Blick(1.0, Seite.VORN, List(3) { it to null }, Kasten(W / 2.0 + 0.3 * h, 60 - 0.05 * h, 0.0, 1.1 * h))
+                for (i in 0..2) blick.sieh(i) { netz.punkte(b, it) }
+                val gesucht = blick.haltung()?.drehung ?: error("Suche unvollständig")
+                melde("  %.0f Pixel hoch, Hände bei %+.1f: Drehung %+.2f, neben dem Ball gesucht %+.2f".format(h, hand, -q, gesucht))
+                // Am PC gerechnet: -0,33 bis -0,29 und +0,11 bis +0,20, gesucht -0,31 bis -0,24 und +0,17 bis +0,24
+                check(if (hand < 0) -q in -0.38..-0.24 && gesucht in -0.36..-0.18 else -q in 0.06..0.25 && gesucht in 0.11..0.30) { "Drehung falsch: ${-q}, gesucht $gesucht" }
             }
-            check(netz.haende(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
+            check(netz.punkte(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
             melde("  Ausschnitt %.1f ms, Netz %.1f ms je Bild".format(netz.ausschnittNs / 1e6 / netz.laeufe, netz.netzNs / 1e6 / netz.laeufe))
         }
+
+        // Ein Video, in dem die Figur erst nach links, dann nach rechts ausholt: Aus einem falschen Bild gelesen käme das Gegenteil heraus
+        val datei = File(ctx.cacheDir, "figuren.mp4")
+        try {
+            val figuren = listOf(-0.4, 0.4).map { figur(260.0, it) }
+            val bitmaps = figuren.map { (b, _) -> Bitmap.createBitmap(IntArray(W * H) { b.rgb(it % W, it / W) or (255 shl 24) }, W, H, Bitmap.Config.ARGB_8888) }
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000); setInteger(MediaFormat.KEY_FRAME_RATE, 30); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val flaeche = codec.createInputSurface()
+            codec.start()
+            val mux = MediaMuxer(datei.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val info = MediaCodec.BufferInfo(); var spur = -1; var n = 0; var ende = false
+            val bilder = 80
+            while (!ende) {
+                if (n < bilder) { // die Zeit im Video ist die Uhrzeit
+                    flaeche.lockHardwareCanvas().also { it.drawBitmap(bitmaps[if (n < bilder / 2) 0 else 1], 0f, 0f, null); flaeche.unlockCanvasAndPost(it) }
+                    Thread.sleep(30)
+                    if (++n == bilder) codec.signalEndOfInputStream()
+                }
+                while (true) {
+                    val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { spur = mux.addTrack(codec.outputFormat); mux.start(); continue }
+                    if (o < 0) break
+                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) mux.writeSampleData(spur, codec.getOutputBuffer(o)!!, info)
+                    ende = ende || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    codec.releaseOutputBuffer(o, false)
+                }
+            }
+            codec.stop(); codec.release(); flaeche.release(); mux.stop(); mux.release()
+
+            val uri = Uri.fromFile(datei)
+            val zeiten = Dekoder(ctx, uri, null).use { it.zeiten() }
+            check(zeiten.size > bilder / 2) { "${zeiten.size} Bilder im Video" }
+            // Mitten in jeder Hälfte; einzelne Bilder kann der Encoder auslassen
+            fun um(anteil: Double) = (zeiten.size * anteil).toInt().let { i -> listOf(i - 3, i, i + 3) }
+            val k = figuren[0].second
+            val s = Haltungssuche(ctx, uri, zeiten, AtomicBoolean(false)) { }
+            val aus = s.sieh(listOf(
+                Blick(2.0, Seite.VORN, um(0.8).map { it to k }), Blick(0.5, Seite.VORN, um(0.2).map { it to k }), Blick(2.1, Seite.HINTEN, um(0.75).map { it to null }, k),
+                Blick(9.0, Seite.VORN, List(3) { zeiten.size + it to k }), // nach dem Ende des Videos: nicht angesehen, nicht etwa niemand erkannt
+            ))
+            melde("  " + s.bericht)
+            melde("  Drehung im Video: " + aus.joinToString { "%+.2f".format(it.drehung) })
+            check(aus.map { it.t } == listOf(2.0, 0.5, 2.1) && "3 Schläge angesehen" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
+            check(aus[0].drehung!! in 0.06..0.30 && aus[1].drehung!! in -0.40..-0.20 && aus[2].drehung!! in -0.30..-0.06) { "Drehung im Video falsch: ${aus.map { it.drehung }}" }
+            check(Schlagart.aus(true, aus[0], false) == Schlagart.VORHAND && Schlagart.aus(true, aus[1], false) == Schlagart.RUECKHAND) { "Schlagart im Video falsch" }
+        } finally {
+            datei.delete()
+        }
+
         // Im Testvideo stehen keine deutlichen Menschen: Es geht um den Weg vom Schlag zum Bild. Der Bericht sagt, was angesehen wurde
         val v = ergebnis ?: error("keine Auswertung")
         val k = Kasten(500.0, 100.0, 100.0, 260.0)
@@ -1467,11 +1963,11 @@ class Geraetetest : Instrumentation() {
         val aus = s.sieh(listOf(Blick(1.0, Seite.VORN, (24..28).map { it to k }), Blick(0.5, Seite.HINTEN, (9..13).map { it to k }), Blick(0.6, Seite.VORN, (12..16).map { it to k })))
         melde("  " + s.bericht)
         check(aus.map { it.t to it.seite } == listOf(1.0 to Seite.VORN, 0.5 to Seite.HINTEN, 0.6 to Seite.VORN) && "3 Schläge angesehen" in s.bericht && "; 15 Bilder" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
-        // Ist das Video weg, bleiben die Schläge offen, und es wird später wieder versucht
+        // Ist das Video weg, ist nichts angesehen, und es wird später wieder versucht
         val weg = Haltungssuche(ctx, Uri.parse("content://weg/1"), v.zeitenUs, AtomicBoolean(false)) { }
         check(weg.sieh(listOf(Blick(1.0, Seite.VORN, listOf(24 to k, 25 to k)))).isEmpty() && "nicht angesehen" in weg.bericht) { "Ohne Video: ${weg.bericht}" }
 
-        // Gespeichert und wieder gelesen; auf der Karte die Farbe der Vorhand, in der Tafel mit Fragezeichen dahinter
+        // Gespeichert und wieder gelesen; auf der Karte die Farbe der Vorhand, in der Tafel mit Fragezeichen dahinter, wenn es unsicher ist
         val uri = Uri.parse("test://haltung")
         fun bild(rechts: Boolean?, q: Haltung?): Bitmap {
             val marken = listOf(
@@ -1482,19 +1978,25 @@ class Geraetetest : Instrumentation() {
             val punkt = Punktvorschlag(listOf(1.0), Seite.HINTEN, Haelfte.EINSTAND, Punktende(0.97, 2.2, "Fehler hinten: aus", 2))
             Ergebnis(uri, "Haltung", v.breite, v.hoehe, v.fps, v.zeitenUs, v.u, v.v, v.kamera, v.linse, marken, "Test\n\n", punkte = listOf(punkt)).speichere(ctx)
             val e = Ergebnis.lade(ctx, uri)!!
-            check(e.marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } } == marken.map { it.rechts to it.haltung?.run { listOf(t, seite, rechteHand, linkeHand.isNaN()) } }) { "Haltung nicht gespeichert" }
+            fun inhalt(l: List<Marke>) = l.map { it.rechts to it.haltung?.run { listOf(t, seite, drehung, haende?.rechts, haende?.links) } }
+            check(inhalt(e.marken) == inhalt(marken)) { "Haltung nicht gespeichert: ${inhalt(e.marken)} statt ${inhalt(marken)}" }
             return Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { b ->
                 b.eraseColor(Color.rgb(60, 90, 130))
                 Anzeige(e, Wertung(ctx, e).punktbild(), spur = false).zeichne(Canvas(b), b.width, b.height, (3.3 * e.fps).roundToInt())
             }
         }
+        fun schultern(d: Double) = Haltung(2.2, Seite.VORN, d)
+        fun haende(r: Double, l: Double) = Haltung(2.2, Seite.VORN, null, Haende(r, l)) // so stand es bis 0.31 in der Auswertung
         try {
-            val sicher = bild(true, null); val unsicher = bild(null, Haltung(2.2, Seite.VORN, 0.21, Double.NaN)); val offen = bild(null, Haltung(2.2, Seite.VORN, 0.04, 0.0))
-            foto("haltung", unsicher)
+            val sicher = listOf(bild(true, schultern(0.3)), bild(false, schultern(0.3)), bild(true, null)) // zuletzt eine alte Auswertung
+            val unsicher = listOf(bild(true, schultern(0.1)), bild(true, schultern(Double.NaN)), bild(null, haende(0.21, Double.NaN)))
+            val offen = listOf(bild(null, schultern(0.1)), bild(false, schultern(0.1)), bild(null, schultern(Double.NaN)), bild(null, haende(0.04, 0.0)))
+            foto("haltung", unsicher[0])
             val p = 7.2; val m = 32 * p / 31
-            val karte = listOf(sicher, unsicher, offen).map { it.getPixel((11 * p - 2.0 * m).roundToInt(), (27 * p - 8.5 * m).roundToInt()) }
-            check(karte[0] == karte[1] && karte[1] != karte[2]) { "Farben auf der Karte: ${karte.map { "%08x".format(it) }}" }
-            check(!sicher.sameAs(unsicher)) { "Unsichere Schlagart sieht aus wie eine sichere" }
+            fun karte(l: List<Bitmap>) = l.map { it.getPixel((11 * p - 2.0 * m).roundToInt(), (27 * p - 8.5 * m).roundToInt()) }.toSet()
+            check(karte(sicher).size == 1 && karte(sicher) == karte(unsicher) && karte(offen).size == 1 && karte(offen) != karte(sicher)) { "Farben auf der Karte: ${listOf(sicher, unsicher, offen).map { l -> karte(l).map { "%08x".format(it) } }}" }
+            for ((name, l) in listOf("sicher" to sicher, "unsicher" to unsicher, "offen" to offen)) check(l.all { it.sameAs(l[0]) }) { "Nicht alle sehen aus wie $name" }
+            check(!sicher[0].sameAs(unsicher[0])) { "Unsichere Schlagart sieht aus wie eine sichere" }
         } finally {
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
         }
@@ -1604,7 +2106,7 @@ class Geraetetest : Instrumentation() {
                 val l = Punkteliste(a, w, { }, { 0.0 }, { }, { }) { }
                 for ((name, f) in listOf("liste_ganz" to null, "liste_breakball" to Punktfilter(lagen = setOf(Lage.BREAKBALL)))) {
                     l.filtere(f)
-                    l.measure(View.MeasureSpec.makeMeasureSpec((270 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((700 * dp).toInt(), View.MeasureSpec.EXACTLY))
+                    l.measure(View.MeasureSpec.makeMeasureSpec((256 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((700 * dp).toInt(), View.MeasureSpec.EXACTLY))
                     l.layout(0, 0, l.measuredWidth, l.measuredHeight)
                     foto(name, bild(l.width, l.height) { l.draw(it) })
                 }
@@ -1688,7 +2190,7 @@ class Geraetetest : Instrumentation() {
             warte("Exportfenster") { if (d.isShowing && d.window!!.decorView.hasWindowFocus()) true else null }
             val alles = alle(d.window!!.decorView).toList()
             fun druecke(text: String, welcher: Int = 0) =
-                tippe(mitte(a, warte("Knopf $text") { alles.filter { it is Button && it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
+                tippe(mitte(a, warte("Knopf $text") { alles.filter { it is Button && it.isShown && it.width > 0 && (it.text.startsWith(text) || name(it) == text) }.getOrNull(welcher) }.also(::rolleZu), text))
             val sicht = alles.filterIsInstance<Vorschau>().single()
             val tv = alles.filterIsInstance<TextureView>().single()
             fun ruhe(i: Int) {
@@ -1711,10 +2213,17 @@ class Geraetetest : Instrumentation() {
             fun spieleAb(): List<Int> {
                 val gesehen = ArrayList<Int>()
                 val s = sicht.spieler!!
-                tippe(mitte(a, alles.filterIsInstance<Button>().single { it.text == "▶" }, "▶"))
-                warte("Wiedergabe") { if (s.spielt) true else null }
-                val bis = System.currentTimeMillis() + 20_000
-                while (s.spielt && System.currentTimeMillis() < bis) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it }; Thread.sleep(2) }
+                val vorher = s.gezeigt
+                val ort = mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Abspielen" }, "Abspielen")
+                // Bis tippe() zurückkehrt, kann der erste Ausschnitt schon vorbei sein: deshalb ab dem Antippen mitlesen
+                val fertig = AtomicBoolean(false)
+                val los = AtomicBoolean(false)
+                val mitlesen = Thread { while (!fertig.get()) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it; if (it != vorher) los.set(true) }; Thread.sleep(2) } }.apply { start() }
+                try {
+                    tippe(ort)
+                    warte("Wiedergabe") { if (los.get()) true else null }
+                    warte("Ende der Wiedergabe") { if (!s.spielt) true else null }
+                } finally { fertig.set(true); mitlesen.join() }
                 gesehen += s.gezeigt
                 return gesehen.dropWhile { it == soll[1].last }.distinct() // dort stand es vom vorigen Mal
             }
@@ -1725,8 +2234,8 @@ class Geraetetest : Instrumentation() {
                 check(g == g.sorted() && g.last() == soll[1].last && soll.all { t -> g.count { it in t } >= 2 }) { "Reihenfolge oder Ende falsch: $g" }
                 ruhe(soll[1].last)
             }
-            druecke("⏮"); ruhe(soll[0].first)
-            druecke("⏭"); ruhe(soll[1].first)
+            druecke("Voriger Ausschnitt"); ruhe(soll[0].first)
+            druecke("Nächster Ausschnitt"); ruhe(soll[1].first)
 
             val klein = tv.width
             druecke("Groß")
@@ -1735,7 +2244,7 @@ class Geraetetest : Instrumentation() {
             foto("vorschau_gross")
             sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             warte("wieder klein") { if (tv.width == klein && d.isShowing) true else null }
-            druecke("⏮"); ruhe(soll[0].first)
+            druecke("Voriger Ausschnitt"); ruhe(soll[0].first)
             druecke("Speichern (")
             val teile = warte("Wahl") { wahl }.teile!!
             check(teile.map { Schnittfolge.bilder(it, e.fps, e.zeitenUs.size) } == soll) { "Gespeichert würde $teile" }
@@ -1854,7 +2363,7 @@ class Geraetetest : Instrumentation() {
             val knoepfe = alle(d.window!!.decorView).filterIsInstance<Button>().toList()
             fun druecke(text: String, welcher: Int = 0) = tippe(mitte(a, warte("Knopf $text") { knoepfe.filter { it.isShown && it.width > 0 && it.text.startsWith(text) }.getOrNull(welcher) }.also(::rolleZu), text))
             foto("export_auswahl")
-            druecke("Schlag für Schlag"); druecke("★ Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
+            druecke("Schlag für Schlag"); druecke("Highlights 1"); druecke("0", 0); druecke("0", 1); druecke("Ballspur")
             Thread.sleep(300)
             foto("export_schlag")
             druecke("Speichern (")
@@ -1988,6 +2497,7 @@ class Geraetetest : Instrumentation() {
             melder.activeNotifications.single().notification.contentIntent.send(ctx, 0, null, null, null, null, darf.toBundle())
         }
         warte("Player nach dem Antippen") { if (a.hasWindowFocus() && a.spieler != null && melder.activeNotifications.isEmpty()) true else null }
+        nichtsDarueber(a, "Über die Benachrichtigung zurück")
         runOnMainSync { a.finish() }
     }
 
@@ -2021,13 +2531,13 @@ class Geraetetest : Instrumentation() {
             warte("Fenster") { if (start.hasWindowFocus()) true else null }
             Thread.sleep(500)
             foto("start_fortsetzen")
-            tippe(start, "⏯ Auswertung fortsetzen (${e.prozent} %)")
+            tippe(start, "Auswertung fortsetzen (${e.prozent} %)")
             val v = waechter.waitForActivityWithTimeout(20_000) ?: error("Das Video geht nicht auf")
             warte("Frage") { suche<TextView>(v) { it.isShown && it.text.startsWith("Die Auswertung wurde bei ${e.prozent} % unterbrochen.") && v.hasWindowFocus() } }
             Thread.sleep(300)
             foto("fortsetzen")
             mitte(v, "Von vorn beginnen")
-            tippe(v, "Fortsetzen ▶")
+            tippe(v, "Fortsetzen")
             warte("Hinweis auf das fehlende Modell") { if (!v.hasWindowFocus()) true else null } // weiter kommt die Oberfläche im Emulator nicht
             runOnMainSync { v.finish() }
         } finally {
@@ -2092,7 +2602,7 @@ class Geraetetest : Instrumentation() {
             check(sicht.kalibrierung == null) { "Falsche Linien gelten" }
             Thread.sleep(300)
             foto("eigene_punkte")
-            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten ▶")) mitte(a, k)
+            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten")) mitte(a, k)
             tippe(a, "Meine Punkte verwenden")
             warte("Hinweis auf falsche Punkte") { suche<TextView>(a) { it.text.startsWith(VideoActivity.KEIN_PLATZ) } }
             check(sicht.kalibrierung == null) { "Unsinnige Punkte gelten" }
@@ -2100,7 +2610,7 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Linien anpassen")
             warte("Linien erneut gefunden", 60_000) { sicht.kalibrierung }
             // Ohne Ballmodell muss die App anbieten, es gleich zu laden
-            tippe(a, "Auswerten ▶")
+            tippe(a, "Auswerten")
             warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }
             foto("modell")
         } finally {
@@ -2112,12 +2622,36 @@ class Geraetetest : Instrumentation() {
         val a = oeffne(MainActivity::class.java, null)
         try {
             warte("Fenster") { if (a.hasWindowFocus()) true else null }
+            // Die Zeile sagt, wer gespielt hat und wie es steht, mit einem Bild aus dem Video
+            val zeile = warte("Zeile zum Testvideo") { suche<View>(a) { it.isShown && it.width > 0 && it.contentDescription == "Gerätetest" } }
+            val w = Wertung(ctx, ergebnis!!)
+            val soll = Videoeintrag.beschreibe(w)
+            check(alle(zeile).filterIsInstance<TextView>().any { it.text.toString() == soll } && "1 Punkt" in soll && "15:0" !in soll) { "In der Zeile steht nicht „$soll“" }
+            check(alle(zeile).filterIsInstance<android.widget.ImageView>().any { it.drawable is android.graphics.drawable.BitmapDrawable }) { "Kein Vorschaubild" }
             Thread.sleep(500)
             foto("start")
-            mitte(a, "▶ Video auswerten")
-            mitte(a, "Ballmodell laden (ZIP)")
-            tippe(a, "Ausgewertete Videos ansehen")
-            warte("Liste der Videos") { if (!a.hasWindowFocus()) true else null }
+            mitte(a, "Video auswerten")
+            tippe(a, "Aufnehmen")
+            Thread.sleep(300)
+            foto("aufnehmen")
+            for (k in listOf("Aufnahme starten", "automatisch", "−1 EV", "−2 EV")) mitte(a, k)
+            check(suche<android.widget.Spinner>(a)!!.let { it.isShown && it.width > 0 }) { "Die Wahl der Kamera fehlt" }
+            tippe(a, "−1 EV")
+            gilt(a, "−1 EV"); gilt(a, "automatisch", ja = false)
+            tippe(a, "Technik")
+            Thread.sleep(300)
+            foto("technik")
+            for (k in listOf("Ballmodell laden (ZIP)", "KI-Test starten", "Fähigkeiten auslesen", "Alle nacheinander", "Bericht teilen")) mitte(a, k)
+            for (m in FpsTest.Mode.entries) mitte(a, finde(a, m.title).also(::rolleZu), m.title)
+            tippe(a, "Videos")
+            rolleZu(zeile)
+            val waechter = addMonitor(VideoActivity::class.java.name, null, false)
+            try {
+                tippe(mitte(a, zeile, "Zeile zum Testvideo"))
+                val v = waechter.waitForActivityWithTimeout(20_000) as VideoActivity? ?: error("Das Video geht nicht auf")
+                warte("Player") { v.spieler }
+                runOnMainSync { v.finish() }
+            } finally { removeMonitor(waechter) }
         } finally {
             runOnMainSync { a.finish() }
         }

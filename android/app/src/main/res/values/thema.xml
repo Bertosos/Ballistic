@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aussehen „Schaltpult“: dunkelgrün wie eine Vereinstafel. Dieselben Farben stehen in Bausteine.kt. -->
+<resources>
+    <color name="grund">#0B1611</color>
+    <color name="flaeche">#14241C</color>
+    <color name="hoch">#20372B</color>
+    <color name="kreide">#F6F4EA</color>
+    <color name="matt">#B9CCBF</color>
+    <color name="gelb">#FFCB3D</color>
+
+    <style name="Schaltpult" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/grund</item>
+        <item name="android:colorBackground">@color/grund</item>
+        <item name="android:colorBackgroundFloating">@color/flaeche</item>
+        <item name="android:colorPrimary">@color/flaeche</item>
+        <item name="android:colorAccent">@color/gelb</item>
+        <item name="android:colorControlNormal">@color/matt</item>
+        <item name="android:colorControlActivated">@color/gelb</item>
+        <item name="android:textColorPrimary">@color/kreide</item>
+        <item name="android:textColorSecondary">@color/matt</item>
+        <item name="android:textColorAlertDialogListItem">@color/kreide</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/grund</item>
+        <item name="android:fontFamily">@font/barlow_condensed_600</item>
+        <item name="android:alertDialogTheme">@style/Schaltpult.Frage</item>
+    </style>
+
+    <!-- Füllt den Bildschirm: Player und die Fenster darüber -->
+    <style name="Schaltpult.Voll">
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <!-- Bereiche über dem Player: ohne Einblendung, sonst schiene er beim Wechsel durch -->
+    <style name="Schaltpult.Fenster" parent="Schaltpult.Voll">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Kurze Rückfragen -->
+    <style name="Schaltpult.Frage" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackgroundFloating">@color/flaeche</item>
+        <item name="android:colorBackground">@color/flaeche</item>
+        <item name="android:colorAccent">@color/gelb</item>
+        <item name="android:colorControlNormal">@color/matt</item>
+        <item name="android:colorControlActivated">@color/gelb</item>
+        <item name="android:textColorPrimary">@color/kreide</item>
+        <item name="android:textColorSecondary">@color/matt</item>
+        <item name="android:textColorAlertDialogListItem">@color/kreide</item>
+        <item name="android:fontFamily">@font/barlow_condensed_600</item>
+    </style>
+
+    <!-- Blatt am rechten Rand: Das Video daneben bleibt zu sehen -->
+    <style name="Schaltpult.Blatt" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:colorAccent">@color/gelb</item>
+        <item name="android:colorControlNormal">@color/matt</item>
+        <item name="android:colorControlActivated">@color/gelb</item>
+        <item name="android:textColorPrimary">@color/kreide</item>
+        <item name="android:textColorSecondary">@color/matt</item>
+        <item name="android:fontFamily">@font/barlow_condensed_600</item>
+    </style>
+</resources>

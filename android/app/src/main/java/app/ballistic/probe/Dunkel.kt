@@ -18,7 +18,7 @@ import android.widget.TextView
  * erlaubt ihr meist nur drei der acht Prozessorkerne. Der erste Tipper macht wieder hell und löst sonst nichts aus.
  */
 class Dunkel(private val a: Activity) {
-    private val zeile = TextView(a).apply { setTextColor(Color.rgb(90, 90, 90)); textSize = 13f; gravity = Gravity.CENTER }
+    private val zeile = TextView(a).apply { setTextColor(Color.rgb(90, 90, 90)); textSize = 15f; typeface = Schrift.normal(a); gravity = Gravity.CENTER }
     /** Liegt schwarz über allem anderen. */
     val decke = FrameLayout(a).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE; addView(zeile, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) }
     val an get() = decke.visibility == View.VISIBLE
