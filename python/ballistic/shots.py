@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -50,11 +50,12 @@ class VideoAnalysis:
     bounce_candidates: int = 0
     serves: list[Serve] = field(default_factory=list)
     sound: Optional[Offset] = None  # Versatz des Tons, falls er die Trefferzeiten der Aufschläge liefert
+    cuts: Sequence[float] = ()  # s
 
     @property
     def points(self) -> list[Point]:
         """Punktanfänge: 1. Aufschlag und alle weiteren von derselben Seite."""
-        return group_points(self.serves)
+        return group_points(self.serves, [(h.t, h.side) for h in self.hits if not h.serve], self.cuts)
 
     @property
     def hits(self) -> list[VideoEvent]:
@@ -410,7 +411,7 @@ def analyze_segments(
 
     Aufsprünge kommen aus `analyze_track` (3D, auf Zentimeter genau), Schläge aus der Flugrichtung (`arcs`):
     So zählt ein Schlag auch, wenn der Aufsprung davor oder danach nicht zu sehen war."""
-    out = VideoAnalysis()
+    out = VideoAnalysis(cuts=[c / fps for c in cuts])
     log = out.log.append
     t = np.arange(len(uv)) / fps
     clean = np.full_like(uv, np.nan)

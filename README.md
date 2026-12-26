@@ -120,6 +120,7 @@ Schneller geht es ab v0.23.0 mit offener App: Der Bildschirm wird dann von selbs
 Ab v0.24.0 erkennt die App Vorhand und Rückhand auch an der Körperhaltung, wenn der Ball es nicht verrät. Dann steht ein Fragezeichen dahinter, denn das ist unsicherer.
 Ab v0.24.1 kommt die App auch mit fremden, geschnittenen Videos besser zurecht (60 Bilder/s, wechselndes Licht). Meldet der Bericht, dass die Linien in einem Abschnitt nicht zum Platz passen, das Video bitte neu auswerten.
 Beginnt das Video mitten im Spiel, tippst du ab v0.25.0 oben in der Punkteliste auf **„Anfang 0:0 ✎“** und gibst den Stand je Spieler ein. Spielt jemand immer mit Vorsprung, etwa ab 30:0, setzt du dort den Haken „Jedes Spiel beginnt mit diesem Stand“. **„Wer ist wer? ✎“** daneben ordnet die Spieler neu zu, so oft du willst.
+Ab v0.26.0 findet die App in geschnittenen Videos mehr Aufschläge und erkennt Vorhand und Rückhand häufiger, auch wenn vom vorderen Spieler unten die Beine fehlen. Schon ausgewertete Videos musst du nur öffnen.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„⏯ Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

@@ -163,7 +163,7 @@ class Tafelstand(
     val aufschlag: Int, // dieser schlägt auf
     val saetze: List<List<Int>>, // beendete Sätze
     val spiele: List<Int>,
-    val punkte: List<String>?, // null: unbekannt
+    val punkte: List<String>?, // null: unbekannt; leer: Das Spiel ist aus, das nächste beginnt mit einem Vorsprung
     val matchTiebreak: Boolean = false,
     val aufAnsage: Boolean = false, // der Satz endet erst, wo der Nutzer es sagt
 )
@@ -474,6 +474,8 @@ object Punktetafel {
 
     /**
      * Was wann auf der Anzeigetafel steht: Während des Ballwechsels der Stand davor, kurz nach seinem Ende der neue.
+     * Der Vorsprung eines neuen Spiels steht erst mit dessen erstem Punkt da: Nach 40:15 käme sonst 30:0. Fehlt der letzte Punkt eines
+     * Spiels, bleibt so lange der Stand nach dem letzten gesehenen.
      * anfang: gewonnene Spiele vor dem ersten Punkt. vorsprung: siehe [Anfangsstand].
      */
     fun tafel(zeilen: List<Punktzeile>, anfang: List<Int> = listOf(0, 0), vorsprung: List<Int>? = null): List<Tafelstand> {
@@ -483,7 +485,7 @@ object Punktetafel {
         fun punkte(s: Stand, auf: Int) = listOf(s.auf, s.rueck).map { if (s.tiebreak) "$it" else if (it == 4) "AD" else Punktzeile.ZAHL[it] }.let { if (auf == 0) it else it.reversed() }
         fun neuesSpiel(naechste: Punktzeile?): List<String> {
             val tiebreak = naechste?.gewertet?.vorher?.tiebreak ?: (zaehler.spiele == listOf(6, 6) && !zaehler.aufAnsage)
-            return (vorsprung?.takeUnless { tiebreak } ?: listOf(0, 0)).map { Punktzeile.ZAHL[it] }
+            return List(2) { if (vorsprung == null || tiebreak) "0" else "" }
         }
         for ((k, i) in zaehlen.withIndex()) {
             val z = zeilen[i]; val g = z.gewertet!!; val auf = z.spieler(g.seite)
@@ -491,12 +493,14 @@ object Punktetafel {
             aus += Tafelstand(start, i, false, z.werVorn, auf, zaehler.saetze.toList(), zaehler.spiele, if (g.bekannt) punkte(g.vorher, auf) else null, g.vorher.matchTiebreak, zaehler.aufAnsage)
 
             val naechste = zaehlen.getOrNull(k + 1)?.let { zeilen[it] }
+            val saetze = zaehler.saetze.toList(); val spiele = zaehler.spiele
             val spielEnde = zaehler.nach(g, z.werVorn, naechste?.gewertet, naechste?.beginn)
+            val fehlt = spielEnde && g.bekannt && !g.nachher.vorbei // der letzte Punkt des Spiels
             val ende = if (z.punkt.offen) z.punkt.aufschlaege.last() + 8 else z.ausgang.t + 1.5
-            val dann = naechste?.let { it.spieler(it.gewertet!!.seite) } ?: g.nachher.run { if (spielEnde || tiebreak && andererAufschlaeger(this.auf + rueck)) 1 - auf else auf }
+            val dann = if (fehlt) auf else naechste?.let { it.spieler(it.gewertet!!.seite) } ?: g.nachher.run { if (spielEnde || tiebreak && andererAufschlaeger(this.auf + rueck)) 1 - auf else auf }
             aus += Tafelstand(
-                max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, zaehler.saetze.toList(), zaehler.spiele,
-                if (spielEnde) neuesSpiel(naechste) else if (g.bekannt) punkte(g.nachher, auf) else null, !spielEnde && g.nachher.matchTiebreak, zaehler.aufAnsage,
+                max(start, minOf(ende, (naechste?.punkt?.t ?: Double.POSITIVE_INFINITY) - 2)), i, true, z.werVorn, dann, if (fehlt) saetze else zaehler.saetze.toList(), if (fehlt) spiele else zaehler.spiele,
+                if (spielEnde && !fehlt) neuesSpiel(naechste) else if (g.bekannt) punkte(g.nachher, auf) else null, (fehlt || !spielEnde) && g.nachher.matchTiebreak, zaehler.aufAnsage,
             )
         }
         return aus

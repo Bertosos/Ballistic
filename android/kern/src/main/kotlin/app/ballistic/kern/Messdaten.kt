@@ -58,12 +58,14 @@ class Messdaten(
         val ereignisse = a.werteAus(gerade, fps, Verknuepfung.abschnitte(gerade, fps, schnitte), schnitte, vermutet) { stellen -> (hoere(stellen)?.gerundet() ?: knalle).also { gehoert = it } }
         val spieler = HashMap<Int, Map<Seite, Kasten>>()
         fun kasten(i: Int, seite: Seite) = spieler.getOrPut(i) { spieler(i) }[seite]
-        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { kasten(it, e.seite) }, e.t, fps), e.seite)
+        val gemerkt = HashMap<Pair<Int, Seite>, Kasten?>()
+        fun schlaegt(i: Int, seite: Seite) = gemerkt.getOrPut(i to seite) { schlaeger(i, seite) }
+        for (e in ereignisse) if (!e.aufsprung && !e.aufschlag) e.rechts = Schlagart.ballRechts(Schlagart.abstand(roh, { schlaegt(it, e.seite) }, e.t, fps), e.seite)
         fun uhr(i: Int) = String.format(Locale.GERMANY, "%d:%04.1f", (i / fps).toInt() / 60, i / fps % 60)
         val hinweise = rucke.map { (i, px) -> "Kamera bewegt bei ${uhr(i)} (${rundeGanz(px)} Pixel), ausgeglichen" } +
             daneben.map { "Von ${uhr(it.first)} bis ${uhr(it.last)} passen die Linien nicht zum Platz (Kamera versetzt?): nicht ausgewertet" }
-        val punkte = Aufschlagsuche.punkte(a.aufschlaege)
-        val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte)
+        val punkte = Aufschlagsuche.punkte(a.aufschlaege, ereignisse.filter { !it.aufsprung && !it.aufschlag }.map { it.t to it.seite }, schnitte.map { it / fps })
+        val vorschlaege = Gewinnersuche(kamera) { t, seite -> spielerNah(t, seite, gerade, zurueck) }.finde(gerade, fps, ereignisse, punkte, schnitte.map { it / fps })
         fun imPunkt(e: Ereignis) = !e.aufsprung && !e.aufschlag && vorschlaege.any { e.t > it.aufschlaege.last() && e.t < it.ende.t + 0.05 }
         // Zwischen den Punkten spielen sie sich die Bälle am Netz zu, das sind keine Volleys
         for ((k, e) in ereignisse.withIndex()) if (imPunkt(e)) {
@@ -76,7 +78,7 @@ class Messdaten(
         }
         val offen = ereignisse.filter { imPunkt(it) && it.rechts == null }
         fun zu(l: List<Haltung>, e: Ereignis) = l.filter { it.seite == e.seite && Math.abs(it.t - e.t) < DERSELBE_S }.minByOrNull { Math.abs(it.t - e.t) }
-        val neu = offen.filter { zu(haltungen, it) == null }.mapNotNull { e -> Koerper.blick(e.t, e.seite, fps, n) { kasten(it, e.seite) } }
+        val neu = offen.filter { zu(haltungen, it) == null }.mapNotNull { e -> Koerper.blick(e.t, e.seite, fps, n) { schlaegt(it, e.seite) } }
         val gesehen = if (neu.isEmpty()) haltungen else haltungen + sieh(neu)
         val aus = if (gehoert === knalle && gesehen.size == haltungen.size) this else mit(gehoert, gesehen)
         for (e in offen) e.haltung = zu(aus.haltungen, e)
@@ -130,6 +132,26 @@ class Messdaten(
             if (k.h > (aus[seite]?.h ?: 0.0)) aus[seite] = k
         }
         return aus
+    }
+
+    /**
+     * Der Spieler, der in Bild i schlägt. Vorn genügt er auch mit weitem Ausfallschritt, oder wenn unten die Beine fehlen: Für die
+     * Körperseite des Balls und die Haltung reicht das, für seinen Standort nicht. Der Kasten geht dann bis zu den Füßen.
+     */
+    fun schlaeger(i: Int, seite: Seite): Kasten? {
+        spieler(i)[seite]?.let { return it }
+        if (seite == Seite.HINTEN) return null
+        val zurueck = lagen?.let { Drehung.matrix(Drehung.minus(it[i])) }
+        return bewegt[i].spieler.mapNotNull { k ->
+            // Wo stünde jemand mit 1,80 m, dessen Kopf hier ist, und wie groß wäre er im Bild?
+            val kopf = linse.entzerre(k.x + k.b / 2, k.y).let { p -> if (zurueck == null) p else Drehung.punkt(p[0], p[1], zurueck, kamera.f, w, h) }
+            val o = kamera.vorne(kopf[0], kopf[1], 1.8)?.takeIf { Math.abs(it[0]) <= 9 && it[1] > -19 && it[1] < -3 } ?: return@mapNotNull null
+            val soll = kamera.projiziere(o[0], o[1], 0.0)[1] - kopf[1]
+            val unten = k.y + k.h > (1 - AM_RAND) * h
+            val hoch = if (unten) max(k.h, soll) else k.h
+            val gut = if (unten) k.h > MIN_SICHTBAR * h else k.h > 0.6 * soll && k.h < 1.45 * soll
+            if (gut && k.b < 1.1 * hoch) k.b * k.h to Kasten(k.x, k.y, k.b, hoch) else null
+        }.maxByOrNull { it.first }?.second
     }
 
     /**
@@ -190,6 +212,7 @@ class Messdaten(
 
     companion object {
         const val ANSICHTEN = 8
+        private const val AM_RAND = 0.0075; private const val MIN_SICHTBAR = 0.046 // Bildhöhen; so nah am unteren Rand ist der Spieler abgeschnitten, und so viel von ihm muss zu sehen sein
         const val KENNUNG = "ballistic-messdaten 1"
         private const val DERSELBE_S = 0.1 // so weit kann eine neue Fassung einen Schlag verschieben, ohne dass noch einmal hingesehen wird
 

@@ -179,14 +179,17 @@ class Gewinnersuche(private val kam: Kamera, private val naehe: Spielernaehe = {
         return q
     }
 
-    /** spur: dieselbe entzerrte Ballspur wie für [Schlagauswertung.werteAus]. */
-    fun finde(spur: Spur, fps: Double, ereignisse: List<Ereignis>, punkte: List<Punktbeginn>): List<Punktvorschlag> {
+    /**
+     * spur: dieselbe entzerrte Ballspur wie für [Schlagauswertung.werteAus]. schnitte [s]: Herausgeschnitten wird zwischen den Punkten,
+     * hinter einem Schnitt läuft also schon der nächste, auch wenn dessen Aufschlag fehlt.
+     */
+    fun finde(spur: Spur, fps: Double, ereignisse: List<Ereignis>, punkte: List<Punktbeginn>, schnitte: List<Double> = emptyList()): List<Punktvorschlag> {
         val b = Ball(spur, fps)
         val schlaege = ereignisse.indices.filter { !ereignisse[it].aufsprung }.map { ereignisse[it] to ereignisse.getOrNull(it + 1)?.takeIf { n -> n.aufsprung } }
         return nebeneinander(punkte.indices.toList()) { n ->
             val p = punkte[n]
             val von = p.aufschlaege.last().t
-            val bis = punkte.getOrNull(n + 1)?.t ?: ((spur.u.size - 1) / fps)
+            val bis = min(punkte.getOrNull(n + 1)?.t ?: ((spur.u.size - 1) / fps), schnitte.filter { it > von }.minOrNull() ?: Double.POSITIVE_INFINITY)
             val alle = schlaege.filter { (h, _) -> h.t >= von - 0.05 && h.t < bis - 0.05 }
             val eigene = alle.take(bisPause(alle.map { it.first.t }))
             val ende = if (eigene.isEmpty()) bis else min(bis, eigene.last().first.t + MAX_PAUSE)

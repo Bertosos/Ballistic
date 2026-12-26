@@ -514,6 +514,7 @@ def find_winners(cam: Camera, t: np.ndarray, uv: np.ndarray, res: VideoAnalysis,
     points, shots, out = res.points, res.shots(), []
     for n, p in enumerate(points):
         a, b = p.serves[-1].t, points[n + 1].t if n + 1 < len(points) else float(t[-1])
+        b = min([b, *(c for c in res.cuts if c > a)])  # herausgeschnitten wird zwischen den Punkten; dahinter läuft schon der nächste
         own = [(h, q) for h, q in shots if a - 0.05 <= h.t < b - 0.05]
         own = own[: until_pause([h.t for h, _ in own])]
         b = min(b, own[-1][0].t + MAX_GAP) if own else b

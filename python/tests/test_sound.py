@@ -70,6 +70,16 @@ def test_no_offset_without_agreement():
     assert find_offset(noise, seen) is None  # irgendwelche Geräusche
 
 
+def test_no_offset_where_it_claps_all_the_time():
+    """Sandplatz im Freien: 2,4 Knalle je Sekunde. Irgendein Versatz passt dann zufällig bei gut einem Drittel der Aufschläge."""
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        times = np.cumsum(rng.exponential(1 / 2.4, 2500))
+        noise = Sound(times, rng.uniform(12, 22, len(times)))
+        seen = [(5.0 + 12 * k, FAR if k % 2 else NEAR) for k in range(80)]
+        assert find_offset(noise, seen) is None
+
+
 def test_contact_needs_a_clap_nearby():
     true, seen, sound = _serves(0.1)
     o = find_offset(sound, seen)

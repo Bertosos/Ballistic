@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from ballistic.court import Side
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, hand_offset, is_volley, stroke, stroke_by_hands
+from ballistic.strokes import ball_on_right, body_offset, feet_depth, hand_offset, is_volley, reaching_box, stroke, stroke_by_hands
 
 FPS = 30.0
 HIT = 20 / FPS
@@ -21,7 +21,7 @@ def scene(before: float, after: float):
 def test_side_decides_and_far_player_is_mirrored(side, art):
     uv, box = scene(80, -80)
     offset = body_offset(uv, box, HIT, FPS)
-    assert offset == 0.4  # der abfliegende Ball zählt nicht
+    assert offset == pytest.approx(0.4)  # der abfliegende Ball zählt nicht
     right = ball_on_right(offset, side)
     assert stroke(right) == art
     assert stroke(right, left_handed=True) not in (art, None)
@@ -36,6 +36,25 @@ def test_unknown_stays_open():
     assert body_offset(uv, lambda i: None, HIT, FPS) is None  # Spieler nicht im Bild
     assert body_offset(uv, lambda i: (450, 300, 100, 200) if i == 3 else None, HIT, FPS) is None  # vor zu langer Zeit gesehen
     assert stroke(None, left_handed=True) is None
+
+
+def test_ball_crossing_the_body_counts_where_it_is_going():
+    """Rückhand: Der Ball kommt von rechts und ist beim (etwas zu früh erkannten) Treffer noch nicht vorbei."""
+    for fps in (30.0, 60.0):
+        uv, k = np.full((80, 2), np.nan), np.arange(80)
+        hit = round(20 / 30 * fps)
+        uv[: hit + 1] = np.c_[500 + 30 - 1200 * (k[: hit + 1] - hit) / fps, np.full(hit + 1, 400)]  # 6 Körperhöhen je Sekunde nach links
+        assert body_offset(uv, lambda i: (450, 300, 100, 200), 20 / 30, fps) == pytest.approx(0.15 - 0.4, abs=1e-6)
+        uv[: hit - 1] = np.nan  # zu wenige Bilder für eine Richtung
+        assert 0.15 <= body_offset(uv, lambda i: (450, 300, 100, 200), 20 / 30, fps) < 0.3
+
+
+def test_near_player_with_a_long_step_or_cut_off_legs():
+    head = lambda b: None if b[1] < 400 else 400.0  # noqa: E731
+    assert reaching_box([(600, 500, 320, 300), (900, 420, 30, 60), (0, 100, 300, 300)], head, 1080) == (600, 500, 320, 300)  # weiter Schritt
+    assert reaching_box([(300, 900, 200, 180)], head, 1080) == (300, 900, 200, 400.0)  # Beine unterhalb des Bilds
+    assert reaching_box([(300, 1050, 90, 30)], head, 1080) is None  # nur ein Arm
+    assert reaching_box([(300, 600, 200, 200)], head, 1080) is None  # zu klein für jemanden, der dort steht
 
 
 def test_volley_needs_net_and_no_bounce():

@@ -11,7 +11,7 @@ Nur numpy (Vorlage für den Kotlin-Port).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -335,7 +335,7 @@ def choose_serves(candidates: list[Serve], t: np.ndarray, uv: np.ndarray, hits=(
 @dataclass
 class Point:
     """Ein Punkt beginnt mit dem 1. Aufschlag. Weitere Aufschläge von derselben Seite gehören dazu (2. Aufschlag oder
-    Wiederholung), denn nach jedem Punkt wechselt die Seite."""
+    Wiederholung), denn nach jedem Punkt wechselt die Seite. Lag ein Ballwechsel dazwischen, wurde ein Punkt übersehen."""
 
     serves: list[Serve]
 
@@ -353,12 +353,27 @@ class Point:
 
 
 NEXT_SERVE = 35.0  # s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
+RALLY, RALLY_GAP = 4, 2.6  # so oft hin und her geht es nach einem Fehlaufschlag nicht (108 zweite Aufschläge: höchstens 3); s zwischen zwei Schlägen
+RALLY_OVER = 5.0  # s ohne Schlag; früher war der „Aufschlag“ wohl ein Schlag im selben Ballwechsel
 
 
-def group_points(serves: list[Serve]) -> list[Point]:
+def _played_out(serve: Serve, then: Serve, hits: Sequence[tuple[float, Side]], cuts: Sequence[float]) -> bool:
+    """Wurde der Punkt nach serve ausgespielt, bevor then kam? hits: Schläge ohne Aufschläge als (Zeit, Seite)."""
+    n, last, side = 0, serve.t, serve.side
+    for h, at in hits:
+        if serve.t < h < then.t:
+            if h - last > RALLY_GAP:
+                break
+            if at is not side:
+                n, last, side = n + 1, h, at
+    return n >= RALLY and (then.t - last > RALLY_OVER or any(last < c <= then.t for c in cuts))
+
+
+def group_points(serves: list[Serve], hits: Sequence[tuple[float, Side]] = (), cuts: Sequence[float] = ()) -> list[Point]:
     out: list[Point] = []
     for s in serves:
-        if out and out[-1].side is s.side and out[-1].half is s.half and s.t - out[-1].serves[-1].t < NEXT_SERVE:
+        last = out[-1].serves[-1] if out else None
+        if last and last.side is s.side and last.half is s.half and s.t - last.t < NEXT_SERVE and not _played_out(last, s, hits, cuts):
             out[-1].serves.append(s)
         else:
             out.append(Point([s]))

@@ -163,7 +163,7 @@ object Schlagton {
     private const val DANEBEN = 0.05 // … und so oft hat der Knall nichts mit ihr zu tun
     private const val NAH = 0.03 // s
     private const val MIN_ZEUGEN = 4
-    private const val MIN_ANTEIL = 0.25
+    private const val MIN_ANTEIL = 0.5 // Halle: 59 bis 100 % Zeugen; wo es dauernd knallt (Sandplatz im Freien), passen auch zufällig 38 %
     private const val MIN_ERKLAERT = 0.7
     private const val VOR = 0.25 // s; so weit vor …
     private const val NACH = 0.1 // … und nach der Zeit im Bild darf der Knall liegen

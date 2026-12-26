@@ -13,7 +13,7 @@ from ballistic.camera_motion import rotate_points
 from ballistic.court import Side
 from ballistic.trajectory import EventKind
 from ballistic.players import plausible_box
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley, stroke
+from ballistic.strokes import ball_on_right, body_offset, feet_depth, is_volley, reaching_box, stroke
 
 SAME = 0.35  # s
 
@@ -37,6 +37,25 @@ def boxes_by_side(m: md.Measurements) -> list[dict]:
                 row[side] = (x, y, bw, bh)
         out.append(row)
     return out
+
+
+def striker_box(m: md.Measurements, boxes: list[dict], i: int, side: Side):
+    """Kasten des Schlägers in Bild i, vorn auch mit weitem Schritt oder unten abgeschnitten, wie `Messdaten.schlaeger` in der App."""
+    if not 0 <= i < len(boxes) or side in boxes[i] or side is Side.FAR:
+        return boxes[i].get(side) if 0 <= i < len(boxes) else None
+
+    def head(b):
+        p = m.lens.undistort([[b[0] + b[2] / 2, b[1]]])
+        if m.turn is not None:
+            p = rotate_points(p, -m.turn[i], m.camera.focal_px, m.camera.width, m.camera.height)
+        c, (d,) = m.camera.ray(p)
+        s = (1.8 - c[2]) / d[2]
+        x, y = c[:2] + s * d[:2]
+        if s <= 0 or abs(x) > 9 or not -19 < y < -3:
+            return None
+        return float(m.camera.project([[x, y, 0.0]])[0, 1] - p[0, 1])
+
+    return reaching_box(m.players[i], head, m.camera.height)
 
 
 def volleys(m: md.Measurements, boxes: list[dict], events: list) -> list:
@@ -77,7 +96,7 @@ def main() -> None:
     uv, _, res = md.analyze(m)
     boxes, serves = boxes_by_side(m), [s.t for s in res.serves]
     name = {Side.NEAR: "vorn", Side.FAR: "hinten"}
-    found = [(h.t, name[h.side], o := body_offset(uv, lambda i, s=h.side: boxes[i].get(s), h.t, m.fps),
+    found = [(h.t, name[h.side], o := body_offset(uv, lambda i, s=h.side: striker_box(m, boxes, i, s), h.t, m.fps),
               stroke(ball_on_right(o, h.side), name[h.side] in args.left))
              for h in res.hits if min((abs(h.t - s) for s in serves), default=9) > SAME]
     air = [(v.t, name[v.side]) for v in volleys(m, boxes, res.events)]
@@ -95,10 +114,13 @@ def main() -> None:
         if w["art"] == "keiner":
             none, named = none + 1, named + (q is not None and q[3] is not None)
         elif w["art"] in ("vorhand", "rueckhand"):
-            k = 3 if q is None else 2 if q[3] is None else 0 if q[3] == w["art"] else 1
+            named_as = None if q is None else q[3]
+            if named_as and "linkshaender" in w:  # steht je Schlag dabei, wenn die Spieler die Seiten wechseln
+                named_as = stroke(ball_on_right(q[2], Side.NEAR if w["seite"] == "vorn" else Side.FAR), w["linkshaender"])
+            k = 3 if q is None else 2 if named_as is None else 0 if named_as == w["art"] else 1
             count[w["seite"]][k] += 1
             if k == 1:
-                print(f"  falsch: {t:7.2f} s {w['seite']} {q[3]} statt {w['art']} ({q[2]:+.2f})")
+                print(f"  falsch: {t:7.2f} s {w['seite']} {named_as} statt {w['art']} ({q[2]:+.2f})")
     for s, (r, f, o, x) in count.items():
         print(f"{s:6s}: {r} richtig, {f} falsch, {o} offen, {x} Schläge nicht gefunden")
     print(f"{none} vermeintliche Schläge, bei denen niemand schlägt: {named} davon trotzdem benannt")

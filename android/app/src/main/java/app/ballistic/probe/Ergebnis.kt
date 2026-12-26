@@ -109,7 +109,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 20 // seit 0.24.1: Aufschläge bei 60 und 120 Bildern/s und nach Schnitten
+        private const val FORMAT = 21 // seit 0.26.0: verpasste Aufschläge in geschnittenen Videos
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {
@@ -266,7 +266,8 @@ class Ergebnis(
                 if (u != null) {
                     val d = Math.abs(u.abstandM)
                     val weg = if (u.abstandM >= 0) "im Feld" else "im Aus"
-                    val wie = if (maxOf(d, u.unsicherM) < 1) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
+                    val wie = // in Metern stünde bei 1,33 m ± 5 cm „± 0,0“
+                        if (u.unsicherM < if (d < 1) 1.0 else 0.5) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
                     Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
                 } else {
                     val art = if (q.aufschlag) "Aufschlag" else if (q.volley) "Volley" else q.werte?.spinText ?: ""

@@ -931,7 +931,7 @@ class Geraetetest : Instrumentation() {
             stand("0:0", "30", true, "anfang")
             fun pruefe(w: Wertung) {
                 check(w.zeilen.map { it.stand } == listOf("0:40", "Spiel", "30:15", "40:15", "Spiel")) { "Mit Vorsprung: ${w.zeilen.map { it.stand }}" }
-                check(w.tafel().last().zeilen.map { "${it.spiele} ${it.punkte}" } == listOf("0 0", "2 30")) { "Tafel mit Vorsprung: ${w.tafel().last().zeilen}" }
+                check(w.tafel().last().zeilen.map { "${it.spiele} ${it.punkte}" } == listOf("0 ", "2 ")) { "Tafel mit Vorsprung: ${w.tafel().last().zeilen}" }
                 check("Stand am Anfang (Zuerst vorn : Zuerst hinten): 0:30 je Spiel" in w.bericht()) { "Vorsprung fehlt im Bericht" }
             }
             pruefe(l.wertung); pruefe(Wertung(ctx, Ergebnis.lade(ctx, uri)!!))
@@ -940,7 +940,8 @@ class Geraetetest : Instrumentation() {
             // Mit Namen gehört er zum Namen, auch wenn der als Erster eingegeben wird
             Wertung(ctx, Ergebnis.lade(ctx, uri)!!).let { w ->
                 w.nenne(Spielerpaar("Anna", "Ben")); w.ordneZu(1, true) // Anna steht zuerst hinten
-                check(w.zeilen[4].stand == "Spiel" && w.tafel().last().zeilen.map { "${it.name} ${it.punkte}" } == listOf("Anna 30", "Ben 0")) { "Vorsprung mit Namen: ${w.tafel().last().zeilen}" }
+                check(w.zeilen[4].stand == "Spiel" && w.tafel().last().zeilen.map { "${it.name} ${it.punkte}" } == listOf("Anna ", "Ben ")) { "Vorsprung mit Namen: ${w.tafel().last().zeilen}" }
+                check(w.tafel().dropLast(1).last { it.zeilen.any { z -> z.punkte == "30" } }.zeilen.size == 2) { "Vorsprung fehlt" }
                 w.nenne(null)
                 check(w.anfang.vorsprung == listOf(0, 2)) { "Vorsprung nach den Namen: ${w.anfang}" }
             }

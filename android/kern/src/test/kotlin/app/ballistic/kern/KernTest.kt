@@ -103,7 +103,8 @@ class KernTest {
             val nah = Gewinnersuche(s.kamera) { t, seite ->
                 val e = s.nah.firstOrNull { Math.abs(zahl(it[0]) - t) < 0.02 && seite(it[1]) == seite }
                 e?.let { zahl(it[2]).takeIf { x -> !x.isNaN() } } to e?.let { zahl(it[3]).takeIf { x -> !x.isNaN() } }
-            }.finde(spur, s.fps, ereignisse, Aufschlagsuche.punkte(a.aufschlaege))
+            }.finde(spur, s.fps, ereignisse, Aufschlagsuche.punkte(a.aufschlaege, ereignisse.filter { !it.aufsprung && !it.aufschlag }.map { it.t to it.seite }, s.schnitte.map { it / s.fps }),
+                s.schnitte.map { it / s.fps })
             val stand = Spielstand.passe(nah.map { it.seite to it.haelfte }, nah.map { it.ende.vorn }, verdacht = nah.map(Spielstand::verdacht))
             assertEquals(name, s.gewinner.size, nah.size)
             for ((k, e) in s.gewinner.withIndex()) {
@@ -441,7 +442,7 @@ class KernTest {
             val u = ball.split(";").map(::zahl).toDoubleArray()
             val k = spieler.split(";").map { s -> if (s == "-") null else s.split(",").map { it.toDouble() }.let { (x, y, b, h) -> Kasten(x, y, b, h) } }
             val ist = Schlagart.abstand(Spur(u, u.copyOf()), { k[it] }, t.toDouble(), fps.toDouble())
-            assertEquals(z, abstand, ist?.toString() ?: "-")
+            if (abstand == "-") assertEquals(z, null, ist) else assertEquals(z, abstand.toDouble(), ist!!, 1e-9) // die letzten Stellen hängen von der Reihenfolge beim Rechnen ab
             assertEquals(z, rechts, Schlagart.ballRechts(ist, seite(wo))?.let { if (it) "1" else "0" } ?: "-")
         }
     }
@@ -646,6 +647,19 @@ class KernTest {
     }
 
     @Test
+    fun `Fehlt der letzte Punkt eines Spiels, bleibt der Stand bis zum nächsten Aufschlag stehen`() {
+        // Hinten führt 40:0, vorn holt einen Punkt; der letzte fehlt im Video, dann schlägt vorn auf
+        val p = listOf(0.05, 0.05, 0.05, 0.9999).mapIndexed { i, vorn -> vorschlag(10.0 * (i + 1), if (i % 2 == 0) E else V, vorn) } + vorschlag(80.0, E, 0.95, Seite.VORN)
+        for (vorsprung in listOf(null, listOf(0, 0))) {
+            val t = Punktetafel.tafel(Punktetafel.zeilen(p, emptyList()), vorsprung = vorsprung)
+            fun bei(s: Double) = t.last { it.ab <= s }.let { "${it.spiele.joinToString(":")} ${it.punkte?.joinToString(":")} Aufschlag ${it.aufschlag}" }
+            assertEquals("0:0 0:40 Aufschlag 1", bei(39.0))
+            assertEquals("0:0 15:40 Aufschlag 1", bei(70.0))
+            assertEquals("0:1 0:0 Aufschlag 0", bei(79.0))
+        }
+    }
+
+    @Test
     fun `Jedes Spiel beginnt mit einem Vorsprung`() {
         val m = Match(gemessen = false, listOf(0, 2)).apply { satz(4, 3) }
         val z = Punktetafel.zeilen(m.punkte, emptyList(), Anfangsstand(listOf(0, 2), vorsprung = listOf(0, 2), angegeben = true))
@@ -654,7 +668,10 @@ class KernTest {
         assertTrue(z.all { it.gewertet!!.bekannt && it.fehltDavor == 0 })
         assertEquals("4:3", tafel.last().spiele.joinToString(":"))
         for (t in tafel.filter { !it.danach && (it.zeile == 0 || z[it.zeile].gewertet!!.spiel != z[it.zeile - 1].gewertet!!.spiel) }) assertEquals(listOf("0", "30"), t.punkte)
-        assertEquals(listOf("0", "30"), tafel.last().punkte)
+        // Nach dem letzten Punkt eines Spiels (etwa bei 40:15) steht nicht sofort 30:0 da, sondern erst zum nächsten Aufschlag
+        val enden = tafel.filter { it.danach && z[it.zeile].gewertet!!.nachher.vorbei }
+        assertEquals(7, enden.size)
+        for (t in enden) assertEquals(listOf("", ""), t.punkte)
         // Ohne die Angabe passt nichts zusammen
         assertTrue(Punktetafel.zeilen(m.punkte, emptyList()).map { it.werVorn } != m.wahr)
         // Mit Namen gehört er zum Namen, egal wer vorn beginnt: Der erste Name ist hier Spieler 1. Ein Bild vom Anfang genügt, und wenn
@@ -676,7 +693,7 @@ class KernTest {
         assertEquals(m.wahr, z.map { it.werVorn })
         // Bei 6:6 beginnt der Tiebreak bei 0:0, der nächste Satz wieder mit dem Vorsprung
         assertEquals(listOf("0", "0"), t.first { it.spiele == listOf(6, 6) }.punkte)
-        assertEquals(listOf("0", "30"), t.first { it.saetze.size == 1 }.punkte)
+        assertEquals(listOf("0", "30"), t.first { it.saetze.size == 1 && !it.danach }.punkte)
         // Ein von Hand begonnener Satz
         val n = Match(gemessen = true, listOf(0, 2)).apply { satz(2, 1); satz(1, 1) }
         val start = n.punkte.size - Match(gemessen = true, listOf(0, 2)).apply { satz(1, 1) }.punkte.size
@@ -1274,6 +1291,33 @@ class KernTest {
         assertTrue(a.getValue(Seite.VORN).all { it.first % 2 == 0 && it.second.h == vorn.h })
     }
 
+    /** Für die Körperseite des Balls genügt vorn auch, wer im Ausfallschritt steht oder unten aus dem Bild ragt. */
+    @Test
+    fun `Wer schlägt, muss nicht ganz zu sehen sein`() {
+        val fuss = kamera.projiziere(1.0, -9.0, 0.0); val kopf = kamera.projiziere(1.0, -9.0, 1.8); val h = fuss[1] - kopf[1]
+        val aufrecht = Kasten(kopf[0] - 0.2 * h, kopf[1], 0.4 * h, h)
+        val schritt = Kasten(kopf[0] - 0.5 * h, kopf[1], h, 0.95 * h)
+        val arm = Kasten(kopf[0] - 0.1 * h, kopf[1], 0.2 * h, 0.3 * h)
+        // Dicht vor der Kamera: Die Füße liegen unter dem Bildrand
+        val y = (-120 downTo -185).map { it / 10.0 }.first { kamera.projiziere(0.0, it, 0.0)[1] > 1.1 * H && kamera.projiziere(0.0, it, 1.8)[1] < 0.8 * H }
+        val oben = kamera.projiziere(0.0, y, 1.8); val ganz = kamera.projiziere(0.0, y, 0.0)[1] - oben[1]
+        val beinlos = Kasten(oben[0] - 0.4 * ganz, oben[1], 0.8 * ganz, H - oben[1]) // mit ausgestrecktem Schläger
+        val hinten = kamera.projiziere(0.0, 11.8, 1.8).let { o -> (kamera.projiziere(0.0, 11.8, 0.0)[1] - o[1]).let { Kasten(o[0] - 0.6 * it, o[1], 1.2 * it, it) } }
+        val bilder = listOf(listOf(aufrecht), listOf(schritt), listOf(arm), listOf(beinlos), listOf(hinten), listOf(arm, schritt))
+        val m = Messdaten(30.0, W, H, kamera, Linse(0.0, 0.0, W, H), false, List(bilder.size) { emptyList() }, bilder.map { Bewegt(emptyList(), it, emptyList()) },
+            emptyList(), emptyList(), null, emptyList(), emptyList())
+        assertEquals(listOf(true, false, false, false, false, false), bilder.indices.map { Seite.VORN in m.spieler(it) })
+        fun masse(k: Kasten?) = k?.let { listOf(it.x, it.y, it.b, it.h) }
+        assertEquals(masse(aufrecht), masse(m.schlaeger(0, Seite.VORN)))
+        assertEquals(masse(schritt), masse(m.schlaeger(1, Seite.VORN)))
+        assertEquals(null, m.schlaeger(2, Seite.VORN))
+        val k = m.schlaeger(3, Seite.VORN)!!
+        assertEquals(ganz, k.h, 0.02 * ganz) // bis zu den Füßen verlängert
+        assertEquals(beinlos.y, k.y, 0.0)
+        assertEquals(null, m.schlaeger(4, Seite.HINTEN)) // hinten nur, wer ganz zu sehen ist
+        assertEquals(masse(schritt), masse(m.schlaeger(5, Seite.VORN)))
+    }
+
     @Test
     fun `Scheinschläge verdrängen dieselben Aufschläge wie in Python`() {
         var faelle = 0; var verdraengt = 0
@@ -1301,6 +1345,20 @@ class KernTest {
         val p = Aufschlagsuche.punkte(listOf(a(1.0, e), a(7.0, e), a(17.0, v), a(30.0, e), a(40.0, e, Seite.VORN)))
         assertEquals(listOf(2, 1, 1, 1), p.map { it.aufschlaege.size })
         assertEquals(listOf(1.0, 17.0, 30.0, 40.0), p.map { it.t })
+    }
+
+    @Test
+    fun `Nach einem Ballwechsel beginnt ein neuer Punkt, auch wenn einer übersehen wurde`() {
+        fun a(t: Double, h: Haelfte = Haelfte.EINSTAND) = Aufschlag(t, Seite.HINTEN, h, DoubleArray(3), DoubleArray(2), t + 0.6, 120.0, 0.0)
+        fun schlaege(n: Int, takt: Double = 1.4) = List(n) { 1.0 + takt * (it + 1) to if (it % 2 == 0) Seite.VORN else Seite.HINTEN }
+        fun punkte(b: Double, s: List<Pair<Double, Seite>>, schnitte: List<Double> = emptyList()) = Aufschlagsuche.punkte(listOf(a(1.0), a(b)), s, schnitte).size
+        assertEquals(2, punkte(14.0, schlaege(4))) // letzter Schlag bei 6,6 s, dann Pause
+        assertEquals(1, punkte(14.0, schlaege(3))) // so viel wird auch nach einem Fehlaufschlag noch geschlagen
+        assertEquals(1, punkte(10.0, schlaege(4))) // eher ein hoher Schlag im selben Ballwechsel
+        assertEquals(2, punkte(10.0, schlaege(4), listOf(8.0))) // außer es wurde geschnitten
+        assertEquals(1, punkte(10.0, schlaege(4), listOf(4.0))) // ein Schnitt mitten im Ballwechsel sagt nichts
+        assertEquals(1, punkte(14.0, schlaege(4).map { it.first to Seite.VORN })) // nur eine Seite: Bälle auftippen, zuspielen
+        assertEquals(1, punkte(25.0, schlaege(4, 3.0))) // zu lange Pausen: kein Ballwechsel
     }
 
     @Test
@@ -1558,6 +1616,28 @@ class KernTest {
         }
         assertTrue(schuhe.all { it.baelle.isEmpty() })
         assertTrue(schuhe.last().amSpieler.isNotEmpty())
+    }
+
+    @Test
+    fun `Ein Schnitt beendet den Punkt, auch wenn der nächste Aufschlag fehlt`() {
+        var geprueft = 0
+        for (s in szenen().filter { it.schnitte.isEmpty() }) {
+            val spur = Verknuepfung.spur(s.bilder, s.fps, s.schnitte, minSchwerkraft = Verknuepfung.schwerkraftPx(s.kamera))
+            val a = Schlagauswertung(s.kamera)
+            val ereignisse = a.werteAus(spur, s.fps, Verknuepfung.abschnitte(spur, s.fps, s.schnitte), s.schnitte, s.vermutet)
+            val punkte = Aufschlagsuche.punkte(a.aufschlaege)
+            val von = punkte.firstOrNull()?.aufschlaege?.last()?.t ?: continue
+            val schlaege = ereignisse.filter { !it.aufsprung && it.t > von - 0.05 }
+            fun ende(schnitte: List<Double>) = Gewinnersuche(s.kamera).finde(spur, s.fps, ereignisse, punkte, schnitte).first().ende
+            val ganz = ende(emptyList())
+            if (ganz.schlaege < 3) continue
+            val schnitt = (schlaege[1].t + schlaege[2].t) / 2
+            val kurz = ende(listOf(von - 0.5, schnitt)) // der erste liegt vor dem Punkt
+            assertEquals("${s.name} ${s.fps}", 2, kurz.schlaege)
+            assertTrue("${s.name} ${s.fps}: ${kurz.t}", kurz.t <= schnitt && schnitt < ganz.t)
+            geprueft++
+        }
+        assertTrue("$geprueft", geprueft >= 3)
     }
 
     @Test

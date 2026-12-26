@@ -3,6 +3,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
+from ballistic.points import find_winners
 from ballistic.serves import Serve, choose_serves, find_serves, group_points, half_of, suspected_cuts
 from ballistic.shots import analyze_segments
 from ballistic.synthetic import make_rally, observe, slice_serve
@@ -213,6 +214,19 @@ def test_halves_and_points():
     assert [len(x.serves) for x in p] == [2, 1]
 
 
+def test_a_rally_ends_the_point_even_if_the_next_one_was_missed():
+    s = lambda t: Serve(t, Side.FAR, CourtHalf.DEUCE, np.zeros(3), np.zeros(2), t + 0.6, 120.0, 0.0)  # noqa: E731
+    hits = lambda n, every=1.4: [(1.0 + every * (k + 1), Side.FAR if k % 2 else Side.NEAR) for k in range(n)]  # noqa: E731
+    points = lambda then, h, cuts=(): len(group_points([s(1.0), s(then)], h, cuts))  # noqa: E731
+    assert points(14.0, hits(4)) == 2  # letzter Schlag bei 6,6 s, dann Pause
+    assert points(14.0, hits(3)) == 1  # so viel wird auch nach einem Fehlaufschlag noch geschlagen
+    assert points(10.0, hits(4)) == 1  # eher ein hoher Schlag im selben Ballwechsel
+    assert points(10.0, hits(4), [8.0]) == 2  # außer es wurde geschnitten
+    assert points(10.0, hits(4), [4.0]) == 1  # ein Schnitt mitten im Ballwechsel sagt nichts
+    assert points(14.0, [(t, Side.NEAR) for t, _ in hits(4)]) == 1  # nur eine Seite: Bälle auftippen, zuspielen
+    assert points(25.0, hits(4, 3.0)) == 1  # zu lange Pausen: kein Ballwechsel
+
+
 def test_analysis_marks_serve_and_keeps_speed():
     t, uv, r, pause = _track(HIGH, *FAR, seed=3)
     res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
@@ -221,6 +235,17 @@ def test_analysis_marks_serve_and_keeps_speed():
     assert res.hits[0].metrics.launch_kmh == pytest.approx(125, rel=0.12)
     assert res.bounces[0].area == "Aufschlagfeld deuce" and res.bounces[0].call.is_in
     assert all(b.area == "Feld" for b in res.bounces[1:])
+
+
+def test_a_cut_ends_the_point_even_if_the_next_serve_was_missed():
+    """Herausgeschnitten wird zwischen den Punkten: Was danach kommt, gehört nicht mehr zu diesem."""
+    t, uv, r, pause = _track(HIGH, *FAR, seed=3)
+    res = analyze_segments(HIGH, uv, FPS, [(int(pause * FPS), len(uv))])
+    whole = find_winners(HIGH, t, uv, res)[0].end
+    res.cuts = [0.5, (res.hits[1].t + res.hits[2].t) / 2]  # der erste liegt vor dem Punkt
+    end = find_winners(HIGH, t, uv, res)[0].end
+    assert (whole.strokes, end.strokes) == (len(res.hits), 2)
+    assert end.t <= res.cuts[1] < whole.t
 
 
 def test_long_serve_is_judged_by_the_service_box_even_if_the_hit_was_missed(monkeypatch):

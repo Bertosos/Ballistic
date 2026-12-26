@@ -376,11 +376,31 @@ class Aufschlagsuche(private val kam: Kamera) {
 
         internal const val NAECHSTER = 35.0 // s; länger braucht niemand bis zum 2. Aufschlag. Danach ist es ein neuer Punkt, etwa nach dem Seitenwechsel
 
-        fun punkte(a: List<Aufschlag>): List<Punktbeginn> {
+        private const val BALLWECHSEL = 4 // so oft hin und her geht es nach einem Fehlaufschlag nicht (108 zweite Aufschläge: höchstens 3)
+        private const val SCHLAGPAUSE = 2.6 // s zwischen zwei Schlägen
+        private const val VORBEI = 5.0 // s ohne Schlag; früher war der „Aufschlag“ wohl ein Schlag im selben Ballwechsel
+
+        /** Wurde der Punkt nach dem Aufschlag a ausgespielt, bevor b kam? schlaege: ohne Aufschläge, als (Zeit, Seite). */
+        private fun ausgespielt(a: Aufschlag, b: Aufschlag, schlaege: List<Pair<Double, Seite>>, schnitte: List<Double>): Boolean {
+            var n = 0; var letzter = a.t; var seite = a.seite
+            for ((t, q) in schlaege) {
+                if (t <= a.t || t >= b.t) continue
+                if (t - letzter > SCHLAGPAUSE) break
+                if (q != seite) { n++; letzter = t; seite = q }
+            }
+            return n >= BALLWECHSEL && (b.t - letzter > VORBEI || schnitte.any { it > letzter && it <= b.t })
+        }
+
+        /**
+         * Weitere Aufschläge von derselben Stelle gehören zum Punkt (2. Aufschlag oder Wiederholung). Lag ein Ballwechsel dazwischen
+         * (schlaege, schnitte), wurde ein Punkt übersehen.
+         */
+        fun punkte(a: List<Aufschlag>, schlaege: List<Pair<Double, Seite>> = emptyList(), schnitte: List<Double> = emptyList()): List<Punktbeginn> {
             val aus = ArrayList<ArrayList<Aufschlag>>()
             for (s in a) {
                 val p = aus.lastOrNull()
-                if (p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER) p += s else aus += arrayListOf(s)
+                val dazu = p != null && p[0].seite == s.seite && p[0].haelfte == s.haelfte && s.t - p.last().t < NAECHSTER && !ausgespielt(p.last(), s, schlaege, schnitte)
+                if (dazu) p!! += s else aus += arrayListOf(s)
             }
             return aus.map { Punktbeginn(it) }
         }
