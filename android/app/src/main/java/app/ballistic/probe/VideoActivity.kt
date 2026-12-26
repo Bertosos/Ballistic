@@ -73,6 +73,7 @@ class VideoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Statusleiste.beobachte(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Bausteine.TIEF)
         volumeControlStream = AudioManager.STREAM_MUSIC // die Lautstärketasten gelten hier immer dem Video
@@ -113,6 +114,11 @@ class VideoActivity : Activity() {
         super.onUserInteraction()
         val d = dunkel
         if (d == null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else if (!d.an) d.hell()
+    }
+
+    override fun onWindowFocusChanged(an: Boolean) {
+        super.onWindowFocusChanged(an)
+        if (an) Statusleiste.raeumeWeg(this)
     }
 
     override fun onPause() {

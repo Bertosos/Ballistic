@@ -1143,7 +1143,7 @@ class Geraetetest : Instrumentation() {
             check(l.wertung.zeilen.size == 13 && l.wertung.namen != null) { "Es fehlt die Auswertung aus der Prüfung davor" }
             Thread.sleep(500)
             foto("gross_player")
-            nichtsDarueber(a, "Nach dem Umstellen der Schrift")
+            nichtsDarueber(a, "Nach dem Umstellen der Schrift", 4500)
             val zahlen = ArrayList<Int>()
             zahlen += alleKnoepfe(a, "Player")
             runOnMainSync { l.waehle(4) }
@@ -1231,8 +1231,9 @@ class Geraetetest : Instrumentation() {
         return n
     }
 
-    private fun nichtsDarueber(a: Activity, wann: String) {
-        Thread.sleep(1500) // so lange darf sie noch ausblenden
+    /** ms: so lange darf es dauern. Gleich nach dem Umstellen der Schrift länger, siehe [Statusleiste]; ohne Zutun der App bliebe sie dann stehen. */
+    private fun nichtsDarueber(a: Activity, wann: String, ms: Long = 1500) {
+        Thread.sleep(ms)
         val n = fremdes(a)
         melde("  $wann: $n fremde Bildpunkte")
         if (n <= 25) return
@@ -1286,7 +1287,19 @@ class Geraetetest : Instrumentation() {
                 da("Player nach Schrift $f")
                 pruefe("Schrift auf $f bei offenem Player")
             }
-            foto("leiste_schrift")
+            // Gleich nach dem Umstellen geöffnet, blieb die Statusleiste in jedem zweiten Lauf stehen: deshalb mehrmals
+            runOnMainSync { vorn!!.finish(); haupt.finish() }
+            for (k in 1..4) {
+                Thread.sleep(1000)
+                stelleSchrift(if (k % 2 == 1) 1.3f else schrift)
+                val b = oeffne(VideoActivity::class.java, video.buildUpon().fragment("langesspiel").build())
+                try {
+                    da("Player nach Umstellen $k")
+                    melde("  Umstellen $k, dann öffnen: zuerst ${fremdes(b)} fremde Bildpunkte")
+                    runCatching { nichtsDarueber(b, "Umstellen $k, dann öffnen", 4500) }.onFailure { fehler += it.message!! }
+                    if (k == 1) foto("leiste_schrift")
+                } finally { runOnMainSync { b.finish() } }
+            }
             check(fehler.isEmpty()) { fehler.joinToString("; ") }
         } finally {
             befehl("am force-stop com.android.settings")
