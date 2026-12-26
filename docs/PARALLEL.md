@@ -24,6 +24,9 @@ Auftrag des Nutzers: Auswertung am S23 schneller machen, Vorhand/Rückhand/Volle
 
 ## Strang 1: Auswertung am S23 schneller, Ergebnis gleich gut
 
+**Beendet am 26.12.2026 auf Wunsch des Nutzers, nichts davon übernommen.** Die Auswertung rechnet wie in v0.31.1, nur der KI-Test ist in der App. **`claude/performance` nicht mergen:** Dort steht 0.34.0 (nie ausgeliefert), das am neuen Sandvideo 4 von 104 Gewinnern verlor.
+Der beste Weg ohne Verlust sparte dort geschätzt nur 14 % der Gesamtzeit und ist an keinem anderen Video gerechnet. Messwerte und Wiedereinstieg: `docs/strang_1.md` auf `claude/performance`. Das neue Sandvideo ist als ehrlicher Test verbraucht. Der ursprüngliche Auftrag:
+
 - **Heute:** 1057 s Video in 604 s, 87 Bilder/s (v0.24.1, 1080p50). Davon KI-Chip 448 s (31561 Durchläufe zu 14,2 ms), Körperhaltung 46 s, Ton 22 s. Neuester Wert (0.30.0, Sandvideo, 1080p50): 1415 s Video in 948 s, 75 Bilder/s; KI-Chip 53974 Durchläufe zu 14,4 ms, also 777 s; Körperhaltung 52 s, Ton 15,5 s; Wärme „mäßig“ 41 % und „stark“ 10 % der Zeit, höchstens 44 °C. Bremse ist also der KI-Chip, nicht der Prozessor.
 - **Zuerst prüfen:** weniger Durchläufe, wo sich zwischen den Punkten niemand bewegt; Netz mit 8 statt 16 Bit oder kleinerem Ausschnitt; Durchläufe überlappend an den Chip geben.
 - **Maßstab:** Aufschläge, Punkte, Gewinner und Schlagarten an allen Prüfdaten nicht schlechter. Kein Aufschlag darf verloren gehen.
