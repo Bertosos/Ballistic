@@ -400,7 +400,7 @@ class Schlagkarte(ctx: Context, angetippt: (Schlagort) -> Unit) : Ortskarte<Schl
         if (zaehlt.isEmpty()) return
         fun anteil(l: List<Schlagort>) = "${Math.round(100.0 * l.size / zaehlt.size)} %"
         val rand = if (eigenes) height - 4 * sp else 13 * sp
-        for ((k, l) in zaehlt.groupBy { ((it.x + b) / (2 * b / 3)).toInt().coerceIn(0, 2) }) text(c, anteil(l), x((k - 1) * 2 * b / 3), rand, 16f, HELL, fett = true)
+        for ((k, l) in zaehlt.groupBy { ((it.x + b) / (2 * b / 3)).toInt().coerceIn(0, 2) }) text(c, anteil(l), x((k - 1) * 2 * b / 3), rand, 16f, HELL, fett = true, platz = x(2 * b / 3) - x(0.0) - 3 * dp)
         val stufen = if (eigenes) listOf(Triple(0.0, t, "am Netz"), Triple(t, g, "im Feld"), Triple(g, TIEFE, "dahinter")) else listOf(Triple(0.0, t, "kurz"), Triple(t, TIEFE, "lang"))
         for ((von, bis, name) in stufen) {
             val um = y((von + minOf(bis, if (eigenes) TIEFE else g)) / 2)

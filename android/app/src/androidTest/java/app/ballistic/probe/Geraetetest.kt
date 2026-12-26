@@ -1176,7 +1176,8 @@ class Geraetetest : Instrumentation() {
             val st = warte("Statistik") { a.statistik?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             Thread.sleep(300)
             foto("gross_statistik")
-            zahlen += alleKnoepfe(a, "Statistik", st.window!!.decorView)
+            // Leiste 5, Teilen, 3 Karten, 2 Spieler, 3 Aufschläge; die Sätze fehlen, es gibt nur einen
+            alleKnoepfe(a, "Statistik", st.window!!.decorView).let { check(it == 14) { "$it statt 14 Knöpfe in der Statistik" } }
             fun leiste(d: android.app.Dialog, k: String) = tippe(mitte(a, alle(d.window!!.decorView).filterIsInstance<Button>().first { it.isShown && name(it) == k }, k))
             leiste(st, "Export")
             val ex = warte("Export") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
