@@ -2,9 +2,26 @@
 
 Zweig `claude/performance`, ausgehend von 7920173 (App 0.31.1). Auftrag und Regeln: [PARALLEL.md](PARALLEL.md).
 
-**So noch nicht zusammenführen.** Die neue Lückenregel verliert im Turniervideo auf Sand einen echten Punkt und in der Halle (21 min) vier Punkte.
-Der Maßstab „kein Aufschlag geht verloren“ ist damit verletzt. Was sich ohne diesen Verlust nutzen lässt, steht unter „Nächste Schritte“.
-**Am S23 ist noch nichts gemessen.** Alle Zeitgewinne sind bisher nur gezählte Durchläufe und gerechnete Bildfläche.
+**So noch nicht zusammenführen:** Am S23 ist noch nichts gemessen. Alle Zeitgewinne sind bisher nur gezählte Durchläufe und gerechnete Bildfläche.
+
+## Stand seit der Übernahme (26.12.2026)
+
+- **Die strenge Lückenregel ist raus.** Es gilt wieder die alte (Ball höchstens 0,33 s davor oder danach), gerechnet im kleinen Ausschnitt am letzten bekannten Ort; Stichprobe `every` 2.
+  Die Abschnitte „Messwerte“ und „Offene Punkte“ weiter unten beschreiben noch die verworfene Regel.
+- **Ergebnis bisher** (Entwicklungsdaten, am PC, Ausschnitt und Streifen genähert, also Treffer außerhalb weggelassen):
+
+| Video | Fenster heute → neu | gerechnete Netzfläche | gegen heute |
+|---|---|---|---|
+| Halle 5 min | 5309 → 4709 | 40 % | 27/27 Aufschläge, 17/17 Punkte, Gewinner und Schlagarten gleich (25/1/21/0); 2 von 106 Schlägen fehlen (276,5 und 277,3 s, keiner davon markiert) |
+| Hartplatz | 15184 → 15100 | 43 % | 47 Aufschläge, 36 Punkte, alle Gewinner gleich; 2 von 171 Schlägen verschoben |
+
+  Zum Vergleich die Schwankung ohne diese Änderung: „jedes Bild dreimal“ verschiebt auf dem Hartplatz 13 Schläge und meldet einen Aufschlag mehr.
+  Die beiden Schläge im 5-min-Video fehlen wegen der Stichprobe; mit `every` 1 sind sie da (dann 46 % Fläche).
+- **`Netzdatei` ist mit echten Modelldateien geprüft** (`netzdatei_pruefen.py`, 16 und 8 Bit, dazu eine Datei aus `quantize_wasb.py`): lädt in ONNX Runtime in allen Größen, Gewichte unverändert, gleicher Ball 44 von 44 (43 von 43), Original unangetastet.
+- **Messlauf:** Eine gescheiterte Fassung bekommt eine Zeile mit dem Grund. Beendet ein Treiberfehler die App, geht es beim nächsten Start dahinter weiter (`Messreihe` im Kern, 4 Tests). Nach 4 min kommt nur noch die Kontrollmessung. Prüfsumme über die Dateien des Nutzers vorher und nachher.
+- **Chip-Angaben belegt:** `qc_schema.py` aus dem Paket `executorch` 1.7.0 (Qualcomm-Teil): SM8550 = 43, Bauart V73, 8 MB.
+- **Haltungsvarianten nicht im Messlauf:** Das Gelenknetz ist eine TFLite-Datei mit Kommazahlen. Für den KI-Chip bräuchte es eine neu gebaute und geeichte ONNX-Datei, dazu Dateien von Strang 2. Kommazahlen auf dem Chip bringen das S23 zum Absturz.
+- **Gerätetest zu 8f52613:** rot, weil die Verbindung zum Emulator mitten in einem Foto abriss, alle Prüfungen davor waren grün.
 
 ## Befund in Kürze
 
