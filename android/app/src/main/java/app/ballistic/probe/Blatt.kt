@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -18,16 +19,18 @@ import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
 import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.KNOPF_ENG
 import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.text
+import app.ballistic.probe.Bausteine.zeichenknopf
 
 /**
  * Frage oder Auswahl am rechten Rand in voller Höhe. Das Video daneben bleibt zu sehen: Meist braucht man es für die Antwort. Der Inhalt
  * lässt sich rollen, die Knöpfe darunter stehen immer da. breit: null heißt über die ganze Breite, dann stehen die Knöpfe oben neben dem
- * Titel, denn unten säße die Tastatur.
+ * Titel, denn unten säße die Tastatur. schliessbar: Kreuz neben dem Titel, für Blätter ohne Knöpfe.
  */
-internal class Blatt(ctx: Context, titel: String, private val breit: Int? = BREITE) : Dialog(ctx, R.style.Schaltpult_Blatt) {
+internal class Blatt(ctx: Context, titel: String, private val breit: Int? = BREITE, schliessbar: Boolean = false) : Dialog(ctx, R.style.Schaltpult_Blatt) {
     val inhalt = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val rolle = ScrollView(ctx).apply { isFillViewport = true; addView(inhalt) }
     private val knoepfe = LinearLayout(ctx).apply { isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
@@ -44,7 +47,11 @@ internal class Blatt(ctx: Context, titel: String, private val breit: Int? = BREI
                 addView(ueberschrift, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(knoepfe, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(6) })
-            else addView(ueberschrift, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(5) })
+            else addView(LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(ueberschrift, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                if (schliessbar) addView(ctx.zeichenknopf("Schließen", R.drawable.sym_kreuz, Art.NACKT) { dismiss() }, LinearLayout.LayoutParams(ctx.px(KNOPF_ENG), ctx.px(KNOPF_ENG)))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(if (schliessbar) 0 else 5) })
             addView(rolle, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             if (breit != null) addView(knoepfe, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(6) })
         })
@@ -68,11 +75,12 @@ internal class Blatt(ctx: Context, titel: String, private val breit: Int? = BREI
         else knoepfe.addView(k.apply { setPadding(context.px(4), 0, context.px(4), 0); passendeSchrift() }, LinearLayout.LayoutParams(0, context.px(KNOPF), s.length + 5f).apply { if (!erster) marginStart = luft })
     }
 
-    /** Zeile eines Menüs: schließt das Blatt und tut es. */
-    fun eintrag(s: String, bild: Int, tu: () -> Unit) = apply { inhalt.addView(zeile(s, bild) { dismiss(); tu() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+    /** Zeile eines Menüs: schließt das Blatt und tut es. gilt: Das ist gerade gewählt. */
+    fun eintrag(s: String, bild: Int, gilt: Boolean = false, tu: () -> Unit) = apply { inhalt.addView(zeile(s, bild, gilt) { dismiss(); tu() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
 
-    private fun zeile(s: String, bild: Int, tu: () -> Unit) = context.knopf(s, bild, Art.NACKT, tu).apply {
-        bildfarbe = GRAU
+    private fun zeile(s: String, bild: Int, gilt: Boolean, tu: () -> Unit) = context.knopf(s, bild, Art.NACKT, tu).apply {
+        bildfarbe = if (gilt) GELB else GRAU
+        if (gilt && Build.VERSION.SDK_INT >= 30) stateDescription = "gewählt"
         linksbuendig = true
         maxLines = 3
         compoundDrawablePadding = context.px(11)

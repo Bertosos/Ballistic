@@ -123,7 +123,7 @@ class Filterwahl(ctx: Context, w: Wertung, anfang: Punktfilter = Punktfilter(), 
 
         /** Fragt, welche Punkte die Punkteliste zeigen und der Player durchgehen soll. fertig: null heißt alle. */
         fun frage(ctx: Context, w: Wertung, bisher: Punktfilter?, fertig: (Punktfilter?) -> Unit): Dialog = with(ctx) {
-            val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+            val dialog = Dialog(ctx, R.style.Schaltpult_Voll)
             val gezaehlt = w.zeilen.count { it.gewertet != null }
             val stand = text(13f, GRAU, "")
             lateinit var los: Button

@@ -51,6 +51,18 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Wie in der Zähl-App: Robolectric lädt sein Android von Googles Spiegel
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("fensterbilder", layout.buildDirectory.dir("outputs/fensterbilder").get().asFile.path)
+            }
+        }
+    }
     packaging {
         jniLibs {
             // Die NPU lädt ihren Teil als echte Datei, deshalb beim Installieren entpacken.
@@ -73,6 +85,10 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.22.0")
     // Rechnet das Gelenknetz auf dem Prozessor; geprüft: keine Rechte, keine Verbindung nach außen
     implementation("com.google.ai.edge.litert:litert:1.4.0")
+
+    // Nur für die Bilder aller Fenster am PC (src/test)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 /**

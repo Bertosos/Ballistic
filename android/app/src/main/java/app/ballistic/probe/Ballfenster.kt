@@ -26,7 +26,7 @@ import java.util.concurrent.Semaphore
 
 /** Zeigt die Animation zu einem Aufsprung und blättert durch die knappen Bälle des Videos. */
 @SuppressLint("SetTextI18n", "ViewConstructor")
-class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung, erster: Marke) : Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+class Ballfenster(ctx: Context, private val e: Ergebnis, private val w: Wertung, erster: Marke) : Dialog(ctx, R.style.Schaltpult_Voll) {
     private val alle = (w.baelle(nurMarkierte = false) + erster).distinct().sortedBy { it.t }
     internal var ball = erster; private set
     private var maler: Maler? = null
