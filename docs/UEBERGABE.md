@@ -48,14 +48,21 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.29.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.30.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.29.0** (dem Nutzer geschickt, Gerätetest grün; am S23 noch nicht gelaufen): **Knappe Bälle als Animation.** Ablauf 7,45 s: 1,5 s echtes Bild in Zeitlupe mit Ballspur, 0,55 s Überblendung auf denselben Blick in einen gezeichneten Platz, 2,3 s Kamerafahrt zum Aufsprung, dann der Abdruck mit Urteil und Unsicherheitsring.
+- **v0.30.0** (Rückmeldungen des Nutzers zu 0.29.0):
+  - **Ball löst sich beim Aufprall auf** und gibt den Abdruck frei (0,55 s). Vorher flog er nach einer eigenen Kurve weiter, die an wenige Bilder angepasst war: bei 4 von 47 Bällen fast rückwärts, bei 3 schneller als vorher. Auch richtige Kurven wirkten von oben wie ein Knick.
+  - **Animation auch zu knappen Aufschlägen**, Titel „KNAPPER AUFSCHLAG“. Dafür gilt ± 15 cm statt ± 10 cm und beide Platzhälften, weil die Aufschlaglinie weiter weg ist. In sechs echten Videos 16 statt 7; mit den 40 anderen Bällen zusammen 56. Aufschläge hinten nahe der Aufschlaglinie sind meist nur auf ± 34 cm genau und bleiben ohne Animation (20 von 25).
+    `Ergebnis.kt` leitet den Aufschlag aus der Marke davor ab, deshalb gilt es auch für alte Auswertungen.
+  - **Kamerafahrt:** Fliegt der Ball von der Kamera weg, zielt der Blick zu 70 % auf den Ball statt nur auf den Aufsprung, sonst lag er hinter dem Schild oder unter dem Bild. Alle anderen Fahrten sind unverändert.
+  - **„Beim Speichern dabei“ wirkt immer.** Vorher merkte sich der Stern nur den Ball, und die Animation fehlte im Video, solange im Speichern-Fenster „Nein“ stand (Voreinstellung). Jetzt steht dort „★ Markierte“, sobald ein Ball markiert ist, auch für „Clip“; „Alle“ nimmt markierte mit, die weiter als 30 cm neben der Linie liegen.
+  - **Liste der Highlights** im Speichern-Fenster (`Highlightliste.kt`): Antippen spielt nur diesen Ballwechsel in der Vorschau, ★ nimmt ihn heraus, er bleibt mit ☆ stehen. „▶ Alle N“ spielt alle hintereinander. Punkteliste und Stern im Player ziehen mit. Gespeichert werden immer alle markierten, nicht nur der gerade gezeigte.
+- **v0.29.0** (dem Nutzer geschickt, Gerätetest grün; der Nutzer hat die Animation gesehen, Rückmeldungen siehe v0.30.0): **Knappe Bälle als Animation.** Ablauf 7,45 s: 1,5 s echtes Bild in Zeitlupe mit Ballspur, 0,55 s Überblendung auf denselben Blick in einen gezeichneten Platz, 2,3 s Kamerafahrt zum Aufsprung, dann der Abdruck mit Urteil und Unsicherheitsring.
   - **Welche Bälle:** Aufsprung vorn, höchstens 30 cm neben der Linie, höchstens ± 10 cm unsicher, und der Ball ist davor oft genug zu sehen. In sechs echten Videos sind das 47 (nach Abstand und Genauigkeit allein 53). Hinten ist die Messung zu ungenau, dort gibt es keine Animation.
   - **Bedienung:** Player-Knopf „Animation“ (gelb, wenn im laufenden Punkt ein knapper Ball liegt), im Fenster ⏮/⏭ zu den anderen knappen Bällen, „Nochmal“ und „☆ Beim Speichern dabei“ für einzelne Bälle. Beim Speichern „Nein / Alle / ★ Markierte“, die Animation steht dann nach dem Ballwechsel, mit stummem Ton. Die Vorschau zeigt sie nicht. Filter „Knapper Ball“ in Punkteliste und Speichern.
   - **Platzfarben:** keine feste Liste. `Platzfarben.aus` misst je Ball im Videobild die Farbe innerhalb und außerhalb des Felds und wie körnig der Boden ist. Neue Farben gehen also von selbst. Grenze: Roter Hartplatz bekommt die Körnung von Sand.
@@ -823,7 +830,8 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Ball und Haltung zusammen:** die Haltung für alle Schläge rechnen und bei Widerspruch „offen“ melden: 120 / 4 / 19 statt 124 / 8 / 11, also halb so viele falsche. Kostet am S23 grob das Vierfache der heutigen 46 s Haltungsarbeit, nicht gemessen.
    - **Weniger Netz-Durchläufe:** Der KI-Chip braucht drei Viertel der Zeit. Zwischen den Punkten seltener hinsehen, wo sich niemand bewegt; vorher messen, dass kein Aufschlag verloren geht.
 
-13. **Knapper Ball als Animation** (Wunsch des Nutzers, 26.12.2026): **eingebaut mit v0.29.0**, Beschreibung dort. Noch offen:
+13. **Knapper Ball als Animation** (Wunsch des Nutzers, 26.12.2026): **eingebaut mit v0.29.0, erweitert mit v0.30.0**, Beschreibung dort. Noch offen:
+   - **Die Vorschau** im Speichern-Fenster zeigt die Animationen nicht, sie nennt nur ihre Zahl und in der Highlights-Liste „mit Animation“.
    - **Rechenzeit am S23** (Player und Speichern) ist nicht gemessen.
    - **Wie viele Bälle:** Aufsprünge bis 30 cm neben einer Linie, vorn: 15 (Halle, 21 min), 15 (Sand, 17 min), 27 (ganzes Match, 74 min). Davon ist der Abstand größer als die Unsicherheit bei 13, 13 und 12. Hinten sind nur 7 von 34, 1 von 6 und 0 von 15 auf 10 cm genau, dort keine Animation.
    - **Wie genau:** Aus geraden und ungeraden Bildern getrennt gerechnet, streut der Abstand zur Linie vorn um 0,7 / 1,2 / 2,5 cm (50 / 68 / 90 %, Sand, 107 Bälle), beim 60-fps-Video 0,4 / 0,8 / 2,2 cm (40 Bälle). Die angegebenen ± 4 cm sind also eher vorsichtig.
