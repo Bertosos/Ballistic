@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import app.ballistic.kern.Kamera
 import app.ballistic.kern.Linse
@@ -21,7 +22,62 @@ fun farbeFuer(urteil: String) = when (urteil) {
 fun farbeFuer(art: Schlagart?) = when (art) {
     Schlagart.VORHAND -> Color.rgb(201, 147, 0)
     Schlagart.RUECKHAND -> Color.rgb(160, 139, 240)
-    null -> Bausteine.GRAU
+    null -> Color.rgb(150, 162, 178)
+}
+
+/**
+ * Ein Schlag auf einer Karte. Die Form sagt, welcher es war, die Füllung, wie es ausging: So geht es auch ohne Farbe. Nicht aus mehreren
+ * Threads zugleich benutzen.
+ */
+class Schlagzeichen(/** Rand, damit sich Nachbarn abheben */ private val grund: Int) {
+    enum class Form { /** Vorhand */ KREIS, /** Rückhand */ QUADRAT, /** Aufschlag */ DREIECK, /** nicht erkannt */ RAUTE }
+    enum class Fuellung { /** im Feld oder gewonnen */ VOLL, /** im Aus oder verloren */ LEER, /** zu knapp */ PUNKT, /** Fehler */ KREUZ }
+
+    private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val weg = Path()
+
+    private fun form(c: Canvas, x: Float, y: Float, r: Float, form: Form, p: Paint) = when (form) {
+        Form.KREIS -> c.drawCircle(x, y, r, p)
+        Form.QUADRAT -> c.drawRect(x - 0.9f * r, y - 0.9f * r, x + 0.9f * r, y + 0.9f * r, p)
+        Form.DREIECK -> c.drawPath(weg.apply { rewind(); moveTo(x, y - 1.15f * r); lineTo(x + 1.1f * r, y + 0.8f * r); lineTo(x - 1.1f * r, y + 0.8f * r); close() }, p)
+        Form.RAUTE -> c.drawPath(weg.apply { rewind(); moveTo(x, y - 1.2f * r); lineTo(x + 1.2f * r, y); lineTo(x, y + 1.2f * r); lineTo(x - 1.2f * r, y); close() }, p)
+    }
+
+    /** r: halbe Größe [Pixel] */
+    fun zeichne(c: Canvas, x: Float, y: Float, r: Float, form: Form, fuellung: Fuellung, farbe: Int) {
+        val dick = 0.42f * r
+        if (fuellung == Fuellung.KREUZ) {
+            for ((f, b) in listOf(grund to 2.4f * dick, farbe to dick)) {
+                strich.color = f; strich.strokeWidth = b
+                c.drawLine(x - 0.95f * r, y - 0.95f * r, x + 0.95f * r, y + 0.95f * r, strich)
+                c.drawLine(x - 0.95f * r, y + 0.95f * r, x + 0.95f * r, y - 0.95f * r, strich)
+            }
+            return
+        }
+        voll.color = grund
+        form(c, x, y, r + 0.7f * dick, form, voll)
+        if (fuellung == Fuellung.VOLL) { voll.color = farbe; return form(c, x, y, r, form, voll) }
+        strich.color = farbe; strich.strokeWidth = dick
+        form(c, x, y, r - dick / 2, form, strich)
+        if (fuellung == Fuellung.PUNKT) { voll.color = farbe; c.drawCircle(x, y, 0.3f * r, voll) }
+    }
+
+    companion object {
+        fun form(art: Schlagart?, aufschlag: Boolean = false) = if (aufschlag) Form.DREIECK else when (art) { Schlagart.VORHAND -> Form.KREIS; Schlagart.RUECKHAND -> Form.QUADRAT; null -> Form.RAUTE }
+        fun fuellung(urteil: String) = when (urteil) { "IN" -> Fuellung.VOLL; "OUT" -> Fuellung.LEER; else -> Fuellung.PUNKT }
+    }
+}
+
+/** IN mit Haken, OUT mit Kreuz, alles andere mit Raute: So ist das Urteil auch ohne Farbe zu erkennen. r: halbe Größe [Pixel]. */
+fun zeichneUrteil(c: Canvas, urteil: String, x: Float, y: Float, r: Float, p: Paint) {
+    p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.strokeWidth = 0.46f * r
+    when (urteil) {
+        "IN" -> c.drawPath(Path().apply { moveTo(x - r, y); lineTo(x - 0.25f * r, y + 0.75f * r); lineTo(x + r, y - 0.75f * r) }, p)
+        "OUT" -> { c.drawLine(x - 0.8f * r, y - 0.8f * r, x + 0.8f * r, y + 0.8f * r, p); c.drawLine(x - 0.8f * r, y + 0.8f * r, x + 0.8f * r, y - 0.8f * r, p) }
+        else -> c.drawPath(Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }, p)
+    }
+    p.style = Paint.Style.FILL
 }
 
 fun bitmap(b: YuvBild): Bitmap {
