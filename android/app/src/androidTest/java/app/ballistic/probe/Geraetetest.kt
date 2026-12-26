@@ -2189,13 +2189,13 @@ class Geraetetest : Instrumentation() {
             warte("Fenster") { if (start.hasWindowFocus()) true else null }
             Thread.sleep(500)
             foto("start_fortsetzen")
-            tippe(start, "⏯ Auswertung fortsetzen (${e.prozent} %)")
+            tippe(start, "Auswertung fortsetzen (${e.prozent} %)")
             val v = waechter.waitForActivityWithTimeout(20_000) ?: error("Das Video geht nicht auf")
             warte("Frage") { suche<TextView>(v) { it.isShown && it.text.startsWith("Die Auswertung wurde bei ${e.prozent} % unterbrochen.") && v.hasWindowFocus() } }
             Thread.sleep(300)
             foto("fortsetzen")
             mitte(v, "Von vorn beginnen")
-            tippe(v, "Fortsetzen ▶")
+            tippe(v, "Fortsetzen")
             warte("Hinweis auf das fehlende Modell") { if (!v.hasWindowFocus()) true else null } // weiter kommt die Oberfläche im Emulator nicht
             runOnMainSync { v.finish() }
         } finally {
@@ -2260,7 +2260,7 @@ class Geraetetest : Instrumentation() {
             check(sicht.kalibrierung == null) { "Falsche Linien gelten" }
             Thread.sleep(300)
             foto("eigene_punkte")
-            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten ▶")) mitte(a, k)
+            for (k in listOf("Linien anpassen", "Meine Punkte verwenden", "Auswerten")) mitte(a, k)
             tippe(a, "Meine Punkte verwenden")
             warte("Hinweis auf falsche Punkte") { suche<TextView>(a) { it.text.startsWith(VideoActivity.KEIN_PLATZ) } }
             check(sicht.kalibrierung == null) { "Unsinnige Punkte gelten" }
@@ -2268,7 +2268,7 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Linien anpassen")
             warte("Linien erneut gefunden", 60_000) { sicht.kalibrierung }
             // Ohne Ballmodell muss die App anbieten, es gleich zu laden
-            tippe(a, "Auswerten ▶")
+            tippe(a, "Auswerten")
             warte("Hinweis auf das fehlende Modell") { if (!a.hasWindowFocus()) true else null }
             foto("modell")
         } finally {
@@ -2280,12 +2280,36 @@ class Geraetetest : Instrumentation() {
         val a = oeffne(MainActivity::class.java, null)
         try {
             warte("Fenster") { if (a.hasWindowFocus()) true else null }
+            // Die Zeile sagt, wer gespielt hat und wie es steht, mit einem Bild aus dem Video
+            val zeile = warte("Zeile zum Testvideo") { suche<View>(a) { it.isShown && it.width > 0 && it.contentDescription == "Gerätetest" } }
+            val w = Wertung(ctx, ergebnis!!)
+            val soll = Videoeintrag.beschreibe(w)
+            check(alle(zeile).filterIsInstance<TextView>().any { it.text.toString() == soll } && "1 Punkt" in soll && "15:0" !in soll) { "In der Zeile steht nicht „$soll“" }
+            check(alle(zeile).filterIsInstance<android.widget.ImageView>().any { it.drawable is android.graphics.drawable.BitmapDrawable }) { "Kein Vorschaubild" }
             Thread.sleep(500)
             foto("start")
-            mitte(a, "▶ Video auswerten")
-            mitte(a, "Ballmodell laden (ZIP)")
-            tippe(a, "Ausgewertete Videos ansehen")
-            warte("Liste der Videos") { if (!a.hasWindowFocus()) true else null }
+            mitte(a, "Video auswerten")
+            tippe(a, "Aufnehmen")
+            Thread.sleep(300)
+            foto("aufnehmen")
+            for (k in listOf("Aufnahme starten", "automatisch", "−1 EV", "−2 EV")) mitte(a, k)
+            check(suche<android.widget.Spinner>(a)!!.let { it.isShown && it.width > 0 }) { "Die Wahl der Kamera fehlt" }
+            tippe(a, "−1 EV")
+            gilt(a, "−1 EV"); gilt(a, "automatisch", ja = false)
+            tippe(a, "Technik")
+            Thread.sleep(300)
+            foto("technik")
+            for (k in listOf("Ballmodell laden (ZIP)", "KI-Test starten", "Fähigkeiten auslesen", "Alle nacheinander", "Bericht teilen")) mitte(a, k)
+            for (m in FpsTest.Mode.entries) mitte(a, finde(a, m.title).also(::rolleZu), m.title)
+            tippe(a, "Videos")
+            rolleZu(zeile)
+            val waechter = addMonitor(VideoActivity::class.java.name, null, false)
+            try {
+                tippe(mitte(a, zeile, "Zeile zum Testvideo"))
+                val v = waechter.waitForActivityWithTimeout(20_000) as VideoActivity? ?: error("Das Video geht nicht auf")
+                warte("Player") { v.spieler }
+                runOnMainSync { v.finish() }
+            } finally { removeMonitor(waechter) }
         } finally {
             runOnMainSync { a.finish() }
         }
