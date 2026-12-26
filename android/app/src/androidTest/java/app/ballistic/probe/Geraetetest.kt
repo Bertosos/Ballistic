@@ -1082,7 +1082,8 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Export")
             val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             fun steht(s: String) = warte(s) { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.isShown && s in it.text } }
-            fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().firstOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
+            // „Alle 2“ steht auch bei den Ballwechseln weiter oben
+            fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alle(d.window!!.decorView).filterIsInstance<Button>().lastOrNull { it.isShown && it.width > 0 && it.text.toString() == s } }.also(::rolleZu), s))
             druecke("Alle 2"); steht("Dazu 2 Animationen")
             druecke("★ Markierte 1"); steht("Dazu eine Animation")
             Thread.sleep(300)
