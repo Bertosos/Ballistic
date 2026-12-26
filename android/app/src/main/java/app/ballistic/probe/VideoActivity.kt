@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.TextureView
@@ -217,7 +218,8 @@ class VideoActivity : Activity() {
     }.apply()
 
     private fun zeigeKalibrierung(bg: YuvBild, b: Bitmap) {
-        val text = text(18f, HELL, "")
+        // Immer gleich hoch: Wüchse der Hinweis mit dem Text, rutschte das Bild unter dem Finger weg
+        val text = text(18f, HELL, "").apply { gravity = Gravity.CENTER_VERTICAL; maxLines = 3; includeFontPadding = false; setAutoSizeTextTypeUniformWithConfiguration(11, 18, 1, TypedValue.COMPLEX_UNIT_SP) }
         val zeichen = ImageView(this)
         /** gut: null, solange noch nichts feststeht */
         fun sage(s: String, gut: Boolean?) {
@@ -296,11 +298,10 @@ class VideoActivity : Activity() {
                 addView(ansicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(px(12), px(6), px(12), px(6))
-                    minimumHeight = px(62)
+                    setPadding(px(12), px(4), px(12), px(4))
                     addView(zeichen, LinearLayout.LayoutParams(px(26), px(26)).apply { marginEnd = px(10) })
-                    addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                    addView(text, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, px(66)))
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -648,13 +649,13 @@ class VideoActivity : Activity() {
             einblendung.invalidate()
         }
         Blatt(this, "Einblenden").apply {
-            fun zeile(s: String, an: Boolean, setze: (Boolean) -> Unit) = inhalt.addView(haken(s, an) { setze(it); merke() }.apply { minimumHeight = px(KNOPF_ENG); minHeight = px(KNOPF_ENG) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            fun zeile(s: String, an: Boolean, setze: (Boolean) -> Unit) = inhalt.addView(haken(s, an) { setze(it); merke() }.apply { minimumHeight = px(43); minHeight = px(43); setPadding(paddingLeft, 0, 0, 0) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             zeile("Spielstand", a.stand) { a.stand = it }
             zeile("Ballspur", a.spur) { a.spur = it }
             zeile("Platzkarte", a.karte) { a.karte = it }
+            zeile("Karte nur für diesen Punkt", a.nurPunkt) { a.nurPunkt = it }
             zeile("Platzlinien", a.linien) { a.linien = it }
             zeile("In/Out", a.inOut) { a.inOut = it }
-            zeile("Platzkarte nur mit dem laufenden Ballwechsel", a.nurPunkt) { a.nurPunkt = it }
             antwort("OK", haupt = true)
         }.show()
     }

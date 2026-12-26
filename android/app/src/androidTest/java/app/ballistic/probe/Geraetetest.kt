@@ -1834,10 +1834,11 @@ class Geraetetest : Instrumentation() {
                 val ort = mitte(a, alles.filterIsInstance<Button>().single { name(it) == "Abspielen" }, "Abspielen")
                 // Bis tippe() zurückkehrt, kann der erste Ausschnitt schon vorbei sein: deshalb ab dem Antippen mitlesen
                 val fertig = AtomicBoolean(false)
-                val mitlesen = Thread { while (!fertig.get()) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it }; Thread.sleep(2) } }.apply { start() }
+                val los = AtomicBoolean(false)
+                val mitlesen = Thread { while (!fertig.get()) { s.gezeigt.let { if (gesehen.lastOrNull() != it) gesehen += it; if (it != vorher) los.set(true) }; Thread.sleep(2) } }.apply { start() }
                 try {
                     tippe(ort)
-                    warte("Wiedergabe") { if (s.spielt || s.gezeigt != vorher) true else null }
+                    warte("Wiedergabe") { if (los.get()) true else null }
                     warte("Ende der Wiedergabe") { if (!s.spielt) true else null }
                 } finally { fertig.set(true); mitlesen.join() }
                 gesehen += s.gezeigt
