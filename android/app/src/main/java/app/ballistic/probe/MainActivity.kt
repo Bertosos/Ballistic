@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -120,22 +121,31 @@ class MainActivity : Activity() {
         leser.execute {
             val offen = Unterbrochen.alle(this)
             var erste = true
-            fun haenge(v: () -> View) = runOnUiThread {
-                if (nr != durchgang || isDestroyed) return@runOnUiThread
-                if (erste) { videos.removeAllViews(); erste = false }
-                videos.addView(v(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            // Meist liegt alles bereit und kommt auf einmal: Dann bleibt die Liste stehen, wo sie war. Sonst wächst sie nach und nach
+            val fertig = ArrayList<() -> View>()
+            var zuletzt = SystemClock.elapsedRealtime()
+            fun zeige() {
+                val neu = fertig.toList(); val ersetze = erste
+                fertig.clear(); erste = false; zuletzt = SystemClock.elapsedRealtime()
+                runOnUiThread {
+                    if (nr != durchgang || isDestroyed) return@runOnUiThread
+                    if (ersetze) videos.removeAllViews()
+                    for (v in neu) videos.addView(v(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
             }
-            for (u in offen) haenge { unterbrochen(u) }
+            for (u in offen) fertig += { unterbrochen(u) }
             var n = 0
             for (e in Videoeintrag.alle(this)) {
                 if (nr != durchgang) return@execute
                 val b = e.bild(this)
-                haenge { videozeile(e, b) }
+                fertig += { videozeile(e, b) }
                 n++
+                if (SystemClock.elapsedRealtime() - zuletzt > 400) zeige()
             }
-            if (n == 0 && offen.isEmpty()) haenge {
+            if (n == 0 && offen.isEmpty()) fertig += {
                 text(18f, GRAU, "Hier stehen deine ausgewerteten Videos. Nimm ein Match auf oder wähle ein Video, das schon auf dem Handy ist.").apply { setPadding(px(14), px(16), px(14), 0) }
             }
+            zeige()
             // Eben erst abgebrochen: Der Stand wird noch geschrieben
             if (Arbeitsdienst.laufend?.abbruch?.get() == true) videos.postDelayed({ if (nr == durchgang && !isDestroyed) zeigeVideos() }, 500)
         }
