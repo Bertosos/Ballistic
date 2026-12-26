@@ -18,7 +18,7 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
-from .serves import Point, Serve, after_cuts, choose_serves, group_points, serve_candidates
+from .serves import Point, Serve, Stands, after_cuts, choose_serves, group_points, serve_candidates
 from .sound import FAINT, MIN_RISE, Offset, Sound, audible, contact, find_offset, listened
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
@@ -420,13 +420,14 @@ def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve]
     heard = [(s.side, hear(s)) for s in serves if there(s)]
     clear = [side for side in Side if sound.least <= FAINT and audible([None if h is None else h[1] for q, h in heard if q is side])]
     kept = choose(accept=lambda s: s.side not in clear or not there(s) or hear(s) is not None) if clear else serves
+    dropped = sum(all(s.t != k.t for k in kept) for s in serves)
     for s in kept:
         h = hear(s)
         if h is not None and h[1] >= MIN_RISE:
             lo, hi = sorted((s.t, h[0]))
             found[:] = [x for x in found if (x.side > 0) == (s.side is Side.FAR) or not lo <= x.t <= hi]
             s.t = h[0]
-    return offset, kept, sum(all(s is not k for k in kept) for s in serves)
+    return offset, kept, dropped
 
 
 def analyze_segments(
@@ -439,8 +440,10 @@ def analyze_segments(
     cuts=(),
     suspected=(),
     sound: Optional[Sound] = None,
+    stands: Optional[Stands] = None,
 ) -> VideoAnalysis:
     """uv: entzerrte Ballspur (N, 2). player_y(t, seite): Längsposition des Spielers, falls bekannt.
+    stands(von, bis, seite): wo er in dieser Zeit quer stand, siehe `serves.after_cuts`.
 
     Aufsprünge kommen aus `analyze_track` (3D, auf Zentimeter genau), Schläge aus der Flugrichtung (`arcs`):
     So zählt ein Schlag auch, wenn der Aufsprung davor oder danach nicht zu sehen war."""
@@ -497,7 +500,7 @@ def analyze_segments(
 
     def choose(accept: Callable[[Serve], bool] = lambda _: True) -> list[Serve]:
         serves = choose_serves(candidates, t, clean, sides, out.cuts, [c / fps for c in suspected], accept)
-        return after_cuts(cam, t, clean, serves, candidates, sides, out.cuts, accept)
+        return after_cuts(cam, t, clean, serves, candidates, sides, out.cuts, accept, stands)
 
     out.serves = choose()
     if sound is not None:

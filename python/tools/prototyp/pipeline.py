@@ -36,6 +36,7 @@ from ballistic.court import Side  # noqa: E402
 from ballistic.io import Calibration, write_track_csv  # noqa: E402
 from ballistic.lens import Lens  # noqa: E402
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
+from ballistic.players import plausible_box  # noqa: E402
 from ballistic.points import find_winners  # noqa: E402
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.serves import court_top, jump_cuts, suspected_cuts  # noqa: E402
@@ -167,6 +168,10 @@ def detect(video: str, bg, args, overlay, w: int, h: int, cam, lens: Lens, fps: 
                 turn=None if (ws := turn.per_frame(i)) is None else np.round(ws, 6).tolist(), lines=lines)
 
 
+BEHIND = 8.0  # m vom Netz; so weit hinten warten beide auf den Aufschlag
+STANDS_SEEN = 0.15  # s; so lange muss der Spieler dafür zu sehen sein
+
+
 def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: float = 0.2, turn=None):
     """Längsposition des Spielers aus dem Fußpunkt seiner Box, Median über ein kurzes Zeitfenster."""
 
@@ -181,6 +186,36 @@ def player_locator(players, cal: Calibration, lens: Lens, fps: float, window_s: 
                 if (py > 0) == (side is Side.FAR) and abs(px) < 9 and 3 < abs(py) < 19:
                     ys.append(float(py))
         return float(np.median(ys)) if ys else None
+
+    return f
+
+
+def player_stands(players, cal: Calibration, lens: Lens, fps: float, turn=None):
+    """(von, bis, Seite) -> x der Füße [m], Median über alle Bilder dazwischen, in denen der Spieler ganz zu sehen ist (für `after_cuts`)."""
+    cam, seen = cal.camera, {}
+
+    def one(i: int) -> dict:
+        best = {}
+        for x, y, bw, bh in players[i]:
+            q = lens.undistort([[x, y], [x + bw, y + bh]])
+            if turn is not None:
+                q = rotate_points(q, -turn[i], cam.focal_px, *cal.image_size)
+            px, py = cal.court.to_court([[(q[0, 0] + q[1, 0]) / 2, q[1, 1]]])[0]
+            if abs(px) > 9 or not BEHIND < abs(py) < 19 or not plausible_box(bw, bh, q[1, 1] - cam.project([px, py, 1.8])[0, 1]):
+                continue
+            side = Side.FAR if py > 0 else Side.NEAR
+            if side not in best or bh > best[side][1]:
+                best[side] = float(px), bh
+        return best
+
+    def f(lo: float, hi: float, side: Side):
+        xs = []
+        for i in range(max(0, round(lo * fps)), min(len(players), round(hi * fps) + 1)):
+            if i not in seen:
+                seen[i] = one(i)
+            if side in seen[i]:
+                xs.append(seen[i][side][0])
+        return float(np.median(xs)) if len(xs) >= max(3, STANDS_SEEN * fps) else None
 
     return f
 
@@ -372,7 +407,8 @@ def main() -> None:
         flat[lo : hi + 1] = np.nan
     t1 = time.time()
     res = analyze_segments(cal.camera, flat, fps, split_segments(flat, fps, cuts), player_locator(det["players"], cal, lens, fps, turn=turn), cuts=cuts,
-                           suspected=suspected, sound=None if args.no_sound else read_sound(args.video, fps))
+                           suspected=suspected, sound=None if args.no_sound else read_sound(args.video, fps),
+                           stands=player_stands(det["players"], cal, lens, fps, turn))
     print(f"Spur: {ok.sum()} Bilder mit Ball ({t1 - t0:.1f} s), 3D-Auswertung {time.time() - t1:.1f} s")
     winners = find_winners(cal.camera, np.arange(len(flat)) / fps, flat, res, player_reach(det["players"], cal, lens, fps, flat, turn),
                            balls=straight_balls(det["net"], lens, turn, cal.camera, line_mismatch(det.get("lines", []), len(flat), fps)))
