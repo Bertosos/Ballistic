@@ -16,6 +16,7 @@ data class Schnittregel(val vorlauf: Double = 2.0, val nachlauf: Double = 2.0, /
  */
 object Schnitt {
     private const val AUFSPRUNG = 1.0 // s nach dem letzten Schlag
+    private const val NACH_BALL = 1.0 // s; so lange nach einem knappen Ball läuft das Video mindestens weiter
     private const val NACH_FEHLER = 0.5 // s nach einem Aufschlag, dem noch einer folgt; dazu kommt der Nachlauf
     private const val LUECKE = 1.5 // s; kürzere Pausen bleiben drin
     private const val BALLWECHSEL = 4 // Schläge ohne erkannten Aufschlag: Das war wohl trotzdem ein Punkt
@@ -30,12 +31,32 @@ object Schnitt {
         return s[Gewinnersuche.bisPause(s) - 1]
     }
 
+    /** Eine Sekunde nach dem letzten Schlag, auch wenn der schon nach dem Punkt war: Dann ist der Ball aufgesprungen. */
+    private fun ende(zeilen: List<Punktzeile>, nr: Int, ball: List<Ballkontakt>): Double =
+        max(zeilen[nr].ausgang.t, letzter(schlaege(ball), zeilen[nr].punkt.aufschlaege.last(), zeilen.getOrNull(nr + 1)?.punkt?.t ?: Double.MAX_VALUE)) + AUFSPRUNG
+
+    /** Nummern der knappen Bälle dieses Punkts, auch die der Fehlversuche; nicht die zwischen den Punkten. */
+    fun knappe(zeilen: List<Punktzeile>, nr: Int, ball: List<Ballkontakt>): List<Int> {
+        val von = zeilen[nr].punkt.aufschlaege.first() - GLEICH
+        val bis = min(ende(zeilen, nr, ball), (zeilen.getOrNull(nr + 1)?.punkt?.t ?: Double.MAX_VALUE) - GLEICH)
+        return ball.indices.filter { ball[it].knapp && ball[it].t in von..bis }
+    }
+
+    /** Wann die Animation zum Aufsprung bei t [s] laufen soll: nach dem Ballwechsel oder, bei einem Fehlversuch, vor dem nächsten Aufschlag. */
+    fun einschub(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, t: Double): Double {
+        val nr = zeilen.indexOfLast { it.punkt.aufschlaege.first() - GLEICH <= t }
+        if (nr < 0) return t + NACH_BALL
+        val nochmal = zeilen[nr].punkt.aufschlaege.firstOrNull { it > t }
+        val ruhe = if (nochmal != null) t + NACH_BALL else max(ende(zeilen, nr, ball), t + NACH_BALL)
+        return max(t + 0.3, min(ruhe, (nochmal ?: zeilen.getOrNull(nr + 1)?.punkt?.t ?: Double.MAX_VALUE) - 0.5))
+    }
+
     /** Ein einzelner Punkt ab dem Aufschlag, mit dem er gespielt wurde. */
     fun punkt(zeilen: List<Punktzeile>, nr: Int, ball: List<Ballkontakt>, dauer: Double, regel: Schnittregel = Schnittregel()): ClosedFloatingPointRange<Double> {
         val p = zeilen[nr].punkt
         val t = p.aufschlaege.last()
         val bis = zeilen.getOrNull(nr + 1)?.punkt?.t ?: dauer
-        val ende = max(zeilen[nr].ausgang.t, letzter(schlaege(ball), t, bis)) + AUFSPRUNG + regel.nachlauf
+        val ende = ende(zeilen, nr, ball) + regel.nachlauf
         return max(0.0, t - regel.vorlauf)..min(ende, min(dauer, max(t + 1, bis - 0.5)))
     }
 

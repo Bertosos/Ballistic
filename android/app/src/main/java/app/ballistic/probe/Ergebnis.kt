@@ -11,6 +11,7 @@ import app.ballistic.kern.Ballkontakt
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Kamera
+import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
 import app.ballistic.kern.Punktende
@@ -37,7 +38,12 @@ class Marke(
     /** Schlag im Ballwechsel: vorn am Netz aus der Luft */ val volley: Boolean = false,
     /** Schlag: Tempo gemessen, aber unglaubwürdig; dann fehlt kmh */ val verworfen: Boolean = false,
     /** Schlag im Ballwechsel, bei dem [rechts] fehlt: Körperhaltung kurz davor */ val haltung: Haltung? = null,
+    /** Aufsprung: Abstand zur Linie [m], im Feld positiv, und wie genau er gemessen ist */ val abstandM: Double? = null, val unsicherM: Double? = null,
 ) {
+    /** Wo ein Aufsprung war; auch Schläge aus alten Auswertungen, denen die Seite fehlt. */
+    val wo get() = seite ?: if (y > 0) Seite.HINTEN else Seite.VORN
+
+
     /** Bei Schlägen ohne messbares Tempo ist auch der Treffpunkt unbekannt (0, 0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
 }
@@ -55,9 +61,24 @@ class Ergebnis(
     /** So oft hintereinander ließ sich der Ton nicht anhören. Beim nächsten Öffnen versucht es die App noch einmal, aber nicht ewig. */
     var tonGescheitert = 0
 
-    /** Schläge und Aufsprünge für Statistik und Schnitt. */
+    /** Zu den genau gemessenen Aufsprüngen die Animation; es fehlen die, vor denen der Ball zu selten zu sehen war. */
+    private val filme: Map<Marke, KnapperBall> by lazy {
+        val schlaege = marken.filter { !it.aufsprung }.map { it.t }
+        marken.mapNotNull { m ->
+            val d = m.abstandM ?: return@mapNotNull null
+            val u = m.unsicherM?.takeIf { KnapperBall.genau(m.wo, it) } ?: return@mapNotNull null
+            KnapperBall.aus(this.u, v, fps, kamera, linse, lagen, m.t, m.x, m.y, schlaege.lastOrNull { it < m.t } ?: 0.0, schlaege.firstOrNull { it > m.t } ?: dauer, d, u, m.urteil)?.let { m to it }
+        }.toMap()
+    }
+
+    fun film(m: Marke): KnapperBall? = filme[m]
+
+    /** Knapp an der Linie, und es gibt eine Animation dazu. */
+    fun knapp(m: Marke) = m in filme && KnapperBall.knapp(m.wo, m.abstandM!!, m.unsicherM!!)
+
+    /** Schläge und Aufsprünge für Statistik und Schnitt, in derselben Reihenfolge wie [marken]. */
     val ball: List<Ballkontakt> by lazy {
-        marken.map { Ballkontakt(it.aufsprung, it.t, it.seite ?: if (it.y > 0) Seite.HINTEN else Seite.VORN, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley, it.z, it.verworfen, it.haltung) }
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.wo, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley, it.z, it.verworfen, it.haltung, knapp(it)) }
     }
     val dauer get() = zeitenUs.size / fps
 
@@ -74,6 +95,7 @@ class Ergebnis(
                 JSONObject().put("aufsprung", it.aufsprung).put("t", it.t).put("x", it.x).put("y", it.y).put("z", it.z)
                     .put("titel", it.titel).put("zusatz", it.zusatz).put("urteil", it.urteil).put("fehler", it.fehlerPx)
                     .putOpt("seite", it.seite?.name).put("aufschlag", it.aufschlag).putOpt("kmh", it.kmh).put("geschaetzt", it.geschaetzt).putOpt("rechts", it.rechts).put("volley", it.volley).put("verworfen", it.verworfen)
+                    .putOpt("abstand", it.abstandM).putOpt("unsicher", it.unsicherM)
                     .putOpt("haende", it.haltung?.let { h -> zahlen(doubleArrayOf(h.rechteHand, h.linkeHand)) })
             }))
             .put("punkte", JSONArray(punkte.map {
@@ -116,6 +138,13 @@ class Ergebnis(
             if (!titel.startsWith("Ø")) return titel to zusatz
             val abflug = Regex("Abflug (.*)").find(zusatz)?.groupValues?.get(1) ?: return "–" to zusatz
             return (if ('~' in titel) "~" else "") + abflug to zusatz.substringAfter('\n', "")
+        }
+
+        /** Bis 0.28 stand der Abstand nur gerundet im Text: "7 ± 4 cm im Aus", "1,3 ± 0,1 m im Feld". */
+        internal fun abstand(zusatz: String): Pair<Double, Double>? {
+            val (d, u, einheit, wo) = Regex("([\\d,]+) ± ([\\d,]+) (cm|m) im (Feld|Aus)").matchEntire(zusatz)?.destructured ?: return null
+            fun m(s: String) = s.replace(',', '.').toDouble() / if (einheit == "cm") 100 else 1
+            return (if (wo == "Aus") -m(d) else m(d)) to m(u)
         }
 
         /** Ältere Ergebnisse stimmen nicht mehr und werden nicht gezeigt: Vor 0.5.1 war das Tempo der Schläge von vorn zu niedrig. */
@@ -236,11 +265,12 @@ class Ergebnis(
                 List(m.length()) { i ->
                     m.getJSONObject(i).run {
                         val (titel, zusatz) = nurAbflug(getString("titel"), getString("zusatz"))
+                        val abstand = if (has("abstand")) getDouble("abstand") to getDouble("unsicher") else if (getBoolean("aufsprung")) abstand(zusatz) else null
                         Marke(getBoolean("aufsprung"), getDouble("t"), getDouble("x"), getDouble("y"), getDouble("z"),
                             titel, zusatz, getString("urteil"), getDouble("fehler"),
                             optString("seite").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, optBoolean("aufschlag"),
                             if (has("kmh")) getDouble("kmh") else null, optBoolean("geschaetzt"), if (has("rechts")) getBoolean("rechts") else null, optBoolean("volley"), optBoolean("verworfen"),
-                            optJSONArray("haende")?.zahlen()?.let { (r, l) -> Haltung(getDouble("t"), Seite.valueOf(getString("seite")), r, l) })
+                            optJSONArray("haende")?.zahlen()?.let { (r, l) -> Haltung(getDouble("t"), Seite.valueOf(getString("seite")), r, l) }, abstand?.first, abstand?.second)
                     }
                 },
                 j.getString("bericht"),
@@ -268,7 +298,7 @@ class Ergebnis(
                     val weg = if (u.abstandM >= 0) "im Feld" else "im Aus"
                     val wie = // in Metern stünde bei 1,33 m ± 5 cm „± 0,0“
                         if (u.unsicherM < if (d < 1) 1.0 else 0.5) s("%.0f ± %.0f cm %s", d * 100, u.unsicherM * 100, weg) else s("%.1f ± %.1f m %s", d, u.unsicherM, weg)
-                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite)
+                    Marke(true, q.t, q.ort[0], q.ort[1], q.ort[2], u.text, wie, u.text, q.fehlerPx, q.seite, abstandM = u.abstandM, unsicherM = u.unsicherM)
                 } else {
                     val art = if (q.aufschlag) "Aufschlag" else if (q.volley) "Volley" else q.werte?.spinText ?: ""
                     Marke(false, q.t, q.ort[0], q.ort[1], q.ort[2], if (m == null) "–" else s("%s%.0f km/h", if (q.geschaetzt) "~" else "", m.abflugKmh), art, "", 0.0, q.seite, q.aufschlag, m?.abflugKmh, q.geschaetzt, q.rechts, q.volley, q.werte != null && m == null, q.haltung)

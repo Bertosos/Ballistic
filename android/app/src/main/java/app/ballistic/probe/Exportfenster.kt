@@ -11,6 +11,8 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import app.ballistic.kern.Einschub
+import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Punktfilter
 import app.ballistic.kern.Schnellschlag
 import app.ballistic.kern.Schnellste
@@ -39,7 +41,7 @@ import kotlin.math.roundToInt
 @SuppressLint("SetTextI18n")
 object Exportfenster {
     /** teile: null heißt das ganze Video. zusatz: Ende des Dateinamens. */
-    class Wahl(val teile: List<ClosedFloatingPointRange<Double>>?, val zusatz: String, val anzeige: Anzeige)
+    class Wahl(val teile: List<ClosedFloatingPointRange<Double>>?, val zusatz: String, val anzeige: Anzeige, val einlagen: List<Einlage>)
 
     private const val PUNKTE = 0
     private const val SCHLAEGE = 1
@@ -63,6 +65,9 @@ object Exportfenster {
 
     /** So, wie zuletzt gewählt; gilt auch für „Clip“ in der Punkteliste. */
     fun regel(ctx: Context) = merker(ctx).run { Schnittregel(getInt("vorlauf", 2).toDouble(), getInt("nachlauf", 2).toDouble(), getBoolean("fehlaufschlaege", true)) }
+
+    /** Welche Animationen dazukommen, siehe [Einlage]; gilt auch für „Clip“. */
+    fun animationen(ctx: Context) = merker(ctx).getInt("animationen", Einlage.KEINE)
 
     fun uhr(s: Double) = s.roundToInt().let { "%d:%02d".format(it / 60, it % 60) }
 
@@ -95,6 +100,9 @@ object Exportfenster {
         var schlaege = Schnitt.Schlaege.ALLE
         var schnellste: Int? = null
         var regel = regel(ctx)
+        val knappe = w.baelle(nurMarkierte = false).size
+        val markierte = w.baelle(nurMarkierte = true).size
+        var animationen = animationen(ctx)
 
         fun teile() = when (art) {
             PUNKTE -> Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, regel, welche[auswahl].second())
@@ -128,9 +136,11 @@ object Exportfenster {
                 art == PUNKTE && auswahl == FILTER -> filterwahl.filter().tempo(w.zeilen, punkte!!, e.ball, w.linkshaender)
                 else -> emptyList()
             }
-            val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
+            val bilder = Schnittfolge.aus(t, e.fps, e.zeitenUs.size)
+            val filme = if (bilder == null) 0 else Einschub.plane(bilder.teile, w.einlagen(animationen).map { Einschub.Stelle(it.bild, it.nach) }).count { it.bilder == null }
+            val dauer = (t?.sumOf { it.endInclusive - it.start } ?: e.dauer) + filme * KnapperBall.DAUER
             val leer = t != null && t.isEmpty()
-            vorschau.zeige(Schnittfolge.aus(t, e.fps, e.zeitenUs.size))
+            vorschau.zeige(bilder)
             speichern.isEnabled = !leer
             speichern.alpha = if (leer) 0.4f else 1f
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(dauer)})"
@@ -138,9 +148,9 @@ object Exportfenster {
             stand.text = when {
                 leer && auswahl == HIGHLIGHTS && favoriten.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „☆ Highlight“."
                 leer -> "Dazu gibt es in diesem Video nichts."
-                t == null -> "Das ganze Video, ${uhr(e.dauer)}."
+                t == null -> "Das ganze Video, ${uhr(dauer)}."
                 else -> (if (auswahl == FILTER) "${punkte!!.size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}." + tempi(schnell)
-            }
+            } + if (filme == 0) "" else " Dazu ${if (filme == 1) "eine Animation" else "$filme Animationen"} nach dem Ballwechsel, die Vorschau zeigt sie nicht."
         }
 
         fun reihe(vararg v: View) = LinearLayout(ctx).apply { for (x in v) addView(x, nebeneinander(1f)) }
@@ -164,6 +174,7 @@ object Exportfenster {
                 karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }),
             ).also { nurTeile += it })
             addView(karte("Aufschlagfehler", an("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it) }).also { nurTeile += it })
+            if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "★ Markierte $markierte"), animationen) { animationen = it; zeichne() }))
             addView(karte("Einblenden", LinearLayout(ctx).apply {
                 isBaselineAligned = false
                 for ((name, gilt, setze) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
@@ -173,11 +184,11 @@ object Exportfenster {
             }))
         }
         speichern = knopf("Speichern") {
-            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege)
+            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
             vorschau.beende()
             dialog.dismiss()
-            speichere(Wahl(teile(), zusatz(), anzeige))
+            speichere(Wahl(teile(), zusatz(), anzeige, w.einlagen(animationen)))
         }.apply { faerbe(true); stateListAnimator = null; minimumHeight = px(36); minHeight = px(36) }
         dialog.setContentView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL

@@ -25,7 +25,8 @@ object Spielersuche {
     private const val HOEHE = 260 // Pixel der gespeicherten Bilder
 
     private fun ordner(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "spieler"), Ergebnis.kennung(uri))
-    private fun name(t: Double, s: Seite) = "${(t * 1000).roundToInt()}_${if (s == Seite.VORN) "vorn" else "hinten"}"
+    private fun seite(s: Seite) = if (s == Seite.VORN) "vorn" else "hinten"
+    private fun name(t: Double, s: Seite) = "${(t * 1000).roundToInt()}_${seite(s)}"
 
     /**
      * leer: der Platz ohne Spieler. doppel: Dort stehen zwei auf jeder Seite, die Farbe sagt dann nichts. bekannt: je Punkt, wie er
@@ -90,7 +91,9 @@ object Spielersuche {
      */
     fun fragen(ctx: Context, uri: Uri, zeilen: List<Punktzeile>, alle: Boolean): List<Bildfrage> {
         val ordner = ordner(ctx, uri)
-        fun datei(z: Punktzeile, s: Seite) = File(ordner, name(z.punkt.aufschlaege.last(), s) + ".jpg").takeIf { it.exists() }
+        val bilder = Seite.entries.associateWith { s -> ordner.list().orEmpty().mapNotNull { n -> n.removeSuffix("_${seite(s)}.jpg").takeIf { it != n }?.toLongOrNull()?.let { it / 1000.0 to File(ordner, n) } } }
+        // Der Aufschlag kann seit der Aufnahme des Bildes ein wenig gewandert sein, etwa weil die App inzwischen auch den Ton gehört hat
+        fun datei(z: Punktzeile, s: Seite) = bilder.getValue(s).map { (t, d) -> z.punkt.aufschlaege.minOf { abs(it - t) } to d }.minByOrNull { it.first }?.takeIf { it.first < DERSELBE_S }?.second
         val bloecke = if (!alle) abschnitte(zeilen) else teile(zeilen) { a, b -> a.werVorn != b.werVorn || a.gewertet != null && b.gewertet != null && a.gewertet!!.spiel != b.gewertet!!.spiel }
         return bloecke.filter { b -> alle || b.none { it.angabe?.aVorn != null } }.flatMap { b ->
             val teile = if (b.size > LANG) listOf(b.subList(0, b.size / 2), b.subList(b.size / 2, b.size)) else listOf(b)
@@ -104,5 +107,6 @@ object Spielersuche {
         }
     }
 
+    private const val DERSELBE_S = 1.5 // s; der nächste Punkt beginnt immer deutlich später
     private const val LANG = 9 // Punkte; so lange dauern Spiele selten
 }

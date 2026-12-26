@@ -1,7 +1,9 @@
 package app.ballistic.kern
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -2165,6 +2167,96 @@ class KernTest {
         val w = g.werteAus(sieh = { error("${it.size} noch einmal angesehen") })
         assertEquals(r.ereignisse.map { it.haltung?.run { listOf(rechteHand, linkeHand) } }, w.ereignisse.map { it.haltung?.run { listOf(rechteHand, linkeHand) } })
         assertEquals(m.text(), ohne.messdaten!!.text()) // ging es nicht, bleibt alles, wie es war, und beim nächsten Mal wird wieder gefragt
+    }
+
+    @Test
+    fun `Animation zu einem knappen Ball wie in Python`() {
+        val zeilen = javaClass.getResource("/referenz.txt")!!.readText().lines().filter { it.startsWith("nahaufnahme ") || it.startsWith("einstellung ") }
+        var film: KnapperBall? = null
+        var bilder = 0
+        for (z in zeilen) {
+            val q = z.substringAfter(' ').split("|")
+            val w = q[0].split(" ").map { if (it == "-") Double.NaN else it.toDouble() }.toDoubleArray()
+            if (z.startsWith("nahaufnahme")) {
+                val k = Kamera(w[0], w.copyOfRange(1, 10), w.copyOfRange(10, 13), 1920, 1080)
+                val p = doubleArrayOf(w[13], w[14], 0.0334)
+                fun flug(v: DoubleArray, spin: Double, von: Double, bis: Double) = Flugbahn(10.0, p, v, spin, von, bis, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0)))
+                val nach = if (w[21] > 0) flug(doubleArrayOf(w[15] * 0.7, w[16] * 0.6, -w[17] * 0.7), 0.05, 10.0, 10.4) else null
+                film = KnapperBall(flug(w.copyOfRange(15, 18), w[18], 9.7, 10.0), nach, k, w[19], w[20], q[1])
+                assertEquals(q.subList(2, 5), listOf(film.titel, film.urteil, film.text))
+                assertArrayEquals(w.copyOfRange(22, 26), doubleArrayOf(film.richtung, *film.mass, film.luecke), 1e-6)
+                continue
+            }
+            val e = film!!.bei(w[0])
+            val ist = doubleArrayOf(e.videoS ?: Double.NaN, e.deckkraft, *e.kamera.r, *e.kamera.zentrum, e.linse, *(e.ball ?: DoubleArray(3) { Double.NaN }), e.schatten, e.spurVon, e.spurBis, e.spur, e.abdruck, e.ring, e.urteil)
+            assertArrayEquals("bei ${w[0]} s", w.copyOfRange(1, w.size), ist, 2e-4)
+            bilder++
+        }
+        assertEquals(200, bilder)
+    }
+
+    @Test
+    fun `Animation aus einer gespeicherten Auswertung`() {
+        val kamera = Kamera.blickAuf(doubleArrayOf(0.3, -18.2, 1.6), doubleArrayOf(0.0, 1.0, 0.0), 74.0, 1920, 1080)
+        val linse = Linse(-0.08, 0.01, 1920, 1080)
+        val p = doubleArrayOf(4.2, -9.0, Platz.BALLRADIUS)
+        fun flug(v: DoubleArray) = Flugbahn(5.0, p, v, 0.1, 4.0, 6.0, Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0)))
+        val vor = flug(doubleArrayOf(2.0, -20.0, -5.5)); val nach = flug(doubleArrayOf(1.5, -13.0, 4.0))
+        val fps = 50.0
+        val lagen = List(400) { doubleArrayOf(0.004 * sin(it / 30.0), 0.01, -0.002) } // die Kamera steht anders als beim Kalibrieren und wackelt
+        fun spur(gesehen: (Double) -> Boolean): Pair<DoubleArray, DoubleArray> {
+            val u = DoubleArray(400) { Double.NaN }; val v = u.copyOf()
+            for (i in u.indices) {
+                val t = i / fps
+                if (t !in 4.5..5.5 || !gesehen(t)) continue
+                val o = (if (t <= 5.0) vor else nach).zustand(t)
+                val q = kamera.gedreht(lagen[i]).projiziere(o[0], o[1], o[2]).let { linse.verzerre(it[0], it[1]) }
+                u[i] = q[0]; v[i] = q[1]
+            }
+            return u to v
+        }
+        fun film(von: Double = 4.4, bis: Double = 5.8, gesehen: (Double) -> Boolean = { true }) = spur(gesehen).let { (u, v) -> KnapperBall.aus(u, v, fps, kamera, linse, lagen, 5.0, 4.2, -9.0, von, bis, -0.085, 0.04, "OUT") }
+        val f = film()!!
+        for (t in listOf(4.7, 4.9, 5.0)) assertArrayEquals(vor.zustand(t).copyOf(3), f.ort(t), 0.03)
+        assertArrayEquals(nach.zustand(5.2).copyOf(3), f.ort(5.2), 0.03)
+        assertEquals(Math.atan2(-20.0, 2.0), f.richtung, 0.01)
+        // Beim Übergang liegt der gezeichnete Ball genau auf dem echten: gleiche Kamera, gleiche Linse
+        val e = f.bei(1.5)
+        val i = rundeGanz(e.videoS!! * fps)
+        val soll = vor.zustand(i / fps).let { o -> kamera.gedreht(lagen[i]).projiziere(o[0], o[1], o[2]) }
+        assertArrayEquals(soll, e.kamera.projiziere(e.ball!![0], e.ball!![1], e.ball!![2]), 3.0)
+        assertNull(film(gesehen = { it > 4.95 })) // davor zu selten zu sehen
+        assertNull(film(von = 4.93))
+        assertNull(film(bis = 5.06)!!.ort(5.1)) // danach unbekannt: Der Ball verschwindet, die Animation gibt es trotzdem
+        assertNotNull(film(bis = 5.06)!!.ort(4.9))
+    }
+
+    @Test
+    fun `Knappe Bälle finden und nach dem Ballwechsel zeigen`() {
+        assertTrue(KnapperBall.knapp(Seite.VORN, -0.3, 0.1) && !KnapperBall.knapp(Seite.VORN, 0.31, 0.05) && !KnapperBall.knapp(Seite.HINTEN, 0.05, 0.05))
+        assertTrue(KnapperBall.genau(Seite.VORN, 0.1) && !KnapperBall.genau(Seite.VORN, 0.11))
+        fun knapp(t: Double) = Ballkontakt(true, t, Seite.VORN, 4.0, -9.0, knapp = true)
+        val z = Punktetafel.zeilen(listOf(bis(24.0, E, 0.1, 10.0, 20.0), bis(43.0, E, 0.1, 40.0), bis(61.0, E, 0.1, 60.0)), emptyList())
+        val ball = listOf(
+            aufschlag(10.0, Seite.HINTEN, 150.0), knapp(10.6), aufschlag(20.0, Seite.HINTEN, 150.0), aufsprung(20.6, 1.0, -5.0), schlag(21.4, Seite.VORN), schlag(23.0, Seite.HINTEN), knapp(24.0),
+            knapp(32.0), aufschlag(40.0, Seite.HINTEN, 150.0), knapp(40.6), schlag(41.5, Seite.VORN), aufschlag(60.0, Seite.HINTEN, 150.0), aufsprung(60.6, 1.0, -5.0),
+        )
+        assertEquals(listOf(listOf(1, 6), listOf(9), emptyList()), z.indices.map { Schnitt.knappe(z, it, ball) }) // der bei 32 s fiel zwischen den Punkten
+        assertEquals(listOf(0, 1), Punktfilter(knapp = true).finde(z, ball = ball))
+        assertEquals(listOf(0, 1, 2), Punktfilter().finde(z, ball = ball))
+
+        assertEquals(11.6, Schnitt.einschub(z, ball, 10.6), 1e-9) // Fehlversuch: vor dem zweiten Aufschlag
+        assertEquals(25.0, Schnitt.einschub(z, ball, 24.0), 1e-9)
+        assertEquals(44.0, Schnitt.einschub(z, ball, 40.6), 1e-9) // erst nach dem Ballwechsel
+        assertEquals(6.0, Schnitt.einschub(z, ball, 5.0), 1e-9)
+        assertEquals(39.5, Schnitt.einschub(z, ball, 39.0), 1e-9) // nie in den nächsten Aufschlag hinein
+
+        fun plan(teile: List<IntRange>, vararg s: Pair<Int, Int>) = Einschub.plane(teile, s.map { Einschub.Stelle(it.first, it.second) }).map { it.bilder ?: it.ball }
+        assertEquals(listOf<Any>(0..99), plan(listOf(0..99)))
+        assertEquals(listOf<Any>(0..50, 0, 51..99), plan(listOf(0..99), 40 to 50))
+        assertEquals(listOf<Any>(0..99, 0), plan(listOf(0..99), 90 to 130)) // endet der Teil vorher, dann an seinem Ende
+        assertEquals(listOf<Any>(0..50, 1, 0, 51..99, 200..220, 2, 221..299), plan(listOf(0..99, 200..299), 40 to 50, 30 to 50, 210 to 220, 150 to 160)) // gleiche Stelle: der frühere zuerst
+        assertEquals(listOf<Any>(20..60, 0, 10..30, 0), plan(listOf(20..60, 10..30), 25 to 70)) // kommt der Ball in zwei Teilen vor, läuft sie zweimal
     }
 
     @Test

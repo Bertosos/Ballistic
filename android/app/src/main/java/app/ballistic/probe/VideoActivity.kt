@@ -43,6 +43,7 @@ import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Zwischenstand
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Ein vorhandenes Video am Handy auswerten und ansehen: Platz einpassen, auswerten, Player. */
@@ -55,6 +56,7 @@ class VideoActivity : Activity() {
     internal val spieler get() = sicht?.spieler
     internal var statistik: Dialog? = null
     internal var exportwahl: Dialog? = null
+    internal var ballfenster: Ballfenster? = null
     internal val nachgezogen get() = sicht?.nachgezogen
     private val prefs by lazy { getSharedPreferences("platz", MODE_PRIVATE) }
 
@@ -423,6 +425,7 @@ class VideoActivity : Activity() {
         lateinit var play: Button
         lateinit var liste: Punkteliste
         lateinit var stern: Button
+        lateinit var animationsknopf: Button
         var tempo = 1.0
         var folge: Schnittfolge? = null // nur diese Punkte abspielen, siehe Filter in der Punkteliste
 
@@ -435,12 +438,21 @@ class VideoActivity : Activity() {
             stern.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
         }
 
+        /** Gelb, solange im laufenden Punkt ein Ball knapp an der Linie war. */
+        fun zeigeAnimationsknopf() {
+            val an = wertung.knappe(wertung.bei(einblendung.bild / e.fps)).isNotEmpty()
+            if (animationsknopf.isSelected == an) return
+            animationsknopf.isSelected = an
+            animationsknopf.setTextColor(if (an) Bausteine.GELB else Color.WHITE)
+        }
+
         fun zeigeStand(i: Int) {
             einblendung.bild = i
             balken.progress = i
             uhr.text = String.format(Locale.GERMANY, "%s  Bild %d/%d", Ergebnis.uhr(i / e.fps), i + 1, e.zeitenUs.size)
             liste.stelleZeit(i / e.fps)
             zeigeStern()
+            zeigeAnimationsknopf()
         }
 
         val rahmen = Videobild(this, e, einblendung, beiStart = { it.tempo = tempo; it.beschraenke(folge) }, beiBild = ::zeigeStand, beiPause = { play.text = "▶" }, beiFehler = ::fehler)
@@ -505,9 +517,18 @@ class VideoActivity : Activity() {
             play.text = "⏸"
         }
         fun halte() { spieler?.spiele(false); play.text = "▶" }
+        /** Der knappe Ball, der gerade zu sehen ist, sonst der nächstgelegene des laufenden Punkts. Gibt es keinen, geht jeder andere, den man gerade sieht. */
+        fun animation() {
+            val jetzt = einblendung.bild / e.fps
+            val zuSehen = e.marken.filter { it.aufsprung && jetzt >= it.t - 0.3 && jetzt < it.t + 1.5 && e.film(it) != null }
+            val m = zuSehen.lastOrNull(e::knapp) ?: wertung.knappe(wertung.bei(jetzt)).minByOrNull { abs(it.t - jetzt) } ?: zuSehen.lastOrNull()
+            if (m == null) Toast.makeText(this, if (wertung.baelle(nurMarkierte = false).isEmpty()) "In diesem Video war kein genau gemessener Ball knapp an der Linie." else "In diesem Ballwechsel war kein Ball knapp. Alle findest du in der Punkteliste mit Filter → Knapper Ball.", Toast.LENGTH_LONG).show()
+            else { halte(); ballfenster = Ballfenster(this, e, wertung, m).apply { show() } }
+        }
+        animationsknopf = knopf("Animation") { animation() }
         liste = Punkteliste(this, wertung, ::spieleAb, zeit = { einblendung.bild / e.fps }, clip = { i ->
             halte()
-            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}")
+            exportiere(e, anzeige, listOf(Schnitt.punkt(wertung.zeilen, i, e.ball, e.dauer, Exportfenster.regel(this))), "Punkt ${i + 1}", wertung.einlagen(Exportfenster.animationen(this)))
         }, beiAuswahl = { nur ->
             folge = nur?.let { Schnittfolge.aus(Schnitt.ohnePausen(wertung.zeilen, e.ball, e.dauer, Exportfenster.regel(this), it), e.fps, e.zeitenUs.size) }
             spieler?.beschraenke(folge)
@@ -515,6 +536,7 @@ class VideoActivity : Activity() {
             anzeige.liste = wertung.punktbild()
             einblendung.invalidate()
             zeigeStern()
+            zeigeAnimationsknopf()
         }
         val hatPunkte = e.punkte.isNotEmpty() || !e.veraltet
         liste.visibility = if (hatPunkte && prefs.getBoolean("zeige_punkte", true)) View.VISIBLE else View.GONE
@@ -546,11 +568,11 @@ class VideoActivity : Activity() {
             addView(geteilt(balken, uhr, stern, punkteKnopf, statistikKnopf))
             addView(zeile(
                 knopf("⏮") { aufsprung(-1) }.erklaert("Voriger Aufsprung"), knopf("−1 s") { sekunde(-1) }, knopf("−1") { schritt(-1) }, play, knopf("+1") { schritt(1) }, knopf("+1 s") { sekunde(1) },
-                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf,
+                knopf("⏭") { aufsprung(1) }.erklaert("Nächster Aufsprung"), tempoKnopf, lupenKnopf, animationsknopf,
                 knopf("Anzeige") { waehleAnzeige(anzeige, einblendung) }, knopf("Bericht") { zeigeBericht(e, wertung) },
                 knopf("Export") {
                     halte()
-                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) { exportiere(e, it.anzeige, it.teile, it.zusatz) }
+                    exportwahl = Exportfenster.zeige(this@VideoActivity, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps)) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }
                 },
             ))
         })
@@ -569,14 +591,14 @@ class VideoActivity : Activity() {
             }.setPositiveButton("OK", null).show()
     }
 
-    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]. */
-    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>? = null, zusatz: String = "ballistic") {
+    /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]; null: alles. */
+    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>?, zusatz: String, einlagen: List<Einlage>) {
         val app = applicationContext
         val kopie = a.kopie() // gezeichnet wird gleichzeitig auch auf dem Bildschirm
         beginne(Auftrag.Art.SPEICHERN) { j ->
             val start = SystemClock.elapsedRealtime()
             j.melde("0 %", 0)
-            Export(app, e, kopie, j.abbruch, teile, zusatz) { p ->
+            Export(app, e, kopie, j.abbruch, teile, zusatz, einlagen) { p ->
                 j.melde("$p %, noch etwa ${(SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000} s", p)
             }.schreibe()
         }?.let(::zeigeSpeichern)

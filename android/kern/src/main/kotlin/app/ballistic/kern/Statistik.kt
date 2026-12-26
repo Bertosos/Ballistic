@@ -13,6 +13,7 @@ class Ballkontakt(
     /** Schlag: siehe [Ereignis.volley] */ val volley: Boolean = false, /** Schlag: Höhe des Treffpunkts [m] */ val hoehe: Double = 0.0,
     /** Schlag: Das gemessene Tempo war unglaubwürdig, deshalb fehlt es, siehe [Ereignis.tempoGilt] */ val verworfen: Boolean = false,
     /** Schlag: siehe [Ereignis.haltung] */ val haltung: Haltung? = null,
+    /** Aufsprung: siehe [KnapperBall.knapp] */ val knapp: Boolean = false,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0

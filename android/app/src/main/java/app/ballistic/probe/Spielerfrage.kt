@@ -133,15 +133,18 @@ object Spielerfrage {
             })
         }).setPositiveButton("Fertig", null).setNegativeButton("Später", null).show()
         dialog.window?.setLayout((ctx.resources.displayMetrics.widthPixels * BREITE).toInt(), WRAP_CONTENT)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (wahl.none { it == Bildwahl.ERSTER } && runde == 1) {
-                Toast.makeText(ctx, "Tippe mindestens ein Bild mit ${n.a} an.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+        fun uebernimm() {
             w.zeige(fragen.zip(wahl).filter { it.second != Bildwahl.UNKLAR }.map { (f, x) -> Triple(f.zeile, f.seite, x == Bildwahl.ERSTER) }, ersetze = runde == 1)
             dialog.dismiss()
             fertig()
             if (runde < RUNDEN) werIstWer(ctx, w, runde + 1, fertig)
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (runde > 1 || Bildwahl.ERSTER in wahl) uebernimm()
+            else if (Bildwahl.ZWEITER !in wahl) Toast.makeText(ctx, "Auf mindestens einem Bild muss jemand zu erkennen sein.", Toast.LENGTH_SHORT).show()
+            // Vielleicht hat er nur vergessen, etwas anzutippen; es kann aber auch wirklich überall der andere sein
+            else AlertDialog.Builder(ctx).setTitle("${n.a} ist auf keinem Bild?").setMessage("Dann ist auf ${if (fragen.size == 1) "dem Bild" else "allen Bildern"} ${n.b} zu sehen.")
+                .setPositiveButton("Ja, überall ${n.b}") { _, _ -> uebernimm() }.setNegativeButton("Zurück", null).show()
         }
     }
 
