@@ -39,6 +39,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import app.ballistic.kern.Abschluss
+import app.ballistic.kern.Anlass
 import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Ballnetz
 import app.ballistic.kern.Blick
@@ -52,6 +53,8 @@ import app.ballistic.kern.Knalle
 import app.ballistic.kern.Kasten
 import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Koerper
+import app.ballistic.kern.Kurzplan
+import app.ballistic.kern.Kurzvideo
 import app.ballistic.kern.Lage
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Messdaten
@@ -1607,6 +1610,7 @@ class Geraetetest : Instrumentation() {
             Thread.sleep(300)
             foto("animation_export")
             highlights(a, d, l)
+            kurzvideo(a, l)
             gespeicherteAnimation(e, baelle[1])
         } finally {
             ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().clear().commit()
@@ -1678,6 +1682,46 @@ class Geraetetest : Instrumentation() {
             val dauer = Dekoder(ctx, uri, null).use { it.zeiten() }.let { (it.last() - it.first()) / 1e6 + 1 / e.fps }
             melde("  Highlights mit Animation: %.2f s, davon %.2f s Animation".format(dauer, KnapperBall.DAUER))
             check(kotlin.math.abs(dauer - soll) < 0.1) { "%.2f s gespeichert statt %.2f s: Fehlt die Animation?".format(dauer, soll) }
+        } finally { ctx.contentResolver.delete(uri, null, null) }
+        klicke("OK")
+    }
+
+    /** Das vorgeschlagene Kurzvideo speichern: Szenen und Animation müssen so lang sein wie geplant. */
+    private fun kurzvideo(a: VideoActivity, l: Punkteliste) {
+        val w = l.wertung; val e = w.erg
+        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender).plane(90.0)
+        check(plan.szenen.map { it.anlass } == listOf(Anlass.HIGHLIGHT, Anlass.AUFSCHLAG, Anlass.KNAPP) && plan.animationen.size == 1) { "Szenen: ${plan.szenen.map { it.anlass }}, ${plan.animationen}" }
+        warte("Player") { if (a.hasWindowFocus()) true else null }
+        tippe(a, "Export")
+        val d = warte("Exportfenster") { a.exportwahl?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
+        fun alles() = alle(d.window!!.decorView).filter { it.isShown && it.width > 0 }
+        fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alles().firstOrNull { it is Button && it.text.startsWith(s) || it.contentDescription?.toString() == s } }.also(::rolleZu), s))
+        druecke("Kurzvideo")
+        warte("Szenen") { alles().filterIsInstance<TextView>().firstOrNull { it.text.startsWith("3 Szenen") && "Dazu eine Animation" in it.text } }
+        // Eine Szene einzeln ansehen, dann wieder alles
+        val sicht = alles().filterIsInstance<Vorschau>().single()
+        fun gespielt(teile: List<ClosedFloatingPointRange<Double>>) {
+            val soll = Schnittfolge.aus(teile, e.fps, e.zeitenUs.size)!!.teile
+            warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
+            warte("bis zum Ende gespielt") { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
+        }
+        druecke("Szene Härtester Aufschlag")
+        gespielt(listOf(plan.szenen[1].teil))
+        druecke("Ganzes Kurzvideo abspielen")
+        gespielt(plan.teile)
+        Thread.sleep(300)
+        foto("kurzvideo_animation")
+        druecke("Speichern (")
+        warte("Kurzvideo gespeichert", 120_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
+        val tabelle = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val uri = ctx.contentResolver.query(tabelle, arrayOf(MediaStore.Video.Media._ID), "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Animation_Kurzvideo%"), null)!!.use {
+            check(it.count == 1 && it.moveToFirst()) { "${it.count} Kurzvideos in der Galerie" }
+            ContentUris.withAppendedId(tabelle, it.getLong(0))
+        }
+        try {
+            val dauer = Dekoder(ctx, uri, null).use { it.zeiten() }.let { (it.last() - it.first()) / 1e6 + 1 / e.fps }
+            melde("  Kurzvideo: %.2f s, geplant %.2f s".format(dauer, plan.dauer))
+            check(kotlin.math.abs(dauer - plan.dauer) < 0.1) { "%.2f s gespeichert statt %.2f s".format(dauer, plan.dauer) }
         } finally { ctx.contentResolver.delete(uri, null, null) }
         klicke("OK")
     }
@@ -2132,6 +2176,30 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { d = Exportfenster.zeige(a, e, w, Anzeige(e, w.punktbild()), -1) { wahl = it } }
             val (alles, druecke) = fenster(d, "Exportfenster")
             fun steht(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.startsWith(text) } }
+            // Kurzvideo: Vorschlag, eine Szene heraus, eine tauschen, kürzer
+            fun tippeAuf(name: String) = tippe(mitte(a, warte(name) { alles.firstOrNull { it.contentDescription?.toString() == name && it.isShown && it.width > 0 } }.also(::rolleZu), name))
+            val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender)
+            val sicht = alles.filterIsInstance<Vorschau>().single()
+            fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
+            val vorschlag = kurz.plane(90.0)
+            check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
+            druecke("Kurzvideo", 0)
+            steht("5 Szenen"); gezeigt(vorschlag)
+            warte("härtester Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "194 km/h" in it.text } }
+            Thread.sleep(300)
+            foto("export_kurz")
+            tippeAuf("Zweitlängster Ballwechsel herausnehmen")
+            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false)))
+            tippeAuf("Härtester Aufschlag: nächste nehmen")
+            warte("nächster Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "193 km/h" in it.text } }
+            tippeAuf("Zweitlängster Ballwechsel dazunehmen")
+            steht("5 Szenen")
+            druecke("1:00 min", 0)
+            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true)))
+            Thread.sleep(300)
+            foto("export_kurz_eine_minute")
+            druecke("1:30 min", 0)
+
             druecke("Punkt für Punkt", 0)
             druecke("Filter", 0)
             steht("95 von 95 Punkten")

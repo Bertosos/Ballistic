@@ -164,8 +164,11 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** Welche Animationen beim Speichern dazukommen sollen und wo; siehe [Exportfenster.animationen]. */
     fun einlagen(wahl: Int): List<Einlage> = if (wahl == Einlage.KEINE) emptyList() else baelle(nurMarkierte = wahl == Einlage.MARKIERTE).map {
-        Einlage(erg.film(it)!!, rundeGanz(it.t * erg.fps), rundeGanz(Schnitt.einschub(zeilen, erg.ball, it.t) * erg.fps))
+        einlage(it, Schnitt.einschub(zeilen, erg.ball, it.t))
     }
+
+    /** Animation zu diesem Aufsprung, frühestens ab nach [s]. */
+    fun einlage(m: Marke, nach: Double) = Einlage(erg.film(m)!!, rundeGanz(m.t * erg.fps), rundeGanz(nach * erg.fps))
 
     /** Nummern der als Highlight markierten Punkte. */
     val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }

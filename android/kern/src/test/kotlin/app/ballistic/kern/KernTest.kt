@@ -1601,6 +1601,59 @@ class KernTest {
     }
 
     @Test
+    fun `Kurzvideo aus den besten Szenen`() {
+        // Punkt k beginnt bei 100 k. Schläge alle 2 s, der Aufsprung je 0,7 s danach; der erste Schlag ist der Aufschlag von hinten
+        fun punkt(k: Int, n: Int) = Punktvorschlag(listOf(100.0 * k), Seite.HINTEN, if (k % 2 == 1) E else V, Punktende(0.02, 100.0 * k + 2 * (n - 1), "Test", n))
+        fun ball(k: Int, n: Int, kmh: Double, vorhand: Double? = null, rueckhand: Double? = null, knapp: Boolean = false) = (0 until n).flatMap { i ->
+            val t = 100.0 * k + 2 * i; val hinten = i % 2 == 0
+            val v = when (i) { 0 -> kmh; 1 -> vorhand; 2 -> rueckhand; else -> null }
+            listOf(Ballkontakt(false, t, if (hinten) Seite.HINTEN else Seite.VORN, 1.0, if (hinten) 12.0 else -12.0, i == 0, v, rechts = if (i == 1) true else if (i == 2) false else null, hoehe = 1.0),
+                Ballkontakt(true, t + 0.7, if (hinten) Seite.VORN else Seite.HINTEN, 1.0, if (hinten) -5.0 else 9.0, knapp = knapp && i == n - 1))
+        }
+        val laengen = listOf(4, 21, 3, 9, 5, 4)
+        val p = laengen.mapIndexed { k, n -> punkt(k + 1, n) }
+        val b = ball(1, 4, 150.0, vorhand = 120.0) + ball(2, 21, 140.0) + ball(3, 3, 180.0) + ball(4, 9, 130.0) + ball(5, 5, 120.0, rueckhand = 110.0) + ball(6, 4, 125.0, knapp = true)
+        fun video(vararg a: Angabe, ball: List<Ballkontakt> = b) = Kurzvideo(Punktetafel.zeilen(p, a.toList()), ball, 1000.0)
+        fun Kurzplan.punkte() = szenen.associate { it.anlass to it.zeile + 1 }
+        fun geprueft(q: Kurzplan, hoechstens: Double) = q.also {
+            assertTrue("${it.dauer}", it.dauer <= hoechstens + 1e-9)
+            assertTrue(it.teile.zipWithNext().all { (x, y) -> x.endInclusive < y.start })
+            for (s in it.szenen) assertTrue(it.teile.any { t -> s.teil.start >= t.start && s.teil.endInclusive <= t.endInclusive })
+        }
+
+        val lang = geprueft(video().plane(90.0), 90.0)
+        assertEquals(mapOf(Anlass.LAENGSTER to 2, Anlass.AUFSCHLAG to 3, Anlass.KNAPP to 6, Anlass.ZWEITER to 4, Anlass.VORHAND to 1, Anlass.RUECKHAND to 5), lang.punkte())
+        assertEquals(listOf(200.0), lang.szenen.filter { it.anlass == Anlass.LAENGSTER }.map { it.teil.endInclusive - 42 }) // das Ende ist immer dabei
+        assertTrue(lang.szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer > Kurzvideo.LANG }) // länger, weil noch Platz war
+        // Die Animation läuft nach dem Aufsprung, solange dieser Punkt zu sehen ist
+        val (stelle, nach) = lang.animationen.single()
+        assertEquals(606.7, b[stelle].t, 1e-9)
+        assertTrue(nach > 606.7 && lang.teile.any { nach in it })
+
+        // In einer Minute passt der zweitlängste nicht mehr, die kurzen Schläge schon
+        val kurz = geprueft(video().plane(60.0), 60.0)
+        assertEquals(setOf(Anlass.LAENGSTER, Anlass.AUFSCHLAG, Anlass.KNAPP, Anlass.VORHAND, Anlass.RUECKHAND), kurz.punkte().keys)
+        assertEquals(listOf(Anlass.ZWEITER), kurz.auswahl.filter { !it.second }.map { it.first.anlass })
+
+        // Ein Highlight ersetzt den zweitlängsten
+        val mit = geprueft(video(Angabe(500.0, Seite.HINTEN, E, favorit = true)).plane(90.0), 90.0)
+        assertEquals(5, mit.punkte()[Anlass.HIGHLIGHT])
+        assertFalse(Anlass.ZWEITER in mit.punkte())
+
+        // Tauschen und Abwählen; was der Nutzer ausdrücklich will, kommt auch hinein, wenn es dann länger wird
+        assertEquals(1, video().plane(90.0, welche = mapOf(Anlass.AUFSCHLAG to 1)).punkte()[Anlass.AUFSCHLAG])
+        assertEquals(listOf(4, 2), video().plane(90.0, welche = mapOf(Anlass.LAENGSTER to 1)).punkte().let { listOf(it[Anlass.LAENGSTER], it[Anlass.ZWEITER]) })
+        assertFalse(Anlass.LAENGSTER in video().plane(90.0, gewuenscht = mapOf(Anlass.LAENGSTER to false)).punkte())
+        assertTrue(video().plane(30.0, gewuenscht = Anlass.entries.associateWith { true }).run { dauer > 30 && szenen.size == 6 })
+
+        // Ohne knappen Ball und Tempo bleibt, was es gibt; ohne Punkte nichts
+        val ohne = video(ball = b.filter { !it.knapp }.map { Ballkontakt(it.aufsprung, it.t, it.seite, it.x, it.y, it.aufschlag) }).plane(90.0)
+        assertEquals(setOf(Anlass.LAENGSTER, Anlass.ZWEITER), ohne.punkte().keys)
+        assertTrue(ohne.animationen.isEmpty())
+        assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).plane(90.0).run { teile.isEmpty() && auswahl.isEmpty() })
+    }
+
+    @Test
     fun `Erster und zweiter Aufschlag`() {
         val p = listOf(Punktvorschlag(listOf(10.0), Seite.VORN, E, Punktende(0.9, 12.0, "")), Punktvorschlag(listOf(20.0, 25.0), Seite.VORN, V, Punktende(0.9, 27.0, "")),
             Punktvorschlag(listOf(30.0, 35.0, 40.0), Seite.VORN, E, Punktende(0.9, 42.0, "")))
