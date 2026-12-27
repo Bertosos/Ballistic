@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -84,12 +83,10 @@ class Anzeige(
     private val erg: Ergebnis, @Volatile var liste: Punktbild = Punktbild(),
     var spur: Boolean = true, var karte: Boolean = true, var linien: Boolean = false, var inOut: Boolean = true, var stand: Boolean = true,
     /** Karte nur mit dem laufenden Ballwechsel statt mit dem ganzen Spiel */ var nurPunkt: Boolean = false,
+    /** Ballspur in der Zeitlupe */ var lupenspur: Boolean = true,
 ) {
-    /** Zeitlupe: statt der kurzen Spur der ganze Flug ab diesem Bild, der sich einblendet; -1: nicht. Gilt nicht für die [kopie]. */
-    var flugAb = -1
-
     /** Zum Zeichnen in einem anderen Thread. */
-    fun kopie() = Anzeige(erg, liste, spur, karte, linien, inOut, stand, nurPunkt)
+    fun kopie() = Anzeige(erg, liste, spur, karte, linien, inOut, stand, nurPunkt, lupenspur)
 
     private val strich = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -102,8 +99,11 @@ class Anzeige(
     private var p = 1f // ein Prozent der Bildhöhe
     private var kamera = erg.kamera // beim gerade gezeichneten Bild
 
-    /** lupe: vergrößert Video, Spur, Linien und Aufsprung; Tempo und Karte bleiben, wo sie sind. */
-    fun zeichne(c: Canvas, breite: Int, hoehe: Int, bild: Int, lupe: Lupe? = null) {
+    /**
+     * lupe: vergrößert Video, Spur, Linien und Aufsprung; Tempo und Karte bleiben, wo sie sind. schlag: In der Zeitlupe beginnt die Spur erst bei
+     * diesem Bild und blendet sich ein; -1: Es ist keine.
+     */
+    fun zeichne(c: Canvas, breite: Int, hoehe: Int, bild: Int, lupe: Lupe? = null, schlag: Int = -1) {
         val e = Einpassung(breite, hoehe, erg.breite, erg.hoehe, lupe)
         val nah = lupe != null && lupe.an
         p = Einpassung(breite, hoehe, erg.breite, erg.hoehe).rahmen.height() / 100
@@ -117,7 +117,7 @@ class Anzeige(
             strich.strokeWidth = (if (nah) 0.15f else 0.3f) * p
             zeichneLinien(c, e, kamera, erg.linse, strich)
         }
-        if (flugAb >= 0) flug(c, e, bild) else if (spur) spur(c, e, bild, nah)
+        if (if (schlag >= 0) lupenspur else spur) spur(c, e, bild, nah, schlag)
         // In der Lupe schon vor dem Aufsprung: So sieht man Bild für Bild, wie der Ball dorthin fliegt
         if (inOut) for (m in erg.marken) if (m.aufsprung && jetzt >= m.t - (if (nah) 0.4 else 0.0) && jetzt < m.t + ZEIGEDAUER) aufsprung(c, e, m, breite, hoehe, nah)
         if (karte) karte(c, jetzt)
@@ -163,37 +163,20 @@ class Anzeige(
     /** Farbe des Schlags auf der Karte: Aufschläge weiß, sonst nach Vorhand und Rückhand. */
     internal fun farbeVon(schlag: Marke?) = if (schlag?.aufschlag == true) Color.WHITE else farbeFuer(schlag?.let { liste.arten[it.t] })
 
-    private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean) {
+    /** ab: erst ab diesem Bild, und dann blendet sie sich ein; -1: gilt nicht. */
+    private fun spur(c: Canvas, e: Einpassung, bild: Int, nah: Boolean, ab: Int) {
         val lang = (0.45 * erg.fps).toInt()
+        val da = if (ab < 0) 1.0 else ((bild - ab) / (EINBLENDEN * erg.fps)).coerceIn(0.0, 1.0)
         var vor = -1
-        for (i in maxOf(0, bild - lang)..minOf(bild, erg.u.size - 1)) {
+        for (i in maxOf(0, ab, bild - lang)..minOf(bild, erg.u.size - 1)) {
             if (erg.u[i].isNaN()) continue
             if (vor >= 0 && i - vor <= 4) {
                 val alter = (bild - i).toFloat() / lang
-                strich.color = Color.argb((220 * (1 - alter)).toInt() + 20, 255, 225, 40)
+                strich.color = Color.argb((((220 * (1 - alter)).toInt() + 20) * da).toInt(), 255, 225, 40)
                 strich.strokeWidth = (if (nah) 0.25f else 1.2f - 0.8f * alter) * p
                 c.drawLine(e.x(erg.u[vor]), e.y(erg.v[vor]), e.x(erg.u[i]), e.y(erg.v[i]), strich)
             }
             vor = i
-        }
-    }
-
-    private val bahn = Path()
-
-    private fun flug(c: Canvas, e: Einpassung, bild: Int) {
-        val da = ((bild - flugAb) / (EINBLENDEN * erg.fps)).coerceIn(0.0, 1.0)
-        var vor = -1
-        bahn.rewind()
-        for (i in flugAb..minOf(bild, erg.u.size - 1)) {
-            if (erg.u[i].isNaN()) continue
-            if (vor >= 0 && i - vor <= 0.2 * erg.fps) bahn.lineTo(e.x(erg.u[i]), e.y(erg.v[i])) else bahn.moveTo(e.x(erg.u[i]), e.y(erg.v[i]))
-            vor = i
-        }
-        strich.strokeJoin = Paint.Join.ROUND
-        for ((breit, deckt) in listOf(2.2f to 70, 0.8f to 235)) { // Schein und Linie
-            strich.color = Color.argb((deckt * da).toInt(), 255, 225, 40)
-            strich.strokeWidth = breit * p
-            c.drawPath(bahn, strich)
         }
     }
 
@@ -256,5 +239,5 @@ class Anzeige(
     }
 
     // in Prozent der Bildhöhe
-    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val URTEIL = 2.3f /* Haken oder Kreuz vor IN und OUT */; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */; const val EINBLENDEN = 0.25 /* s des Originals, dann ist der Flug in der Zeitlupe ganz zu sehen */ }
+    private companion object { const val RAND = 2f; const val BREITE = 18f; const val TEMPO_H = 8f; const val KARTE_Y = RAND + TEMPO_H + 1f; const val KARTE_H = 32f; const val STAND_H = 5.6f; const val URTEIL = 2.3f /* Haken oder Kreuz vor IN und OUT */; const val ZEIGEDAUER = 1.5 /* s, so lange bleibt In oder Out stehen */; const val EINBLENDEN = 0.25 /* s des Originals; nach dem Schlag blendet sich die Spur in der Zeitlupe ein */ }
 }

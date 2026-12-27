@@ -28,13 +28,15 @@ import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Bausteine.zeichenknopf
 import kotlin.math.roundToInt
 
-/** Eine Szene zum Antippen mit Haken davor. name: für Bedienungshilfen; tausche: null, wo es nichts zu tauschen gibt. */
+/** Eine Szene zum Antippen mit Haken davor und der Uhr für die Zeitlupe dahinter. name: für Bedienungshilfen; tausche: null, wo es nichts zu tauschen gibt. */
 @SuppressLint("ViewConstructor")
-internal class Szenenzeile(ctx: Context, private val name: String, spiele: () -> Unit, dabei: (Boolean) -> Unit, tausche: (() -> Unit)? = null) : LinearLayout(ctx) {
+internal class Szenenzeile(ctx: Context, private val name: String, spiele: () -> Unit, dabei: (Boolean) -> Unit, langsam: (Boolean) -> Unit, tausche: (() -> Unit)? = null) : LinearLayout(ctx) {
     private var still = false // Der Haken folgt dem Plan, nicht dem Nutzer
     private val haken: CheckBox = ctx.haken("", false) { if (!still) dabei(it) }.apply { setPadding(0, 0, 0, 0) }
     private val titel: TextView = ctx.text(17f, HELL, "", fett = true).apply { includeFontPadding = false; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private val was: TextView = ctx.text(15f, GRAU, "").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    private val uhr: Knopf = ctx.zeichenknopf("", R.drawable.sym_uhr, Art.NACKT) { langsam(!laeuftLangsam) }
+    private var laeuftLangsam = false
     private val tausch: Knopf? = tausche?.let { ctx.zeichenknopf("$name: nächste nehmen", R.drawable.sym_tausch, Art.NACKT) { it() } }
     var tauschbar = false
         set(ja) { field = ja; tausch?.visibility = if (ja) VISIBLE else INVISIBLE }
@@ -46,11 +48,17 @@ internal class Szenenzeile(ctx: Context, private val name: String, spiele: () ->
         setOnClickListener { spiele() }
         addView(haken, LayoutParams(ctx.px(40), ctx.px(KNOPF)))
         addView(LinearLayout(ctx).apply { orientation = VERTICAL; addView(titel); addView(was) }, LayoutParams(0, WRAP_CONTENT, 1f))
-        tausch?.let { addView(it, LayoutParams(ctx.px(KNOPF), ctx.px(KNOPF))) }
+        addView(uhr, LayoutParams(ctx.px(KNOPF_ENG), ctx.px(KNOPF_ENG)))
+        tausch?.let { addView(it, LayoutParams(ctx.px(KNOPF_ENG), ctx.px(KNOPF))) }
     }
 
-    /** an: kommt ins Video; gewaehlt: Nur diese Szene zeigt die Vorschau. */
-    fun zeige(oben: String, unten: String, an: Boolean, gewaehlt: Boolean) {
+    /** an: kommt ins Video; langsam: danach mit Zeitlupe, null: geht hier nicht; gewaehlt: Nur diese Szene zeigt die Vorschau. */
+    fun zeige(oben: String, unten: String, an: Boolean, langsam: Boolean?, gewaehlt: Boolean) {
+        laeuftLangsam = langsam == true
+        uhr.visibility = if (langsam == null) INVISIBLE else VISIBLE
+        uhr.isSelected = laeuftLangsam
+        uhr.contentDescription = "$name ${if (laeuftLangsam) "ohne" else "mit"} Zeitlupe"
+        uhr.tooltipText = uhr.contentDescription
         still = true
         haken.isChecked = an
         still = false
@@ -63,51 +71,52 @@ internal class Szenenzeile(ctx: Context, private val name: String, spiele: () ->
 }
 
 /**
- * Die Szenen des Kurzvideos: Der Haken nimmt eine heraus oder dazu, Antippen spielt nur sie, der Tausch-Knopf nimmt die nächstbeste.
- * spiele: diese Szene, null: das ganze Kurzvideo. dabei: Haken gesetzt oder weg. tausche: gibt es nur, wo es mehrere zur Wahl gibt.
+ * Die Szenen des Kurzvideos: Der Haken nimmt eine heraus oder dazu, Antippen spielt nur sie, die Uhr zeigt ihren Schlag danach in Zeitlupe, der
+ * Tausch-Knopf nimmt die nächstbeste. spiele: diese Szene, null: das ganze Kurzvideo. dabei, langsam: an oder aus. tausche: gibt es nur, wo es
+ * mehrere zur Wahl gibt.
  */
 @SuppressLint("SetTextI18n", "ViewConstructor")
 class Kurzliste(
-    ctx: Context, private val w: Wertung, private val spiele: (Anlass?) -> Unit, private val dabei: (Anlass, Boolean) -> Unit, private val tausche: (Anlass) -> Unit,
+    ctx: Context, private val w: Wertung, private val spiele: (Anlass?) -> Unit, private val dabei: (Anlass, Boolean) -> Unit, private val langsam: (Anlass, Boolean) -> Unit,
+    private val tausche: (Anlass) -> Unit,
 ) : LinearLayout(ctx) {
     private val alle = ctx.knopf("Alles", R.drawable.sym_start, Art.LINIE) { spiele(null) }.apply { contentDescription = "Ganzes Kurzvideo abspielen"; setPadding(ctx.px(4), 0, ctx.px(4), 0); passendeSchrift() }
-    private val zeilen: Map<Anlass, Szenenzeile> = Anlass.entries.associateWith { a -> Szenenzeile(ctx, a.text, { spiele(a) }, { dabei(a, it) }) { tausche(a) } }
+    private val zeilen: Map<Anlass, Szenenzeile> = Anlass.entries.associateWith { a -> Szenenzeile(ctx, a.text, { spiele(a) }, { dabei(a, it) }, { langsam(a, it) }) { tausche(a) } }
 
     init {
         orientation = VERTICAL
         setPadding(ctx.px(6), ctx.px(5), ctx.px(6), ctx.px(2))
         addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(ctx.text(16f, HELL, "Antippen spielt die Szene, die Pfeile nehmen die nächstbeste"), LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(ctx.text(16f, HELL, "Antippen spielt die Szene. Uhr: Zeitlupe danach, Pfeile: nächstbeste"), LayoutParams(0, WRAP_CONTENT, 1f))
             addView(alle, LayoutParams(ctx.px(100), ctx.px(KNOPF_ENG)))
         })
         for (z in zeilen.values) addView(z, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(3) })
     }
 
-    /** ersetzt: Das Highlight steht schon an seiner Stelle. langsam: Danach kommt eine Zeitlupe. */
-    private fun worte(s: Kurzszene, an: Boolean, gewollt: Boolean, ersetzt: Boolean, langsam: Boolean): String {
+    /** warumNicht: Die App hat sie weggelassen. */
+    private fun worte(s: Kurzszene, warumNicht: String?): String {
         val z = w.zeilen[s.zeile]
         val schlag = w.erg.ball.getOrNull(s.stelle)
         return listOfNotNull(
-            "Punkt ${s.zeile + 1}",
-            when (s.anlass) {
+            (if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT, Anlass.BREAK)) "" else "letzte ") + Exportfenster.uhr(s.dauer),
+            if (warumNicht != null) null else "Punkt ${s.zeile + 1}",
+            warumNicht ?: when (s.anlass) {
                 Anlass.AUFSCHLAG, Anlass.VORHAND, Anlass.RUECKHAND -> schlag?.kmh?.let { "${if (schlag.geschaetzt) "~" else ""}${it.roundToInt()} km/h" }
                 Anlass.KNAPP -> "mit Animation"
                 else -> z.schlaege?.let { "$it Schläge" }
             },
-            if (!an && !gewollt) { if (ersetzt) "Highlight dafür" else "kein Platz mehr" } else if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT, Anlass.BREAK)) null else "nur das Ende",
-            if (langsam) "Zeitlupe" else null,
-            Ergebnis.uhr(z.punkt.t).substringBefore(','),
         ).joinToString(" · ")
     }
 
-    /** einzeln: Nur diese Szene zeigt die Vorschau. gewuenscht: was der Nutzer selbst an- oder abgewählt hat. mehrere: Hier gibt es etwas zu tauschen. */
-    fun zeige(plan: Kurzplan, einzeln: Anlass?, gewuenscht: Map<Anlass, Boolean>, mehrere: (Anlass) -> Boolean) {
-        val da = plan.auswahl.associateBy { it.first.anlass }
+    /** einzeln: Nur diese Szene zeigt die Vorschau. angefasst: Darüber hat der Nutzer selbst entschieden. mehrere: Hier gibt es etwas zu tauschen. */
+    fun zeige(plan: Kurzplan, einzeln: Anlass?, angefasst: Set<Anlass>, mehrere: (Anlass) -> Boolean) {
+        val da = plan.auswahl.associateBy { it.szene.anlass }
         for ((a, z) in zeilen) {
-            val (s, an) = da[a] ?: run { z.visibility = GONE; null } ?: continue
+            val (s, an, langsam) = da[a] ?: run { z.visibility = GONE; null } ?: continue
             z.visibility = VISIBLE
-            z.zeige("${s.titel} · ${Exportfenster.uhr(s.dauer)}", worte(s, an, a in gewuenscht, a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.second == true, an && plan.zeitlupen.any { it.first === s.lupe }), an, a == einzeln)
+            val warumNicht = if (an || a in angefasst) null else if (a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.dabei == true) "Highlight dafür" else "kein Platz mehr"
+            z.zeige(s.titel, worte(s, warumNicht), an, if (s.lupe == null) null else langsam, a == einzeln)
             z.tauschbar = mehrere(a)
         }
         alle.isEnabled = plan.teile.isNotEmpty()

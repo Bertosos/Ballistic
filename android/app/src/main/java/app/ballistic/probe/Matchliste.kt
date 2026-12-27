@@ -15,11 +15,13 @@ import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.text
 
 /**
- * Die Szenen der Match-Highlights, Satz für Satz: Der Haken nimmt eine heraus oder dazu, Antippen spielt nur sie. spiele, dabei: mit der Nummer
- * in der Punkteliste, null: alles. statistik: Die Tafel zu diesem Satz (ab 0) ansehen oder, null, die zum ganzen Match.
+ * Die Szenen der Match-Highlights, Satz für Satz: Der Haken nimmt eine heraus oder dazu, Antippen spielt nur sie, die Uhr zeigt ihren letzten
+ * Schlag danach in Zeitlupe. spiele, dabei, langsam: mit der Nummer in der Punkteliste, null: alles. statistik: Die Tafel zu diesem Satz (ab 0) ansehen oder, null, die zum ganzen Match.
  */
 @SuppressLint("SetTextI18n", "ViewConstructor")
-class Matchliste(ctx: Context, private val w: Wertung, private val spiele: (Int?) -> Unit, private val dabei: (Int, Boolean) -> Unit, private val statistik: (Int?) -> Unit) : LinearLayout(ctx) {
+class Matchliste(
+    ctx: Context, private val w: Wertung, private val spiele: (Int?) -> Unit, private val dabei: (Int, Boolean) -> Unit, private val langsam: (Int, Boolean) -> Unit, private val statistik: (Int?) -> Unit,
+) : LinearLayout(ctx) {
     private val alle = ctx.knopf("Alles", R.drawable.sym_start, Art.LINIE) { spiele(null) }.apply { contentDescription = "Alle Match-Highlights abspielen"; setPadding(ctx.px(4), 0, ctx.px(4), 0); passendeSchrift() }
     private val liste = LinearLayout(ctx).apply { orientation = VERTICAL }
     private var gebaut: List<List<Any>> = emptyList()
@@ -31,7 +33,7 @@ class Matchliste(ctx: Context, private val w: Wertung, private val spiele: (Int?
         setPadding(ctx.px(6), ctx.px(5), ctx.px(6), ctx.px(2))
         addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(ctx.text(16f, HELL, "Satz für Satz: Antippen spielt die Szene, der Haken nimmt sie heraus oder dazu"), LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(ctx.text(16f, HELL, "Satz für Satz: Antippen spielt die Szene. Haken: dabei, Uhr: Zeitlupe danach"), LayoutParams(0, WRAP_CONTENT, 1f))
             addView(alle, LayoutParams(ctx.px(100), ctx.px(KNOPF_ENG)))
         })
         addView(liste, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -52,7 +54,7 @@ class Matchliste(ctx: Context, private val w: Wertung, private val spiele: (Int?
         }
         for ((satz, darin) in szenen.groupBy { saetze[it.zeile] }) {
             if (mehrere) liste.addView(context.text(17f, HELL, "${satz + 1}. Satz" + w.satzstaende.getOrNull(satz)?.let { s -> " · " + w.reihe.joinToString(":") { "${s[it]}" } }.orEmpty(), fett = true), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.px(8) })
-            for (s in darin) zeilen[s.zeile] = Szenenzeile(context, name(s), { spiele(s.zeile) }, { dabei(s.zeile, it) }).also { liste.addView(it, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.px(3) }) }
+            for (s in darin) zeilen[s.zeile] = Szenenzeile(context, name(s), { spiele(s.zeile) }, { dabei(s.zeile, it) }, { langsam(s.zeile, it) }).also { liste.addView(it, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.px(3) }) }
             if (mehrere) tafel(satz)
         }
         if (szenen.isNotEmpty()) tafel(null)
@@ -60,11 +62,11 @@ class Matchliste(ctx: Context, private val w: Wertung, private val spiele: (Int?
 
     /** einzeln: Nur diese Szene zeigt die Vorschau. angesehen: diese Tafel, -1: die zum ganzen Match, null: keine. */
     fun zeige(plan: Kurzplan, einzeln: Int?, angesehen: Int?) {
-        baue(plan.auswahl.map { it.first })
-        for ((s, an) in plan.auswahl) zeilen.getValue(s.zeile).zeige(
+        baue(plan.auswahl.map { it.szene })
+        for ((s, an, langsam) in plan.auswahl) zeilen.getValue(s.zeile).zeige(
             (listOf(s.titel) + s.weitere).joinToString(" + "),
-            listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.spieleVor(s.zeile)?.let { "bei $it" }, if (an && plan.zeitlupen.any { it.first === s.lupe }) "Zeitlupe" else null).joinToString(" · "),
-            an, s.zeile == einzeln,
+            listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.spieleVor(s.zeile)?.let { "bei $it" }).joinToString(" · "),
+            an, if (s.lupe == null) null else langsam, s.zeile == einzeln,
         )
         for ((satz, k) in tafeln) {
             k.visibility = if (plan.tafeln.any { it.satz == satz }) VISIBLE else GONE

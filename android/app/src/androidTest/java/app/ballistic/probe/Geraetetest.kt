@@ -75,6 +75,7 @@ import app.ballistic.kern.Statistikwert
 import app.ballistic.kern.Statistikzeile
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
+import app.ballistic.kern.Szenenwahl
 import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.Zwischenstand
 import app.ballistic.kern.hypot2
@@ -1599,7 +1600,23 @@ class Geraetetest : Instrumentation() {
             check(Wertung(ctx, e).run { baelle(nurMarkierte = true) == listOf(baelle[1]) && !markiert(baelle[0]) }) { "Markierung nicht gespeichert" }
             tippe(knopf("Voriger knapper Ball"))
             check(f.ball === baelle[0] && !f.fertig) { "Blättern wirkt nicht: ${f.ball.t}" }
-            warte("Urteil zum ersten Ball", 60_000) { if (f.fertig) true else null }
+            // Dreimal derselbe Ball: Am Ende muss jedes Mal dasselbe Bild stehen, auch mit denselben Farben
+            fun ende(): Bitmap {
+                warte("Urteil zum ersten Ball", 60_000) { if (f.fertig) true else null }
+                Thread.sleep(300)
+                lateinit var b: Bitmap
+                runOnMainSync { b = f.bild.getBitmap(W, H)!! }
+                return b
+            }
+            val einmal = ende()
+            for (mal in 2..3) {
+                tippe(knopf("Nochmal"))
+                warte("läuft noch einmal") { if (!f.fertig) true else null }
+                val noch = ende()
+                val weg = (0 until H step 4).maxOf { y -> (0 until W step 4).maxOf { x -> val p = einmal.getPixel(x, y); val q = noch.getPixel(x, y); maxOf(kotlin.math.abs(Color.red(p) - Color.red(q)), kotlin.math.abs(Color.green(p) - Color.green(q)), kotlin.math.abs(Color.blue(p) - Color.blue(q))) } }
+                melde("  Beim $mal. Mal weicht das letzte Bild um höchstens $weg ab")
+                check(weg < 12) { "Beim $mal. Mal sieht die Animation anders aus: $weg" }
+            }
             tippe(knopf("Nochmal"))
             warte("läuft noch einmal") { if (!f.fertig) true else null }
             tippe(knopf("Schließen")) // mitten im Lauf
@@ -1645,7 +1662,7 @@ class Geraetetest : Instrumentation() {
         fun gewaehlt(soll: List<IntRange>) = warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
         fun gespielt(soll: List<IntRange>) {
             gewaehlt(soll)
-            warte("bis zum Ende gespielt") { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
+            warte("bis zum Ende gespielt", 60_000) { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
             warte("letztes Bild") { if (sicht.bild == soll.last().last) true else null }
         }
 
@@ -1656,6 +1673,9 @@ class Geraetetest : Instrumentation() {
         steht("mit Animation")
         alles().filterIsInstance<TextView>().filter { "mit Animation" in it.text }.map { it.text.toString() }.toList().let { check(it == listOf("Punkt 2 · 0:00 · mit Animation")) { "Animation bei $it" } }
         druecke("Highlight Punkt 2")
+        gewaehlt(bilder(1))
+        warte("Animation in der Vorschau", 60_000) { if (sicht.filmstand > 5) true else null }
+        foto("highlights_animation")
         gespielt(bilder(1))
         Thread.sleep(300)
         foto("highlights")
@@ -1713,27 +1733,40 @@ class Geraetetest : Instrumentation() {
         fun druecke(s: String) = tippe(mitte(a, warte("Knopf $s") { alles().firstOrNull { it is Button && it.text.startsWith(s) || it.contentDescription?.toString() == s } }.also(::rolleZu), s))
         druecke("Kurzvideo")
         warte("Szenen") { alles().filterIsInstance<TextView>().firstOrNull { it.text.startsWith("3 Szenen") && "Dazu eine Animation" in it.text } }
-        // Eine Szene einzeln ansehen, dann wieder alles
         val sicht = alles().filterIsInstance<Vorschau>().single()
-        fun gespielt(teile: List<ClosedFloatingPointRange<Double>>) {
+        val s = sicht.spieler!!
+        fun gewaehlt(teile: List<ClosedFloatingPointRange<Double>>, einlagen: Int) {
             val soll = Schnittfolge.aus(teile, e.fps, e.zeitenUs.size)!!.teile
-            warte("Vorschau mit $soll statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll) true else null }
-            warte("bis zum Ende gespielt") { sicht.spieler?.takeIf { !it.spielt && it.gezeigt == soll.last().last } }
+            warte("Vorschau mit $soll und $einlagen Einlagen statt ${sicht.folge?.teile}") { if (sicht.folge?.teile == soll && sicht.ablauf!!.teile.count { it.einlage != null } == einlagen) true else null }
         }
+        fun gespielt(teile: List<ClosedFloatingPointRange<Double>>, einlagen: Int) {
+            gewaehlt(teile, einlagen)
+            warte("bis zum Ende gespielt", 90_000) { if (!s.spielt && sicht.ablauf!!.strecken.let { s.ort.strecke == it.size - 1 && s.ort.bild == it.last().bilder.last }) true else null }
+        }
+        // Eine Szene einzeln ansehen, mit Zeitlupe danach, dann wieder alles
+        val aufschlag = plan.auswahl.single { it.szene.anlass == Anlass.AUFSCHLAG }
+        check(aufschlag.szene.lupe != null && !aufschlag.langsam) { "Zeitlupe zum Aufschlag: ${aufschlag.szene.lupe}, ${aufschlag.langsam}; die Animation zeigt ihn schon" }
+        druecke("Härtester Aufschlag mit Zeitlupe")
+        warte("eine Zeitlupe mehr") { alles().filterIsInstance<TextView>().firstOrNull { "Dazu eine Animation und ${if (plan.zeitlupen.isEmpty()) "eine Zeitlupe" else "${plan.zeitlupen.size + 1} Zeitlupen"}" in it.text } }
         druecke("Szene Härtester Aufschlag")
-        gespielt(listOf(plan.szenen[1].teil))
+        gewaehlt(listOf(plan.szenen[1].teil), 1)
+        warte("Zeitlupe in der Vorschau", 60_000) { if (s.spielt && sicht.ablauf!!.strecken[s.ort.strecke].let { it.tempo < 1 && s.ort.bild > (it.bilder.first + it.bilder.last) / 2 }) true else null }
+        foto("kurzvideo_vorschau_zeitlupe")
+        gespielt(listOf(plan.szenen[1].teil), 1)
+        druecke("Härtester Aufschlag ohne Zeitlupe")
         // Solange sich der Titel bewegt, ruht die Oberfläche nicht, und tippe() kehrt oft erst danach zurück: deshalb ab dem Antippen durchgehend mitlesen
-        val s = sicht.spieler!!; val erstes = Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)!!.bild(0)
+        val filmBis = java.util.concurrent.atomic.AtomicReference(-1.0)
         val titelAb = java.util.concurrent.atomic.AtomicLong(); val bildAb = java.util.concurrent.atomic.AtomicLong(); val aufnahme = java.util.concurrent.atomic.AtomicReference<Bitmap>()
         val fertig = AtomicBoolean(false)
         fun steht() = titelAb.get() != 0L && bildAb.get() == 0L
         val faeden = listOf<() -> Unit>(
-            { if (titelAb.get() == 0L) titelAb.set(s.vorspannAb) else if (steht() && s.gezeigt != erstes) bildAb.set(System.nanoTime()) },
+            { if (titelAb.get() == 0L) titelAb.set(s.halt.ab) else if (steht() && s.halt.ab == 0L) bildAb.set(System.nanoTime()) },
+            { sicht.filmstand.let { if (it > filmBis.get()) filmBis.set(it) } },
             { if (aufnahme.get() == null && steht() && System.nanoTime() - titelAb.get() > 500_000_000) aufnahme.set(uiAutomation.takeScreenshot()) },
         ).map { tu -> Thread { while (!fertig.get()) { tu(); Thread.sleep(2) } }.apply { start() } }
         try {
             druecke("Ganzes Kurzvideo abspielen")
-            gespielt(plan.teile)
+            gespielt(plan.teile, plan.animationen.size + plan.zeitlupen.size)
         } finally {
             fertig.set(true)
             faeden.forEach { it.join() }
@@ -1742,6 +1775,8 @@ class Geraetetest : Instrumentation() {
         val stand = (bildAb.get() - titelAb.get()) / 1e9
         melde("  In der Vorschau steht der Titel %.2f s, dann läuft das Bild".format(stand))
         check(stand > Kurzvideo.TITEL - 0.01 && stand < Kurzvideo.TITEL + 1) { "Der Titel steht in der Vorschau $stand s" }
+        melde("  Die Animation lief in der Vorschau %.1f s".format(filmBis.get()))
+        check(filmBis.get() > KnapperBall.DAUER - 0.3) { "Die Animation lief in der Vorschau nur ${filmBis.get()} s" }
         aufnahme.get()?.let { foto("kurzvideo_vorschau_titel", it) }
         Thread.sleep(300)
         foto("kurzvideo_animation")
@@ -2207,7 +2242,8 @@ class Geraetetest : Instrumentation() {
             }
 
             var wahl: Exportfenster.Wahl? = null
-            runOnMainSync { d = Exportfenster.zeige(a, e, w, Anzeige(e, w.punktbild()), -1) { wahl = it } }
+            val anzeige = Anzeige(e, w.punktbild())
+            runOnMainSync { d = Exportfenster.zeige(a, e, w, anzeige, -1) { wahl = it } }
             val (alles, druecke) = fenster(d, "Exportfenster")
             fun steht(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.startsWith(text) } }
             // Kurzvideo: Vorschlag, eine Szene heraus, eine tauschen, kürzer
@@ -2224,24 +2260,49 @@ class Geraetetest : Instrumentation() {
             foto("export_kurz")
             alles.filterIsInstance<Button>().single { it.text.toString() == "Kurzvideo" }.let { check(it.lineCount == 1) { "„Kurzvideo“ bricht mitten im Wort um" } }
             tippeAuf("Zweitlängster Ballwechsel herausnehmen")
-            steht("5 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true, zeitlupe = true))
+            // Was der Nutzer ändert, ändert nur das: Alle anderen Szenen bleiben, die Zeit oben zeigt die neue Länge
+            var jetzt = vorschlag.auswahl
+            fun aendere(was: Anlass, tu: (Szenenwahl) -> Szenenwahl) { jetzt = jetzt.map { if (it.szene.anlass == was) tu(it) else it } }
+            /** Je Szene ist es ein Bild mehr als im Plan, je Zeitlupe höchstens drei; angezeigt sind ganze Sekunden. */
+            fun dauert(plan: Kurzplan) = warte("Speichern (${Exportfenster.uhr(plan.dauer)})") {
+                alles.filterIsInstance<Button>().firstOrNull { it.isShown && it.text.startsWith("Speichern (") && it.text.toString().trim(')').substringAfter("(").split(":").let { t -> 60 * t[0].toInt() + t[1].toInt() } - plan.dauer in -0.6..(plan.szenen.size + 3 * plan.zeitlupen.size) / e.fps + 0.6 }
+            }
+            fun zeit(titel: Boolean = true) = kurz.stelleZusammen(jetzt, titel).also { dauert(it) }
+            aendere(Anlass.ZWEITER) { it.copy(dabei = false) }
+            steht("5 Szenen"); gezeigt(zeit())
             tippeAuf("Härtester Aufschlag: nächste nehmen")
             warte("nächster Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "193 km/h" in it.text } }
             steht("Harter Aufschlag") // Der härteste ist es dann nicht mehr
+            aendere(Anlass.AUFSCHLAG) { w -> kurz.naechste(jetzt, Anlass.AUFSCHLAG)!!.let { w.copy(szene = it, langsam = it.lohnt) } }
             tippeAuf("Zweitlängster Ballwechsel dazunehmen")
+            aendere(Anlass.ZWEITER) { it.copy(dabei = true) }
             steht("6 Szenen")
+            val laenger = zeit()
+            check(laenger.dauer > 90.5) { "Hier sollte das Video zu lang werden: ${laenger.dauer} s" }
+            warte("Hinweis zur Länge") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "Länger als 1:30 min" in it.text } }
+            tippeAuf("Ganzes Kurzvideo abspielen")
+            gezeigt(laenger)
+            // Eine andere Länge ist ein neuer Vorschlag um das herum, was der Nutzer selbst entschieden hat
+            fun vorschlagen(laenge: Double) = kurz.plane(laenge, jetzt.filter { it.szene.anlass == Anlass.AUFSCHLAG || it.szene.anlass == Anlass.ZWEITER }, titel = true, zeitlupe = true).also { jetzt = it.auswahl }
             druecke("1:00 min", 0)
-            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel = true, zeitlupe = true))
+            gezeigt(vorschlagen(60.0)); zeit()
             Thread.sleep(300)
             foto("export_kurz_eine_minute")
             druecke("1:30 min", 0)
+            gezeigt(vorschlagen(90.0)); zeit()
             for ((titel, lupe) in listOf(false to true, false to false, true to false, true to true)) {
                 druecke(if (titel == lupe) "Danach Zeitlupe" else "Titel vor jeder Szene", 0)
-                val plan = kurz.plane(90.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel, lupe)
+                if (titel == lupe) jetzt = kurz.mitZeitlupe(jetzt, lupe)
+                val plan = zeit(titel)
                 check(plan.zeitlupen.isNotEmpty() == lupe) { "${plan.zeitlupen.size} Zeitlupen, gewählt: $lupe" }
                 gezeigt(plan)
-                steht("Speichern (${Exportfenster.uhr(plan.dauer)})")
             }
+            for ((name, spuren) in listOf("Immer" to (true to true), "Aus" to (false to false), "In der Zeitlupe" to (false to true))) {
+                druecke(name, 0)
+                warte("Ballspur: $name") { if (anzeige.spur to anzeige.lupenspur == spuren) true else null }
+            }
+            Thread.sleep(300)
+            foto("export_kurz_spur")
 
             // Match-Highlights: Satz für Satz, dazwischen und am Ende die Statistik
             druecke("Match-Highlights", 0)
@@ -2250,7 +2311,7 @@ class Geraetetest : Instrumentation() {
             check(match.tafeln.map { it.satz } == listOf(0, 1, null) && match.szenen.any { it.anlass == Anlass.BREAK } && match.szenen.count { it.anlass == Anlass.SATZGEWINN } == 2) { "Match-Highlights: ${match.szenen.map { it.anlass to it.zeile + 1 }}" }
             gezeigt(match)
             steht("${match.szenen.size} Szenen aus 2 Sätzen")
-            steht("Speichern (${Exportfenster.uhr(match.dauer)})")
+            dauert(match)
             /** Die Liste entsteht erst jetzt, deshalb jedes Mal neu suchen. */
             fun inListe(name: String) = tippe(mitte(a, warte(name) { alle(d.window!!.decorView).firstOrNull { (it.contentDescription?.toString() == name || (it as? Button)?.text?.toString() == name) && it.isShown && it.width > 0 } }.also(::rolleZu), name))
             Thread.sleep(300)
@@ -2270,9 +2331,10 @@ class Geraetetest : Instrumentation() {
             inListe("Alle Match-Highlights abspielen")
             gezeigt(match)
             druecke("Statistik nach jedem Satz", 0)
-            steht("Speichern (${Exportfenster.uhr(kurz.planeMatch(titel = true, zeitlupe = true, statistik = false).dauer)})")
+            dauert(kurz.planeMatch(titel = true, zeitlupe = true, statistik = false))
             druecke("Statistik nach jedem Satz", 0)
             druecke("1:30 min", 0)
+            gezeigt(zeit()) // noch wie vorher zusammengestellt
 
             druecke("Punkt für Punkt", 0)
             druecke("Filter", 0)
@@ -2633,11 +2695,11 @@ class Geraetetest : Instrumentation() {
                 val anzahl = 2 * (n + 60) + langsam + amEnde
                 check(z.size == anzahl && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt $anzahl, letztes bei ${z.last()} µs" }
                 val b = YuvBild(W, H); val leer = YuvBild(W, H)
-                /** An wie vielen Orten des Balls zwischen Schlag und bild ist die gelbe Spur zu sehen? */
-                fun spur(x: Bitmap, bild: Int): Double = (schlag..bild - 4).filter { !u[it].isNaN() }.map { i ->
+                /** An wie vielen Orten des Balls kurz vor bild ist die gelbe Spur zu sehen? Weiter hinten wird sie blass. */
+                fun spur(x: Bitmap, bild: Int): Double = (maxOf(schlag, bild - (0.15 * e.fps).roundToInt())..bild - 3).filter { !u[it].isNaN() }.map { i ->
                     val p = x.getPixel(u[i].roundToInt().coerceIn(0, W - 1), v[i].roundToInt().coerceIn(0, H - 1))
                     if (Color.red(p) > 170 && Color.green(p) > 140 && Color.blue(p) < 130) 1.0 else 0.0
-                }.also { check(it.size > 5) { "Nur ${it.size} Ballorte in der Zeitlupe" } }.average()
+                }.also { check(it.size > 4) { "Nur ${it.size} Ballorte in der Zeitlupe" } }.average()
                 fun abweichung(x: Bitmap, y: Bitmap): Double {
                     var summe = 0L; var zahl = 0
                     for (v in 0 until H step 8) for (u in 0 until W step 8) {

@@ -14,7 +14,6 @@ import android.provider.MediaStore
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
-import app.ballistic.kern.Einschub
 import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Zeitlupe
@@ -88,7 +87,6 @@ class Export(
     private val teile: List<Teil> = if (teile == null && einlagen.isEmpty()) listOf(Teil(erg.zeitenUs.indices, Long.MIN_VALUE, Long.MAX_VALUE, 0)) else {
         require(titel.isEmpty() || teile != null && titel.size == teile.size + 1) { "${titel.size} mal Karten für ${teile?.size} Bereiche" }
         var laenge = 0L
-        val stellen = einlagen.map { Einschub.Stelle(it.bild, it.nach) }
         val taktUs = (1e6 / erg.fps).toLong()
         var tonBisUs: Long? = null // so weit war das Original zuletzt zu hören
 
@@ -102,25 +100,23 @@ class Export(
             return Teil(0 until n, von, von + d, von - laenge, true, einlage, stumm = !da).also { laenge += d }
         }
         val bereiche = teile?.map { Schnittfolge.bilder(it, erg.fps, erg.zeitenUs.size) } ?: listOf(erg.zeitenUs.indices)
-        /** Karten nach dem Bereich k - 1. Unter einem Titel hört man schon, was gleich kommt, unter allem davor noch, wie es am Platz weitergeht. */
-        fun karten(k: Int) = titel.getOrNull(k).orEmpty().map { karte ->
-            karten += laenge to karte
-            gemalt(karte.steht, if (karte is Titelkarte && k < bereiche.size) erg.zeitenUs[bereiche[k].first] - (rundeGanz(karte.steht * filmtakt) * 1e6 / filmtakt).toLong() else tonBisUs)
-        }
-        bereiche.flatMapIndexed { k, bereich ->
-            val davor = karten(k)
-            val abschnitte = Einschub.plane(listOf(bereich), stellen)
-            davor + abschnitte.mapIndexed { i, t ->
-                if (listOfNotNull(t, abschnitte.getOrNull(i - 1)).any { it.bilder == null && einlagen[it.ball].lupe != null }) karten += laenge to Titelkarte.wischer(ctx) // zur Zeitlupe und zurück
-                val bilder = t.bilder ?: return@mapIndexed einlagen[t.ball].let { x ->
-                    if (x.lupe == null) gemalt(KnapperBall.DAUER, null, x)
-                    else gemalt(x.lupe.dauer(erg.fps), erg.zeitenUs[x.nach.coerceIn(bereich)] + taktUs, x) // Es klingt weiter wie am Platz
-                }
+        Filmstueck.aus(bereiche, einlagen, titel).map { x ->
+            if (x.wischt) karten += laenge to Titelkarte.wischer(ctx)
+            if (x.karte != null) {
+                karten += laenge to x.karte
+                // Unter einem Titel hört man schon, was gleich kommt, unter allem davor noch, wie es am Platz weitergeht
+                val vor = (rundeGanz(x.karte.steht * filmtakt) * 1e6 / filmtakt).toLong()
+                gemalt(x.karte.steht, if (x.karte is Titelkarte && x.bereich < bereiche.size) erg.zeitenUs[bereiche[x.bereich].first] - vor else tonBisUs)
+            } else if (x.einlage != null) {
+                if (x.einlage.lupe == null) gemalt(KnapperBall.DAUER, null, x.einlage)
+                else gemalt(x.einlage.lupe.dauer(erg.fps), erg.zeitenUs[x.einlage.nach.coerceIn(bereiche[x.bereich])] + taktUs, x.einlage) // Es klingt weiter wie am Platz
+            } else {
+                val bilder = x.bilder!!
                 val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + taktUs
                 tonBisUs = bis
                 Teil(bilder, von, bis, von - laenge).also { laenge += bis - von }
             }
-        } + karten(bereiche.size)
+        }
     }
 
     /** Was von den Titeln und Tafeln zu dieser Zeit des neuen Videos zu sehen ist. */

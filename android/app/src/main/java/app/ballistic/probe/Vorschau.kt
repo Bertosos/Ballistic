@@ -21,18 +21,19 @@ import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.zeichenknopf
 import app.ballistic.probe.Bausteine.text
-import kotlin.math.roundToInt
 
 /**
  * Kleiner Player im Speichern-Fenster: spielt nur die gewählten Ausschnitte, einen nach dem anderen, mit allem, was eingeblendet
- * wird. So ist vor dem Speichern zu sehen, was im Video landet. beiGross: Die Vorschau will das ganze Fenster oder gibt es zurück.
+ * wird, auch Titel, Zeitlupen und Animationen. So ist vor dem Speichern zu sehen, was im Video landet. beiGross: Die Vorschau will das ganze Fenster oder gibt es zurück.
  * beiPunkt: Jetzt ist dieser Punkt zu sehen, -1: keiner.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
 class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, private val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit, private val beiPunkt: (Int) -> Unit) : LinearLayout(ctx) {
     /** Was gerade gewählt ist; null: nichts. */
     var folge: Schnittfolge? = null; private set
-    private var titel: List<List<Wischkarte>> = emptyList() // was vor jedem Ausschnitt steht und was nach dem letzten kommt, oder gar nichts
+
+    /** Bleibt, auch wenn nichts mehr gewählt ist: So geht es danach an derselben Stelle weiter. */
+    internal var ablauf: Ablauf? = null; private set
 
     /** Statt des Bilds: die Statistik am Ende oder eine, die der Nutzer ansehen will. */
     var tafel: Wischkarte? = null
@@ -40,8 +41,11 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
     private var defekt = false
 
     /** Welches Bild gerade zu sehen ist und welcher Punkt. */
-    var bild = 0; private set
+    private var ort = Ort(0, 0)
+    val bild get() = ort.bild
     private var punkt = -1
+    private var filmbild: Filmbild? = null // solange eine Animation läuft
+    private val schild = Zeitlupenschild(ctx)
     var gross = false
         set(an) {
             field = an
@@ -56,11 +60,15 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         private val dreieck = Path()
 
         override fun onDraw(c: Canvas) {
-            anzeige.zeichne(c, width, height, bild)
+            val lupe = lupe()
+            if (!filmLaeuft()) {
+                anzeige.zeichne(c, width, height, bild, schlag = lupe?.bild ?: -1)
+                if (lupe != null) schild.zeichne(c, width.toFloat(), height.toFloat())
+            }
             tafel?.let { it.zeichne(c, width.toFloat(), height.toFloat(), it.steht - 1e-3); return }
-            zeichneTitel(c)
+            if (sicht.spieler?.spielt == true) ablauf?.zeichne(c, width.toFloat(), height.toFloat(), zeit())
             // Am Anfang ein großer Startknopf, sonst nichts, was den Ball verdecken könnte
-            if (sicht.spieler?.spielt == true || folge?.stelle(bild) != 0) return
+            if (sicht.spieler?.spielt == true || ort.strecke != 0 || folge?.stelle(bild) != 0) return
             val r = ctx.px(24).toFloat(); val x = width / 2f; val y = height / 2f
             farbe.color = Color.argb(150, 0, 0, 0)
             c.drawCircle(x, y, r, farbe)
@@ -69,33 +77,55 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
             c.drawPath(dreieck, farbe)
         }
     }
-    /** Beim Abspielen wie im gespeicherten Video: über das Ende eines Ausschnitts, die Karte selbst und den Anfang des nächsten. */
-    private fun zeichneTitel(c: Canvas) {
-        val f = folge ?: return
-        val s = sicht.spieler?.takeIf { titel.isNotEmpty() && it.spielt } ?: return
-        val k = f.teil(bild); val teil = f.teile[k]
-        fun male(k: Int, t: Double) = Wischkarte.zeichne(titel.getOrNull(k).orEmpty(), c, auflage.width.toFloat(), auflage.height.toFloat(), t)
-        val ganz = dauer(k)
-        if (bild == teil.first && ganz > 0) {
-            val ab = s.vorspannAb
-            male(k, if (ab == 0L) 0.0 else ((System.nanoTime() - ab) / 1e9).coerceAtMost(ganz))
-            auflage.postInvalidateOnAnimation()
-        } else male(k, ganz + (bild - teil.first) / e.fps)
-        male(k + 1, (bild - teil.last) / e.fps)
+    private fun filmLaeuft() = filmstand >= 0
+
+    /** So weit [s] ist die Animation, -1: keine zu sehen. */
+    internal val filmstand get() = filmbild?.stand ?: -1.0
+
+    /** Der Schlag, der gerade in Zeitlupe zu sehen ist. */
+    private fun lupe() = ablauf?.teile?.getOrNull(ort.strecke)?.einlage?.takeIf { it.lupe != null }
+
+    /** Wo im neuen Video [s] es gerade ist. */
+    private fun zeit(): Double {
+        val s = spieler
+        return ablauf?.zeit(ort, if (s == null || s.ort.strecke != ort.strecke) Halt(0, 0) else s.halt, filmbild?.stand ?: 0.0, System.nanoTime()) ?: 0.0
     }
 
-    /** So lange [s] steht vor diesem Ausschnitt etwas. */
-    private fun dauer(k: Int) = titel.getOrNull(k)?.sumOf { it.steht } ?: 0.0
+    /** Solange das Bild steht und nur ein Titel oder eine Animation läuft, meldet der Player nichts. */
+    private val takt = object : Runnable {
+        override fun run() {
+            zeigeZeit()
+            auflage.invalidate()
+            if (spieler?.run { spielt && halt.ab != 0L } == true) auflage.postOnAnimation(this)
+        }
+    }
 
-    private fun Abspieler.mitTitel() { vorspann = folge?.teile?.withIndex()?.associate { (k, t) -> t.first to dauer(k) }.orEmpty(); beiVorspann = auflage::postInvalidate }
+    /** Ein Titel oder eine Animation beginnt oder ist vorbei. */
+    private fun wechsel() {
+        val s = spieler ?: return
+        zeigeStand(s.ort)
+        auflage.removeCallbacks(takt)
+        takt.run()
+        pruefeFilm()
+    }
+
+    /** Die Bildfläche für eine Animation gibt es nur, solange eine an der Reihe ist und nichts angehalten hat. */
+    private fun pruefeFilm() {
+        val soll = spieler?.takeIf { it.spielt && it.halt.ab != 0L }?.let { ablauf?.teile?.getOrNull(it.ort.strecke) }?.takeIf { it.steht }?.einlage
+        if (soll?.bild == filmbild?.einlage?.bild) return
+        filmbild?.let(sicht::removeView)
+        filmbild = soll?.let { x -> Filmbild(context, e, x) { spieler?.weiter() }.also { sicht.addView(it, 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)) } }
+    }
 
     /** Es ist zu Ende gespielt. */
     private fun amEnde() {
-        if (folge?.nach(spieler?.gezeigt ?: 0) == -1) tafel = titel.lastOrNull()?.lastOrNull()
+        val a = ablauf
+        val s = spieler
+        if (a != null && s != null && s.ort.strecke == a.teile.size - 1 && s.ort.bild == a.teile.last().strecke.bilder.last) tafel = a.schlusskarte
         zeigeKnopf()
     }
 
-    private val sicht: Videobild = Videobild(ctx, e, auflage, beiStart = { s -> s.mitTitel(); folge?.let(s::zeige) }, beiBild = ::zeigeStand, beiPause = ::amEnde,
+    private val sicht: Videobild = Videobild(ctx, e, auflage, beiStart = { s -> s.beiWechsel = { post(::wechsel) }; ablauf?.let { s.zeige(it.strecken) } }, beiBild = { spieler?.let { zeigeStand(it.ort) } }, beiPause = ::amEnde,
         beiFehler = { defekt = true; melde("Die Vorschau geht mit diesem Video nicht:\n${it.message ?: it}") })
     private val hinweis = ctx.text(16f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(ctx.px(8), 0, ctx.px(8), 0); visibility = GONE }
     private val balken = SeekBar(ctx)
@@ -112,7 +142,7 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         orientation = VERTICAL
         auflage.setOnClickListener { spieleOderHalte() }
         balken.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) folge?.let { spieler?.springe(it.bild(i)) } }
+            override fun onProgressChanged(b: SeekBar, i: Int, vomNutzer: Boolean) { if (vomNutzer) ablauf?.let { spieler?.springe(it.ort(i / BALKEN)) } }
             override fun onStartTrackingTouch(b: SeekBar) = halte()
             override fun onStopTrackingTouch(b: SeekBar) = Unit
         })
@@ -138,30 +168,32 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
 
     /**
      * Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. weiter: Sie bleibt auch sonst, wo sie ist, oder geht zum
-     * nächsten Ausschnitt. titel: Karten vor jedem Ausschnitt und nach dem letzten, siehe [Titelkarte.zu], oder keine.
+     * nächsten Ausschnitt. einlagen: Animationen und Zeitlupen. titel: Karten vor jedem Ausschnitt und nach dem letzten, siehe [Titelkarte.zu], oder keine.
      */
-    fun zeige(teile: Schnittfolge?, weiter: Boolean = false, titel: List<List<Wischkarte>> = emptyList()) {
+    internal fun zeige(teile: Schnittfolge?, weiter: Boolean = false, einlagen: List<Einlage> = emptyList(), titel: List<List<Wischkarte>> = emptyList()) {
         val gleich = teile?.teile == folge?.teile && (teile != null || hinweis.visibility == VISIBLE)
-        this.titel = titel
         tafel = null // vielleicht wird jetzt auch sonst etwas anderes eingeblendet
-        if (!gleich) folge = teile
-        spieler?.mitTitel()
-        if (gleich) return
         if (teile == null) {
+            folge = null
+            if (gleich) return
             halte()
             if (!defekt) melde("Nichts ausgewählt.")
             return
         }
+        folge = teile
+        val alt = ablauf
+        val neu = Ablauf(context, e, teile.teile, einlagen, titel).also { ablauf = it }
         if (!defekt) { hinweis.visibility = GONE; sicht.visibility = VISIBLE }
-        balken.max = teile.laenge - 1
-        if (weiter) {
-            spieler?.beschraenke(teile)
-            val ziel = teile.bild(teile.stelle(bild))
-            if (ziel == bild) zeigeStand(bild) else spieler?.springe(ziel)
+        balken.max = maxOf(1, (neu.dauer * BALKEN).toInt())
+        if (alt != null && (gleich || weiter)) {
+            val dort = neu.entspricht(alt, ort)
+            spieler?.beschraenke(neu.strecken, dort)
+            zeigeStand(dort)
         } else {
-            spieler?.zeige(teile)
-            zeigeStand(teile.bild(0))
+            spieler?.zeige(neu.strecken)
+            zeigeStand(Ort(0, teile.bild(0)))
         }
+        pruefeFilm()
         zeigeKnopf()
     }
 
@@ -170,7 +202,7 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         val f = folge ?: return
         if (defekt) return
         tafel = null
-        spieler?.springe(f.bild(0))
+        spieler?.springe(Ort(0, f.bild(0)))
         spieler?.spiele(true)
         zeigeKnopf()
     }
@@ -201,10 +233,11 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
 
     /** Zum nächsten Ausschnitt oder an den Anfang von diesem, von dort zum vorigen. */
     private fun springe(d: Int) {
-        val f = folge ?: return
-        val k = f.teil(bild)
-        val ziel = if (d > 0) k + 1 else if (bild - f.teile[k].first > e.fps) k else k - 1
-        if (ziel < f.teile.size) spieler?.springe(f.teile[maxOf(0, ziel)].first)
+        val a = ablauf ?: return
+        val k = a.teile[ort.strecke].bereich
+        fun beginn(bereich: Int) = a.teile.indexOfFirst { it.bereich == bereich }
+        val ziel = if (d > 0) k + 1 else if (zeit() - a.teile[beginn(k)].beginn > 1) k else k - 1
+        if (ziel < a.bereiche.size) beginn(maxOf(0, ziel)).let { spieler?.springe(Ort(it, a.teile[it].strecke.bilder.first)) }
     }
 
     private fun zeigeKnopf() {
@@ -213,24 +246,33 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         play.contentDescription = if (laeuft) "Anhalten" else "Abspielen"
         keepScreenOn = laeuft
         for (k in listOf(play, zurueck, vor, balken)) { k.isEnabled = folge != null && !defekt; k.alpha = if (k.isEnabled) 1f else 0.4f }
+        pruefeFilm()
         auflage.invalidate()
     }
 
-    private fun zeigeStand(i: Int) {
-        if (folge?.nach(i) != -1) tafel = null
-        bild = i
+    private fun zeigeStand(o: Ort) {
+        val a = ablauf ?: return
+        if (o.strecke >= a.teile.size) return // noch aus der vorigen Auswahl
+        if (o.strecke != a.teile.size - 1 || o.bild != a.teile.last().strecke.bilder.last) tafel = null
+        ort = o
         auflage.invalidate()
-        val f = folge ?: return
         if (defekt) return
-        val s = f.stelle(i)
-        balken.progress = s
         // Im Vorlauf läuft der Punkt davor noch, gemeint ist aber schon der, dessen Aufschlag gleich kommt
-        val teil = f.teile[f.teil(i)]
-        val jetzt = maxOf(w.bei(i / e.fps), w.zeilen.indexOfFirst { it.punkt.t in teil.first / e.fps..teil.last / e.fps })
+        val teil = a.bereiche[a.teile[o.strecke].bereich]
+        val jetzt = maxOf(w.bei(o.bild / e.fps), w.zeilen.indexOfFirst { it.punkt.t in teil.first / e.fps..teil.last / e.fps })
         if (jetzt != punkt) { punkt = jetzt; beiPunkt(jetzt) }
-        fun uhr(bilder: Int) = Exportfenster.uhr((bilder / e.fps).roundToInt().toDouble())
+        zeigeZeit()
+    }
+
+    /** Zeiten wie im gespeicherten Video. */
+    private fun zeigeZeit() {
+        val a = ablauf ?: return
+        if (defekt || folge == null) return
+        val s = if (tafel != null) a.dauer else zeit()
+        balken.progress = (s * BALKEN).toInt()
+        val k = a.teile[ort.strecke].bereich
         stand.text = listOfNotNull(
-            if (f.teile.size > 1) "${f.teil(i) + 1} von ${f.teile.size}" else null, if (punkt >= 0) "Punkt ${punkt + 1}" else null, "${uhr(s)} / ${uhr(f.laenge)}",
+            if (a.bereiche.size > 1) "${k + 1} von ${a.bereiche.size}" else null, if (punkt >= 0) "Punkt ${punkt + 1}" else null, "${Exportfenster.uhr(s)} / ${Exportfenster.uhr(a.dauer)}",
         ).joinToString(" · ")
     }
 
@@ -239,4 +281,6 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         super.onWindowVisibilityChanged(sichtbar)
         if (sichtbar != VISIBLE) halte()
     }
+
+    private companion object { const val BALKEN = 30.0 /* Schritte je Sekunde */ }
 }

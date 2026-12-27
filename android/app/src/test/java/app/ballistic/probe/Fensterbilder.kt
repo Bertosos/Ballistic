@@ -12,15 +12,21 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ScrollView
+import app.ballistic.kern.Flugbahn
 import app.ballistic.kern.Haelfte
 import app.ballistic.kern.Kamera
+import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Linse
 import app.ballistic.kern.Platz
 import app.ballistic.kern.Punktende
 import app.ballistic.kern.Punktvorschlag
+import app.ballistic.kern.Reihe
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
+import app.ballistic.kern.Zeitlupe
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -123,9 +129,21 @@ class Fensterbilder {
         l.markiere(1); l.markiere(4)
         tippe(v, "Export"); val ex = zeige("export", zu = false)
         tippe(ex, "Kurzvideo"); zeige("export_kurz", zu = false)
+        // Eine Szene tauschen, eine mit Zeitlupe: Alle anderen Zeilen bleiben, wie sie sind
+        fun zeilen() = alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene ") == true }.associate { z -> z.contentDescription.toString() to alle(z).joinToString("|") { "${(it as? android.widget.TextView)?.text} ${it.contentDescription}" } }
+        val vorher = zeilen()
+        tippe(ex, "Härtester Aufschlag: nächste nehmen"); tippe(ex, "Längster Ballwechsel mit Zeitlupe")
+        val nachher = zeilen()
+        assertEquals(setOf("Szene Härtester Aufschlag", "Szene Längster Ballwechsel"), vorher.keys.filterTo(HashSet()) { vorher[it] != nachher[it] })
+        zeige("export_kurz_geaendert", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_kurz_unten", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0)
-        tippe(ex, "Match-Highlights"); zeige("export_match", zu = false)
+        fun gleichLang() { // auf dem Knopf und in der Vorschau
+            val texte = alle(ex).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+            assertEquals(texte.first { it.startsWith("Speichern (") }.substringAfter("(").trim(')'), texte.first { " / " in it }.substringAfter(" / "))
+        }
+        tippe(ex, "Ganzes Kurzvideo abspielen"); gleichLang()
+        tippe(ex, "Match-Highlights"); gleichLang(); zeige("export_match", zu = false)
         tippe(ex, "Statistik 1. Satz"); zeige("export_match_tafel", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_match_unten", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0); tippe(ex, "1:30 min")
@@ -255,22 +273,73 @@ class Fensterbilder {
         }
     }
 
-    /** Der ganze Flug in der Zeitlupe: Er blendet sich ab dem Schlag ein, und eine kurze Lücke in der Ballspur bleibt geschlossen. */
-    @Test fun `Ballspur der Zeitlupe`() {
+    private fun erfunden(): Ergebnis {
         val k = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, 1920, 1080)
-        val u = DoubleArray(100) { if (it in 40..44) Double.NaN else 500.0 + 9 * it }; val v = DoubleArray(100) { 700 - 14.0 * it + 0.13 * it * it }
-        val e = Ergebnis(uri, "Bild", 1920, 1080, 50.0, LongArray(100) { it * 20_000L }, u, v, k, Linse(0.0, 0.0, 1920, 1080), emptyList(), "")
-        fun gelb(bild: Int, wo: Int): Int {
-            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(40, 90, 60)) }
-            Anzeige(e, spur = false).apply { flugAb = 20 }.zeichne(Canvas(b), 1920, 1080, bild)
-            File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("zeitlupe_$bild.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
-            return android.graphics.Color.red(b.getPixel((500.0 + 9 * wo).toInt(), (700 - 14.0 * wo + 0.13 * wo * wo).toInt()))
+        val u = DoubleArray(400) { if (it in 41..43) Double.NaN else 500.0 + 9 * it }; val v = DoubleArray(400) { 700 - 14.0 * it + 0.13 * it * it }
+        return Ergebnis(uri, "Bild", 1920, 1080, 50.0, LongArray(400) { it * 20_000L }, u, v, k, Linse(0.0, 0.0, 1920, 1080), emptyList(), "")
+    }
+
+    /** Ein Bild mit falschen Farben unter mehreren ändert den Belag nicht. */
+    @Test fun `Farben des Platzes`() {
+        val gruen = Platzfarben(floatArrayOf(74f, 128f, 96f), floatArrayOf(52f, 96f, 74f)); val lila = Platzfarben(floatArrayOf(150f, 70f, 170f), floatArrayOf(130f, 50f, 150f))
+        for (wo in 0..4) Platzfarben.mitte(List(5) { if (it == wo) lila else gruen }).let { assertEquals(gruen.innen.toList() + gruen.aussen.toList(), it.innen.toList() + it.aussen.toList()) }
+        assertEquals(gruen.innen.toList(), Platzfarben.mitte(listOf(gruen)).innen.toList())
+    }
+
+    /** Die Ballspur in der Zeitlupe: Sie blendet sich ab dem Schlag ein und sieht dann genauso aus wie im Player. */
+    @Test fun `Ballspur der Zeitlupe`() {
+        val e = erfunden()
+        fun bild(bild: Int, schlag: Int, spur: Boolean = false, lupenspur: Boolean = true) = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also {
+            it.eraseColor(android.graphics.Color.rgb(40, 90, 60))
+            Anzeige(e, spur = spur, lupenspur = lupenspur).zeichne(Canvas(it), 1920, 1080, bild, schlag = schlag)
+            File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("zeitlupe_${bild}_$schlag.png").outputStream().use { f -> it.compress(Bitmap.CompressFormat.PNG, 90, f) }
         }
-        assertTrue(gelb(19, 19) < 60) // vor dem Schlag nichts
-        val halb = gelb(26, 23)
+        fun gelb(b: Bitmap, wo: Int) = android.graphics.Color.red(b.getPixel((500.0 + 9 * wo).toInt(), (700 - 14.0 * wo + 0.13 * wo * wo).toInt()))
+        assertTrue(gelb(bild(19, 20), 19) < 60) // vor dem Schlag nichts
+        val halb = gelb(bild(26, 20), 24)
         assertTrue("$halb", halb in 80..200)
-        for (wo in listOf(23, 42, 70)) assertTrue("$wo", gelb(75, wo) > 220) // auch in der Lücke
-        assertTrue(gelb(75, 15) < 60)
+        val spaeter = bild(50, 20)
+        assertTrue(spaeter.sameAs(bild(50, -1, spur = true)))
+        assertTrue(gelb(spaeter, 48) > 200 && gelb(spaeter, 42) > 120) // auch in der Lücke
+        assertTrue(bild(50, 20, spur = true, lupenspur = false).sameAs(bild(50, -1)))
+    }
+
+    /** Der Ablauf in der Vorschau: gleich lang wie geplant, und jede Stelle des Balkens führt zu ihrem Bild und zurück. */
+    @Test fun `Ablauf der Vorschau`() {
+        val e = erfunden()
+        val lupe = Zeitlupe(1.4, 1.7, 2.4)
+        val leer = Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0))
+        val film = KnapperBall(Flugbahn(5.0, doubleArrayOf(4.21, -9.32, Platz.BALLRADIUS), doubleArrayOf(2.0, -20.0, -5.5), 0.0, 4.7, 5.0, leer), e.kamera, -0.1, 0.04, "OUT")
+        fun titel(s: String) = Titelkarte(ctx, "", s, emptyList())
+        val tafel = object : Wischkarte(ctx, 6.0) { override fun inhalt(c: Canvas, b: Float, h: Float, t: Double) = Unit }
+        val bereiche = listOf(50..149, 200..299)
+        val mit = Ablauf(ctx, e, bereiche, listOf(Einlage(lupe, 85, 149), Einlage(film, 250, 260)), listOf(listOf(titel("A")), listOf(titel("B")), listOf(tafel)))
+        // Titel, 2 s, Zeitlupe, Titel, 61 Bilder, Animation, 39 Bilder, Tafel
+        assertEquals(listOf(50..149, 70..120, 200..260, 260..260, 261..299, 299..299), mit.strecken.map { it.bilder })
+        assertEquals(listOf(listOf(1.4), listOf(), listOf(1.4), listOf<Double?>(null), listOf(), listOf(6.0)), mit.strecken.map { it.halte })
+        assertEquals(listOf(1.0, 0.5, 1.0, 1.0, 1.0, 1.0), mit.strecken.map { it.tempo })
+        assertEquals(listOf(0, 0, 1, 1, 1, 1), mit.teile.map { it.bereich })
+        assertEquals(1.4 + 2 + 51 / 25.0 + 1.4 + 2 + KnapperBall.DAUER + 6, mit.dauer, 1e-9)
+        assertTrue(mit.schlusskarte === tafel)
+        val nichts = Halt(0, 0)
+        for ((k, t) in mit.teile.withIndex()) for (i in t.strecke.bilder) {
+            val zeit = mit.zeit(Ort(k, i), Halt(t.halte.size, 0), 0.0, 0)
+            val o = mit.ort(zeit + 1e-3)
+            if (!t.steht) assertEquals(listOf(k, i), listOf(o.strecke, o.bild))
+        }
+        // In einem Halt: das Bild, vor dem er steht, und die Zeit läuft mit
+        assertEquals(listOf(2, 200), mit.ort(1.4 + 2 + 51 / 25.0 + 0.5).let { listOf(it.strecke, it.bild) })
+        assertEquals(listOf(3, 260), mit.ort(mit.teile[3].beginn - 3).let { listOf(it.strecke, it.bild) })
+        assertEquals(listOf(0.0, 0.5, 1.4), listOf(nichts, Halt(0, 1_000_000_000), Halt(1, 0)).map { mit.zeit(Ort(0, 50), it, 0.0, 1_500_000_000) })
+        assertEquals(mit.teile[3].beginn - KnapperBall.DAUER + 2, mit.zeit(Ort(3, 260), Halt(0, 1), 2.0, 99_000_000_000), 1e-9)
+        // Eine andere Auswahl: Was gerade zu sehen ist, bleibt, solange es das noch gibt
+        val ohne = Ablauf(ctx, e, bereiche, emptyList(), emptyList())
+        val zweiter = Ablauf(ctx, e, listOf(200..299), emptyList(), emptyList())
+        fun von(o: Ort, zu: Ablauf) = zu.entspricht(mit, o).let { listOf(it.strecke, it.bild) }
+        assertEquals(listOf(listOf(1, 90), listOf(0, 90), listOf(3, 260), listOf(1, 260), listOf(0, 200), listOf(4, 299)),
+            listOf(von(Ort(1, 90), mit), von(Ort(1, 90), ohne), von(Ort(3, 260), mit), von(Ort(3, 260), ohne), von(Ort(1, 90), zweiter), von(Ort(5, 299), mit)))
+        assertNull(ohne.schlusskarte)
+        assertEquals(4.0, ohne.dauer, 1e-9)
     }
 
     private fun pruefe(s: Float, tu: (Float) -> Unit) {

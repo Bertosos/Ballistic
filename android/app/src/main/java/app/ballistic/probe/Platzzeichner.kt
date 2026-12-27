@@ -24,6 +24,12 @@ internal class Platzfarben(val innen: FloatArray, val aussen: FloatArray) {
     val sand = innen[0] > 1.2f * innen[1] && innen[1] > innen[2]
 
     companion object {
+        /** Aus mehreren Bildern die mittleren: Ein einzelnes mit falschen Farben ändert dann nichts. */
+        fun mitte(proben: List<Platzfarben>): Platzfarben {
+            fun median(was: (Platzfarben) -> FloatArray) = FloatArray(3) { c -> proben.map { was(it)[c] }.sorted()[proben.size / 2] }
+            return Platzfarben(median { it.innen }, median { it.aussen })
+        }
+
         /** bild: siehe [Mischer.lies]. Median vieler Stellen, damit Spieler, Linien und Abdrücke nichts ausmachen. */
         fun aus(bild: ByteBuffer, b: Int, h: Int, k: Kamera, l: Linse): Platzfarben {
             fun median(vararg felder: DoubleArray): FloatArray? {

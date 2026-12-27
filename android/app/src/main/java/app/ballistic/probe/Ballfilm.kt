@@ -40,7 +40,10 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Deko
     private val holer = Bildholer(e, m, d)
     private val zeichner = Platzzeichner(m)
     private lateinit var film: KnapperBall
-    private lateinit var farben: Platzfarben
+
+    /** Farben des Platzes aus mehreren Bildern des echten Videos. Sie bleiben, damit „Nochmal“ genauso aussieht. */
+    private val proben = HashMap<KnapperBall, ArrayList<Platzfarben>>()
+    private var farben: Platzfarben? = null
 
     private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rand = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(120, 120, 150, 200) }
@@ -49,17 +52,24 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Deko
 
     fun beginne(f: KnapperBall) {
         film = f
+        farben = null
         val erstes = holer.nummer(f.bei(0.0).videoS!!)
         holer.springe(erstes)
         m.video()
-        farben = Platzfarben.aus(m.lies(), m.b, m.h, e.kameraBei(erstes), e.linse)
+        probe(erstes, 0.0)
+    }
+
+    /** Mehrere Bilder statt eines: Am S23 war derselbe Belag beim zweiten Abspielen lila statt grün, vermutlich stimmte das erste Bild nach dem Sprung nicht. */
+    private fun probe(bild: Int, s: Double) {
+        val p = proben.getOrPut(film) { ArrayList() }
+        if (p.size < PROBEN && s >= p.size * ABSTAND) p += Platzfarben.aus(m.lies(), m.b, m.h, e.kameraBei(bild), e.linse)
     }
 
     /** Das Bild, das s Sekunden nach dem Beginn zu sehen ist; danach fehlt nur noch [Mischer.zeige]. darueber: liegt ganz oben. */
     fun male(s: Double, darueber: (Canvas) -> Unit = {}) {
         val q = film.bei(s.coerceAtMost(KnapperBall.DAUER - 1e-3))
-        q.videoS?.let { holer.hole(holer.nummer(it)); m.video() }
-        if (q.deckkraft > 0) zeichner.platz(q, e.linse, film, farben)
+        q.videoS?.let { val bild = holer.nummer(it); holer.hole(bild); m.video(); if (q.deckkraft <= 0) probe(bild, s) }
+        if (q.deckkraft > 0) zeichner.platz(q, e.linse, film, farben ?: Platzfarben.mitte(proben.getValue(film)).also { farben = it })
         zeichner.spur(q, e.linse, film)
         m.ebene { c -> ball(c, q); schild(c, q.urteil.toFloat()); darueber(c) }
     }
@@ -114,5 +124,8 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Deko
         c.drawText(film.text, f.left + breit + 16 * p, klein.mitte(), klein)
     }
 
-    private companion object { val LICHT = doubleArrayOf(-0.35, -0.45, 0.82) }
+    private companion object {
+        val LICHT = doubleArrayOf(-0.35, -0.45, 0.82)
+        const val PROBEN = 5; const val ABSTAND = 0.28 // s; alle in den 1,5 s, in denen nur das echte Bild zu sehen ist
+    }
 }

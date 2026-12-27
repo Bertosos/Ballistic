@@ -11,14 +11,11 @@ import app.ballistic.kern.Zeitlupe
 internal class Zeitlupenfilm(ctx: Context, private val e: Ergebnis, private val m: Mischer, d: Dekoder, anzeige: Anzeige) {
     private val holer = Bildholer(e, m, d)
     private val anzeige = anzeige.kopie()
+    private val schild = Zeitlupenschild(ctx)
     private lateinit var lupe: Zeitlupe
-    private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val schrift = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.fett(ctx); color = Color.WHITE }
-    private val form = Path()
 
     fun beginne(l: Zeitlupe) {
         lupe = l
-        anzeige.flugAb = holer.nummer(l.schlag)
         holer.springe(holer.nummer(l.von))
     }
 
@@ -27,12 +24,17 @@ internal class Zeitlupenfilm(ctx: Context, private val e: Ergebnis, private val 
         val bild = holer.nummer(minOf(lupe.bis, lupe.von + s * Zeitlupe.tempo(e.fps)))
         holer.hole(bild)
         m.video()
-        m.ebene { c -> anzeige.zeichne(c, m.b, m.h, bild); schild(c); darueber(c) }
+        m.ebene { c -> anzeige.zeichne(c, m.b, m.h, bild, schlag = holer.nummer(lupe.schlag)); schild.zeichne(c, m.b.toFloat(), m.h.toFloat()); darueber(c) }
     }
+}
 
-    /** Oben rechts, schräg wie die [Titelkarte]. */
-    private fun schild(c: Canvas) {
-        val h = m.h.toFloat(); val b = m.b.toFloat()
+/** „ZEITLUPE“ oben rechts, schräg wie die [Titelkarte]. */
+internal class Zeitlupenschild(ctx: Context) {
+    private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val schrift = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.fett(ctx); color = Color.WHITE }
+    private val form = Path()
+
+    fun zeichne(c: Canvas, b: Float, h: Float) {
         schrift.textSize = 0.045f * h
         val hoch = 0.06f * h; val oben = 0.03f * h; val schraeg = 0.3f * hoch
         val links = b - schrift.measureText(TEXT) - 0.075f * h
