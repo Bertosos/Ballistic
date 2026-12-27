@@ -227,6 +227,24 @@ class Fensterbilder {
         }
     }
 
+    /** Der ganze Flug in der Zeitlupe: Er blendet sich ab dem Schlag ein, und eine kurze Lücke in der Ballspur bleibt geschlossen. */
+    @Test fun `Ballspur der Zeitlupe`() {
+        val k = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, 1920, 1080)
+        val u = DoubleArray(100) { if (it in 40..44) Double.NaN else 500.0 + 9 * it }; val v = DoubleArray(100) { 700 - 14.0 * it + 0.13 * it * it }
+        val e = Ergebnis(uri, "Bild", 1920, 1080, 50.0, LongArray(100) { it * 20_000L }, u, v, k, Linse(0.0, 0.0, 1920, 1080), emptyList(), "")
+        fun gelb(bild: Int, wo: Int): Int {
+            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(40, 90, 60)) }
+            Anzeige(e, spur = false).apply { flugAb = 20 }.zeichne(Canvas(b), 1920, 1080, bild)
+            File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("zeitlupe_$bild.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            return android.graphics.Color.red(b.getPixel((500.0 + 9 * wo).toInt(), (700 - 14.0 * wo + 0.13 * wo * wo).toInt()))
+        }
+        assertTrue(gelb(19, 19) < 60) // vor dem Schlag nichts
+        val halb = gelb(26, 23)
+        assertTrue("$halb", halb in 80..200)
+        for (wo in listOf(23, 42, 70)) assertTrue("$wo", gelb(75, wo) > 220) // auch in der Lücke
+        assertTrue(gelb(75, 15) < 60)
+    }
+
     private fun pruefe(s: Float, tu: (Float) -> Unit) {
         tu(s)
         assertTrue(maengel.distinct().joinToString("\n", "${maengel.size} Mängel:\n"), maengel.isEmpty())

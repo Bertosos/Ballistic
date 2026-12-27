@@ -11,32 +11,20 @@ import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Platz
 import app.ballistic.kern.rundeGanz
 
-/** Malt die Animation zu einem knappen Ball Bild für Bild, im Player wie beim Speichern. Ablauf und Kamerafahrt stehen in [KnapperBall]. */
-internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private val d: Dekoder) {
-    private val zeichner = Platzzeichner(m)
-    private lateinit var film: KnapperBall
-    private lateinit var farben: Platzfarben
+/** Holt nacheinander Bilder des Videos auf den [Mischer]; ein Bild darf auch mehrmals drankommen. */
+internal class Bildholer(private val e: Ergebnis, private val m: Mischer, private val d: Dekoder) {
     private var gezeigt = -1
 
-    private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rand = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(120, 120, 150, 200) }
-    private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
-    private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(225, 232, 245) }
+    fun nummer(s: Double) = rundeGanz(s * e.fps).coerceIn(0, e.zeitenUs.size - 1)
 
-    fun beginne(f: KnapperBall) {
-        film = f
+    fun springe(bild: Int) {
         gezeigt = -1
-        val erstes = nummer(f.bei(0.0).videoS!!)
-        d.springe(e.zeitenUs[erstes])
-        hole(erstes)
-        m.video()
-        farben = Platzfarben.aus(m.lies(), m.b, m.h, e.kameraBei(erstes), e.linse)
+        d.springe(e.zeitenUs[bild])
+        hole(bild)
     }
 
-    private fun nummer(s: Double) = rundeGanz(s * e.fps).coerceIn(0, e.zeitenUs.size - 1)
-
     /** Vorwärts bis zu diesem Bild des Videos. */
-    private fun hole(bild: Int) {
+    fun hole(bild: Int) {
         while (gezeigt < bild) {
             val o = d.naechstes()
             if (o < 0) return
@@ -45,11 +33,32 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
             if (da) { m.hole(); gezeigt = bild }
         }
     }
+}
+
+/** Malt die Animation zu einem knappen Ball Bild für Bild, im Player wie beim Speichern. Ablauf und Kamerafahrt stehen in [KnapperBall]. */
+internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Dekoder) {
+    private val holer = Bildholer(e, m, d)
+    private val zeichner = Platzzeichner(m)
+    private lateinit var film: KnapperBall
+    private lateinit var farben: Platzfarben
+
+    private val voll = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rand = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(120, 120, 150, 200) }
+    private val gross = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+    private val klein = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(225, 232, 245) }
+
+    fun beginne(f: KnapperBall) {
+        film = f
+        val erstes = holer.nummer(f.bei(0.0).videoS!!)
+        holer.springe(erstes)
+        m.video()
+        farben = Platzfarben.aus(m.lies(), m.b, m.h, e.kameraBei(erstes), e.linse)
+    }
 
     /** Das Bild, das s Sekunden nach dem Beginn zu sehen ist; danach fehlt nur noch [Mischer.zeige]. darueber: liegt ganz oben. */
     fun male(s: Double, darueber: (Canvas) -> Unit = {}) {
         val q = film.bei(s.coerceAtMost(KnapperBall.DAUER - 1e-3))
-        q.videoS?.let { hole(nummer(it)); m.video() }
+        q.videoS?.let { holer.hole(holer.nummer(it)); m.video() }
         if (q.deckkraft > 0) zeichner.platz(q, e.linse, film, farben)
         zeichner.spur(q, e.linse, film)
         m.ebene { c -> ball(c, q); schild(c, q.urteil.toFloat()); darueber(c) }

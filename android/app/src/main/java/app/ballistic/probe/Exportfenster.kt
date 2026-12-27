@@ -118,16 +118,18 @@ object Exportfenster {
         // Kurzvideo: Vorschlag des Kerns und was der Nutzer daran geändert hat
         var kurzlaenge = merker.getInt("kurzlaenge", LAENGEN.last())
         var mitTitel = merker.getBoolean("kurztitel", true)
+        var mitLupe = merker.getBoolean("kurzlupe", true)
+        var spur = anzeige.spur // Im Kurzvideo ist sie nur in der Zeitlupe zu sehen
         val welcheSzene = HashMap<Anlass, Int>()
         val gewuenscht = HashMap<Anlass, Boolean>()
         var einzelneSzene: Anlass? = null
-        var kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender)
+        var kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
         fun kurzvideo(): Kurzvideo {
-            if (kurz.first !== w.zeilen) kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender) // Ein Highlight kam dazu oder fiel weg
+            if (kurz.first !== w.zeilen) kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps) // Ein Highlight kam dazu oder fiel weg
             return kurz.second
         }
-        fun plan(): Kurzplan = kurzvideo().plane(kurzlaenge.toDouble(), welcheSzene, gewuenscht, mitTitel)
-        fun einlagen() = if (art == KURZ) plan().animationen.map { (stelle, nach) -> w.einlage(e.marken[stelle], nach) } else w.einlagen(animationen)
+        fun plan(): Kurzplan = kurzvideo().plane(kurzlaenge.toDouble(), welcheSzene, gewuenscht, mitTitel, mitLupe)
+        fun einlagen() = if (art == KURZ) plan().let { p -> p.zeitlupen.map { (l, nach) -> w.einlage(l, nach) } + p.animationen.map { (stelle, nach) -> w.einlage(e.marken[stelle], nach) } } else w.einlagen(animationen)
 
         fun teile(punkte: List<Int>? = welche[auswahl].second()) = when (art) {
             PUNKTE -> Schnitt.ohnePausen(w.zeilen, e.ball, e.dauer, regel, punkte)
@@ -135,7 +137,7 @@ object Exportfenster {
             KURZ -> plan().teile
             else -> null
         }
-        /** So viele Animationen kommen in diesen Teilen des Videos dazu. */
+        /** So viele Animationen und Zeitlupen kommen in diesen Teilen des Videos dazu. */
         fun filme(teile: List<ClosedFloatingPointRange<Double>>?) = Schnittfolge.aus(teile, e.fps, e.zeitenUs.size)?.let { f ->
             Einschub.plane(f.teile, einlagen().map { Einschub.Stelle(it.bild, it.nach) }).count { it.bilder == null }
         } ?: 0
@@ -177,7 +179,9 @@ object Exportfenster {
                 else -> emptyList()
             }
             val bilder = Schnittfolge.aus(t, e.fps, e.zeitenUs.size)
-            val filme = filme(t)
+            val lupen = if (art == KURZ) plan().zeitlupen.size else 0
+            val filme = filme(t) - lupen
+            anzeige.spur = spur && art != KURZ
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
             val plan = if (art == KURZ) plan() else null
@@ -198,7 +202,9 @@ object Exportfenster {
                 leer -> "Dazu gibt es in diesem Video nichts."
                 t == null -> "Das ganze Video, ${uhr(dauer)}."
                 else -> (if (auswahl == FILTER) "${punkte!!.size} von ${gezaehlt.size} Punkten${if (w.offen > 0) " (${w.offen} noch unsicher, siehe Punkteliste)" else ""}: " else "") + "${t.size} ${if (t.size == 1) "Abschnitt" else "Abschnitte"}, zusammen ${uhr(dauer)} von ${uhr(e.dauer)}." + tempi(schnell)
-            } + if (filme == 0) { if (animationen == Einlage.KEINE || leer || plan != null) "" else " Ohne Animation: Von den knappen Bällen ist hier keiner dabei." } else " Dazu ${if (filme == 1) "eine Animation" else "$filme Animationen"} nach dem Ballwechsel, die Vorschau zeigt sie nicht."
+            } + if (filme + lupen == 0) { if (animationen == Einlage.KEINE || leer || plan != null) "" else " Ohne Animation: Von den knappen Bällen ist hier keiner dabei." } else " Dazu " + listOfNotNull(
+                if (filme == 0) null else if (filme == 1) "eine Animation" else "$filme Animationen", if (lupen == 0) null else if (lupen == 1) "eine Zeitlupe" else "$lupen Zeitlupen",
+            ).joinToString(" und ") + " nach dem Ballwechsel, die Vorschau zeigt sie nicht."
         }
 
         val beide = w.reihe.map { w.spieler(it) }
@@ -214,6 +220,7 @@ object Exportfenster {
                 tausche = { a -> welcheSzene[a] = (welcheSzene[a] ?: 0) + 1; einzelneSzene = a; zeichne() })
             addView(kurzliste.also { nurKurz += it })
             addView(haken("Titel vor jeder Szene", mitTitel) { mitTitel = it; zeichne() }.also { nurKurz += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
+            addView(haken("Danach Zeitlupe mit Ballspur", mitLupe) { mitLupe = it; zeichne() }.also { nurKurz += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
             val reihe = auswahl(welche.map { it.first }) { auswahl = it; einzeln = null; zeichne() }.apply { (getChildAt(HIGHLIGHTS) as Knopf).bild = R.drawable.sym_stern }
             addView(karte("Welche Ballwechsel?", reihe).also { nurTeile += it })
             liste = Highlightliste(ctx, w, gemerkt, spiele = { einzeln = it; zeichne(); vorschau.spieleAb() }, stern = { i ->
@@ -232,13 +239,15 @@ object Exportfenster {
             addView(haken("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it); zeichne() }.also { nurTeile += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
             if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "Markierte $markierte"), animationen) { animationen = it; zeichne() }.apply { (getChildAt(2) as Knopf).bild = R.drawable.sym_stern }).also { nichtKurz += it })
             val einblenden = listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
-                Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", anzeige.spur) { anzeige.spur = it },
+                Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", spur) { spur = it },
                 Triple("Platzlinien", anzeige.linien) { anzeige.linien = it }, Triple("In/Out", anzeige.inOut) { anzeige.inOut = it },
             )
-            addView(karte("Einblenden", mehrfach(einblenden.map { it.first }, { einblenden[it].second }) { i, an -> einblenden[i].third(an); zeichne() }))
+            val schalter = mehrfach(einblenden.map { it.first }, { einblenden[it].second }) { i, an -> einblenden[i].third(an); zeichne() }
+            nichtKurz += schalter.getChildAt(einblenden.indexOfFirst { it.first == "Ballspur" })
+            addView(karte("Einblenden", schalter))
         }
         speichern = knopf("Speichern", R.drawable.sym_speicher, Art.HAUPT) {
-            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putBoolean("kurztitel", mitTitel)
+            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putBoolean("kurztitel", mitTitel).putBoolean("kurzlupe", mitLupe)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
             vorschau.beende()
             dialog.dismiss()

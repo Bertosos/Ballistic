@@ -18,6 +18,7 @@ import app.ballistic.kern.Einschub
 import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Kurzvideo
 import app.ballistic.kern.Schnittfolge
+import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.rundeGanz
 
 /** Videos im Ordner Movies/Ballistic der Galerie, Bilder in Pictures/Ballistic. Ein Video sieht bis [fertig] nur diese App. */
@@ -55,8 +56,11 @@ object Galerie {
     }
 }
 
-/** Animation zu einem Aufsprung im gespeicherten Video. bild: Bild des Aufsprungs; nach: Sie läuft frühestens nach diesem Bild. */
-class Einlage(val film: KnapperBall, val bild: Int, val nach: Int) {
+/** Animation zu einem Aufsprung im gespeicherten Video oder ein Schlag in Zeitlupe. bild: Bild des Aufsprungs oder Schlags; nach: Sie läuft frühestens nach diesem Bild. */
+class Einlage private constructor(val film: KnapperBall?, val lupe: Zeitlupe?, val bild: Int, val nach: Int) {
+    constructor(film: KnapperBall, bild: Int, nach: Int) : this(film, null, bild, nach)
+    constructor(lupe: Zeitlupe, bild: Int, nach: Int) : this(null, lupe, bild, nach)
+
     companion object { const val KEINE = 0; const val ALLE = 1; const val MARKIERTE = 2 }
 }
 
@@ -65,7 +69,7 @@ class Einlage(val film: KnapperBall, val bild: Int, val nach: Int) {
  * übernommen. Decoder und Encoder arbeiten im Videochip; dazwischen legt der Grafikchip die Einblendung über das Bild.
  *
  * teile: nur diese Bereiche des Videos [s], aufsteigend und ohne Überlappung; null: das ganze. zusatz: Ende des Dateinamens.
- * einlagen: Animationen, soweit ihr Aufsprung darin vorkommt. titel: je Bereich die Karte davor, oder gar keine.
+ * einlagen: Animationen und Zeitlupen, soweit ihr Aufsprung oder Schlag darin vorkommt. titel: je Bereich die Karte davor, oder gar keine.
  */
 class Export(
     private val ctx: Context, private val erg: Ergebnis, private val anzeige: Anzeige,
@@ -73,10 +77,10 @@ class Export(
     einlagen: List<Einlage> = emptyList(), titel: List<Titelkarte> = emptyList(), private val fortschritt: (Int) -> Unit,
 ) {
     /**
-     * Bilder und Ton von..bis und wie viel früher sie im neuen Video stehen. gemalt: stattdessen so viele Bilder im [filmtakt], film die Animation,
-     * sonst ein Titel. stumm: Der Ton ist Stille, seine Zeit zählt ab 0.
+     * Bilder und Ton von..bis und wie viel früher sie im neuen Video stehen. gemalt: stattdessen so viele Bilder im [filmtakt], und zwar einlage oder,
+     * wenn sie fehlt, ein Titel. stumm: Der Ton ist Stille, seine Zeit zählt ab 0.
      */
-    private class Teil(val bilder: IntRange, val vonUs: Long, val bisUs: Long, val abzugUs: Long, val gemalt: Boolean = false, val film: KnapperBall? = null, val stumm: Boolean = false)
+    private class Teil(val bilder: IntRange, val vonUs: Long, val bisUs: Long, val abzugUs: Long, val gemalt: Boolean = false, val einlage: Einlage? = null, val stumm: Boolean = false)
 
     private val filmtakt = minOf(erg.fps, 60.0) // Bilder je Sekunde von allem Gemalten
     private val karten = ArrayList<Pair<Long, Titelkarte>>() // ab wann [µs] sie im neuen Video alles verdecken
@@ -85,21 +89,29 @@ class Export(
         require(titel.isEmpty() || titel.size == teile?.size) { "${titel.size} Titel für ${teile?.size} Bereiche" }
         var laenge = 0L
         val stellen = einlagen.map { Einschub.Stelle(it.bild, it.nach) }
-        fun bilder(dauer: Double) = rundeGanz(dauer * filmtakt)
-        fun lang(bilder: Int) = (bilder * 1e6 / filmtakt).toLong()
+        val taktUs = (1e6 / erg.fps).toLong()
+
+        /** Etwas Gemaltes mit dem Ton des Originals ab vonUs; gibt es ihn dort nicht, ist es still. */
+        fun gemalt(dauer: Double, vonUs: Long?, einlage: Einlage? = null): Teil {
+            val n = rundeGanz(dauer * filmtakt)
+            val d = (n * 1e6 / filmtakt).toLong()
+            val da = vonUs != null && vonUs >= 0 && vonUs + d <= erg.zeitenUs.last()
+            val von = if (da) vonUs!! else 0L
+            return Teil(0 until n, von, von + d, von - laenge, true, einlage, stumm = !da).also { laenge += d }
+        }
         (teile?.map { Schnittfolge.bilder(it, erg.fps, erg.zeitenUs.size) } ?: listOf(erg.zeitenUs.indices)).flatMapIndexed { k, bereich ->
             val davor = titel.getOrNull(k)?.let { karte ->
-                val n = bilder(Kurzvideo.TITEL)
-                val dauer = lang(n)
-                val von = erg.zeitenUs[bereich.first] - dauer // Darunter hört man schon, was gleich kommt
                 karten += laenge to karte
-                (if (von >= 0) Teil(0 until n, von, von + dauer, von - laenge, gemalt = true) else Teil(0 until n, 0, dauer, -laenge, gemalt = true, stumm = true)).also { laenge += dauer }
+                gemalt(Kurzvideo.TITEL, erg.zeitenUs[bereich.first] - (rundeGanz(Kurzvideo.TITEL * filmtakt) * 1e6 / filmtakt).toLong()) // Darunter hört man schon, was gleich kommt
             }
-            listOfNotNull(davor) + Einschub.plane(listOf(bereich), stellen).map { t ->
-                val bilder = t.bilder ?: bilder(KnapperBall.DAUER).let { n ->
-                    return@map Teil(0 until n, 0, lang(n), -laenge, gemalt = true, film = einlagen[t.ball].film, stumm = true).also { laenge += lang(n) }
+            val abschnitte = Einschub.plane(listOf(bereich), stellen)
+            listOfNotNull(davor) + abschnitte.mapIndexed { i, t ->
+                if (listOfNotNull(t, abschnitte.getOrNull(i - 1)).any { it.bilder == null && einlagen[it.ball].lupe != null }) karten += laenge to Titelkarte.wischer(ctx) // zur Zeitlupe und zurück
+                val bilder = t.bilder ?: return@mapIndexed einlagen[t.ball].let { x ->
+                    if (x.lupe == null) gemalt(KnapperBall.DAUER, null, x)
+                    else gemalt(x.lupe.dauer(erg.fps), erg.zeitenUs[x.nach.coerceIn(bereich)] + taktUs, x) // Es klingt weiter wie am Platz
                 }
-                val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + (1e6 / erg.fps).toLong()
+                val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + taktUs
                 Teil(bilder, von, bis, von - laenge).also { laenge += bis - von }
             }
         }
@@ -175,13 +187,16 @@ class Export(
                         var fertig = 0
                         fun weiter() { leere(false); if (++fertig % 15 == 0) fortschritt(100 * fertig / gesamt) }
                         val filme by lazy { Ballfilm(erg, mischer, d) }
+                        val lupen by lazy { Zeitlupenfilm(ctx, erg, mischer, d, anzeige) }
                         for (teil in teile) {
                             if (teil.gemalt) {
-                                teil.film?.let(filme::beginne)
+                                val film = teil.einlage?.film; val lupe = teil.einlage?.lupe
+                                film?.let(filme::beginne)
+                                lupe?.let(lupen::beginne)
                                 for (n in teil.bilder) {
                                     check(!abbruch.get()) { "abgebrochen" }
                                     val zeit = teil.vonUs - teil.abzugUs + (n * 1e6 / filmtakt).toLong()
-                                    if (teil.film != null) filme.male(n / filmtakt) { titel(it, zeit) } else mischer.ebene { titel(it, zeit) }
+                                    if (film != null) filme.male(n / filmtakt) { titel(it, zeit) } else if (lupe != null) lupen.male(n / filmtakt) { titel(it, zeit) } else mischer.ebene { titel(it, zeit) }
                                     mischer.zeige(zeit)
                                     weiter()
                                 }

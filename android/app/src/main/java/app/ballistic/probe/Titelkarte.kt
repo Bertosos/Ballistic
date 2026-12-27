@@ -19,17 +19,18 @@ import kotlin.math.roundToInt
 /**
  * Titel vor einer Szene des Kurzvideos wie im Fernsehen: Schräge Streifen wischen das Bild zu, dann steht da, was kommt, und sie wischen
  * es wieder frei. Farben der [Anzeigetafel]. kopf: klein darüber; unter: darunter, die erste Zeile größer; was leer ist, fehlt.
+ * steht [s]: so lange ist alles verdeckt; 0 ist nur ein Wischer, etwa zur Zeitlupe.
  */
-class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>) {
+class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>, private val steht: Double = Kurzvideo.TITEL) {
     private val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
     private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val fett = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.fett(ctx) }
     private val mittel = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.mittel(ctx) }
     private val form = Path()
 
-    /** t [s]: Von 0 bis [Kurzvideo.TITEL] ist alles verdeckt; davor ([ZU]) und danach ([AUF]) liegt der Titel nur über einem Teil des Bilds. */
+    /** t [s]: Von 0 bis steht ist alles verdeckt; davor ([ZU]) und danach ([AUF]) liegt der Titel nur über einem Teil des Bilds. */
     fun zeichne(c: Canvas, b: Float, h: Float, t: Double) {
-        if (t <= -ZU || t >= Kurzvideo.TITEL + AUF) return
+        if (t <= -ZU || t >= steht + AUF) return
         val schraeg = 0.30f * h
         val blau = 0.085f * b
         val rand = blau + 0.022f * b
@@ -41,8 +42,8 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
             rechts = -(schraeg + rand) + weich(1 + t / ZU) * (b + schraeg + rand)
             male(rechts - 1, rechts + blau, Anzeigetafel.BLAU)
             male(rechts + blau - 1, rechts + rand, Anzeigetafel.TUERKIS)
-        } else if (t >= Kurzvideo.TITEL) {
-            links = -schraeg + weich((t - Kurzvideo.TITEL) / AUF) * (b + rand + schraeg)
+        } else if (t >= steht) {
+            links = -schraeg + weich((t - steht) / AUF) * (b + rand + schraeg)
             male(links - blau, links + 1, Anzeigetafel.BLAU)
             male(links - rand, links - blau + 1, Anzeigetafel.TUERKIS)
         }
@@ -51,8 +52,10 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
         c.drawColor(Anzeigetafel.SCHWARZ)
         val wandert = (0.05 * b * (t + ZU)).toFloat()
         for ((x, breit, deckt) in STREIFEN) male(x * b + wandert, (x + breit) * b + wandert, Anzeigetafel.BLAU and 0xFFFFFF or ((255 * deckt).toInt() shl 24))
-        flug(c, b, h, bremst(0.15 + 0.85 * ((t + 0.15) / (Kurzvideo.TITEL + 0.25)).coerceIn(0.0, 1.0)))
-        texte(c, b, h, t)
+        if (steht > 0) {
+            flug(c, b, h, bremst(0.15 + 0.85 * ((t + 0.15) / (steht + 0.25)).coerceIn(0.0, 1.0)))
+            texte(c, b, h, t)
+        }
         c.restore()
     }
 
@@ -120,6 +123,9 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
 
         private fun weich(x: Double) = x.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }.toFloat()
         private fun bremst(x: Double) = (1 - (1 - x.coerceIn(0.0, 1.0)).pow(3)).toFloat()
+
+        /** Nur die Streifen, ohne Halt. */
+        fun wischer(ctx: Context) = Titelkarte(ctx, "", "", emptyList(), steht = 0.0)
 
         /** Eine Karte je Teil des Plans, ohne Titel keine. */
         fun zu(ctx: Context, w: Wertung, plan: Kurzplan) = if (plan.mitTitel) plan.gruppen.map { fuer(ctx, w, it) } else emptyList()

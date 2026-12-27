@@ -16,6 +16,7 @@ import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Tafelstand
+import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.rundeGanz
 import org.json.JSONArray
 import org.json.JSONObject
@@ -169,6 +170,9 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** Animation zu diesem Aufsprung, frühestens ab nach [s]. */
     fun einlage(m: Marke, nach: Double) = Einlage(erg.film(m)!!, rundeGanz(m.t * erg.fps), rundeGanz(nach * erg.fps))
+
+    /** Zeitlupe, frühestens ab nach [s]. */
+    fun einlage(l: Zeitlupe, nach: Double) = Einlage(l, rundeGanz(l.schlag * erg.fps), rundeGanz(nach * erg.fps))
 
     /** Nummern der als Highlight markierten Punkte. */
     val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }

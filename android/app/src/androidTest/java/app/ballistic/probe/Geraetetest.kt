@@ -73,6 +73,7 @@ import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
+import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.Zwischenstand
 import app.ballistic.kern.hypot2
 import org.json.JSONObject
@@ -1690,7 +1691,7 @@ class Geraetetest : Instrumentation() {
     /** Das vorgeschlagene Kurzvideo speichern: Szenen und Animation müssen so lang sein wie geplant. */
     private fun kurzvideo(a: VideoActivity, l: Punkteliste) {
         val w = l.wertung; val e = w.erg
-        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender).plane(90.0, titel = true)
+        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps).plane(90.0, titel = true, zeitlupe = true)
         check(plan.szenen.map { it.anlass } == listOf(Anlass.HIGHLIGHT, Anlass.AUFSCHLAG, Anlass.KNAPP) && plan.animationen.size == 1) { "Szenen: ${plan.szenen.map { it.anlass }}, ${plan.animationen}" }
         warte("Player") { if (a.hasWindowFocus()) true else null }
         tippe(a, "Export")
@@ -2183,10 +2184,10 @@ class Geraetetest : Instrumentation() {
             fun steht(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.startsWith(text) } }
             // Kurzvideo: Vorschlag, eine Szene heraus, eine tauschen, kürzer
             fun tippeAuf(name: String) = tippe(mitte(a, warte(name) { alles.firstOrNull { it.contentDescription?.toString() == name && it.isShown && it.width > 0 } }.also(::rolleZu), name))
-            val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender)
+            val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
             val sicht = alles.filterIsInstance<Vorschau>().single()
             fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
-            val vorschlag = kurz.plane(90.0, titel = true)
+            val vorschlag = kurz.plane(90.0, titel = true, zeitlupe = true)
             check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
             druecke("Kurzvideo", 0)
             steht("5 Szenen"); gezeigt(vorschlag)
@@ -2195,20 +2196,21 @@ class Geraetetest : Instrumentation() {
             foto("export_kurz")
             alles.filterIsInstance<Button>().single { it.text.toString() == "Kurzvideo" }.let { check(it.lineCount == 1) { "„Kurzvideo“ bricht mitten im Wort um" } }
             tippeAuf("Zweitlängster Ballwechsel herausnehmen")
-            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true))
+            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true, zeitlupe = true))
             tippeAuf("Härtester Aufschlag: nächste nehmen")
             warte("nächster Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "193 km/h" in it.text } }
             steht("Harter Aufschlag") // Der härteste ist es dann nicht mehr
             tippeAuf("Zweitlängster Ballwechsel dazunehmen")
             steht("5 Szenen")
             druecke("1:00 min", 0)
-            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel = true))
+            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel = true, zeitlupe = true))
             Thread.sleep(300)
             foto("export_kurz_eine_minute")
             druecke("1:30 min", 0)
-            for (titel in listOf(false, true)) {
-                druecke("Titel vor jeder Szene", 0)
-                val plan = kurz.plane(90.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel)
+            for ((titel, lupe) in listOf(false to true, false to false, true to false, true to true)) {
+                druecke(if (titel == lupe) "Danach Zeitlupe" else "Titel vor jeder Szene", 0)
+                val plan = kurz.plane(90.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel, lupe)
+                check(plan.zeitlupen.isNotEmpty() == lupe) { "${plan.zeitlupen.size} Zeitlupen, gewählt: $lupe" }
                 gezeigt(plan)
                 steht("Speichern (${Exportfenster.uhr(plan.dauer)})")
             }
@@ -2517,7 +2519,10 @@ class Geraetetest : Instrumentation() {
         return aus
     }
 
-    /** Zwei Szenen mit je einem Titel davor: Bilder, Zeiten und Ton müssen lückenlos passen, und der Titel muss wirklich alles verdecken. */
+    /**
+     * Zwei Szenen mit je einem Titel davor, nach der zweiten ein Schlag in Zeitlupe: Bilder, Zeiten und Ton müssen lückenlos passen, der Titel muss
+     * wirklich alles verdecken, und die Ballspur darf erst in der Zeitlupe zu sehen sein.
+     */
     private fun titel() {
         val e = ergebnis ?: error("keine Auswertung")
         val karten = listOf(Titelkarte(ctx, "Anna – Ben", "Längster Ballwechsel", listOf("23 Schläge", "")), Titelkarte(ctx, "", "Härtester Aufschlag", listOf("194 km/h · Anna", "")))
@@ -2531,18 +2536,23 @@ class Geraetetest : Instrumentation() {
         check(anteile[0] == 1.0 && anteile[1] in 0.1..0.9 && anteile.subList(2, 6).all { it == 0.0 } && anteile[6] in 0.1..0.9 && anteile[7] == 1.0) { "Frei bleiben: $anteile" }
         foto("titel_mehrere", gemalt(Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben")), ganz - 0.1))
 
-        val datei = hintereinander(4)
+        val datei = hintereinander(6)
         var uri: Uri? = null
         try {
             val quelle = Uri.fromFile(datei)
             val zeiten = Dekoder(ctx, quelle, null).use { it.zeiten() }
-            check(zeiten.size == 4 * e.zeitenUs.size) { "${zeiten.size} Bilder statt 4 mal ${e.zeitenUs.size}" }
-            val ohne = DoubleArray(zeiten.size) { Double.NaN }
-            val lang = Ergebnis(quelle, "Titel.mp4", e.breite, e.hoehe, e.fps, zeiten, ohne, ohne, e.kamera, e.linse, emptyList(), "")
+            val je = e.zeitenUs.size
+            check(zeiten.size == 6 * je) { "${zeiten.size} Bilder statt 6 mal $je" }
+            val u = DoubleArray(zeiten.size) { e.u[it % je] }; val v = DoubleArray(zeiten.size) { e.v[it % je] }
+            val lang = Ergebnis(quelle, "Titel.mp4", e.breite, e.hoehe, e.fps, zeiten, u, v, e.kamera, e.linse, emptyList(), "")
             val anzeige = Anzeige(lang).apply { karte = false; spur = false; linien = false; inOut = false; stand = false }
             val teile = listOf(30..89, 200..259) // Vor dem ersten ist für den Ton zu wenig Platz: Dort bleibt es still
-            uri = Export(ctx, lang, anzeige, AtomicBoolean(false), teile.map { it.first / e.fps..it.last / e.fps }, "Titel", titel = karten) { }.schreibe()
+            val schlag = 3 * je + 12
+            check(schlag + 25 < 259) { "Der Schlag bei Bild $schlag liegt nicht in der zweiten Szene" }
+            val lupe = Zeitlupe((schlag - 5) / e.fps, schlag / e.fps, (schlag + 25) / e.fps)
+            uri = Export(ctx, lang, anzeige, AtomicBoolean(false), teile.map { it.first / e.fps..it.last / e.fps }, "Titel", listOf(Einlage(lupe, schlag, 259)), karten) { }.schreibe()
             val n = (ganz * e.fps).roundToInt()
+            val langsam = (lupe.dauer(e.fps) * e.fps).roundToInt()
             val takt = 1e6 / e.fps
             val beginn = listOf(0, n + 60) // Hier fängt der Titel an
             val ton = toene(uri); val alt = toene(quelle)
@@ -2551,13 +2561,19 @@ class Geraetetest : Instrumentation() {
             val still = ton.filter { it.first < n * takt - 5000 }
             check(still.size > 40 && still.map { it.second }.distinct().size == 1) { "${still.size} Tonstücke, ${still.map { it.second }.distinct().size} verschiedene unter dem ersten Titel" }
             for ((zeit, inhalt) in ton) {
-                val soll = if (zeit < n * takt + 5000) continue else if (zeit < beginn[1] * takt - 5000) zeit - n * takt + zeiten[30] else if (zeit < beginn[1] * takt + 5000) continue else zeit - (beginn[1] + n) * takt + zeiten[200]
+                val soll = if (zeit < n * takt + 5000) continue else if (zeit < beginn[1] * takt - 5000) zeit - n * takt + zeiten[30] else if (zeit < beginn[1] * takt + 5000) continue else zeit - (beginn[1] + n) * takt + zeiten[200] // auch unter der Zeitlupe: Der Ton läuft normal weiter
                 check(alt.any { it.second == inhalt && kotlin.math.abs(it.first - soll) < 1500 }) { "Ton bei $zeit µs stammt nicht von ${soll.toLong()} µs" }
             }
             Dekoder(ctx, uri, null).use { d ->
                 val z = d.zeiten()
-                check(z.size == 2 * (n + 60) && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt ${2 * (n + 60)}, letztes bei ${z.last()} µs" }
+                val anzahl = 2 * (n + 60) + langsam
+                check(z.size == anzahl && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt $anzahl, letztes bei ${z.last()} µs" }
                 val b = YuvBild(W, H); val leer = YuvBild(W, H)
+                /** An wie vielen Orten des Balls zwischen Schlag und bild ist die gelbe Spur zu sehen? */
+                fun spur(x: Bitmap, bild: Int): Double = (schlag..bild - 4).filter { !u[it].isNaN() }.map { i ->
+                    val p = x.getPixel(u[i].roundToInt().coerceIn(0, W - 1), v[i].roundToInt().coerceIn(0, H - 1))
+                    if (Color.red(p) > 170 && Color.green(p) > 140 && Color.blue(p) < 130) 1.0 else 0.0
+                }.also { check(it.size > 5) { "Nur ${it.size} Ballorte in der Zeitlupe" } }.average()
                 fun abweichung(x: Bitmap, y: Bitmap): Double {
                     var summe = 0L; var zahl = 0
                     for (v in 0 until H step 8) for (u in 0 until W step 8) {
@@ -2571,12 +2587,19 @@ class Geraetetest : Instrumentation() {
                     check(o >= 0) { "Bild $j fehlt" }
                     val k = if (j < beginn[1]) 0 else 1
                     val s = j - beginn[k] // seit Beginn dieses Titels
-                    val name = when { s == n / 2 -> "ganz"; s == n + 8 -> "auf"; s == n + 30 -> "szene"; k == 0 && s == n + 52 -> "zu"; else -> null }
+                    val name = when { s == n / 2 -> "ganz"; s == n + 8 -> "auf"; s == n + 30 -> "szene"; k == 0 && s == n + 52 -> "zu"; k == 1 && s == n + 60 + langsam - 8 -> "zeitlupe"; else -> null }
                     if (name == null) { d.zeige(o, false); continue }
                     d.kopiere(o, b)
                     val bild = bitmap(b)
                     if (name != "szene") foto("titel_${name}_${k + 1}", bild)
                     if (name == "ganz") abweichung(bild, gemalt(karten[k], s / e.fps)).let { melde("  Titel ${k + 1} weicht im Mittel um %.1f vom Gemalten ab".format(it)); check(it < 8) { "Titel ${k + 1} weicht um $it ab" } }
+                    if (name == "zeitlupe") {
+                        val zuletzt = ((lupe.von + (s - n - 60) / e.fps * Zeitlupe.tempo(e.fps)) * e.fps).roundToInt()
+                        val blau = bild.getPixel(W - 6, (0.04 * H).roundToInt())
+                        melde("  Zeitlupe bei Bild $zuletzt: Spur an %.0f %% der Ballorte, Schild ${Integer.toHexString(blau)}".format(100 * spur(bild, zuletzt)))
+                        check(spur(bild, zuletzt) > 0.8) { "In der Zeitlupe fehlt die Ballspur" }
+                        check(Color.blue(blau) > 150 && Color.red(blau) < 70) { "Das Schild „Zeitlupe“ fehlt: ${Integer.toHexString(blau)}" }
+                    }
                     if (name == "szene") {
                         szene.zeichne(leer, ((teile[k].first + 30) % e.zeitenUs.size) / FPS.toDouble())
                         abweichung(bild, bitmap(leer)).let { melde("  Szene ${k + 1} weicht im Mittel um %.1f vom Original ab".format(it)); check(it < 10) { "Szene ${k + 1} weicht um $it ab: Hängt der Titel noch darüber?" } }

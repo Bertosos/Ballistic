@@ -1659,6 +1659,21 @@ class KernTest {
         val eins = video(ball = b.map { if (it.t == 302.0) Ballkontakt(false, it.t, it.seite, it.x, it.y, false, 160.0, rechts = true, hoehe = 1.0) else it }).plane(90.0, titel = true)
         assertEquals(listOf(Anlass.AUFSCHLAG, Anlass.VORHAND), eins.gruppen.single { it.size > 1 }.map { it.anlass })
 
+        // Zeitlupe: der Aufschlag und der Schlag, der einen Ballwechsel gewann, jeweils nach der Szene; ein Fehler nicht
+        assertTrue(titel.zeitlupen.isEmpty())
+        fun langsam(winner: Boolean, laenge: Double = 90.0) = geprueft(video(Angabe(200.0, Seite.HINTEN, E, winner = winner)).plane(laenge, titel = true, zeitlupe = true), laenge)
+        val gewonnen = langsam(true); val vergeben = langsam(false)
+        assertEquals(gewonnen.teile.sumOf { it.endInclusive - it.start + Kurzvideo.TITEL } + KnapperBall.DAUER + gewonnen.zeitlupen.sumOf { it.first.dauer(30.0) }, gewonnen.dauer, 1e-9)
+        gewonnen.zeitlupen.first { it.first.schlag == 240.0 }.let { (l, ab) ->
+            assertEquals(listOf(239.7, 241.1), listOf(l.von, l.bis).map { Math.round(it * 10) / 10.0 })
+            assertTrue(ab > l.bis && gewonnen.teile.any { ab in it })
+            assertEquals(2 * (l.bis - l.von), l.dauer(30.0), 1e-9) // halb so schnell; mit 120 Bildern je Sekunde ein Drittel
+            assertEquals(3 * (l.bis - l.von), l.dauer(120.0), 1e-9)
+        }
+        assertTrue(gewonnen.zeitlupen.any { it.first.schlag == 300.0 } && vergeben.zeitlupen.none { it.first.schlag == 240.0 })
+        assertEquals(gewonnen.zeitlupen.size, gewonnen.zeitlupen.map { it.first.schlag }.distinct().size)
+        assertEquals(kurz.punkte().keys - Anlass.VORHAND - Anlass.RUECKHAND, langsam(true, 60.0).punkte().keys - Anlass.VORHAND - Anlass.RUECKHAND) // nur Füller dürfen weichen
+
         // Ohne knappen Ball und Tempo bleibt, was es gibt; ohne Punkte nichts
         val ohne = video(ball = b.filter { !it.knapp }.map { Ballkontakt(it.aufsprung, it.t, it.seite, it.x, it.y, it.aufschlag) }).plane(90.0)
         assertEquals(setOf(Anlass.LAENGSTER, Anlass.ZWEITER), ohne.punkte().keys)

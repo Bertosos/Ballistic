@@ -69,8 +69,8 @@ class Kurzliste(
         for (z in zeilen.values) addView(z.feld, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(3) })
     }
 
-    /** ersetzt: Das Highlight steht schon an seiner Stelle. */
-    private fun worte(s: Kurzszene, an: Boolean, gewollt: Boolean, ersetzt: Boolean): String {
+    /** ersetzt: Das Highlight steht schon an seiner Stelle. langsam: Danach kommt eine Zeitlupe. */
+    private fun worte(s: Kurzszene, an: Boolean, gewollt: Boolean, ersetzt: Boolean, langsam: Boolean): String {
         val z = w.zeilen[s.zeile]
         val schlag = w.erg.ball.getOrNull(s.stelle)
         return listOfNotNull(
@@ -80,7 +80,8 @@ class Kurzliste(
                 Anlass.KNAPP -> "mit Animation"
                 else -> z.schlaege?.let { "$it Schläge" }
             },
-            if (!an && !gewollt) { if (ersetzt) "dafür das Highlight" else "kein Platz mehr" } else if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT)) null else "nur das Ende",
+            if (!an && !gewollt) { if (ersetzt) "Highlight dafür" else "kein Platz mehr" } else if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT)) null else "nur das Ende",
+            if (langsam) "Zeitlupe" else null,
             Ergebnis.uhr(z.punkt.t).substringBefore(','),
         ).joinToString(" · ")
     }
@@ -96,7 +97,7 @@ class Kurzliste(
             z.haken.contentDescription = "${a.text} ${if (an) "herausnehmen" else "dazunehmen"}"
             z.titel.text = "${s.titel} · ${Exportfenster.uhr(s.dauer)}"
             z.titel.alpha = if (an) 1f else 0.5f
-            z.was.text = worte(s, an, a in gewuenscht, a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.second == true)
+            z.was.text = worte(s, an, a in gewuenscht, a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.second == true, an && plan.zeitlupen.any { it.first === s.lupe })
             z.tausch.visibility = if (mehrere(a)) VISIBLE else INVISIBLE
             z.feld.background = context.flaeche(if (a == einzeln) HOCH else FLAECHE, if (a == einzeln) GELB else FEIN, 2f)
         }
