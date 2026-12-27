@@ -2188,6 +2188,7 @@ class Geraetetest : Instrumentation() {
             warte("härtester Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "194 km/h" in it.text } }
             Thread.sleep(300)
             foto("export_kurz")
+            alles.filterIsInstance<Button>().single { it.text.toString() == "Kurzvideo" }.let { check(it.lineCount == 1) { "„Kurzvideo“ bricht mitten im Wort um" } }
             tippeAuf("Zweitlängster Ballwechsel herausnehmen")
             steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false)))
             tippeAuf("Härtester Aufschlag: nächste nehmen")

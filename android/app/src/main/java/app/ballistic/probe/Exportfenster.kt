@@ -243,7 +243,10 @@ object Exportfenster {
         }.apply { passendeSchrift(19f) }
         val links = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            if (hatPunkte) addView(auswahl(ARTEN.map { it.second }, ARTEN.indexOfFirst { it.first == art }) { art = ARTEN[it].first; zeichne() }.apply { for (k in 0 until childCount) (getChildAt(k) as Knopf).zweizeilig() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { setMargins(px(12), px(6), px(10), px(2)) })
+            if (hatPunkte) addView(auswahl(ARTEN.map { it.second }, ARTEN.indexOfFirst { it.first == art }) { art = ARTEN[it].first; zeichne() }.apply {
+                // Gleich breit: Nach Textlänge verteilt bliebe für „Kurzvideo“, das als einziges nicht umbrechen kann, zu wenig
+                for (k in 0 until childCount) (getChildAt(k) as Knopf).zweizeilig().let { (it.layoutParams as LinearLayout.LayoutParams).weight = 1f }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { setMargins(px(12), px(6), px(10), px(2)) })
             else addView(text(22f, HELL, "Video speichern", fett = true).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { setMargins(px(12), px(6), px(10), px(2)) })
             addView(ScrollView(ctx).apply { addView(inhalt) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }.also { neben += it }
