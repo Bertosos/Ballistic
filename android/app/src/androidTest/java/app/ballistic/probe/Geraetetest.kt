@@ -1724,7 +1724,8 @@ class Geraetetest : Instrumentation() {
     /** Das vorgeschlagene Kurzvideo speichern: Szenen und Animation müssen so lang sein wie geplant. */
     private fun kurzvideo(a: VideoActivity, l: Punkteliste) {
         val w = l.wertung; val e = w.erg
-        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps).plane(90.0, titel = true, zeitlupe = true)
+        val kern = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
+        val plan = kern.plane(90.0, titel = true, zeitlupe = true)
         check(plan.szenen.map { it.anlass } == listOf(Anlass.HIGHLIGHT, Anlass.AUFSCHLAG, Anlass.KNAPP) && plan.animationen.size == 1) { "Szenen: ${plan.szenen.map { it.anlass }}, ${plan.animationen}" }
         warte("Player") { if (a.hasWindowFocus()) true else null }
         tippe(a, "Export")
@@ -1746,10 +1747,11 @@ class Geraetetest : Instrumentation() {
         // Eine Szene einzeln ansehen, mit Zeitlupe danach, dann wieder alles
         val aufschlag = plan.auswahl.single { it.szene.anlass == Anlass.AUFSCHLAG }
         check(aufschlag.szene.lupe != null) { "Zum Aufschlag gibt es keine Zeitlupe" }
-        /** Die Uhr in der Zeile dieser Szene; der Text rechts zählt mit. */
+        /** Die Uhr in der Zeile dieser Szene; der Text rechts zählt mit. Das Highlight zeigt denselben Schlag, und den gibt es nur einmal langsam. */
         fun lupe(an: Boolean) {
             druecke("Härtester Aufschlag ${if (an) "mit" else "ohne"} Zeitlupe")
-            val n = plan.zeitlupen.size + (if (an) 1 else 0) - (if (aufschlag.langsam) 1 else 0)
+            warte("Uhr umgeschaltet") { alles().firstOrNull { it.contentDescription?.toString() == "Härtester Aufschlag ${if (an) "ohne" else "mit"} Zeitlupe" } }
+            val n = kern.stelleZusammen(plan.auswahl.map { if (it.szene.anlass == Anlass.AUFSCHLAG) it.copy(langsam = an) else it }, true).zeitlupen.size
             val soll = "Dazu eine Animation" + if (n == 0) " nach" else if (n == 1) " und eine Zeitlupe nach" else " und $n Zeitlupen nach"
             warte(soll) { alles().filterIsInstance<TextView>().firstOrNull { soll in it.text } }
         }
@@ -2306,17 +2308,8 @@ class Geraetetest : Instrumentation() {
             }
             for ((name, spuren) in listOf("Immer" to (true to true), "Aus" to (false to false), "In der Zeitlupe" to (false to true))) {
                 druecke(name, 0)
-                fun gilt() = anzeige.spur to anzeige.lupenspur == spuren
-                val bis = System.currentTimeMillis() + 5000
-                while (!gilt() && System.currentTimeMillis() < bis) Thread.sleep(50)
-                if (!gilt()) { // einmal kam „Aus“ im Emulator nicht an: festhalten, was da zu sehen ist
-                    foto("spur_kam_nicht_an")
-                    val reihe = alles.filterIsInstance<Button>().filter { it.isShown && it.text.toString() in listOf("Aus", "In der Zeitlupe", "Immer") }
-                    melde("  „$name“ kam nicht an: ${anzeige.spur}, ${anzeige.lupenspur}; " + reihe.joinToString { b -> Rect().also { r -> b.getGlobalVisibleRect(r) }.let { r -> "${b.text} ${b.isSelected} $r" } })
-                    druecke(name, 0)
-                    Thread.sleep(1000)
-                    error("Ballspur: $name, beim zweiten Antippen ${if (gilt()) "ging es" else "auch nicht"}")
-                }
+                // Das Fenster arbeitet mit einer Kopie von anzeige, damit der Player seine Einstellungen behält
+                warte("Ballspur: $name") { if (sicht.anzeige.let { it.spur to it.lupenspur } == spuren) true else null }
             }
             Thread.sleep(300)
             foto("export_kurz_spur")

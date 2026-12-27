@@ -28,7 +28,7 @@ import app.ballistic.probe.Bausteine.text
  * beiPunkt: Jetzt ist dieser Punkt zu sehen, -1: keiner.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, private val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit, private val beiPunkt: (Int) -> Unit) : LinearLayout(ctx) {
+class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, internal val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit, private val beiPunkt: (Int) -> Unit) : LinearLayout(ctx) {
     /** Was gerade gewählt ist; null: nichts. */
     var folge: Schnittfolge? = null; private set
 
