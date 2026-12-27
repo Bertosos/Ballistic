@@ -3,6 +3,7 @@ package app.ballistic.probe
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -15,6 +16,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import app.ballistic.kern.Einschub
 import app.ballistic.kern.KnapperBall
+import app.ballistic.kern.Kurzvideo
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.rundeGanz
 
@@ -63,29 +65,48 @@ class Einlage(val film: KnapperBall, val bild: Int, val nach: Int) {
  * übernommen. Decoder und Encoder arbeiten im Videochip; dazwischen legt der Grafikchip die Einblendung über das Bild.
  *
  * teile: nur diese Bereiche des Videos [s], aufsteigend und ohne Überlappung; null: das ganze. zusatz: Ende des Dateinamens.
- * einlagen: Animationen, soweit ihr Aufsprung darin vorkommt.
+ * einlagen: Animationen, soweit ihr Aufsprung darin vorkommt. titel: je Bereich die Karte davor, oder gar keine.
  */
 class Export(
     private val ctx: Context, private val erg: Ergebnis, private val anzeige: Anzeige,
     private val abbruch: AtomicBoolean, teile: List<ClosedFloatingPointRange<Double>>? = null, private val zusatz: String = "ballistic",
-    einlagen: List<Einlage> = emptyList(), private val fortschritt: (Int) -> Unit,
+    einlagen: List<Einlage> = emptyList(), titel: List<Titelkarte> = emptyList(), private val fortschritt: (Int) -> Unit,
 ) {
-    /** Bilder von..bis und wie viel früher sie im neuen Video stehen. film: stattdessen so viele Bilder dieser Animation, ihre Zeit zählt ab 0. */
-    private class Teil(val bilder: IntRange, val vonUs: Long, val bisUs: Long, val abzugUs: Long, val film: KnapperBall? = null)
+    /**
+     * Bilder und Ton von..bis und wie viel früher sie im neuen Video stehen. gemalt: stattdessen so viele Bilder im [filmtakt], film die Animation,
+     * sonst ein Titel. stumm: Der Ton ist Stille, seine Zeit zählt ab 0.
+     */
+    private class Teil(val bilder: IntRange, val vonUs: Long, val bisUs: Long, val abzugUs: Long, val gemalt: Boolean = false, val film: KnapperBall? = null, val stumm: Boolean = false)
 
-    private val filmtakt = minOf(erg.fps, 60.0) // Bilder je Sekunde der Animation
+    private val filmtakt = minOf(erg.fps, 60.0) // Bilder je Sekunde von allem Gemalten
+    private val karten = ArrayList<Pair<Long, Titelkarte>>() // ab wann [µs] sie im neuen Video alles verdecken
 
     private val teile: List<Teil> = if (teile == null && einlagen.isEmpty()) listOf(Teil(erg.zeitenUs.indices, Long.MIN_VALUE, Long.MAX_VALUE, 0)) else {
+        require(titel.isEmpty() || titel.size == teile?.size) { "${titel.size} Titel für ${teile?.size} Bereiche" }
         var laenge = 0L
-        Einschub.plane(teile?.map { Schnittfolge.bilder(it, erg.fps, erg.zeitenUs.size) } ?: listOf(erg.zeitenUs.indices), einlagen.map { Einschub.Stelle(it.bild, it.nach) }).map { t ->
-            val bilder = t.bilder ?: rundeGanz(KnapperBall.DAUER * filmtakt).let { n ->
-                val dauer = (n * 1e6 / filmtakt).toLong()
-                return@map Teil(0 until n, 0, dauer, -laenge, einlagen[t.ball].film).also { laenge += dauer }
+        val stellen = einlagen.map { Einschub.Stelle(it.bild, it.nach) }
+        fun bilder(dauer: Double) = rundeGanz(dauer * filmtakt)
+        fun lang(bilder: Int) = (bilder * 1e6 / filmtakt).toLong()
+        (teile?.map { Schnittfolge.bilder(it, erg.fps, erg.zeitenUs.size) } ?: listOf(erg.zeitenUs.indices)).flatMapIndexed { k, bereich ->
+            val davor = titel.getOrNull(k)?.let { karte ->
+                val n = bilder(Kurzvideo.TITEL)
+                val dauer = lang(n)
+                val von = erg.zeitenUs[bereich.first] - dauer // Darunter hört man schon, was gleich kommt
+                karten += laenge to karte
+                (if (von >= 0) Teil(0 until n, von, von + dauer, von - laenge, gemalt = true) else Teil(0 until n, 0, dauer, -laenge, gemalt = true, stumm = true)).also { laenge += dauer }
             }
-            val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + (1e6 / erg.fps).toLong()
-            Teil(bilder, von, bis, von - laenge).also { laenge += bis - von }
+            listOfNotNull(davor) + Einschub.plane(listOf(bereich), stellen).map { t ->
+                val bilder = t.bilder ?: bilder(KnapperBall.DAUER).let { n ->
+                    return@map Teil(0 until n, 0, lang(n), -laenge, gemalt = true, film = einlagen[t.ball].film, stumm = true).also { laenge += lang(n) }
+                }
+                val von = erg.zeitenUs[bilder.first]; val bis = erg.zeitenUs[bilder.last] + (1e6 / erg.fps).toLong()
+                Teil(bilder, von, bis, von - laenge).also { laenge += bis - von }
+            }
         }
     }
+
+    /** Was von den Titeln zu dieser Zeit des neuen Videos zu sehen ist. */
+    private fun titel(c: Canvas, zeitUs: Long) = karten.forEach { (ab, karte) -> karte.zeichne(c, erg.breite.toFloat(), erg.hoehe.toFloat(), (zeitUs - ab) / 1e6) }
 
     fun schreibe(): Uri {
         val uri = Galerie.neu(ctx, erg.name.substringBeforeLast('.') + "_$zusatz.mp4")
@@ -155,12 +176,13 @@ class Export(
                         fun weiter() { leere(false); if (++fertig % 15 == 0) fortschritt(100 * fertig / gesamt) }
                         val filme by lazy { Ballfilm(erg, mischer, d) }
                         for (teil in teile) {
-                            if (teil.film != null) {
-                                filme.beginne(teil.film)
+                            if (teil.gemalt) {
+                                teil.film?.let(filme::beginne)
                                 for (n in teil.bilder) {
                                     check(!abbruch.get()) { "abgebrochen" }
-                                    filme.male(n / filmtakt)
-                                    mischer.zeige((n * 1e6 / filmtakt).toLong() - teil.abzugUs)
+                                    val zeit = teil.vonUs - teil.abzugUs + (n * 1e6 / filmtakt).toLong()
+                                    if (teil.film != null) filme.male(n / filmtakt) { titel(it, zeit) } else mischer.ebene { titel(it, zeit) }
+                                    mischer.zeige(zeit)
                                     weiter()
                                 }
                                 continue
@@ -171,10 +193,10 @@ class Export(
                                 check(!abbruch.get()) { "abgebrochen" }
                                 val o = d.naechstes()
                                 if (o < 0) break
-                                val zeit = d.zeitUs
-                                if (zeit < teil.vonUs) { d.zeige(o, false); continue } // seit dem Schlüsselbild davor
+                                val zeit = d.zeitUs - teil.abzugUs
+                                if (d.zeitUs < teil.vonUs) { d.zeige(o, false); continue } // seit dem Schlüsselbild davor
                                 d.zeige(o, true)
-                                mischer.bild(zeit - teil.abzugUs) { anzeige.zeichne(it, erg.breite, erg.hoehe, n) }
+                                mischer.bild(zeit) { anzeige.zeichne(it, erg.breite, erg.hoehe, n); titel(it, zeit) }
                                 weiter()
                                 n++
                             }
@@ -201,8 +223,8 @@ class Export(
         private var puffer = ByteBuffer.allocateDirect(0)
         private var spur = -1
         private var nr = 0
-        private var stille: ByteArray? = null // ein Stück davon für die Animationen; null: bei diesem Format bleibt dort eine Lücke
-        private var stilleUs = 0L // so weit ist sie in der laufenden Animation schon geschrieben
+        private var stille: ByteArray? = null // ein Stück davon, wo ein Teil stumm ist; null: bei diesem Format bleibt dort eine Lücke
+        private var stilleUs = 0L // so weit ist sie im laufenden Teil schon geschrieben
         private var stueckUs = 0L
 
         init {
@@ -233,13 +255,13 @@ class Export(
             while (spur >= 0 && nr < teile.size) {
                 val teil = teile[nr]
                 val s = stille
-                val zeit = if (teil.film == null) quelle.sampleTime else if (s == null) -1 else stilleUs
+                val zeit = if (!teil.stumm) quelle.sampleTime else if (s == null) -1 else stilleUs
                 if (zeit < 0 || zeit >= teil.bisUs) {
                     stilleUs = 0
-                    if (++nr < teile.size && teile[nr].film == null) springe()
+                    if (++nr < teile.size && !teile[nr].stumm) springe()
                     continue
                 }
-                if (teil.film != null) {
+                if (teil.stumm) {
                     if (zeit - teil.abzugUs > bisUs) return
                     puffer.clear()
                     puffer.put(s!!).flip()

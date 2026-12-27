@@ -122,6 +122,8 @@ class Fensterbilder {
         tippe(st, "Teilen"); zeige("statistik_teilen"); ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
         l.markiere(1); l.markiere(4)
         tippe(v, "Export"); val ex = zeige("export", zu = false)
+        tippe(ex, "Kurzvideo"); zeige("export_kurz", zu = false)
+        alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_kurz_unten", zu = false)
         tippe(ex, "Schlag für Schlag"); zeige("export_schlaege", zu = false)
         tippe(ex, "Highlights 3"); zeige("export_highlights", zu = false)
         tippe(ex, "Filter"); zeige("export_filter", zu = false)
@@ -202,6 +204,25 @@ class Fensterbilder {
                 bild.eraseColor(android.graphics.Color.rgb(176, 104, 66))
                 anzeige.zeichne(Canvas(bild), b, h, (t * 50).toInt())
                 File(System.getProperty("fensterbilder")!!, "video").apply { mkdirs() }.resolve("${name}_$h.png").outputStream().use { bild.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            }
+        }
+    }
+
+    /** Titel im Kurzvideo: Er muss alles verdecken, solange er steht, und davor und danach nichts übrig lassen. Bei hochkant und breit passt alles hinein. */
+    @Test fun `Titelkarten`() {
+        val lang = Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben"))
+        val kurz = Titelkarte(ctx, "", "Knapper Ball", listOf("In oder Out?", ""))
+        val ganz = app.ballistic.kern.Kurzvideo.TITEL
+        for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in listOf("lang" to lang, "kurz" to kurz)) {
+            val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
+            val punkte = IntArray(b * h)
+            for (t in listOf(-Titelkarte.ZU, -Titelkarte.ZU / 2, 0.0, 0.1, ganz - 0.1, ganz, ganz + Titelkarte.AUF / 2, ganz + Titelkarte.AUF)) {
+                bild.eraseColor(android.graphics.Color.MAGENTA)
+                karte.zeichne(Canvas(bild), b.toFloat(), h.toFloat(), t)
+                bild.getPixels(punkte, 0, b, 0, 0, b, h)
+                val frei = punkte.count { it == android.graphics.Color.MAGENTA } / punkte.size.toDouble()
+                assertTrue("$name $b × $h bei $t s: $frei frei", if (t in 0.0..ganz) frei == 0.0 else if (t <= -Titelkarte.ZU || t >= ganz + Titelkarte.AUF) frei == 1.0 else frei in 0.1..0.9)
+                File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("${name}_${b}_${(1000 * t).toInt()}.png").outputStream().use { Bitmap.createScaledBitmap(bild, b / 3, h / 3, true).compress(Bitmap.CompressFormat.PNG, 90, it) }
             }
         }
     }

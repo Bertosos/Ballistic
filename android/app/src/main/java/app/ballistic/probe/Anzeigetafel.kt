@@ -57,7 +57,7 @@ class Anzeigetafel {
         val BLAU = Color.rgb(0, 79, 216)
         val GRAU = Color.rgb(33, 59, 92)
         val STRICH = Color.rgb(121, 134, 151)
-        private val TUERKIS = Color.rgb(21, 210, 252)
+        val TUERKIS = Color.rgb(21, 210, 252)
         private val MATT = Color.rgb(140, 152, 170)
 
         // in Zeilenhöhen

@@ -129,6 +129,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Export mit Einblendung und Ton", ::export)
         pruefe("Knalle in der Tonspur", ::knalle)
         pruefe("Schnitt und Clip", ::schnitt)
+        pruefe("Titel vor den Szenen im gespeicherten Video", ::titel)
         pruefe("Dunkler Bildschirm beim Auswerten", ::dunkel)
         pruefe("Auswertung läuft im Hintergrund weiter", ::hintergrund)
         pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
@@ -1689,7 +1690,7 @@ class Geraetetest : Instrumentation() {
     /** Das vorgeschlagene Kurzvideo speichern: Szenen und Animation müssen so lang sein wie geplant. */
     private fun kurzvideo(a: VideoActivity, l: Punkteliste) {
         val w = l.wertung; val e = w.erg
-        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender).plane(90.0)
+        val plan = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender).plane(90.0, titel = true)
         check(plan.szenen.map { it.anlass } == listOf(Anlass.HIGHLIGHT, Anlass.AUFSCHLAG, Anlass.KNAPP) && plan.animationen.size == 1) { "Szenen: ${plan.szenen.map { it.anlass }}, ${plan.animationen}" }
         warte("Player") { if (a.hasWindowFocus()) true else null }
         tippe(a, "Export")
@@ -1708,6 +1709,10 @@ class Geraetetest : Instrumentation() {
         druecke("Szene Härtester Aufschlag")
         gespielt(listOf(plan.szenen[1].teil))
         druecke("Ganzes Kurzvideo abspielen")
+        warte("Titel in der Vorschau") { if ((sicht.spieler?.vorspannAb ?: 0L) != 0L) true else null }
+        Thread.sleep(500)
+        check(sicht.spieler!!.spielt && sicht.bild == sicht.folge!!.bild(0)) { "Unter dem Titel läuft die Vorschau schon: Bild ${sicht.bild}" }
+        foto("kurzvideo_vorschau_titel")
         gespielt(plan.teile)
         Thread.sleep(300)
         foto("kurzvideo_animation")
@@ -2181,7 +2186,7 @@ class Geraetetest : Instrumentation() {
             val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender)
             val sicht = alles.filterIsInstance<Vorschau>().single()
             fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
-            val vorschlag = kurz.plane(90.0)
+            val vorschlag = kurz.plane(90.0, titel = true)
             check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
             druecke("Kurzvideo", 0)
             steht("5 Szenen"); gezeigt(vorschlag)
@@ -2190,16 +2195,23 @@ class Geraetetest : Instrumentation() {
             foto("export_kurz")
             alles.filterIsInstance<Button>().single { it.text.toString() == "Kurzvideo" }.let { check(it.lineCount == 1) { "„Kurzvideo“ bricht mitten im Wort um" } }
             tippeAuf("Zweitlängster Ballwechsel herausnehmen")
-            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false)))
+            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true))
             tippeAuf("Härtester Aufschlag: nächste nehmen")
             warte("nächster Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "193 km/h" in it.text } }
+            steht("Harter Aufschlag") // Der härteste ist es dann nicht mehr
             tippeAuf("Zweitlängster Ballwechsel dazunehmen")
             steht("5 Szenen")
             druecke("1:00 min", 0)
-            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true)))
+            gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel = true))
             Thread.sleep(300)
             foto("export_kurz_eine_minute")
             druecke("1:30 min", 0)
+            for (titel in listOf(false, true)) {
+                druecke("Titel vor jeder Szene", 0)
+                val plan = kurz.plane(90.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel)
+                gezeigt(plan)
+                steht("Speichern (${Exportfenster.uhr(plan.dauer)})")
+            }
 
             druecke("Punkt für Punkt", 0)
             druecke("Filter", 0)
@@ -2472,6 +2484,108 @@ class Geraetetest : Instrumentation() {
         } finally {
             clip?.let { ctx.contentResolver.delete(it, null, null) }
             runOnMainSync { a.finish() }
+        }
+    }
+
+    /** Das Testvideo n-mal hintereinander, mit Ton: Für Titel ist eine gute Sekunde zu kurz. */
+    private fun hintereinander(n: Int): java.io.File {
+        val e = ergebnis!!
+        val aus = java.io.File(ctx.cacheDir, "hintereinander.mp4")
+        val m = android.media.MediaMuxer(aus.path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val x = MediaExtractor().apply { setDataSource(ctx, video, null) }
+        try {
+            val spuren = (0 until x.trackCount).filter { k -> x.getTrackFormat(k).getString(MediaFormat.KEY_MIME)!!.let { it.startsWith("video/") || it.startsWith("audio/") } }
+            val ziel = spuren.associateWith { m.addTrack(x.getTrackFormat(it)) }
+            spuren.forEach(x::selectTrack)
+            m.start()
+            val anfang = e.zeitenUs[0]; val laenge = e.zeitenUs.last() - anfang + (1e6 / e.fps).toLong()
+            val p = ByteBuffer.allocateDirect(1 shl 22); val info = android.media.MediaCodec.BufferInfo()
+            for (k in 0 until n) {
+                x.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                while (x.sampleTime >= 0) {
+                    p.clear()
+                    val zahl = x.readSampleData(p, 0)
+                    if (x.sampleTime in anfang until anfang + laenge) {
+                        info.set(0, zahl, x.sampleTime - anfang + k * laenge, if (x.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                        m.writeSampleData(ziel.getValue(x.sampleTrackIndex), p, info)
+                    }
+                    x.advance()
+                }
+            }
+            m.stop()
+        } finally { x.release(); m.release() }
+        return aus
+    }
+
+    /** Zwei Szenen mit je einem Titel davor: Bilder, Zeiten und Ton müssen lückenlos passen, und der Titel muss wirklich alles verdecken. */
+    private fun titel() {
+        val e = ergebnis ?: error("keine Auswertung")
+        val karten = listOf(Titelkarte(ctx, "Anna – Ben", "Längster Ballwechsel", listOf("23 Schläge", "")), Titelkarte(ctx, "", "Härtester Aufschlag", listOf("194 km/h · Anna", "")))
+        fun gemalt(k: Titelkarte, t: Double) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.MAGENTA); k.zeichne(android.graphics.Canvas(it), W.toFloat(), H.toFloat(), t) }
+        fun frei(t: Double): Double {
+            val b = IntArray(W * H).also { gemalt(karten[0], t).getPixels(it, 0, W, 0, 0, W, H) }
+            return b.count { it == Color.MAGENTA } / b.size.toDouble()
+        }
+        val ganz = Kurzvideo.TITEL
+        val anteile = listOf(-Titelkarte.ZU, -Titelkarte.ZU / 2, 0.0, ganz / 2, ganz - 1e-3, ganz, ganz + Titelkarte.AUF / 2, ganz + Titelkarte.AUF).map(::frei)
+        check(anteile[0] == 1.0 && anteile[1] in 0.1..0.9 && anteile.subList(2, 6).all { it == 0.0 } && anteile[6] in 0.1..0.9 && anteile[7] == 1.0) { "Frei bleiben: $anteile" }
+        foto("titel_mehrere", gemalt(Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben")), ganz - 0.1))
+
+        val datei = hintereinander(4)
+        var uri: Uri? = null
+        try {
+            val quelle = Uri.fromFile(datei)
+            val zeiten = Dekoder(ctx, quelle, null).use { it.zeiten() }
+            check(zeiten.size == 4 * e.zeitenUs.size) { "${zeiten.size} Bilder statt 4 mal ${e.zeitenUs.size}" }
+            val ohne = DoubleArray(zeiten.size) { Double.NaN }
+            val lang = Ergebnis(quelle, "Titel.mp4", e.breite, e.hoehe, e.fps, zeiten, ohne, ohne, e.kamera, e.linse, emptyList(), "")
+            val anzeige = Anzeige(lang).apply { karte = false; spur = false; linien = false; inOut = false; stand = false }
+            val teile = listOf(30..89, 200..259) // Vor dem ersten ist für den Ton zu wenig Platz: Dort bleibt es still
+            uri = Export(ctx, lang, anzeige, AtomicBoolean(false), teile.map { it.first / e.fps..it.last / e.fps }, "Titel", titel = karten) { }.schreibe()
+            val n = (ganz * e.fps).roundToInt()
+            val takt = 1e6 / e.fps
+            val beginn = listOf(0, n + 60) // Hier fängt der Titel an
+            val ton = toene(uri); val alt = toene(quelle)
+            val abstaende = ton.zipWithNext { x, y -> y.first - x.first }
+            check(abstaende.min() > 0 && abstaende.max() < 60_000) { "Lücke im Ton: ${abstaende.min()} bis ${abstaende.max()} µs" }
+            val still = ton.filter { it.first < n * takt - 5000 }
+            check(still.size > 40 && still.map { it.second }.distinct().size == 1) { "${still.size} Tonstücke, ${still.map { it.second }.distinct().size} verschiedene unter dem ersten Titel" }
+            for ((zeit, inhalt) in ton) {
+                val soll = if (zeit < n * takt + 5000) continue else if (zeit < beginn[1] * takt - 5000) zeit - n * takt + zeiten[30] else if (zeit < beginn[1] * takt + 5000) continue else zeit - (beginn[1] + n) * takt + zeiten[200]
+                check(alt.any { it.second == inhalt && kotlin.math.abs(it.first - soll) < 1500 }) { "Ton bei $zeit µs stammt nicht von ${soll.toLong()} µs" }
+            }
+            Dekoder(ctx, uri, null).use { d ->
+                val z = d.zeiten()
+                check(z.size == 2 * (n + 60) && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt ${2 * (n + 60)}, letztes bei ${z.last()} µs" }
+                val b = YuvBild(W, H); val leer = YuvBild(W, H)
+                fun abweichung(x: Bitmap, y: Bitmap): Double {
+                    var summe = 0L; var zahl = 0
+                    for (v in 0 until H step 8) for (u in 0 until W step 8) {
+                        val p = x.getPixel(u, v); val q = y.getPixel(u, v)
+                        summe += kotlin.math.abs(Color.red(p) - Color.red(q)) + kotlin.math.abs(Color.green(p) - Color.green(q)) + kotlin.math.abs(Color.blue(p) - Color.blue(q)); zahl += 3
+                    }
+                    return summe / zahl.toDouble()
+                }
+                for (j in z.indices) {
+                    val o = d.naechstes()
+                    check(o >= 0) { "Bild $j fehlt" }
+                    val k = if (j < beginn[1]) 0 else 1
+                    val s = j - beginn[k] // seit Beginn dieses Titels
+                    val name = when { s == n / 2 -> "ganz"; s == n + 8 -> "auf"; s == n + 30 -> "szene"; k == 0 && s == n + 52 -> "zu"; else -> null }
+                    if (name == null) { d.zeige(o, false); continue }
+                    d.kopiere(o, b)
+                    val bild = bitmap(b)
+                    if (name != "szene") foto("titel_${name}_${k + 1}", bild)
+                    if (name == "ganz") abweichung(bild, gemalt(karten[k], s / e.fps)).let { melde("  Titel ${k + 1} weicht im Mittel um %.1f vom Gemalten ab".format(it)); check(it < 8) { "Titel ${k + 1} weicht um $it ab" } }
+                    if (name == "szene") {
+                        szene.zeichne(leer, ((teile[k].first + 30) % e.zeitenUs.size) / FPS.toDouble())
+                        abweichung(bild, bitmap(leer)).let { melde("  Szene ${k + 1} weicht im Mittel um %.1f vom Original ab".format(it)); check(it < 10) { "Szene ${k + 1} weicht um $it ab: Hängt der Titel noch darüber?" } }
+                    }
+                }
+            }
+        } finally {
+            datei.delete()
+            uri?.let { ctx.contentResolver.delete(it, null, null) }
         }
     }
 

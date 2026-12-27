@@ -13,6 +13,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import app.ballistic.kern.Kurzvideo
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
@@ -32,6 +33,7 @@ import kotlin.math.roundToInt
 class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, private val anzeige: Anzeige, private val beiGross: (Boolean) -> Unit, private val beiPunkt: (Int) -> Unit) : LinearLayout(ctx) {
     /** Was gerade gewählt ist; null: nichts. */
     var folge: Schnittfolge? = null; private set
+    private var titel: List<Titelkarte> = emptyList() // je Ausschnitt einer oder gar keiner
     private var defekt = false
 
     /** Welches Bild gerade zu sehen ist und welcher Punkt. */
@@ -52,6 +54,7 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
 
         override fun onDraw(c: Canvas) {
             anzeige.zeichne(c, width, height, bild)
+            zeichneTitel(c)
             // Am Anfang ein großer Startknopf, sonst nichts, was den Ball verdecken könnte
             if (sicht.spieler?.spielt == true || folge?.stelle(bild) != 0) return
             val r = ctx.px(24).toFloat(); val x = width / 2f; val y = height / 2f
@@ -62,7 +65,23 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
             c.drawPath(dreieck, farbe)
         }
     }
-    private val sicht: Videobild = Videobild(ctx, e, auflage, beiStart = { s -> folge?.let(s::zeige) }, beiBild = ::zeigeStand, beiPause = ::zeigeKnopf,
+    /** Beim Abspielen wie im gespeicherten Video: über das Ende eines Ausschnitts, die Karte selbst und den Anfang des nächsten. */
+    private fun zeichneTitel(c: Canvas) {
+        val f = folge ?: return
+        val s = sicht.spieler?.takeIf { titel.isNotEmpty() && it.spielt } ?: return
+        val k = f.teil(bild); val teil = f.teile[k]
+        fun male(k: Int, t: Double) = titel.getOrNull(k)?.zeichne(c, auflage.width.toFloat(), auflage.height.toFloat(), t)
+        if (bild == teil.first) {
+            val ab = s.vorspannAb
+            male(k, if (ab == 0L) 0.0 else ((System.nanoTime() - ab) / 1e9).coerceAtMost(Kurzvideo.TITEL))
+            auflage.postInvalidateOnAnimation()
+        } else male(k, Kurzvideo.TITEL + (bild - teil.first) / e.fps)
+        if (k + 1 < f.teile.size) male(k + 1, (bild - teil.last) / e.fps)
+    }
+
+    private fun Abspieler.mitTitel() { vorspann = if (titel.isEmpty()) 0.0 else Kurzvideo.TITEL; beiVorspann = auflage::postInvalidate }
+
+    private val sicht: Videobild = Videobild(ctx, e, auflage, beiStart = { s -> s.mitTitel(); folge?.let(s::zeige) }, beiBild = ::zeigeStand, beiPause = ::zeigeKnopf,
         beiFehler = { defekt = true; melde("Die Vorschau geht mit diesem Video nicht:\n${it.message ?: it}") })
     private val hinweis = ctx.text(16f, GRAU, "").apply { gravity = Gravity.CENTER; setPadding(ctx.px(8), 0, ctx.px(8), 0); visibility = GONE }
     private val balken = SeekBar(ctx)
@@ -103,8 +122,13 @@ class Vorschau(ctx: Context, private val e: Ergebnis, private val w: Wertung, pr
         bedienung.setPadding(0, context.px(3), if (gross) context.px(8) else 0, context.px(4))
     }
 
-    /** Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. weiter: Sie bleibt auch sonst, wo sie ist, oder geht zum nächsten Ausschnitt. */
-    fun zeige(teile: Schnittfolge?, weiter: Boolean = false) {
+    /**
+     * Neue Auswahl; bleibt sie gleich, läuft die Vorschau weiter. null: nichts ausgewählt. weiter: Sie bleibt auch sonst, wo sie ist, oder geht zum
+     * nächsten Ausschnitt. titel: Karte vor jedem Ausschnitt, oder keine.
+     */
+    fun zeige(teile: Schnittfolge?, weiter: Boolean = false, titel: List<Titelkarte> = emptyList()) {
+        this.titel = titel
+        spieler?.mitTitel()
         auflage.invalidate() // vielleicht wird jetzt etwas anderes eingeblendet
         if (teile?.teile == folge?.teile && (teile != null || hinweis.visibility == VISIBLE)) return
         folge = teile

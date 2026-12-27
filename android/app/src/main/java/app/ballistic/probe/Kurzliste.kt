@@ -69,7 +69,8 @@ class Kurzliste(
         for (z in zeilen.values) addView(z.feld, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(3) })
     }
 
-    private fun worte(s: Kurzszene, an: Boolean, gewollt: Boolean): String {
+    /** ersetzt: Das Highlight steht schon an seiner Stelle. */
+    private fun worte(s: Kurzszene, an: Boolean, gewollt: Boolean, ersetzt: Boolean): String {
         val z = w.zeilen[s.zeile]
         val schlag = w.erg.ball.getOrNull(s.stelle)
         return listOfNotNull(
@@ -79,7 +80,7 @@ class Kurzliste(
                 Anlass.KNAPP -> "mit Animation"
                 else -> z.schlaege?.let { "$it Schläge" }
             },
-            if (!an && !gewollt) "kein Platz mehr" else if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT)) null else "nur das Ende",
+            if (!an && !gewollt) { if (ersetzt) "dafür das Highlight" else "kein Platz mehr" } else if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT)) null else "nur das Ende",
             Ergebnis.uhr(z.punkt.t).substringBefore(','),
         ).joinToString(" · ")
     }
@@ -93,9 +94,9 @@ class Kurzliste(
             z.feld.visibility = VISIBLE
             z.haken.isChecked = an
             z.haken.contentDescription = "${a.text} ${if (an) "herausnehmen" else "dazunehmen"}"
-            z.titel.text = "${a.text} · ${Exportfenster.uhr(s.dauer)}"
+            z.titel.text = "${s.titel} · ${Exportfenster.uhr(s.dauer)}"
             z.titel.alpha = if (an) 1f else 0.5f
-            z.was.text = worte(s, an, a in gewuenscht)
+            z.was.text = worte(s, an, a in gewuenscht, a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.second == true)
             z.tausch.visibility = if (mehrere(a)) VISIBLE else INVISIBLE
             z.feld.background = context.flaeche(if (a == einzeln) HOCH else FLAECHE, if (a == einzeln) GELB else FEIN, 2f)
         }

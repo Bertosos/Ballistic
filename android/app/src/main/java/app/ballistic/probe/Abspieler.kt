@@ -34,6 +34,13 @@ class Abspieler(
 
     val spielt get() = synchronized(sperre) { laeuft }
 
+    /** So lange [s] steht beim Abspielen das erste Bild jedes Ausschnitts still, darüber der Titel; 0: gar nicht. Dann wird beiVorspann gerufen, nicht im Hauptthread. */
+    @Volatile var vorspann = 0.0
+    @Volatile var beiVorspann: () -> Unit = {}
+
+    /** Seit wann [ns] es steht; 0: noch nicht. */
+    @Volatile var vorspannAb = 0L; private set
+
     private val faden = Thread(::schleife, "abspieler").apply { start() }
 
     /** Ab jetzt nur diese Ausschnitte abspielen, einen nach dem anderen. Steht danach auf dem ersten Bild. */
@@ -122,6 +129,7 @@ class Abspieler(
             if (z >= 0 || !spielt) {
                 uhr = 0
                 haenger = 0
+                vorspannAb = 0
                 if (tonLaeuft) mitTon { it.halte() }
             }
             if (z >= 0) {
@@ -133,6 +141,12 @@ class Abspieler(
                 beiRuhe()
                 mitTon { } // schon öffnen, damit er bei ▶ gleich da ist
                 synchronized(sperre) { while (!ende && ziel < 0 && !laeuft) sperre.wait() }
+                continue
+            }
+            if (vorspann > 0 && vorspannAb == 0L && synchronized(sperre) { folge?.teile?.any { it.first == bild } == true }) {
+                vorspannAb = System.nanoTime()
+                beiVorspann()
+                warte(vorspannAb + (vorspann * 1e9).toLong())
                 continue
             }
             // Am Ende eines Ausschnitts geht es gleich mit dem nächsten weiter
@@ -181,20 +195,22 @@ class Abspieler(
                     verschoben += schub
                 }
             }
-            // In Zeitlupe lange warten, aber auf Pause, Sprung oder neues Tempo sofort reagieren
-            synchronized(sperre) {
-                while (laeuft && ziel < 0 && !ende) {
-                    val rest = (uhr - System.nanoTime()) / 1_000_000
-                    if (rest <= 0) break
-                    sperre.wait(rest)
-                }
-            }
+            warte(uhr)
             if (takt != null) tonVoraus = (System.nanoTime() - takt) / 1e6
             // Mehr als 60 Bilder je Sekunde zeigt der Bildschirm kaum: verspätete Bilder überspringen
             val sichtbar = System.nanoTime() - uhr < 12_000_000 || synchronized(sperre) { nach(i) } < 0
             if (sichtbar) gezeigt = i
             d.zeige(o, sichtbar)
             bild = i
+        }
+    }
+
+    /** Bis zu dieser Zeit [ns], in Zeitlupe auch lange, aber auf Pause, Sprung oder neues Tempo sofort reagieren. */
+    private fun warte(bis: Long) = synchronized(sperre) {
+        while (laeuft && ziel < 0 && !ende) {
+            val rest = (bis - System.nanoTime()) / 1_000_000
+            if (rest <= 0) break
+            sperre.wait(rest)
         }
     }
 

@@ -46,13 +46,13 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, private
         }
     }
 
-    /** Das Bild, das s Sekunden nach dem Beginn zu sehen ist; danach fehlt nur noch [Mischer.zeige]. */
-    fun male(s: Double) {
+    /** Das Bild, das s Sekunden nach dem Beginn zu sehen ist; danach fehlt nur noch [Mischer.zeige]. darueber: liegt ganz oben. */
+    fun male(s: Double, darueber: (Canvas) -> Unit = {}) {
         val q = film.bei(s.coerceAtMost(KnapperBall.DAUER - 1e-3))
         q.videoS?.let { hole(nummer(it)); m.video() }
         if (q.deckkraft > 0) zeichner.platz(q, e.linse, film, farben)
         zeichner.spur(q, e.linse, film)
-        m.ebene { c -> ball(c, q); schild(c, q.urteil.toFloat()) }
+        m.ebene { c -> ball(c, q); schild(c, q.urteil.toFloat()); darueber(c) }
     }
 
     private fun ball(c: Canvas, q: Einstellung) {

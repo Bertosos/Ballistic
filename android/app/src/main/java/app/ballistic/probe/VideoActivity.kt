@@ -620,7 +620,7 @@ class VideoActivity : Activity() {
                 else zeigeListe(ausFenster || liste.visibility != View.VISIBLE)
                 Bereich.STATISTIK -> if (hatPunkte) neu = Statistikfenster.zeige(this, wertung, ::weiter) { t -> liste.filtere(null); spieleAb(t - 1) }.also { statistik = it }
                 else melde("Noch keine Punkte", "Ohne Punkteliste gibt es keine Statistik.")
-                Bereich.EXPORT -> neu = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen) }.also { exportwahl = it }
+                Bereich.EXPORT -> neu = Exportfenster.zeige(this, e, wertung, anzeige, wertung.bei(einblendung.bild / e.fps), beiAenderung = liste::frischeAuf, gehe = ::weiter) { exportiere(e, it.anzeige, it.teile, it.zusatz, it.einlagen, it.titel) }.also { exportwahl = it }
                 Bereich.BERICHT -> neu = Berichtfenster.zeige(this, e, wertung, ::weiter) { bereiteVor() }.also { berichtfenster = it }
             }
             offen = neu
@@ -698,13 +698,13 @@ class VideoActivity : Activity() {
     }
 
     /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]; null: alles. */
-    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>?, zusatz: String, einlagen: List<Einlage>) {
+    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>?, zusatz: String, einlagen: List<Einlage>, titel: List<Titelkarte> = emptyList()) {
         val app = applicationContext
         val kopie = a.kopie() // gezeichnet wird gleichzeitig auch auf dem Bildschirm
         beginne(Auftrag.Art.SPEICHERN) { j ->
             val start = SystemClock.elapsedRealtime()
             j.melde("0 %", 0)
-            Export(app, e, kopie, j.abbruch, teile, zusatz, einlagen) { p ->
+            Export(app, e, kopie, j.abbruch, teile, zusatz, einlagen, titel) { p ->
                 j.melde("$p %, noch etwa ${(SystemClock.elapsedRealtime() - start) * (100 - p) / maxOf(p, 1) / 1000} s", p)
             }.schreibe()
         }?.let(::zeigeSpeichern)

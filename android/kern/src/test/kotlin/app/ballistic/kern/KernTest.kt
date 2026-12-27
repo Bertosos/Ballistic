@@ -1646,6 +1646,19 @@ class KernTest {
         assertFalse(Anlass.LAENGSTER in video().plane(90.0, gewuenscht = mapOf(Anlass.LAENGSTER to false)).punkte())
         assertTrue(video().plane(30.0, gewuenscht = Anlass.entries.associateWith { true }).run { dauer > 30 && szenen.size == 6 })
 
+        // Titel zählen mit: je Teil einer. Wer eine nächstbeste nimmt, bekommt keinen falschen Titel
+        val titel = geprueft(video().plane(90.0, titel = true), 90.0)
+        assertEquals(titel.teile.sumOf { it.endInclusive - it.start } + KnapperBall.DAUER + titel.teile.size * Kurzvideo.TITEL, titel.dauer, 1e-9)
+        assertEquals(titel.szenen.sortedBy { it.teil.start }.map { listOf(it.anlass) }, titel.gruppen.map { g -> g.map { it.anlass } }) // hier liegt jede Szene für sich
+        assertEquals(listOf("Schnellste Vorhand", "Längster Ballwechsel", "Härtester Aufschlag", "Zweitlängster Ballwechsel", "Schnellste Rückhand", "Knapper Ball"), titel.gruppen.map { it.first().titel })
+        fun titel(vararg w: Pair<Anlass, Int>) = video().plane(90.0, welche = w.toMap(), titel = true).szenen.associate { it.anlass to it.titel }
+        assertEquals("Harter Aufschlag", titel(Anlass.AUFSCHLAG to 1)[Anlass.AUFSCHLAG])
+        titel(Anlass.LAENGSTER to 1).let { assertEquals(listOf("Zweitlängster Ballwechsel", "Längster Ballwechsel"), listOf(it[Anlass.LAENGSTER], it[Anlass.ZWEITER])) }
+        assertEquals("Langer Ballwechsel", titel(Anlass.LAENGSTER to 2)[Anlass.LAENGSTER])
+        // Zwei Szenen im selben Punkt: ein Teil, ein Titel, das Wichtigere zuerst
+        val eins = video(ball = b.map { if (it.t == 302.0) Ballkontakt(false, it.t, it.seite, it.x, it.y, false, 160.0, rechts = true, hoehe = 1.0) else it }).plane(90.0, titel = true)
+        assertEquals(listOf(Anlass.AUFSCHLAG, Anlass.VORHAND), eins.gruppen.single { it.size > 1 }.map { it.anlass })
+
         // Ohne knappen Ball und Tempo bleibt, was es gibt; ohne Punkte nichts
         val ohne = video(ball = b.filter { !it.knapp }.map { Ballkontakt(it.aufsprung, it.t, it.seite, it.x, it.y, it.aufschlag) }).plane(90.0)
         assertEquals(setOf(Anlass.LAENGSTER, Anlass.ZWEITER), ohne.punkte().keys)
