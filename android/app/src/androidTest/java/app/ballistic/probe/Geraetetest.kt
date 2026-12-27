@@ -1850,10 +1850,14 @@ class Geraetetest : Instrumentation() {
                     val o = d.naechstes()
                     check(o >= 0) { "Bild $j fehlt" }
                     val s = j - 26 // in der Animation
-                    if (j != 25 && s != 0 && s != 125 && s != n - 1 && s != n) { d.zeige(o, false); continue }
+                    if (j != 25 && s != 0 && s != 125 && s !in IM_FLUG && s != n - 1 && s != n) { d.zeige(o, false); continue }
                     d.kopiere(o, b)
                     when (s) {
                         -1 -> ballPasst(j, 45)
+                        in IM_FLUG -> { // kurz vor dem Aufsprung: der Tennisball, gelb mit weißer Naht, viermal vergrößert
+                            val bild = bitmap(b)
+                            foto("animation_ball_$s", Bitmap.createScaledBitmap(Bitmap.createBitmap(bild, W / 2 - 160, H / 2 - 120, 320, 240), 1280, 960, true))
+                        }
                         n -> ballPasst(j, 46)
                         0 -> { // das echte Bild, unverändert
                             val i = (film.bei(0.0).videoS!! * e.fps).roundToInt()
@@ -3023,6 +3027,7 @@ class Geraetetest : Instrumentation() {
         const val W = 1280
         const val H = 720
         const val FPS = 60
+        val IM_FLUG = setOf(240, 250) // Bilder der gespeicherten Animation; bei 261 springt der Ball auf
         val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")
     }
 }
