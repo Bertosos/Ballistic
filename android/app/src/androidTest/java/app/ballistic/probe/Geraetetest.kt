@@ -1745,15 +1745,22 @@ class Geraetetest : Instrumentation() {
         }
         // Eine Szene einzeln ansehen, mit Zeitlupe danach, dann wieder alles
         val aufschlag = plan.auswahl.single { it.szene.anlass == Anlass.AUFSCHLAG }
-        check(aufschlag.szene.lupe != null && !aufschlag.langsam) { "Zeitlupe zum Aufschlag: ${aufschlag.szene.lupe}, ${aufschlag.langsam}; die Animation zeigt ihn schon" }
-        druecke("Härtester Aufschlag mit Zeitlupe")
-        warte("eine Zeitlupe mehr") { alles().filterIsInstance<TextView>().firstOrNull { "Dazu eine Animation und ${if (plan.zeitlupen.isEmpty()) "eine Zeitlupe" else "${plan.zeitlupen.size + 1} Zeitlupen"}" in it.text } }
+        check(aufschlag.szene.lupe != null) { "Zum Aufschlag gibt es keine Zeitlupe" }
+        /** Die Uhr in der Zeile dieser Szene; der Text rechts zählt mit. */
+        fun lupe(an: Boolean) {
+            druecke("Härtester Aufschlag ${if (an) "mit" else "ohne"} Zeitlupe")
+            val n = plan.zeitlupen.size + (if (an) 1 else 0) - (if (aufschlag.langsam) 1 else 0)
+            val soll = "Dazu eine Animation" + if (n == 0) " nach" else if (n == 1) " und eine Zeitlupe nach" else " und $n Zeitlupen nach"
+            warte(soll) { alles().filterIsInstance<TextView>().firstOrNull { soll in it.text } }
+        }
+        if (aufschlag.langsam) lupe(false)
+        lupe(true)
         druecke("Szene Härtester Aufschlag")
         gewaehlt(listOf(plan.szenen[1].teil), 1)
         warte("Zeitlupe in der Vorschau", 60_000) { if (s.spielt && sicht.ablauf!!.strecken[s.ort.strecke].let { it.tempo < 1 && s.ort.bild > (it.bilder.first + it.bilder.last) / 2 }) true else null }
         foto("kurzvideo_vorschau_zeitlupe")
         gespielt(listOf(plan.szenen[1].teil), 1)
-        druecke("Härtester Aufschlag ohne Zeitlupe")
+        if (!aufschlag.langsam) lupe(false)
         // Solange sich der Titel bewegt, ruht die Oberfläche nicht, und tippe() kehrt oft erst danach zurück: deshalb ab dem Antippen durchgehend mitlesen
         val filmBis = java.util.concurrent.atomic.AtomicReference(-1.0)
         val titelAb = java.util.concurrent.atomic.AtomicLong(); val bildAb = java.util.concurrent.atomic.AtomicLong(); val aufnahme = java.util.concurrent.atomic.AtomicReference<Bitmap>()
@@ -2299,7 +2306,17 @@ class Geraetetest : Instrumentation() {
             }
             for ((name, spuren) in listOf("Immer" to (true to true), "Aus" to (false to false), "In der Zeitlupe" to (false to true))) {
                 druecke(name, 0)
-                warte("Ballspur: $name") { if (anzeige.spur to anzeige.lupenspur == spuren) true else null }
+                fun gilt() = anzeige.spur to anzeige.lupenspur == spuren
+                val bis = System.currentTimeMillis() + 5000
+                while (!gilt() && System.currentTimeMillis() < bis) Thread.sleep(50)
+                if (!gilt()) { // einmal kam „Aus“ im Emulator nicht an: festhalten, was da zu sehen ist
+                    foto("spur_kam_nicht_an")
+                    val reihe = alles.filterIsInstance<Button>().filter { it.isShown && it.text.toString() in listOf("Aus", "In der Zeitlupe", "Immer") }
+                    melde("  „$name“ kam nicht an: ${anzeige.spur}, ${anzeige.lupenspur}; " + reihe.joinToString { b -> Rect().also { r -> b.getGlobalVisibleRect(r) }.let { r -> "${b.text} ${b.isSelected} $r" } })
+                    druecke(name, 0)
+                    Thread.sleep(1000)
+                    error("Ballspur: $name, beim zweiten Antippen ${if (gilt()) "ging es" else "auch nicht"}")
+                }
             }
             Thread.sleep(300)
             foto("export_kurz_spur")
