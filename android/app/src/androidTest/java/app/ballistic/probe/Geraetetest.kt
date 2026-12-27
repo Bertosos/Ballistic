@@ -1571,7 +1571,10 @@ class Geraetetest : Instrumentation() {
             tippe(a, "Animation")
             val f = warte("Animation") { a.ballfenster?.takeIf { it.isShowing && it.window!!.decorView.hasWindowFocus() } }
             check(f.ball === baelle[1] && e.film(f.ball)!!.titel == "KNAPPER AUFSCHLAG") { "Gezeigt wird der Ball bei ${f.ball.t}, ${e.film(f.ball)?.titel}" }
-            for ((ms, name) in listOf(1000L to "echt", 1500L to "platz", 1700L to "fahrt")) { Thread.sleep(ms); foto("animation_$name") }
+            val offen = System.nanoTime()
+            warte("erstes Bild der Animation") { lateinit var b: Bitmap; runOnMainSync { b = f.bild.getBitmap(64, 36)!! }; if (Color.red(b.getPixel(32, 30)) > 20) true else null }
+            melde("  Erstes Bild der Animation %.1f s nach dem Fenster".format((System.nanoTime() - offen) / 1e9))
+            for ((ms, name) in listOf(300L to "echt", 1700L to "platz", 1700L to "fahrt")) { Thread.sleep(ms); foto("animation_$name") }
             warte("Urteil", 60_000) { if (f.fertig) true else null }
             Thread.sleep(300)
             foto("animation_ende")
@@ -1709,12 +1712,27 @@ class Geraetetest : Instrumentation() {
         }
         druecke("Szene Härtester Aufschlag")
         gespielt(listOf(plan.szenen[1].teil))
-        druecke("Ganzes Kurzvideo abspielen")
-        warte("Titel in der Vorschau") { if ((sicht.spieler?.vorspannAb ?: 0L) != 0L) true else null }
-        Thread.sleep(500)
-        check(sicht.spieler!!.spielt && sicht.bild == sicht.folge!!.bild(0)) { "Unter dem Titel läuft die Vorschau schon: Bild ${sicht.bild}" }
-        foto("kurzvideo_vorschau_titel")
-        gespielt(plan.teile)
+        // Solange sich der Titel bewegt, ruht die Oberfläche nicht, und tippe() kehrt oft erst danach zurück: deshalb ab dem Antippen durchgehend mitlesen
+        val s = sicht.spieler!!; val erstes = Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)!!.bild(0)
+        val titelAb = java.util.concurrent.atomic.AtomicLong(); val bildAb = java.util.concurrent.atomic.AtomicLong(); val aufnahme = java.util.concurrent.atomic.AtomicReference<Bitmap>()
+        val fertig = AtomicBoolean(false)
+        fun steht() = titelAb.get() != 0L && bildAb.get() == 0L
+        val faeden = listOf<() -> Unit>(
+            { if (titelAb.get() == 0L) titelAb.set(s.vorspannAb) else if (steht() && s.gezeigt != erstes) bildAb.set(System.nanoTime()) },
+            { if (aufnahme.get() == null && steht() && System.nanoTime() - titelAb.get() > 500_000_000) aufnahme.set(uiAutomation.takeScreenshot()) },
+        ).map { tu -> Thread { while (!fertig.get()) { tu(); Thread.sleep(2) } }.apply { start() } }
+        try {
+            druecke("Ganzes Kurzvideo abspielen")
+            gespielt(plan.teile)
+        } finally {
+            fertig.set(true)
+            faeden.forEach { it.join() }
+        }
+        check(titelAb.get() != 0L && bildAb.get() != 0L) { "In der Vorschau kam kein Titel" }
+        val stand = (bildAb.get() - titelAb.get()) / 1e9
+        melde("  In der Vorschau steht der Titel %.2f s, dann läuft das Bild".format(stand))
+        check(stand > Kurzvideo.TITEL - 0.01 && stand < Kurzvideo.TITEL + 1) { "Der Titel steht in der Vorschau $stand s" }
+        aufnahme.get()?.let { foto("kurzvideo_vorschau_titel", it) }
         Thread.sleep(300)
         foto("kurzvideo_animation")
         druecke("Speichern (")
