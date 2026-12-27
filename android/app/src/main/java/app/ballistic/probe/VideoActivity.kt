@@ -698,7 +698,7 @@ class VideoActivity : Activity() {
     }
 
     /** Video mit allem, was gerade eingeblendet ist, in die Galerie speichern. teile: nur diese Bereiche [s]; null: alles. */
-    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>?, zusatz: String, einlagen: List<Einlage>, titel: List<Titelkarte> = emptyList()) {
+    private fun exportiere(e: Ergebnis, a: Anzeige, teile: List<ClosedFloatingPointRange<Double>>?, zusatz: String, einlagen: List<Einlage>, titel: List<List<Wischkarte>> = emptyList()) {
         val app = applicationContext
         val kopie = a.kopie() // gezeichnet wird gleichzeitig auch auf dem Bildschirm
         beginne(Auftrag.Art.SPEICHERN) { j ->

@@ -310,10 +310,12 @@ class MainActivity : Activity() {
                 paar(taste("Fähigkeiten auslesen") { background { log(CameraReport.build(this@MainActivity)) } }, taste("Alle nacheinander") {
                     background {
                         log(CameraReport.build(this@MainActivity))
+                        tester().mikrofon()
                         for (mode in FpsTest.Mode.entries) tester().run(selectedCamera(), mode, 10)
                         log("\n✓ Fertig. Bitte \"Bericht teilen\" und den Text zurückschicken.")
                     }
                 })
+                addView(taste("Mikrofon: welche Abtastrate?", Art.LINIE) { background { tester().mikrofon() } }.apply { linksbuendig = true; setPadding(px(10), 0, px(6), 0) }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(5) })
                 for (mode in FpsTest.Mode.entries) addView(taste(mode.title, Art.LINIE) { background { tester().run(selectedCamera(), mode, 10) } }.apply { linksbuendig = true; maxLines = 2; setPadding(px(10), px(5), px(6), px(5)) },
                     LinearLayout.LayoutParams(MATCH_PARENT, px(58)).apply { topMargin = px(5) }) // zwei Zeilen mit Luft
             })

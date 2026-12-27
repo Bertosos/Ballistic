@@ -1105,10 +1105,10 @@ class KernTest {
         }
         private fun ende() { auf = 1 - auf; if (++spiele % 2 == 1) vorn = 1 - vorn }
 
-        /** Ohne Vorsprung 4:1; der dritte Punkt geht an den Verlierer. */
-        fun spiel(sieger: Int) {
+        /** Ohne Vorsprung 4:1; der dritte Punkt geht an den Verlierer. verloren: andere, ab 0 gezählt. */
+        fun spiel(sieger: Int, verloren: Set<Int> = setOf(2)) {
             val p = vorsprung.toIntArray(); var k = 0
-            while (max(p[0], p[1]) < 4 || abs(p[0] - p[1]) < 2) { val s = if (k++ == 2) 1 - sieger else sieger; punkt(auf, if (p.sum() % 2 == 0) E else V, s); p[s]++ }
+            while (max(p[0], p[1]) < 4 || abs(p[0] - p[1]) < 2) { val s = if (k++ in verloren) 1 - sieger else sieger; punkt(auf, if (p.sum() % 2 == 0) E else V, s); p[s]++ }
             ende()
         }
         fun satz(a: Int, b: Int) { spiele = 0; val m = min(a, b); repeat(m) { spiel(0); spiel(1) }; repeat(abs(a - b)) { spiel(if (a > b) 0 else 1) } }
@@ -1679,6 +1679,80 @@ class KernTest {
         assertEquals(setOf(Anlass.LAENGSTER, Anlass.ZWEITER), ohne.punkte().keys)
         assertTrue(ohne.animationen.isEmpty())
         assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).plane(90.0).run { teile.isEmpty() && auswahl.isEmpty() })
+    }
+
+    @Test
+    fun `Break im Kurzvideo und Match-Highlights Satz für Satz`() {
+        // 6:4 und 3:6 mit je einem Break; im ersten Spiel wehrt der Aufschläger drei Breakbälle ab
+        val m = Match(true).apply {
+            spiel(1, setOf(0, 1, 2)); spiel(0); repeat(3) { spiel(1); spiel(0) }; spiel(0); spiel(0)
+            repeat(3) { spiel(1); spiel(0) }; spiel(1); spiel(1); spiel(1)
+        }
+        val lang = mapOf(10 to 20, 15 to 9, 20 to 12, 25 to 11, 30 to 10, 35 to 8, 47 to 7, 60 to 30, 92 to 5) // Schläge je Punkt, sonst 3
+        val p = m.punkte.mapIndexed { i, x -> Punktvorschlag(x.aufschlaege, x.seite, x.haelfte, Punktende(x.ende.vorn, x.ende.t, "Test", lang[i] ?: 3), x.hemdHinten, x.hemdVorn) }
+        fun video(p: List<Punktvorschlag>, vararg a: Angabe) = Punktetafel.zeilen(p, a.toList()).let { z -> z to Kurzvideo(z, emptyList(), 3000.0) }
+        val stern = p[70].run { Angabe(t, seite, haelfte, favorit = true) }
+        val (z, v) = video(p, stern)
+        val saetze = Punktetafel.saetze(z)
+        assertEquals(listOf(53, 45), listOf(saetze.count { it == 0 }, saetze.count { it == 1 }))
+
+        val plan = v.planeMatch(titel = true)
+        fun Kurzplan.punkte(satz: Int) = szenen.filter { saetze[it.zeile] == satz }.associate { it.zeile to listOf(it.titel) + it.weitere }
+        val erster = mapOf(
+            3 to listOf("Breakball"), 4 to listOf("Breakball"), 10 to listOf("Längster Ballwechsel"), 20 to listOf("Zweitlängster Ballwechsel"), 25 to listOf("Langer Ballwechsel"),
+            47 to listOf("Break"), 52 to listOf("Satzgewinn"),
+        )
+        plan.punkte(0).let { da ->
+            for ((i, soll) in erster) assertEquals("Punkt $i in $da", soll, da[i])
+            assertEquals(3, da.values.count { it == listOf("Breakball") }) // alle abgewehrten
+            assertTrue(15 !in da && 30 !in da) // dafür gab es schon drei längere
+        }
+        plan.punkte(1).let { da ->
+            assertEquals(listOf("Längster Ballwechsel"), da[60])
+            assertEquals("Highlight", da[70]!![0])
+            assertEquals(listOf("Break"), da.values.single { "Break" in it }.take(1))
+            assertEquals("Satzgewinn", da[97]!![0])
+        }
+        // Zur Wahl stehen noch mehr Ballwechsel, in der Reihenfolge des Matches
+        assertEquals(plan.auswahl.map { it.first.zeile }.sorted(), plan.auswahl.map { it.first.zeile })
+        assertEquals(listOf(false, false), listOf(15, 30).map { i -> plan.auswahl.first { it.first.zeile == i }.second })
+
+        // Nach jedem Satz seine Statistik, am Ende die des Matches
+        val ersteTeile = plan.teile.count { it.start < p[53].t - 2 }
+        assertEquals(listOf(0 to ersteTeile, 1 to plan.teile.size, null to plan.teile.size), plan.tafeln.map { it.satz to it.nach })
+        assertTrue(plan.teile.zipWithNext().all { (x, y) -> x.endInclusive < y.start })
+        assertEquals(plan.szenen.size, plan.gruppen.sumOf { it.size })
+        assertEquals(plan.teile.sumOf { it.endInclusive - it.start + Kurzvideo.TITEL } + 6 + 6 + 8, plan.dauer, 1e-9)
+        assertTrue(v.planeMatch(statistik = false).tafeln.isEmpty())
+
+        // Abwählen und dazunehmen; ohne Szene aus einem Satz fehlt auch seine Statistik
+        val anders = v.planeMatch(mapOf(10 to false, 15 to true))
+        assertEquals(listOf(false, true), listOf(10, 15).map { i -> anders.szenen.any { it.zeile == i } })
+        assertEquals(listOf(1, null), v.planeMatch(saetze.indices.filter { saetze[it] == 0 }.associateWith { false }).tafeln.map { it.satz })
+        assertTrue(v.planeMatch(saetze.indices.associateWith { false }).run { teile.isEmpty() && tafeln.isEmpty() && dauer == 0.0 })
+
+        // Nur ein Satz: eine Statistik genügt. Dicht aufeinander folgende Punkte sind ein Teil, auch dann bleiben die Sätze getrennt
+        val (_, eins) = video(p.take(53))
+        assertEquals(listOf<Int?>(null), eins.planeMatch().tafeln.map { it.satz })
+        val eng = p.mapIndexed { i, x -> Punktvorschlag(listOf(6.0 * i + 5), x.seite, x.haelfte, Punktende(x.ende.vorn, 6.0 * i + 8, "Test", lang[i] ?: 3), x.hemdHinten, x.hemdVorn) }
+        val (_, dicht) = video(eng, eng[53].run { Angabe(t, seite, haelfte, favorit = true) })
+        dicht.planeMatch(titel = true).let { q ->
+            assertTrue(q.teile.zipWithNext().all { (x, y) -> x.endInclusive < y.start } && q.teile.size < q.szenen.size)
+            assertEquals(q.szenen.size, q.gruppen.sumOf { it.size })
+            assertTrue(q.gruppen.all { g -> g.map { saetze[it.zeile] }.distinct().size == 1 })
+            assertEquals(q.gruppen.count { g -> saetze[g[0].zeile] == 0 }, q.tafeln[0].nach)
+        }
+
+        // Im Kurzvideo: das Break mit den meisten Schlägen, und der zweitlängste Ballwechsel ist ein anderer
+        val kurz = v.plane(90.0)
+        assertEquals(47, kurz.szenen.first { it.anlass == Anlass.BREAK }.zeile)
+        val (_, w) = video(p.mapIndexed { i, x -> if (i == 47) Punktvorschlag(x.aufschlaege, x.seite, x.haelfte, Punktende(x.ende.vorn, x.ende.t, "Test", 25), x.hemdHinten, x.hemdVorn) else x })
+        w.plane(90.0).let { q -> assertEquals(listOf(60, 47, 10), listOf(Anlass.LAENGSTER, Anlass.BREAK, Anlass.ZWEITER).map { a -> q.auswahl.first { it.first.anlass == a }.first.zeile }) }
+
+        // Die Tafel im Video zeigt genau diese Zeilen
+        val zweiter = p.mapIndexed { i, x -> if (i in listOf(1, 6)) Punktvorschlag(listOf(x.t - 5, x.t), x.seite, x.haelfte, x.ende, x.hemdHinten, x.hemdVorn) else x }
+        assertEquals(Statistik.KURZ, Statistik.aus(video(zweiter).first, emptyList()).kurz.map { it.titel })
+        assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).planeMatch().run { teile.isEmpty() && auswahl.isEmpty() && tafeln.isEmpty() })
     }
 
     @Test

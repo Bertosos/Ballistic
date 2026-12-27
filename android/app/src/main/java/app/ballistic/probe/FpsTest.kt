@@ -228,6 +228,14 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             ?: ranges.filter { it.upper == fps }.maxByOrNull { it.lower }
     }
 
+    /** Welche Abtastraten das Mikrofon wirklich liefert; gespeichert wird nichts. */
+    fun mikrofon() {
+        log("\n▶ Mikrofon – ${Mikrofon.art(Mikrofon.quelle(ctx))}")
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { log("  Nicht erlaubt: Videos werden ohne Ton aufgenommen."); return }
+        for (s in Mikrofon.probe(ctx)) log("  $s")
+        log("  Aufgenommen wird mit ${Mikrofon.khz(Tonaufnahme.RATE)}.")
+    }
+
     fun run(id: String, mode: Mode, seconds: Int, reportEvery: Int = 0) {
         log("\n▶ ${mode.title} – Kamera $id, ${seconds}s, Temperatur: ${thermal()}")
         try {

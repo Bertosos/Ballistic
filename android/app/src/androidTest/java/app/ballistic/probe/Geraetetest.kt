@@ -71,6 +71,8 @@ import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
+import app.ballistic.kern.Statistikwert
+import app.ballistic.kern.Statistikzeile
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Zeitlupe
@@ -110,6 +112,7 @@ class Geraetetest : Instrumentation() {
             if (r.isFailure) { fehler++; runCatching { foto("fehler$fehler") } }
         }
         pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
+        pruefe("Abtastraten des Mikrofons", ::mikrofon)
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
         pruefe("Vom Ende des Videos zurück", ::vomEnde)
@@ -146,6 +149,13 @@ class Geraetetest : Instrumentation() {
     }
 
     // ------------------------------------------------------------ Testvideo über den echten Aufnahmeweg
+    /** Der Emulator hat ein Mikrofon; welche Abtastraten es liefert, ist seine Sache. */
+    private fun mikrofon() {
+        val zeilen = Mikrofon.probe(ctx)
+        zeilen.forEach { melde("  $it") }
+        check(zeilen.size == 3 && zeilen[0].startsWith("48 kHz verlangt: ") && "liefert" in zeilen[0]) { "48 kHz gehen nicht: ${zeilen[0]}" }
+    }
+
     private fun schreibe(name: String, mitTon: Boolean, trenneBei: Int): List<Uri> {
         szene.leer // vorher rechnen: Danach muss es ungefähr in Echtzeit gehen, sonst läuft der Ton davon
         val aus = Teilschreiber(ctx, name, mitTon, 60_000_000L, ::melde)
@@ -2206,20 +2216,20 @@ class Geraetetest : Instrumentation() {
             val sicht = alles.filterIsInstance<Vorschau>().single()
             fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
             val vorschlag = kurz.plane(90.0, titel = true, zeitlupe = true)
-            check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
+            check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.BREAK, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
             druecke("Kurzvideo", 0)
-            steht("5 Szenen"); gezeigt(vorschlag)
+            steht("6 Szenen"); gezeigt(vorschlag)
             warte("härtester Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "194 km/h" in it.text } }
             Thread.sleep(300)
             foto("export_kurz")
             alles.filterIsInstance<Button>().single { it.text.toString() == "Kurzvideo" }.let { check(it.lineCount == 1) { "„Kurzvideo“ bricht mitten im Wort um" } }
             tippeAuf("Zweitlängster Ballwechsel herausnehmen")
-            steht("4 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true, zeitlupe = true))
+            steht("5 Szenen"); gezeigt(kurz.plane(90.0, gewuenscht = mapOf(Anlass.ZWEITER to false), titel = true, zeitlupe = true))
             tippeAuf("Härtester Aufschlag: nächste nehmen")
             warte("nächster Aufschlag") { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && "193 km/h" in it.text } }
             steht("Harter Aufschlag") // Der härteste ist es dann nicht mehr
             tippeAuf("Zweitlängster Ballwechsel dazunehmen")
-            steht("5 Szenen")
+            steht("6 Szenen")
             druecke("1:00 min", 0)
             gezeigt(kurz.plane(60.0, mapOf(Anlass.AUFSCHLAG to 1), mapOf(Anlass.ZWEITER to true), titel = true, zeitlupe = true))
             Thread.sleep(300)
@@ -2232,6 +2242,37 @@ class Geraetetest : Instrumentation() {
                 gezeigt(plan)
                 steht("Speichern (${Exportfenster.uhr(plan.dauer)})")
             }
+
+            // Match-Highlights: Satz für Satz, dazwischen und am Ende die Statistik
+            druecke("Match-Highlights", 0)
+            val match = kurz.planeMatch(titel = true, zeitlupe = true)
+            melde("  Match-Highlights: ${match.szenen.size} Szenen in ${match.teile.size} Teilen, %.0f s, Tafeln ${match.tafeln.map { it.satz to it.nach }}".format(match.dauer))
+            check(match.tafeln.map { it.satz } == listOf(0, 1, null) && match.szenen.any { it.anlass == Anlass.BREAK } && match.szenen.count { it.anlass == Anlass.SATZGEWINN } == 2) { "Match-Highlights: ${match.szenen.map { it.anlass to it.zeile + 1 }}" }
+            gezeigt(match)
+            steht("${match.szenen.size} Szenen aus 2 Sätzen")
+            steht("Speichern (${Exportfenster.uhr(match.dauer)})")
+            /** Die Liste entsteht erst jetzt, deshalb jedes Mal neu suchen. */
+            fun inListe(name: String) = tippe(mitte(a, warte(name) { alle(d.window!!.decorView).firstOrNull { (it.contentDescription?.toString() == name || (it as? Button)?.text?.toString() == name) && it.isShown && it.width > 0 } }.also(::rolleZu), name))
+            Thread.sleep(300)
+            foto("export_match")
+            inListe("Statistik 1. Satz")
+            warte("Statistik in der Vorschau") { sicht.tafel }
+            Thread.sleep(300)
+            foto("export_match_tafel")
+            val weg = match.szenen.first()
+            inListe("Punkt ${weg.zeile + 1} herausnehmen")
+            gezeigt(kurz.planeMatch(mapOf(weg.zeile to false), titel = true, zeitlupe = true))
+            check(sicht.tafel == null) { "Die Statistik liegt noch über dem Bild" }
+            inListe("Punkt ${weg.zeile + 1} dazunehmen")
+            gezeigt(match)
+            inListe("Szene Punkt ${weg.zeile + 1}")
+            warte("nur diese Szene") { if (sicht.folge?.teile == Schnittfolge.aus(listOf(weg.teil), e.fps, e.zeitenUs.size)?.teile) true else null }
+            inListe("Alle Match-Highlights abspielen")
+            gezeigt(match)
+            druecke("Statistik nach jedem Satz", 0)
+            steht("Speichern (${Exportfenster.uhr(kurz.planeMatch(titel = true, zeitlupe = true, statistik = false).dauer)})")
+            druecke("Statistik nach jedem Satz", 0)
+            druecke("1:30 min", 0)
 
             druecke("Punkt für Punkt", 0)
             druecke("Filter", 0)
@@ -2538,19 +2579,23 @@ class Geraetetest : Instrumentation() {
     }
 
     /**
-     * Zwei Szenen mit je einem Titel davor, nach der zweiten ein Schlag in Zeitlupe: Bilder, Zeiten und Ton müssen lückenlos passen, der Titel muss
+     * Zwei Szenen mit je einem Titel davor, nach der zweiten ein Schlag in Zeitlupe und ganz am Ende eine Statistik: Bilder, Zeiten und Ton müssen lückenlos passen, der Titel muss
      * wirklich alles verdecken, und die Ballspur darf erst in der Zeitlupe zu sehen sein.
      */
     private fun titel() {
         val e = ergebnis ?: error("keine Auswertung")
         val karten = listOf(Titelkarte(ctx, "Anna – Ben", "Längster Ballwechsel", listOf("23 Schläge", "")), Titelkarte(ctx, "", "Härtester Aufschlag", listOf("194 km/h · Anna", "")))
-        fun gemalt(k: Titelkarte, t: Double) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.MAGENTA); k.zeichne(android.graphics.Canvas(it), W.toFloat(), H.toFloat(), t) }
+        val tafel = Statistikkarte(ctx, "1. Satz", listOf("Anna", "Ben"), listOf(listOf(6, 4)), listOf(
+            Statistikzeile("Asse", listOf(Statistikwert("3", "", 3.0, false), Statistikwert("1", "", 1.0, false))),
+            Statistikzeile("Punkte gewonnen", listOf(Statistikwert("56 %", "28/50", 0.56, true), Statistikwert("44 %", "22/50", 0.44, true))),
+        ), listOf(0, 1), 2.0)
+        fun gemalt(k: Wischkarte, t: Double) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.MAGENTA); k.zeichne(android.graphics.Canvas(it), W.toFloat(), H.toFloat(), t) }
         fun frei(t: Double): Double {
             val b = IntArray(W * H).also { gemalt(karten[0], t).getPixels(it, 0, W, 0, 0, W, H) }
             return b.count { it == Color.MAGENTA } / b.size.toDouble()
         }
         val ganz = Kurzvideo.TITEL
-        val anteile = listOf(-Titelkarte.ZU, -Titelkarte.ZU / 2, 0.0, ganz / 2, ganz - 1e-3, ganz, ganz + Titelkarte.AUF / 2, ganz + Titelkarte.AUF).map(::frei)
+        val anteile = listOf(-Wischkarte.ZU, -Wischkarte.ZU / 2, 0.0, ganz / 2, ganz - 1e-3, ganz, ganz + Wischkarte.AUF / 2, ganz + Wischkarte.AUF).map(::frei)
         check(anteile[0] == 1.0 && anteile[1] in 0.1..0.9 && anteile.subList(2, 6).all { it == 0.0 } && anteile[6] in 0.1..0.9 && anteile[7] == 1.0) { "Frei bleiben: $anteile" }
         foto("titel_mehrere", gemalt(Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben")), ganz - 0.1))
 
@@ -2568,9 +2613,10 @@ class Geraetetest : Instrumentation() {
             val schlag = 3 * je + 12
             check(schlag + 25 < 259) { "Der Schlag bei Bild $schlag liegt nicht in der zweiten Szene" }
             val lupe = Zeitlupe((schlag - 5) / e.fps, schlag / e.fps, (schlag + 25) / e.fps)
-            uri = Export(ctx, lang, anzeige, AtomicBoolean(false), teile.map { it.first / e.fps..it.last / e.fps }, "Titel", listOf(Einlage(lupe, schlag, 259)), karten) { }.schreibe()
+            uri = Export(ctx, lang, anzeige, AtomicBoolean(false), teile.map { it.first / e.fps..it.last / e.fps }, "Titel", listOf(Einlage(lupe, schlag, 259)), karten.map { listOf(it) } + listOf(listOf(tafel))) { }.schreibe()
             val n = (ganz * e.fps).roundToInt()
             val langsam = (lupe.dauer(e.fps) * e.fps).roundToInt()
+            val amEnde = (tafel.steht * e.fps).roundToInt()
             val takt = 1e6 / e.fps
             val beginn = listOf(0, n + 60) // Hier fängt der Titel an
             val ton = toene(uri); val alt = toene(quelle)
@@ -2579,12 +2625,12 @@ class Geraetetest : Instrumentation() {
             val still = ton.filter { it.first < n * takt - 5000 }
             check(still.size > 40 && still.map { it.second }.distinct().size == 1) { "${still.size} Tonstücke, ${still.map { it.second }.distinct().size} verschiedene unter dem ersten Titel" }
             for ((zeit, inhalt) in ton) {
-                val soll = if (zeit < n * takt + 5000) continue else if (zeit < beginn[1] * takt - 5000) zeit - n * takt + zeiten[30] else if (zeit < beginn[1] * takt + 5000) continue else zeit - (beginn[1] + n) * takt + zeiten[200] // auch unter der Zeitlupe: Der Ton läuft normal weiter
+                val soll = if (zeit < n * takt + 5000) continue else if (zeit < beginn[1] * takt - 5000) zeit - n * takt + zeiten[30] else if (zeit < beginn[1] * takt + 5000) continue else zeit - (beginn[1] + n) * takt + zeiten[200] // auch unter der Zeitlupe und der Statistik: Der Ton läuft normal weiter
                 check(alt.any { it.second == inhalt && kotlin.math.abs(it.first - soll) < 1500 }) { "Ton bei $zeit µs stammt nicht von ${soll.toLong()} µs" }
             }
             Dekoder(ctx, uri, null).use { d ->
                 val z = d.zeiten()
-                val anzahl = 2 * (n + 60) + langsam
+                val anzahl = 2 * (n + 60) + langsam + amEnde
                 check(z.size == anzahl && z.indices.all { kotlin.math.abs(z[it] - z[0] - it * takt) < 1500 }) { "${z.size} Bilder statt $anzahl, letztes bei ${z.last()} µs" }
                 val b = YuvBild(W, H); val leer = YuvBild(W, H)
                 /** An wie vielen Orten des Balls zwischen Schlag und bild ist die gelbe Spur zu sehen? */
@@ -2605,12 +2651,13 @@ class Geraetetest : Instrumentation() {
                     check(o >= 0) { "Bild $j fehlt" }
                     val k = if (j < beginn[1]) 0 else 1
                     val s = j - beginn[k] // seit Beginn dieses Titels
-                    val name = when { s == n / 2 -> "ganz"; s == n + 8 -> "auf"; s == n + 30 -> "szene"; k == 0 && s == n + 52 -> "zu"; k == 1 && s == n + 60 + langsam - 8 -> "zeitlupe"; else -> null }
+                    val name = when { s == n / 2 -> "ganz"; s == n + 8 -> "auf"; s == n + 30 -> "szene"; k == 0 && s == n + 52 -> "zu"; k == 1 && s == n + 60 + langsam - 15 -> "zeitlupe"; j == z.size - 5 -> "statistik"; else -> null }
                     if (name == null) { d.zeige(o, false); continue }
                     d.kopiere(o, b)
                     val bild = bitmap(b)
                     if (name != "szene") foto("titel_${name}_${k + 1}", bild)
                     if (name == "ganz") abweichung(bild, gemalt(karten[k], s / e.fps)).let { melde("  Titel ${k + 1} weicht im Mittel um %.1f vom Gemalten ab".format(it)); check(it < 8) { "Titel ${k + 1} weicht um $it ab" } }
+                    if (name == "statistik") abweichung(bild, gemalt(tafel, tafel.steht - 5 / e.fps)).let { melde("  Die Statistik am Ende weicht im Mittel um %.1f vom Gemalten ab".format(it)); check(it < 8) { "Die Statistik weicht um $it ab" } }
                     if (name == "zeitlupe") {
                         val zuletzt = ((lupe.von + (s - n - 60) / e.fps * Zeitlupe.tempo(e.fps)) * e.fps).roundToInt()
                         val blau = bild.getPixel(W - 6, (0.04 * H).roundToInt())

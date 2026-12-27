@@ -34,8 +34,8 @@ class Abspieler(
 
     val spielt get() = synchronized(sperre) { laeuft }
 
-    /** So lange [s] steht beim Abspielen das erste Bild jedes Ausschnitts still, darüber der Titel; 0: gar nicht. Dann wird beiVorspann gerufen, nicht im Hauptthread. */
-    @Volatile var vorspann = 0.0
+    /** Bei diesen Bildern, den ersten von Ausschnitten, steht das Bild beim Abspielen so lange [s] still, darüber der Titel. Dann wird beiVorspann gerufen, nicht im Hauptthread. */
+    @Volatile var vorspann: Map<Int, Double> = emptyMap()
     @Volatile var beiVorspann: () -> Unit = {}
 
     /** Seit wann [ns] es steht; 0: noch nicht. */
@@ -143,10 +143,11 @@ class Abspieler(
                 synchronized(sperre) { while (!ende && ziel < 0 && !laeuft) sperre.wait() }
                 continue
             }
-            if (vorspann > 0 && vorspannAb == 0L && synchronized(sperre) { folge?.teile?.any { it.first == bild } == true }) {
+            val halt = vorspann[bild] ?: 0.0
+            if (halt > 0 && vorspannAb == 0L) {
                 vorspannAb = System.nanoTime()
                 beiVorspann()
-                warte(vorspannAb + (vorspann * 1e9).toLong())
+                warte(vorspannAb + (halt * 1e9).toLong())
                 continue
             }
             // Am Ende eines Ausschnitts geht es gleich mit dem nächsten weiter

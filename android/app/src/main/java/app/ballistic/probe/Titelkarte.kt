@@ -11,24 +11,25 @@ import app.ballistic.kern.Anlass
 import app.ballistic.kern.Kurzplan
 import app.ballistic.kern.Kurzszene
 import app.ballistic.kern.Kurzvideo
+import app.ballistic.kern.Seite
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Titel vor einer Szene des Kurzvideos wie im Fernsehen: Schräge Streifen wischen das Bild zu, dann steht da, was kommt, und sie wischen
- * es wieder frei. Farben der [Anzeigetafel]. kopf: klein darüber; unter: darunter, die erste Zeile größer; was leer ist, fehlt.
+ * Schräge Streifen wischen das Bild zu wie im Fernsehen, dann ist [inhalt] zu sehen, und sie wischen es wieder frei. Farben der [Anzeigetafel].
  * steht [s]: so lange ist alles verdeckt; 0 ist nur ein Wischer, etwa zur Zeitlupe.
  */
-class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>, private val steht: Double = Kurzvideo.TITEL) {
-    private val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val fett = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.fett(ctx) }
-    private val mittel = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.mittel(ctx) }
+abstract class Wischkarte(ctx: Context, val steht: Double) {
+    protected val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
+    protected val fett = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.fett(ctx) }
+    protected val mittel = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Schrift.mittel(ctx) }
     private val form = Path()
 
-    /** t [s]: Von 0 bis steht ist alles verdeckt; davor ([ZU]) und danach ([AUF]) liegt der Titel nur über einem Teil des Bilds. */
+    protected abstract fun inhalt(c: Canvas, b: Float, h: Float, t: Double)
+
+    /** t [s]: Von 0 bis steht ist alles verdeckt; davor ([ZU]) und danach ([AUF]) liegt die Karte nur über einem Teil des Bilds. */
     fun zeichne(c: Canvas, b: Float, h: Float, t: Double) {
         if (t <= -ZU || t >= steht + AUF) return
         val schraeg = 0.30f * h
@@ -52,11 +53,34 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
         c.drawColor(Anzeigetafel.SCHWARZ)
         val wandert = (0.05 * b * (t + ZU)).toFloat()
         for ((x, breit, deckt) in STREIFEN) male(x * b + wandert, (x + breit) * b + wandert, Anzeigetafel.BLAU and 0xFFFFFF or ((255 * deckt).toInt() shl 24))
-        if (steht > 0) {
-            flug(c, b, h, bremst(0.15 + 0.85 * ((t + 0.15) / (steht + 0.25)).coerceIn(0.0, 1.0)))
-            texte(c, b, h, t)
-        }
+        if (steht > 0) inhalt(c, b, h, t)
         c.restore()
+    }
+
+    companion object {
+        /** So lange [s] wischt es über das Ende der vorigen Szene zu und über den Anfang der nächsten wieder auf. */
+        const val ZU = 0.35
+        const val AUF = 0.40
+        private val STREIFEN = listOf(Triple(0.44f, 0.10f, 0.20f), Triple(0.57f, 0.20f, 0.34f), Triple(0.80f, 0.05f, 0.55f)) // Ort, Breite, Deckkraft
+
+        private fun weich(x: Double) = x.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }.toFloat()
+        @JvmStatic protected fun bremst(x: Double) = (1 - (1 - x.coerceIn(0.0, 1.0)).pow(3)).toFloat()
+
+        /** Mehrere hintereinander, die erste ab t = 0; jede wischt über die vorige. */
+        fun zeichne(karten: List<Wischkarte>, c: Canvas, b: Float, h: Float, t: Double) {
+            var ab = 0.0
+            for (k in karten) { k.zeichne(c, b, h, t - ab); ab += k.steht }
+        }
+    }
+}
+
+/** Titel vor einer Szene des Kurzvideos: was gleich kommt. kopf: klein darüber; unter: darunter, die erste Zeile größer; was leer ist, fehlt. */
+class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>, steht: Double = Kurzvideo.TITEL) : Wischkarte(ctx, steht) {
+    private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    override fun inhalt(c: Canvas, b: Float, h: Float, t: Double) {
+        flug(c, b, h, bremst(0.15 + 0.85 * ((t + 0.15) / (steht + 0.25)).coerceIn(0.0, 1.0)))
+        texte(c, b, h, t)
     }
 
     /** Ein Ball springt durchs Bild; s: 0 bis 1. */
@@ -114,36 +138,46 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
     }
 
     companion object {
-        /** So lange [s] wischt es über das Ende der vorigen Szene zu und über den Anfang der nächsten wieder auf. */
-        const val ZU = 0.35
-        const val AUF = 0.40
         private const val SPRUNG = 0.62f
         private const val STUECKE = 46
-        private val STREIFEN = listOf(Triple(0.44f, 0.10f, 0.20f), Triple(0.57f, 0.20f, 0.34f), Triple(0.80f, 0.05f, 0.55f)) // Ort, Breite, Deckkraft
-
-        private fun weich(x: Double) = x.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }.toFloat()
-        private fun bremst(x: Double) = (1 - (1 - x.coerceIn(0.0, 1.0)).pow(3)).toFloat()
 
         /** Nur die Streifen, ohne Halt. */
         fun wischer(ctx: Context) = Titelkarte(ctx, "", "", emptyList(), steht = 0.0)
 
-        /** Eine Karte je Teil des Plans, ohne Titel keine. */
-        fun zu(ctx: Context, w: Wertung, plan: Kurzplan) = if (plan.mitTitel) plan.gruppen.map { fuer(ctx, w, it) } else emptyList()
+        /**
+         * Was vor jedem Teil des Plans steht und, als Letztes, was nach dem letzten kommt: Statistiken und Titel. Leer, wenn es nichts davon gibt.
+         * satzweise: Über dem Titel steht der Spielstand statt nur der Namen.
+         */
+        fun zu(ctx: Context, w: Wertung, plan: Kurzplan, satzweise: Boolean = false): List<List<Wischkarte>> {
+            if (!plan.mitTitel && plan.tafeln.isEmpty()) return emptyList()
+            val titel = if (plan.mitTitel) plan.gruppen.map { fuer(ctx, w, it, satzweise) } else emptyList()
+            return (0..plan.teile.size).map { k -> plan.tafeln.filter { it.nach == k }.map { Statistikkarte.fuer(ctx, w, it) } + listOfNotNull(titel.getOrNull(k)) }
+        }
 
         /** szenen: was im selben Teil zu sehen ist, das Wichtigste zuerst. */
-        fun fuer(ctx: Context, w: Wertung, szenen: List<Kurzszene>) = Titelkarte(
-            ctx, w.namen?.let { "${it.a} – ${it.b}" }.orEmpty(), szenen[0].titel,
-            listOf(wert(w, szenen[0]).ifEmpty { if (szenen[0].anlass == Anlass.KNAPP) "In oder Out?" else "" }, szenen.drop(1).joinToString("  ") { s -> "+ " + listOf(s.titel, wert(w, s)).filter { it.isNotEmpty() }.joinToString(", ") }),
-        )
+        fun fuer(ctx: Context, w: Wertung, szenen: List<Kurzszene>, satzweise: Boolean = false): Titelkarte {
+            val erste = szenen[0]
+            val weitere = erste.weitere + szenen.drop(1).flatMap { s -> listOf(listOf(s.titel, if (satzweise) "" else wert(w, s)).filter { it.isNotEmpty() }.joinToString(", ")) + s.weitere }
+            return Titelkarte(
+                ctx, if (satzweise) w.standVor(erste.zeile) else w.namen?.let { "${it.a} – ${it.b}" }.orEmpty(), erste.titel,
+                listOf(wert(w, erste).ifEmpty { if (erste.anlass == Anlass.KNAPP) "In oder Out?" else "" }, weitere.filter { it != erste.titel }.distinct().joinToString("  ") { "+ $it" }),
+            )
+        }
 
-        /** „23 Schläge“ oder „194 km/h · Anna“; ohne Namen fehlt, wer es war. */
-        private fun wert(w: Wertung, s: Kurzszene): String = when (s.anlass) {
-            Anlass.AUFSCHLAG, Anlass.VORHAND, Anlass.RUECKHAND -> w.erg.ball.getOrNull(s.stelle)?.let { k ->
-                val z = w.zeilen[s.zeile]
-                listOfNotNull(k.kmh?.let { "${if (k.geschaetzt) "~" else ""}${it.roundToInt()} km/h" }, if (w.istA(z, k.seite) != null) w.wer(z, k.seite) else null).joinToString(" · ")
-            }.orEmpty()
-            Anlass.KNAPP -> ""
-            else -> w.zeilen[s.zeile].schlaege?.let { "$it Schläge" }.orEmpty()
+        /** „23 Schläge“, „194 km/h · Anna“ oder „Anna · 11 Schläge“; ohne Namen fehlt, wer es war. */
+        private fun wert(w: Wertung, s: Kurzszene): String {
+            val z = w.zeilen[s.zeile]
+            fun wer(seite: Seite?) = if (seite != null && w.istA(z, seite) != null) w.wer(z, seite) else null
+            val schlaege = z.schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }
+            val sieger = wer(z.gewertet?.gewinner)
+            return when (s.anlass) {
+                Anlass.AUFSCHLAG, Anlass.VORHAND, Anlass.RUECKHAND -> w.erg.ball.getOrNull(s.stelle)?.let { k -> listOfNotNull(k.kmh?.let { "${if (k.geschaetzt) "~" else ""}${it.roundToInt()} km/h" }, wer(k.seite)) }.orEmpty()
+                Anlass.KNAPP -> emptyList()
+                Anlass.BREAK -> listOfNotNull(sieger, schlaege)
+                Anlass.BREAKBALL -> listOfNotNull(sieger?.let { "$it wehrt ab" } ?: "Abgewehrt", schlaege)
+                Anlass.SATZGEWINN -> listOfNotNull(w.satzergebnis(s.zeile), sieger)
+                else -> listOfNotNull(schlaege)
+            }.joinToString(" · ")
         }
     }
 }

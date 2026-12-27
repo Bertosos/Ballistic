@@ -42,8 +42,8 @@ import kotlin.math.roundToInt
 /** Fragt, was vom Video gespeichert wird: ein vorgeschlagenes Kurzvideo, Punkt für Punkt, Schlag für Schlag oder alles. Daneben läuft die [Vorschau]. */
 @SuppressLint("SetTextI18n")
 object Exportfenster {
-    /** teile: null heißt das ganze Video. zusatz: Ende des Dateinamens. titel: je Teil die Karte davor, oder keine. */
-    class Wahl(val teile: List<ClosedFloatingPointRange<Double>>?, val zusatz: String, val anzeige: Anzeige, val einlagen: List<Einlage>, val titel: List<Titelkarte>)
+    /** teile: null heißt das ganze Video. zusatz: Ende des Dateinamens. titel: siehe [Titelkarte.zu]. */
+    class Wahl(val teile: List<ClosedFloatingPointRange<Double>>?, val zusatz: String, val anzeige: Anzeige, val einlagen: List<Einlage>, val titel: List<List<Wischkarte>>)
 
     private const val PUNKTE = 0
     private const val SCHLAEGE = 1
@@ -51,8 +51,9 @@ object Exportfenster {
     private const val KURZ = 3 // steht vorn; die Zahlen sind gespeichert
     private val ARTEN = listOf(KURZ to "Kurzvideo", PUNKTE to "Punkt für Punkt", SCHLAEGE to "Schlag für Schlag", GANZ to "Ganzes Video")
 
-    /** Wie lang ein Kurzvideo höchstens wird [s]. */
-    private val LAENGEN = listOf(60, 90)
+    /** Wie lang ein Kurzvideo höchstens wird [s]; [MATCH]: Match-Highlights, so lang sie werden. */
+    private const val MATCH = 0
+    private val LAENGEN = listOf(60, 90, MATCH)
 
     private const val ALLE = 0
     private const val HIGHLIGHTS = 1
@@ -116,19 +117,28 @@ object Exportfenster {
         var animationen = animationen(ctx, w)
 
         // Kurzvideo: Vorschlag des Kerns und was der Nutzer daran geändert hat
-        var kurzlaenge = merker.getInt("kurzlaenge", LAENGEN.last())
+        var kurzlaenge = merker.getInt("kurzlaenge", 90).takeIf { it in LAENGEN } ?: 90
         var mitTitel = merker.getBoolean("kurztitel", true)
         var mitLupe = merker.getBoolean("kurzlupe", true)
+        var mitStatistik = merker.getBoolean("matchstatistik", true)
         var spur = anzeige.spur // Im Kurzvideo ist sie nur in der Zeitlupe zu sehen
         val welcheSzene = HashMap<Anlass, Int>()
         val gewuenscht = HashMap<Anlass, Boolean>()
         var einzelneSzene: Anlass? = null
-        var kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
+        // Ebenso für die Match-Highlights, dort je Punkt
+        val gewuenschtePunkte = HashMap<Int, Boolean>()
+        var einzelnerPunkt: Int? = null
+        var tafel: Int? = null // diese Statistik zeigt die Vorschau; -1: die zum ganzen Match
+        fun nichtsEinzeln() { einzelneSzene = null; einzelnerPunkt = null; tafel = null }
+        fun neuesKurzvideo() = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps, w.anfang.spiele)
+        var kurz = neuesKurzvideo()
         fun kurzvideo(): Kurzvideo {
-            if (kurz.first !== w.zeilen) kurz = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps) // Ein Highlight kam dazu oder fiel weg
+            if (kurz.first !== w.zeilen) kurz = neuesKurzvideo() // Ein Highlight kam dazu oder fiel weg
             return kurz.second
         }
-        fun plan(): Kurzplan = kurzvideo().plane(kurzlaenge.toDouble(), welcheSzene, gewuenscht, mitTitel, mitLupe)
+        fun match() = art == KURZ && kurzlaenge == MATCH
+        fun plan(): Kurzplan = if (match()) kurzvideo().planeMatch(gewuenschtePunkte, mitTitel, mitLupe, mitStatistik, if (animationen == Einlage.KEINE) emptyList() else w.baelle(nurMarkierte = animationen == Einlage.MARKIERTE).map { e.marken.indexOf(it) })
+        else kurzvideo().plane(kurzlaenge.toDouble(), welcheSzene, gewuenscht, mitTitel, mitLupe)
         fun einlagen() = if (art == KURZ) plan().let { p -> p.zeitlupen.map { (l, nach) -> w.einlage(l, nach) } + p.animationen.map { (stelle, nach) -> w.einlage(e.marken[stelle], nach) } } else w.einlagen(animationen)
 
         fun teile(punkte: List<Int>? = welche[auswahl].second()) = when (art) {
@@ -144,7 +154,7 @@ object Exportfenster {
         fun schlagname() = schnellste?.let { tempo(w, Tempowahl(schlaege, it)) } ?: schlagname(schlaege)
         fun zusatz() = when {
             art == GANZ -> "ballistic"
-            art == KURZ -> "Kurzvideo"
+            art == KURZ -> if (match()) "Match-Highlights" else "Kurzvideo"
             auswahl == ALLE -> if (art == PUNKTE) "ohne Pausen" else schlagname()
             else -> when (auswahl) { HIGHLIGHTS -> "Highlights"; FILTER -> name(w, filterwahl.filter()); else -> "Punkt ${punkt + 1}" } + if (art == SCHLAEGE) " ${schlagname()}" else ""
         } + if (art == SCHLAEGE && spieler != null) " ${w.spieler(spieler!!)}" else ""
@@ -154,10 +164,14 @@ object Exportfenster {
         val nurSchlaege = ArrayList<View>()
         val nurKurz = ArrayList<View>()
         val nichtKurz = ArrayList<View>()
+        val nurMatch = ArrayList<View>()
+        val nichtMatch = ArrayList<View>() // Teile des Kurzvideos
+        var animationswahl: View? = null
         lateinit var speichern: Knopf
         val neben = ArrayList<View>() // macht der großen Vorschau Platz
         lateinit var liste: Highlightliste
         lateinit var kurzliste: Kurzliste
+        lateinit var matchliste: Matchliste
         val vorschau = Vorschau(ctx, e, w, anzeige, beiGross = { gross -> neben.forEach { it.visibility = if (gross) View.GONE else View.VISIBLE } }, beiPunkt = { liste.laeuft = it })
         dialog.vorschau = vorschau
 
@@ -166,6 +180,9 @@ object Exportfenster {
             nurTeile.forEach { it.visibility = if (sucht) View.VISIBLE else View.GONE }
             nurKurz.forEach { it.visibility = if (art == KURZ) View.VISIBLE else View.GONE }
             nichtKurz.forEach { it.visibility = if (art == KURZ) View.GONE else View.VISIBLE }
+            nurMatch.forEach { it.visibility = if (match()) View.VISIBLE else View.GONE }
+            nichtMatch.forEach { it.visibility = if (art == KURZ && !match()) View.VISIBLE else View.GONE }
+            animationswahl?.visibility = if (art == KURZ && !match()) View.GONE else View.VISIBLE
             nurSchlaege.forEach { it.visibility = if (art == SCHLAEGE) View.VISIBLE else View.GONE }
             filterwahl.visibility = if (sucht && auswahl == FILTER) View.VISIBLE else View.GONE
             liste.visibility = if (sucht && auswahl == HIGHLIGHTS && gemerkt.isNotEmpty()) View.VISIBLE else View.GONE
@@ -185,17 +202,21 @@ object Exportfenster {
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
             val plan = if (art == KURZ) plan() else null
-            val szene = plan?.auswahl?.firstOrNull { it.first.anlass == einzelneSzene }?.first
-            if (szene == null) einzelneSzene = null
+            val szene = plan?.auswahl?.map { it.first }?.firstOrNull { if (match()) it.zeile == einzelnerPunkt else it.anlass == einzelneSzene }
+            if (szene == null) { einzelneSzene = null; einzelnerPunkt = null }
             vorschau.zeige(if (szene != null) Schnittfolge.aus(listOf(szene.teil), e.fps, e.zeitenUs.size) else einzeln?.let { Schnittfolge.aus(teile(listOf(it)), e.fps, e.zeitenUs.size) } ?: bilder.takeIf { einzeln == null }, weiter,
-                if (plan == null || !mitTitel) emptyList() else if (szene != null) listOf(Titelkarte.fuer(ctx, w, listOf(szene))) else Titelkarte.zu(ctx, w, plan))
-            if (plan != null) kurzliste.zeige(plan, einzelneSzene, gewuenscht) { kurzvideo().anzahl(it) > if (it == Anlass.ZWEITER) 2 else 1 }
+                if (plan == null) emptyList() else if (szene == null) Titelkarte.zu(ctx, w, plan, match()) else if (mitTitel) listOf(listOf(Titelkarte.fuer(ctx, w, listOf(szene), match())), emptyList()) else emptyList())
+            val angesehen = if (match()) plan?.tafeln?.firstOrNull { (it.satz ?: -1) == tafel } else null
+            if (angesehen == null) tafel = null else { vorschau.halte(); vorschau.tafel = Statistikkarte.fuer(ctx, w, angesehen) }
+            if (match()) matchliste.zeige(plan!!, einzelnerPunkt, tafel)
+            else if (plan != null) kurzliste.zeige(plan, einzelneSzene, gewuenscht) { kurzvideo().anzahl(it) > if (it == Anlass.ZWEITER) 2 else 1 }
             if (liste.visibility == View.VISIBLE) liste.zeige(einzeln, gemerkt.filter { filme(teile(listOf(it))) > 0 }.toSet())
             speichern.isEnabled = !leer
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(plan?.dauer ?: (dauer + filme * KnapperBall.DAUER))})"
             stand.setTextColor(if (leer) GELB else GRAU)
             stand.text = when {
                 leer && plan != null -> if (plan.auswahl.isEmpty()) "In diesem Video gibt es noch keine Punkte dafür." else "Nichts ausgewählt: Setz bei einer Szene den Haken."
+                plan != null && match() -> plan.szenen.map { w.saetze[it.zeile] }.distinct().size.let { n -> "${plan.szenen.size} ${if (plan.szenen.size == 1) "Szene" else "Szenen"} aus ${if (n == 1) "einem Satz" else "$n Sätzen"}, in der Reihenfolge des Matches" } + when (plan.tafeln.size) { 0 -> ""; 1 -> ", am Ende die Statistik"; else -> ", nach jedem Satz und am Ende die Statistik" } + "."
                 plan != null -> "${plan.szenen.size} ${if (plan.szenen.size == 1) "Szene" else "Szenen"} in der Reihenfolge des Matches${if (!plan.mitTitel) "" else if (plan.teile.size == 1) ", mit Titel davor" else ", mit ${plan.teile.size} Titeln"}." + if (plan.dauer > kurzlaenge + 0.5) " Mit deiner Auswahl länger als ${uhr(kurzlaenge.toDouble())}." else ""
                 leer && auswahl == HIGHLIGHTS && gemerkt.isEmpty() -> "Noch kein Highlight. Markiere einen Ballwechsel im Player mit „Highlight“."
                 leer && auswahl == HIGHLIGHTS && w.favoriten.isEmpty() -> "Kein Highlight mehr dabei. Mit dem Stern kommt ein Ballwechsel wieder dazu."
@@ -215,10 +236,14 @@ object Exportfenster {
         val inhalt = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(6), 0, px(4), px(8))
-            addView(karte("Wie lang höchstens?", auswahl(LAENGEN.map { uhr(it.toDouble()) + " min" }, LAENGEN.indexOf(kurzlaenge).coerceAtLeast(0)) { kurzlaenge = LAENGEN[it]; einzelneSzene = null; zeichne() }).also { nurKurz += it })
+            addView(karte("Wie lang höchstens?", auswahl(LAENGEN.map { if (it == MATCH) "Match-Highlights" else uhr(it.toDouble()) + " min" }, LAENGEN.indexOf(kurzlaenge)) { kurzlaenge = LAENGEN[it]; nichtsEinzeln(); zeichne() }).also { nurKurz += it })
             kurzliste = Kurzliste(ctx, w, spiele = { einzelneSzene = it; zeichne(); vorschau.spieleAb() }, dabei = { a, an -> gewuenscht[a] = an; zeichne(weiter = true) },
                 tausche = { a -> welcheSzene[a] = (welcheSzene[a] ?: 0) + 1; einzelneSzene = a; zeichne() })
-            addView(kurzliste.also { nurKurz += it })
+            addView(kurzliste.also { nichtMatch += it })
+            matchliste = Matchliste(ctx, w, spiele = { nichtsEinzeln(); einzelnerPunkt = it; zeichne(); vorschau.spieleAb() }, dabei = { i, an -> gewuenschtePunkte[i] = an; tafel = null; zeichne(weiter = true) },
+                statistik = { nichtsEinzeln(); tafel = it ?: -1; zeichne() })
+            addView(matchliste.also { nurMatch += it })
+            addView(haken("Statistik nach jedem Satz und am Ende", mitStatistik) { mitStatistik = it; zeichne() }.also { nurMatch += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
             addView(haken("Titel vor jeder Szene", mitTitel) { mitTitel = it; zeichne() }.also { nurKurz += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
             addView(haken("Danach Zeitlupe mit Ballspur", mitLupe) { mitLupe = it; zeichne() }.also { nurKurz += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
             val reihe = auswahl(welche.map { it.first }) { auswahl = it; einzeln = null; zeichne() }.apply { (getChildAt(HIGHLIGHTS) as Knopf).bild = R.drawable.sym_stern }
@@ -237,7 +262,7 @@ object Exportfenster {
             addView(karte("Beginn: Sekunden vorher", auswahl(sekunden, regel.vorlauf.toInt()) { regel = regel.copy(vorlauf = it.toDouble()); zeichne() }).also { nurTeile += it })
             addView(karte("Ende: Sekunden danach", auswahl(sekunden, regel.nachlauf.toInt()) { regel = regel.copy(nachlauf = it.toDouble()); zeichne() }).also { nurTeile += it })
             addView(haken("Verpasste erste Aufschläge zeigen", regel.fehlaufschlaege) { regel = regel.copy(fehlaufschlaege = it); zeichne() }.also { nurTeile += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(6) })
-            if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "Markierte $markierte"), animationen) { animationen = it; zeichne() }.apply { (getChildAt(2) as Knopf).bild = R.drawable.sym_stern }).also { nichtKurz += it })
+            if (knappe + markierte > 0) addView(karte("Knappe Bälle als Animation zeigen?", auswahl(listOf("Nein", if (knappe == 1) "Den einen" else "Alle $knappe", "Markierte $markierte"), animationen) { animationen = it; zeichne() }.apply { (getChildAt(2) as Knopf).bild = R.drawable.sym_stern }).also { animationswahl = it })
             val einblenden = listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
                 Triple("Spielstand", anzeige.stand) { anzeige.stand = it }, Triple("Platzkarte", anzeige.karte) { anzeige.karte = it }, Triple("Ballspur", spur) { spur = it },
                 Triple("Platzlinien", anzeige.linien) { anzeige.linien = it }, Triple("In/Out", anzeige.inOut) { anzeige.inOut = it },
@@ -247,11 +272,11 @@ object Exportfenster {
             addView(karte("Einblenden", schalter))
         }
         speichern = knopf("Speichern", R.drawable.sym_speicher, Art.HAUPT) {
-            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putBoolean("kurztitel", mitTitel).putBoolean("kurzlupe", mitLupe)
+            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putBoolean("kurztitel", mitTitel).putBoolean("kurzlupe", mitLupe).putBoolean("matchstatistik", mitStatistik)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
             vorschau.beende()
             dialog.dismiss()
-            speichere(Wahl(teile(), zusatz(), anzeige, einlagen(), if (art == KURZ) Titelkarte.zu(ctx, w, plan()) else emptyList()))
+            speichere(Wahl(teile(), zusatz(), anzeige, einlagen(), if (art == KURZ) Titelkarte.zu(ctx, w, plan(), match()) else emptyList()))
         }.apply { passendeSchrift(19f) }
         val links = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL

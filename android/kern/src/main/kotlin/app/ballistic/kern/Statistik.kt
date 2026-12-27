@@ -187,6 +187,9 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         ).map { g -> Statistikgruppe(g.titel, g.zeilen.filter { z -> z.werte.any { it.menge != null } }) }.filter { it.zeilen.isNotEmpty() }
     }
 
+    /** Das Wichtigste für eine Tafel im Video: Aufschlag, Return und gewonnene Punkte. */
+    val kurz get() = gruppen.flatMap { it.zeilen }.filter { it.titel in KURZ }
+
     /** Als Text für den Bericht und zum Teilen. reihe: Spieler von links nach rechts mit ihren Namen. */
     fun text(reihe: List<Pair<Int, String>>): String = buildString {
         append("Statistik: ").append(reihe.joinToString(" | ") { it.second })
@@ -203,6 +206,8 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         (if (offenesEnde > 0 && spieler.any { it.winner + it.fehler > 0 }) " · $offenesEnde mal offen, ob Winner oder Fehler" else "") + if (laengster > 0) " · längster Ballwechsel $laengster ${if (laengster == 1) "Schlag" else "Schläge"}" else ""
 
     companion object {
+        internal val KURZ = listOf("Asse", "Doppelfehler", "1. Aufschlag im Feld", "Punkte mit 1. Aufschlag", "Punkte mit 2. Aufschlag", "Breakbälle genutzt", "Punkte gewonnen")
+
         /** Schläge je Ballwechsel, mit Aufschlag und dem letzten Schlag. */
         val LAENGEN = listOf(0..4, 5..8, 9..Int.MAX_VALUE)
         private const val GLEICH = 0.05 // s; Punkteliste und Schläge nennen dieselbe Zeit

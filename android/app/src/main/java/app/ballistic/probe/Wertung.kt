@@ -267,6 +267,19 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         (t.saetze + listOf(laufend ?: t.spiele)).take((saetze.maxOrNull() ?: 0) + 1)
     }.orEmpty()
 
+    /** „1. Satz · Anna 4:3 Ben“ vor diesem Punkt; ohne Namen nur die Zahlen. */
+    fun standVor(zeile: Int): String {
+        val t = staende().firstOrNull { it.zeile == zeile && !it.danach } ?: return ""
+        val spiele = reihe.joinToString(":") { "${t.spiele[it]}" }
+        return "${t.saetze.size + 1}. Satz · " + if (a == null) spiele else "${spieler(reihe[0])} $spiele ${spieler(reihe[1])}"
+    }
+
+    /** „6:4“, wenn dieser Punkt einen Satz gewann; der Sieger zuerst. */
+    fun satzergebnis(zeile: Int): String? {
+        val davor = staende().firstOrNull { it.zeile == zeile && !it.danach }?.saetze?.size ?: return null
+        return staende().first { it.zeile == zeile && it.danach }.saetze.getOrNull(davor)?.sortedDescending()?.joinToString(":")
+    }
+
     /** satz: ab 0; null: das ganze Video. */
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
 

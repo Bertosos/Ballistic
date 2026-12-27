@@ -124,6 +124,11 @@ class Fensterbilder {
         tippe(v, "Export"); val ex = zeige("export", zu = false)
         tippe(ex, "Kurzvideo"); zeige("export_kurz", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_kurz_unten", zu = false)
+        alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0)
+        tippe(ex, "Match-Highlights"); zeige("export_match", zu = false)
+        tippe(ex, "Statistik 1. Satz"); zeige("export_match_tafel", zu = false)
+        alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_match_unten", zu = false)
+        alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0); tippe(ex, "1:30 min")
         tippe(ex, "Schlag für Schlag"); zeige("export_schlaege", zu = false)
         tippe(ex, "Highlights 3"); zeige("export_highlights", zu = false)
         tippe(ex, "Filter"); zeige("export_filter", zu = false)
@@ -216,13 +221,36 @@ class Fensterbilder {
         for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in listOf("lang" to lang, "kurz" to kurz)) {
             val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
             val punkte = IntArray(b * h)
-            for (t in listOf(-Titelkarte.ZU, -Titelkarte.ZU / 2, 0.0, 0.1, ganz - 0.1, ganz, ganz + Titelkarte.AUF / 2, ganz + Titelkarte.AUF)) {
+            for (t in listOf(-Wischkarte.ZU, -Wischkarte.ZU / 2, 0.0, 0.1, ganz - 0.1, ganz, ganz + Wischkarte.AUF / 2, ganz + Wischkarte.AUF)) {
                 bild.eraseColor(android.graphics.Color.MAGENTA)
                 karte.zeichne(Canvas(bild), b.toFloat(), h.toFloat(), t)
                 bild.getPixels(punkte, 0, b, 0, 0, b, h)
                 val frei = punkte.count { it == android.graphics.Color.MAGENTA } / punkte.size.toDouble()
-                assertTrue("$name $b × $h bei $t s: $frei frei", if (t in 0.0..ganz) frei == 0.0 else if (t <= -Titelkarte.ZU || t >= ganz + Titelkarte.AUF) frei == 1.0 else frei in 0.1..0.9)
+                assertTrue("$name $b × $h bei $t s: $frei frei", if (t in 0.0..ganz) frei == 0.0 else if (t <= -Wischkarte.ZU || t >= ganz + Wischkarte.AUF) frei == 1.0 else frei in 0.1..0.9)
                 File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("${name}_${b}_${(1000 * t).toInt()}.png").outputStream().use { Bitmap.createScaledBitmap(bild, b / 3, h / 3, true).compress(Bitmap.CompressFormat.PNG, 90, it) }
+            }
+        }
+    }
+
+    /** Statistik im Video: verdeckt alles, auch bei hochkant und breit, mit langen Namen und fünf Sätzen. */
+    @Test fun `Statistiktafeln`() {
+        val e = Ergebnis.lade(ctx, uri)!!
+        val w = Wertung(ctx, e)
+        val z = w.statistik().kurz
+        assertTrue("${z.map { it.titel }}", z.size >= 6)
+        val karten = listOf(
+            "satz" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(0, 1)), "match" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(null, 1)),
+            "lang" to Statistikkarte(ctx, "Match", listOf("Maximiliane Mustermann-Beispiel", "Bartholomäus Langename"), listOf(listOf(7, 6), listOf(3, 6), listOf(6, 7), listOf(6, 4), listOf(10, 8)), z, w.reihe, 8.0),
+        )
+        for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in karten) {
+            val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
+            val punkte = IntArray(b * h)
+            for (t in listOf(0.0, 0.3, karte.steht - 0.1)) {
+                bild.eraseColor(android.graphics.Color.MAGENTA)
+                karte.zeichne(Canvas(bild), b.toFloat(), h.toFloat(), t)
+                bild.getPixels(punkte, 0, b, 0, 0, b, h)
+                assertTrue("$name $b × $h bei $t s", punkte.none { it == android.graphics.Color.MAGENTA })
+                File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("statistik_${name}_${b}_${(1000 * t).toInt()}.png").outputStream().use { Bitmap.createScaledBitmap(bild, b / 2, h / 2, true).compress(Bitmap.CompressFormat.PNG, 90, it) }
             }
         }
     }
