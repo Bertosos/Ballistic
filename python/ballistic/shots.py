@@ -18,7 +18,7 @@ from .camera import Camera, ground_error_jacobian
 from .arcs import Arc, DirectionHit, find_hits, level_rays
 from .court import BALL_RADIUS, HALF_LENGTH, CourtHalf, LineCall, Side, call_ball, half_court, service_box
 from .physics import G, propagate, solve_shot
-from .serves import Point, Serve, Stands, after_cuts, choose_serves, group_points, serve_candidates, stance_halves
+from .serves import CONTACT_IN, HEIGHT_RANGE, Point, Serve, Stands, after_cuts, choose_serves, group_points, serve_candidates, stance_halves
 from .sound import FAINT, MIN_RISE, Offset, Sound, audible, contact, find_offset, listened
 from .trajectory import EventKind, Flight, ShotMetrics, _levenberg_marquardt, analyze_track, clean_track, fit_anchored, net_height_at, shot_metrics
 
@@ -29,6 +29,13 @@ MAX_BOUNCE_KMH = 160.0
 # Auftippen vor dem Aufschlag, gemessen an fünf Spielern auf drei Plätzen: Abweichung 0,1-3,7, Drift höchstens 0,8 m/s.
 # Echte Bälle an der Grundlinie: Drift ab 1,3 m/s oder Abweichung ab 8.
 DROP_FIT, DROP_DRIFT = 4.0, 1.0
+# Knick zwischen Ballwurf und Flug beim Aufschlag (toss_hit)
+TOSS_NEAR = 0.2  # s neben der Zeit aus der Flugbahn
+TOSS_DRIFT = 4.0  # m/s; schneller treibt ein Ballwurf nicht zur Seite
+TOSS_FALL = (-2.0, 9.0)  # m/s nach unten kurz vor dem Treffen
+TOSS_JUMP = 6.0  # m/s; so stark ändert sich die Geschwindigkeit im Bild mindestens
+TOSS_COST = 6.0  # Kosten des Knicks (image_kinks); unschärfer ist seine Zeit nicht genauer als die der Flugbahn
+TOSS_ASIDE = 1.2  # m neben dem Treffpunkt der Flugbahn
 
 
 @dataclass
@@ -385,6 +392,28 @@ def _ballistic(t_hit: float, hit: np.ndarray, t_end: float, target: np.ndarray, 
     return shot_metrics(Flight(t_hit, hit, e.v0, spin, t_hit, t_end, 0.0), t_hit, t_end)
 
 
+def toss_hit(cam: Camera, t: np.ndarray, uv: np.ndarray, serve: Serve) -> Optional[float]:
+    """Genaue Trefferzeit eines Aufschlags, wenn der Ballwurf bis zum Treffen zu sehen ist: Der Ball fällt fast senkrecht und schießt
+    dann weg. Die Flugbahn allein sagt es weniger genau; von hoch oben gefilmt passt sie auch, wenn sie schon im Wurf beginnt (74 ms zu
+    früh, 162 statt 188 km/h). Jeder andere Knick (angeflogener Ball, Auftippen) zählt nicht, dann bleibt die Zeit, wie sie ist."""
+    s = 1 if serve.side is Side.FAR else -1
+    depth = s * (HALF_LENGTH - CONTACT_IN) - cam.center[1]
+    metre = cam.focal_px / abs(depth) / (cam.height / 720)  # Bildpunkte je Meter an der Grundlinie
+    good = []
+    for k in image_kinks(cam, t, uv, serve.t - 0.45, serve.t + 0.45, s):
+        if abs(k.t - serve.t) > TOSS_NEAR or k.cost > TOSS_COST:
+            continue
+        (side, down), jump = k.before / metre, float(np.linalg.norm(k.after - k.before)) / metre
+        if abs(side) > TOSS_DRIFT or not TOSS_FALL[0] < down < TOSS_FALL[1] or jump < TOSS_JUMP:
+            continue
+        u, w = level_rays(cam, k.uv[None])
+        if abs(u[0] * depth + cam.center[0] - serve.pos[0]) > TOSS_ASIDE or not HEIGHT_RANGE[0] < w[0] * depth + cam.center[2] < HEIGHT_RANGE[1] + 0.2:
+            continue
+        if serve.fits_from(k.t):
+            good.append((k.cost, k.t))
+    return min(good)[1] if good else None
+
+
 def _place_serves(found: list[DirectionHit], serves: list[Serve]) -> dict[int, Serve]:
     """Aufschläge mit den Schlägen aus der Flugrichtung zusammenführen: Der nächstliegende Schlag desselben Spielers
     bekommt die genaue Zeit, weitere kurz davor waren Ballwurf oder Auftippen. Ergebnis: id() des Schlags -> Aufschlag."""
@@ -408,7 +437,6 @@ def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve]
                  choose: Callable[..., list[Serve]]) -> tuple[Optional[Offset], list[Serve], int]:
     """Trefferzeit der Aufschläge aus dem Schlagton; ohne Knall war es keiner. Den Versatz zum Bild verraten am besten die Aufschläge,
     bei denen Ballwurf und Flug zu sehen sind (Knick); ohne Wurf beginnt die Spur oft zu spät. choose(accept=...): Auswahl wiederholen.
-    Schläge des Gegners, die der Aufschlag beim Verschieben überholt, fallen aus `found`: So schnell schlägt niemand zurück.
     Ergebnis: Versatz, Aufschläge, wie viele davon weggefallen sind."""
     far = lambda s: float(np.linalg.norm(s.pos - cam.center))  # noqa: E731
     kinks = [image_hit(cam, t, uv, s.t, 1 if s.side is Side.FAR else -1) for s in serves]
@@ -424,10 +452,16 @@ def _hear_serves(cam: Camera, t: np.ndarray, uv: np.ndarray, serves: list[Serve]
     for s in kept:
         h = hear(s)
         if h is not None and h[1] >= MIN_RISE:
-            lo, hi = sorted((s.t, h[0]))
-            found[:] = [x for x in found if (x.side > 0) == (s.side is Side.FAR) or not lo <= x.t <= hi]
-            s.t = h[0]
+            _move_serve(s, h[0], found)
+            s.heard = True
     return offset, kept, dropped
+
+
+def _move_serve(s: Serve, t: float, found: list[DirectionHit]) -> None:
+    """Getroffen wurde in Wahrheit bei t. Schläge des Gegners, die der Aufschlag dabei überholt, fallen weg: So schnell schlägt niemand zurück."""
+    lo, hi = sorted((s.t, t))
+    found[:] = [x for x in found if (x.side > 0) == (s.side is Side.FAR) or not lo <= x.t <= hi]
+    s.t = t
 
 
 def analyze_segments(
@@ -507,6 +541,10 @@ def analyze_segments(
         out.sound, out.serves, dropped = _hear_serves(cam, t, clean, out.serves, sound, found, choose)
         log("Ton: passt nicht zu den Aufschlägen, bleibt außen vor" if out.sound is None else
             f"Ton: {out.sound.seconds * 1000:+.0f} ms neben dem Bild ({out.sound.witnesses} von {out.sound.of} Aufschlägen, ± {out.sound.spread * 1000:.0f} ms){f', {dropped} ohne Knall verworfen' if dropped else ''}")
+    for s in out.serves:  # Der Ton ist genauer als das Bild
+        q = None if s.heard or s.inferred else toss_hit(cam, t, clean, s)
+        if q is not None:
+            _move_serve(s, q, found)
     if any(s.inferred for s in out.serves):
         log("Aufschlag nur aus Standort und Return erschlossen, ohne Tempo und In/Out: " + ", ".join(f"{s.t:.1f} s" for s in out.serves if s.inferred))
     served = _place_serves(found, out.serves)

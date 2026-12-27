@@ -21,11 +21,11 @@ class Aufschlag(
     /** Treffen; gehört ([gehoert]) genauer als im Bild. */ var t = t; internal set
     var gehoert = false; internal set // Der Schlagton sagt, wann der Ball getroffen wurde
 
-    /** Der Schlagton legt das Treffen auf neu. Schläge des Gegners, die der Aufschlag dabei überholt, fallen weg: So schnell schlägt niemand zurück. */
-    internal fun verschiebe(neu: Double, schlaege: MutableList<Richtungsschlag>) {
+    /** Der Schlagton (oder der Knick im Bild: ton = false) legt das Treffen auf neu. Schläge des Gegners, die der Aufschlag dabei überholt, fallen weg: So schnell schlägt niemand zurück. */
+    internal fun verschiebe(neu: Double, schlaege: MutableList<Richtungsschlag>, ton: Boolean = true) {
         schlaege.removeAll { (it.seite > 0) != (seite == Seite.HINTEN) && it.t in minOf(t, neu)..maxOf(t, neu) }
         t = neu
-        gehoert = true
+        if (ton) gehoert = true
     }
 
     var wurf = 0 // Bilder (gerechnet mit 30 je Sekunde), in denen der Ballwurf zu sehen ist
@@ -536,10 +536,10 @@ class Aufschlagsuche(private val kam: Kamera) {
     companion object {
         private const val ANFLUGZEIT = 2.5 // s; so lange vor einem echten Schlag im Ballwechsel war der Ball schon zu sehen
         private const val NETZBALL = 1.2 // m; tiefer kommt am Netz nur ein Ball an, der hineingeht oder es streift
-        private const val VOR_LINIE = 0.3 // m; Treffpunkt so weit vor der Grundlinie
+        internal const val VOR_LINIE = 0.3 // m; Treffpunkt so weit vor der Grundlinie
         private const val HOEHE = 2.75 // m; Treffhöhe
         private const val HOEHE_SD = 0.25
-        private val TREFFHOEHE = 2.1..3.5
+        internal val TREFFHOEHE = 2.1..3.5
         private const val MAX_X = 5.0 // m; weiter außen schlägt niemand auf
         private const val TEMPI = 32 // 17 bis 63,5 m/s längs beim Abflug
         private const val SPAET = 10 // bis 0,3 s nach dem Treffen darf die Spur erst einsetzen

@@ -28,7 +28,7 @@ from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cut
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
 from ballistic.strokes import ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, shoulder_turn, stroke_by_body  # noqa: E402
-from ballistic.synthetic import make_rally, observe, slice_serve  # noqa: E402
+from ballistic.synthetic import make_rally, observe, slice_serve, tossed_serve  # noqa: E402
 from ballistic.trajectory import Flight  # noqa: E402
 
 SHOTS = [((1.5, 5.0), 140, 0.15), ((-2.0, -10.0), 100, 0.2), ((3.0, 9.5), 115, -0.1), ((-1.0, -8.0), 85, 0.1), ((0.5, 9.0), 100, 0.2)]
@@ -55,6 +55,11 @@ def rally_only(name: str, fps: float, seed: int, hide: float = 0.0) -> list[str]
 def sliced(name: str, fps: float, seed: int, speed: float, target: tuple, drift: float, toss: float) -> list[str]:
     """Aufschlag mit Drall zur Seite: Die Bahn passt erst ab einem späteren Bild gut."""
     return scene(name, fps, seed, slice_serve(CAMS[name], speed, target, drift, toss, seed, fps)[1])
+
+
+def tossed(name: str, fps: float, seed: int, start: list, target: tuple, speed: float) -> list[str]:
+    """Aufschlag mit hohem Ballwurf: Der Knick an dessen Ende sagt, wann getroffen wurde."""
+    return scene(name, fps, seed, tossed_serve(CAMS[name], fps, start, target, speed, seed)[1])
 
 
 def match(name: str, fps: float, seed: int, lift: float = 0.0) -> list[str]:
@@ -638,7 +643,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (tossed, "tief", 30.0, 1, [-1.4, 11.6, 2.9], (3.3, -5.4), 120), (tossed, "hoch", 60.0, 2, [1.7, 11.6, 2.9], (-3.0, -5.4), 170), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

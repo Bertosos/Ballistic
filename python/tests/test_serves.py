@@ -7,8 +7,8 @@ from ballistic.camera import Camera
 from ballistic.court import HALF_LENGTH, CourtHalf, Side
 from ballistic.points import find_winners
 from ballistic.serves import Serve, after_cuts, choose_serves, court_top, find_serves, group_points, half_of, jump_cuts, stance_halves, suspected_cuts
-from ballistic.shots import analyze_segments
-from ballistic.synthetic import make_rally, observe, slice_serve
+from ballistic.shots import analyze_segments, toss_hit
+from ballistic.synthetic import make_rally, observe, slice_serve, tossed_serve
 
 LOW = Camera.look_at([0, -HALF_LENGTH - 6.3, 1.3], [0, 2.0, 0.6], hfov_deg=74)
 HIGH = Camera.look_at([0, -HALF_LENGTH - 7.0, 3.5], [0, 2.0, 0], hfov_deg=70)
@@ -58,6 +58,43 @@ def test_side_spin_does_not_delay_the_hit():
         t, uv = slice_serve(cam, speed, target, drift, 0.15, seed)
         s = find_serves(cam, t, uv)
         assert len(s) == 1 and abs(s[0].t - 40 / 30) < 0.08, (speed, target, drift, seed)
+
+
+TV = Camera.look_at([0.0, -HALF_LENGTH - 33.0, 10.3], [0, 0.0, 0], hfov_deg=26)
+
+
+@pytest.mark.parametrize("cam,fps,start,target,speed", [(TV, 50.0, [1.7, -11.7, 3.0], (-0.8, 6.0), 188), (LOW, 60.0, [1.7, 11.6, 2.9], (-3.0, -5.4), 170),
+                                                        (LOW, 30.0, [-1.4, 11.6, 2.9], (3.3, -5.4), 120)])
+def test_the_toss_ends_where_the_ball_was_hit(cam, fps, start, target, speed):
+    """Die Flugbahn passt oft auch, wenn sie schon im Ballwurf beginnt: Im Finale zeigte die App 162 statt 188 km/h."""
+    side = Side.NEAR if start[1] < 0 else Side.FAR
+    for seed in range(5):
+        t, uv, hit = tossed_serve(cam, fps, start, target, speed, seed)
+        for off in (-0.08, 0.0, 0.05):
+            s = Serve(hit + off, side, CourtHalf.DEUCE, np.array(start), np.array(target), hit + 0.5, speed, 1.0, fits_from=lambda _: True)
+            assert abs(toss_hit(cam, t, uv, s) - hit) < 0.2 / fps + 0.002, (seed, off)
+            assert toss_hit(cam, t, uv, replace(s, fits_from=lambda _: False)) is None  # Von dort aus müsste er auch ins Feld geflogen sein
+
+
+def test_only_a_toss_tells_when_the_ball_was_hit():
+    """Ein angeflogener Ball knickt beim Schlag auch ab, war aber kein Ballwurf."""
+    for start, shots in (FAR, NEAR):
+        t, uv, r, pause = _track(LOW, start, shots)
+        for s, (hit, side) in zip(r.shots[1:], _hits(r, pause, start)[1:]):
+            assert toss_hit(LOW, t, uv, Serve(hit, side, CourtHalf.DEUCE, np.r_[s.hit_pos[:2], 2.75], s.bounce_pos[:2], hit + 0.5, 100, 1.0, fits_from=lambda _: True)) is None
+
+
+def test_analysis_takes_the_end_of_the_toss(monkeypatch):
+    t, uv, hit = tossed_serve(LOW, 30.0, [-1.4, 11.6, 2.9], (3.3, -5.4), 120, 1)
+
+    def error():
+        s, = [e for e in analyze_segments(LOW, uv, 30.0, [(0, len(uv))]).hits if e.serve]
+        return abs(s.t - hit), abs(s.speed_kmh - 120)
+
+    new = error()
+    monkeypatch.setattr("ballistic.shots.toss_hit", lambda *_: None)
+    old = error()
+    assert new[0] < 0.01 < 0.03 < old[0] and new[1] < 4 < old[1], (new, old)
 
 
 def test_ball_into_the_net_is_still_a_serve():

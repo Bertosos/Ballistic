@@ -1,4 +1,4 @@
-# Übergabe – Stand 26.12.2026
+# Übergabe – Stand 27.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
@@ -50,13 +50,21 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.35.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.36.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.36.0** (auf `claude/relaxed-brown-79lf9d`; am S23 noch nicht gelaufen): **Genaueres Aufschlagtempo und Kurzvideo.** Beides vom Nutzer am 27.12.2026 freigegeben.
+  - **Treffen am Ende des Ballwurfs** (`shots.toss_hit`, `Bildknicke.treffen`): Die Flugbahn passt oft auch, wenn sie schon im Ballwurf beginnt; dann ist die Flugzeit zu lang und das Tempo zu niedrig. Ist im Bild zu sehen, wie der Ball fast senkrecht fällt und dann wegschießt, zählt dieser Knick. Der Schlagton hat Vorrang, jeder andere Knick zählt nicht.
+  - **Gemessen** (nur Aufschläge mit Knick; Maßstab Schlagton): Halle 21 min, 50 von 129 Aufschlägen: hinten Tempofehler im Median 4 → 2 km/h, in 90 % der Fälle höchstens 17 → 4; vorn unverändert 2 und 6. Von Hand bestimmte Zeiten (Halle 5 und 9 min, 10 Aufschläge): 8 besser, 1 gleich, 1 um 12 ms schlechter. Hartplatz-Fernsehvideo: 35 von 48, bis 184 ms und 50 km/h Unterschied; am Bildverlauf nachgesehen, der Ball fällt dort wirklich noch.
+    Einfach den nächsten Knick zu nehmen (`image_hit`) war schlechter: Ausreißer 16 → 39 km/h. Die Schwelle für den Sprung (6 m/s) ist unempfindlich, 4 und 8 ergeben dasselbe.
+  - **Alle sieben Videos** (Kern der App, vorher/nachher): Punkte 495 von 499, zu viel 4, Gewinner 395, alles unverändert. „Sicher“ richtig/falsch 218/16 → 217/19: Im Sandvideo mit 24 min rutschen drei schon vorher falsche Gewinner eines Spiels knapp über die Grenze. Geändertes Tempo bei 98 Aufschlägen in fünf Videos, meist um 6 bis 11 km/h; Halle 21 und 74 min unverändert, dort entscheidet der Ton.
+  - **Kurzvideo** (`Kurzvideo.kt` im Kern, `Kurzliste.kt`, `Exportfenster.kt`): Vorschlag von höchstens 1:00 oder 1:30 min (Vorgabe 1:30, 1:00 war dem Nutzer zu knapp). Rangfolge: längster Ballwechsel (höchstens die letzten 25 s), Highlight, härtester Aufschlag, knapper Ball mit Animation (Winner zuerst), zweitlängster Ballwechsel, schnellste Vorhand und Rückhand. Gezeigt in der Reihenfolge des Matches. Haken nimmt eine Szene heraus oder erzwingt sie, ⇄ nimmt die nächstbeste.
+    An vier Messdaten ergibt 1:30 zwischen 50 und 76 s. Vorhand und Rückhand zum Auffüllen will der Nutzer erst ausprobieren.
+  - **Offen, neu gefunden: Hohe Kamera.** Künstliche Aufschläge von vorn findet `serve_candidates` ab 5 m Kamerahöhe nur noch zur Hälfte, bei 7 m und bei der Fernsehkamera (10,3 m, Tele) fast nie; von hinten immer. Ursache: Das Raster (1,5 m/s, 1/30 s) ist für `MAX_RMS` zu grob, weil ein Fehler in der Tiefe von oben gesehen zur Seite im Bild wird. Bis 3,5 m ist alles in Ordnung. Wichtig für [EINRICHTEN.md](EINRICHTEN.md) und die Radar-Videos.
 - **v0.35.0** (Strang 4 und zwei Korrekturen; am S23 noch nicht gelaufen): **Mehr Punkte in geschnittenen Videos, weniger falsche Gewinner.** Regeln, Messwerte, Verworfenes, Läufe wiederholen: [strang_4.md](strang_4.md). Die Nummer 0.34.0 gab es nur auf `claude/performance`, sie war nie beim Nutzer.
   - **Aufschläger am Standort** (`serves.after_cuts`, `Aufschlagsuche`): Nach einem Schnitt zeigt der Standort beider Spieler, wer von welcher Hälfte aufschlägt. Ist der Aufschlag nicht zu sehen, wird er aus dem Return erschlossen (`Aufschlag.erschlossen`): kein Tempo, kein IN/OUT.
   - **Punktende am Schnitt** (`points.judge_all`, `Gewinnersuche.beurteileAlle`): Geschnitten wird fast immer gleich lange nach dem Punktende. Gilt nur, wenn nach drei von vier Punkten ein Schnitt folgt. Für alle Videos neu: Folgt auf einen vermeintlichen Netzball noch ein Schlag, war es meist keiner.
@@ -853,8 +861,8 @@ Robustheit: sieben Hallenvideos, je fünfmal zusätzlich mit 8 % fehlenden KI-Tr
 Zwei Ausreißer bleiben (17 und 32 km/h zu niedrig, Video 964 bei 38,5 und 42,0 s). Schläge von hinten sind nicht von Hand nachgemessen. Beginnt
 ein Video mitten im Ballwechsel, galt bis v0.5.5 der erste Schlag als Aufschlag; seit v0.6.0 entscheidet die Flugbahn.
 **Fernsehvideos** taugen nicht als Test: Die Auswertung setzt eine feststehende Kamera voraus (kleine Rutscher gleicht sie aus).
-**Erster Vergleich mit einem Radarwert** (26.12.2026, vom Nutzer gemeldet, nicht nachgeprüft): Fernsehvideo eines Profi-Matches, Aufschlag laut Einblendung 188 km/h, App 165. Nachgerechnet im Flugmodell der App: Bei richtiger Trefferzeit und richtigem Aufsprung zeigte sie
-rund 193 (Treffpunkt an der Grundlinie statt 0,4 m davor). Für 165 muss die Flugzeit 67 ms zu lang sein (2 Bilder bei 30 fps) oder der Aufsprung über 2 m zu kurz liegen, der Luftwiderstand allein erklärt es nicht. **Keinen Korrekturfaktor daraus ableiten.**
+**Erster Vergleich mit einem Radarwert** (27.12.2026): Fernsehvideo eines Profi-Finales (50 B/s, 17,6 s, Kamera 10,3 m hoch und 33 m hinter der Grundlinie), Aufschlag laut Einblendung 188 km/h. 0.35.0 zeigte 162: Der Treffer lag 74 ms zu früh, noch im Ballwurf, die Flugzeit war also zu lang.
+Mit dem Ende des Ballwurfs (0.36.0) sind es 191, mit dem Treffpunkt aus dem Bild (3,1 m hoch) 189. Der Schlagton bestätigt die Zeit. Das Flugmodell passt also, **kein Korrekturfaktor**. Ein einzelner Wert, der Nutzer sucht weitere Radar-Videos (Kamera ruhig, kein Zoom, keine Zeitlupe).
 Je Ball streut das Tempo bei 30 fps geschätzt um 8 km/h, im Mittel über 10 Aufschläge um 2,5. Mit 15 bis 20 Aufschlägen (beide Seiten, erster und zweiter, Kamera beim Aufschlag ruhig) ließe sich ein fester Fehler von der Streuung trennen. Video und Messdaten fehlen noch.
 
 Datenfluss: Video → MediaCodec → GPU-Verkleinerung auf 512x288 (und 960x540) → NPU; volle Auflösung nur im

@@ -115,4 +115,15 @@ def slice_serve(cam, speed: float, target: tuple[float, float], drift: float, to
     return np.arange(len(uv)) / fps, uv
 
 
-__all__ = ["make_rally", "observe", "slice_serve", "shot_for_speed", "SynthRally", "SynthShot", "propagate"]
+def tossed_serve(cam, fps: float, start, target: tuple[float, float], speed: float, seed: int = 0):
+    """Aufschlag mit hohem Ballwurf: 0,36 s fällt der Ball vor dem Treffen, 0,45 s vorher ist er zum ersten Mal zu sehen.
+    Ergebnis: Zeiten, Bildspur, Zeit des Treffens."""
+    r = make_rally(start, [(target, speed, 0.05)], fps=fps)
+    n, hit = int(0.45 * fps), int(1.5 * fps)
+    back = np.arange(n, 0, -1) / fps
+    toss = np.c_[np.full((n, 2), start[:2]), start[2] + 9.81 * 0.36 * back - 4.905 * back**2]
+    uv = np.vstack([np.full((hit - n, 2), np.nan), cam.project(np.vstack([toss, r.pos]))])
+    return np.arange(len(uv)) / fps, uv + np.random.default_rng(seed).normal(0, 0.6, uv.shape), hit / fps
+
+
+__all__ = ["make_rally", "observe", "slice_serve", "tossed_serve", "shot_for_speed", "SynthRally", "SynthShot", "propagate"]

@@ -75,6 +75,7 @@ class Serve:
     smooth: bool = False  # Bahn läuft ohne Knick durch den Treffpunkt: Der Ball war schon unterwegs
     high_toss: bool = False  # Der Ballwurf ist vom Steigen bis zum Fallen zu sehen
     at_net: float = np.nan  # m; Höhe der Bahn am Netz
+    heard: bool = False  # t kommt aus dem Schlagton, genauer als im Bild
     inferred: bool = False  # Weder Flugbahn noch Schlag gemessen, nur aus Standort und Return erschlossen: kein Tempo, kein In/Out
     fits_from: Callable[[float], bool] = lambda _: False  # Passt die gesehene Bahn auch, wenn schon zu dieser Zeit getroffen wurde?
 

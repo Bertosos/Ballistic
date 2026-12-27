@@ -10,6 +10,7 @@ class Knick(
     val t: Double, val vorU: Double, val vorV: Double, val nachU: Double, val nachV: Double, val kosten: Double,
     val fehlerPx: Double, // Unsicherheit des Orts; wächst mit der Lücke in der Spur
     val bodenT: Double, val bodenU: Double, val bodenV: Double, // wo sich nur die Höhen treffen (genauer beim Aufsprung)
+    val u: Double, val v: Double, // Ort im Bild
 ) {
     val sprung get() = hypot2(nachU - vorU, nachV - vorV)
 }
@@ -86,7 +87,7 @@ class Bildknicke(private val kam: Kamera) {
                     x + t0, (ka.u[1] + 2 * x * ka.u[2]) / px, (ka.v[1] + 2 * x * ka.v[2]) / px,
                     (kb.u[1] + 2 * x * kb.u[2]) / px, (kb.v[1] + 2 * x * kb.v[2]) / px,
                     ka.fehler + kb.fehler + fehl / 3 + 8 * (r.t[j] - r.t[i]) + weg / 2.0, (2.5 + 150 * blind) * px,
-                    z + t0, (ka.u(z) + kb.u(z)) / 2, (ka.v(z) + kb.v(z)) / 2,
+                    z + t0, (ka.u(z) + kb.u(z)) / 2, (ka.v(z) + kb.v(z)) / 2, (ka.u(x) + kb.u(x)) / 2, (ka.v(x) + kb.v(x)) / 2,
                 )
                 break
             }
@@ -118,6 +119,24 @@ class Bildknicke(private val kam: Kamera) {
         val bis = if (erster == null) t + 0.2 else erster + 0.6
         // im Zweifel der schärfere Knick
         return ks.filter { it.t > von && it.t < bis && it !in boden && it.sprung > 150 }.minByOrNull { it.kosten - min(it.sprung, 3000.0) / 300 }?.t
+    }
+
+    /**
+     * Genaue Trefferzeit eines Aufschlags, wenn der Ballwurf bis zum Treffen zu sehen ist: Der Ball fällt fast senkrecht und schießt
+     * dann weg. Die Flugbahn allein sagt es weniger genau; von hoch oben gefilmt passt sie auch, wenn sie schon im Wurf beginnt (74 ms zu
+     * früh, 162 statt 188 km/h). Jeder andere Knick (angeflogener Ball, Auftippen) zählt nicht, dann bleibt die Zeit, wie sie ist.
+     */
+    fun treffen(spur: Reihe, a: Aufschlag): Double? {
+        val s = if (a.seite == Seite.HINTEN) 1 else -1
+        val tiefe = s * (Platz.HALBE_LAENGE - Aufschlagsuche.VOR_LINIE) - zentrum[1]
+        val meter = kam.f / abs(tiefe) / px // Bildpunkte je Meter an der Grundlinie
+        return knicke(spur, a.t - 0.45, a.t + 0.45, s).filter { k ->
+            val d = kam.strahl(k.u, k.v)
+            abs(k.t - a.t) <= WURF_NAH && k.kosten <= WURF_KOSTEN && abs(k.vorU / meter) <= WURF_TREIBT &&
+                k.vorV / meter > WURF_FAELLT.start && k.vorV / meter < WURF_FAELLT.endInclusive && k.sprung / meter >= WURF_SPRUNG &&
+                abs(d[0] / d[1] * tiefe + zentrum[0] - a.ort[0]) <= WURF_NEBEN &&
+                (d[2] / d[1] * tiefe + zentrum[2]).let { it > Aufschlagsuche.TREFFHOEHE.start && it < Aufschlagsuche.TREFFHOEHE.endInclusive + 0.2 } && a.passtAb(k.t)
+        }.minByOrNull { it.kosten }?.t
     }
 
     /**
@@ -189,6 +208,14 @@ class Bildknicke(private val kam: Kamera) {
     }
 
     companion object {
+        // Knick zwischen Ballwurf und Flug beim Aufschlag, siehe [treffen]
+        private const val WURF_NAH = 0.2 // s neben der Zeit aus der Flugbahn
+        private const val WURF_TREIBT = 4.0 // m/s; schneller treibt ein Ballwurf nicht zur Seite
+        private val WURF_FAELLT = -2.0..9.0 // m/s nach unten kurz vor dem Treffen
+        private const val WURF_SPRUNG = 6.0 // m/s; so stark ändert sich die Geschwindigkeit im Bild mindestens
+        private const val WURF_KOSTEN = 6.0 // des Knicks; unschärfer ist seine Zeit nicht genauer als die der Flugbahn
+        private const val WURF_NEBEN = 1.2 // m neben dem Treffpunkt der Flugbahn
+
         /** Grob: Aufsprung auf dieser Seite, höchstens ein paar Meter im Aus. */
         fun aufPlatz(p: DoubleArray, seite: Int) = abs(p[0]) < 9 && seite * p[1] > -1 && seite * p[1] < Platz.HALBE_LAENGE + 4
     }

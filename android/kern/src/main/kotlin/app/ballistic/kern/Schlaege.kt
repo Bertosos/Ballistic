@@ -262,6 +262,8 @@ class Schlagauswertung(private val kam: Kamera, private val doppel: Boolean = fa
         }
         aufschlaege = waehle { true }
         ton(Schlagton.hoerstellen(stellen.map { it.t }))?.let { hoere(sauber, it, treffer, ::waehle) }
+        // Der Ton ist genauer als das Bild
+        for (a in aufschlaege) if (!a.gehoert && !a.erschlossen) bild.treffen(sauber, a)?.let { a.verschiebe(it, treffer, ton = false) }
         aufschlaege.filter { it.erschlossen }.takeIf { it.isNotEmpty() }?.let { q ->
             protokoll += "Aufschlag nur aus Standort und Return erschlossen, ohne Tempo und In/Out: " + q.joinToString { "%.1f s".de(it.t) }
         }
