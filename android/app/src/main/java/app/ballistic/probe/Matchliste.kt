@@ -63,7 +63,7 @@ class Matchliste(ctx: Context, private val w: Wertung, private val spiele: (Int?
         baue(plan.auswahl.map { it.first })
         for ((s, an) in plan.auswahl) zeilen.getValue(s.zeile).zeige(
             (listOf(s.titel) + s.weitere).joinToString(" + "),
-            listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.standVor(s.zeile).substringAfter(" · ").ifEmpty { null }, if (an && plan.zeitlupen.any { it.first === s.lupe }) "Zeitlupe" else null).joinToString(" · "),
+            listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.spieleVor(s.zeile)?.let { "bei $it" }, if (an && plan.zeitlupen.any { it.first === s.lupe }) "Zeitlupe" else null).joinToString(" · "),
             an, s.zeile == einzeln,
         )
         for ((satz, k) in tafeln) {

@@ -269,10 +269,12 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
 
     /** „1. Satz · Anna 4:3 Ben“ vor diesem Punkt; ohne Namen nur die Zahlen. */
     fun standVor(zeile: Int): String {
-        val t = staende().firstOrNull { it.zeile == zeile && !it.danach } ?: return ""
-        val spiele = reihe.joinToString(":") { "${t.spiele[it]}" }
-        return "${t.saetze.size + 1}. Satz · " + if (a == null) spiele else "${spieler(reihe[0])} $spiele ${spieler(reihe[1])}"
+        val spiele = spieleVor(zeile) ?: return ""
+        return "${saetze[zeile] + 1}. Satz · " + if (a == null) spiele else "${spieler(reihe[0])} $spiele ${spieler(reihe[1])}"
     }
+
+    /** „4:3“: gewonnene Spiele in diesem Satz vor diesem Punkt. */
+    fun spieleVor(zeile: Int): String? = staende().firstOrNull { it.zeile == zeile && !it.danach }?.let { t -> reihe.joinToString(":") { "${t.spiele[it]}" } }
 
     /** „6:4“, wenn dieser Punkt einen Satz gewann; der Sieger zuerst. */
     fun satzergebnis(zeile: Int): String? {

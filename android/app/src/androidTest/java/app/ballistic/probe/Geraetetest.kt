@@ -2588,7 +2588,7 @@ class Geraetetest : Instrumentation() {
         val tafel = Statistikkarte(ctx, "1. Satz", listOf("Anna", "Ben"), listOf(listOf(6, 4)), listOf(
             Statistikzeile("Asse", listOf(Statistikwert("3", "", 3.0, false), Statistikwert("1", "", 1.0, false))),
             Statistikzeile("Punkte gewonnen", listOf(Statistikwert("56 %", "28/50", 0.56, true), Statistikwert("44 %", "22/50", 0.44, true))),
-        ), listOf(0, 1), 2.0)
+        ), listOf(0, 1), 1.5) // länger nicht: Dahinter muss das Testvideo noch Ton haben, sonst bleibt es unter der Tafel still
         fun gemalt(k: Wischkarte, t: Double) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.MAGENTA); k.zeichne(android.graphics.Canvas(it), W.toFloat(), H.toFloat(), t) }
         fun frei(t: Double): Double {
             val b = IntArray(W * H).also { gemalt(karten[0], t).getPixels(it, 0, W, 0, 0, W, H) }
