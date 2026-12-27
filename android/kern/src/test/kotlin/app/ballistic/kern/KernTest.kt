@@ -1965,6 +1965,16 @@ class KernTest {
         for (i in 4 until 18) assertEquals("Bild $i", 0.0, hypot2(s.u[i] - ball[i][0], s.v[i] - ball[i][1]), 1.0)
     }
 
+    /** Gerechneter Aufschlag mit 190 km/h aus 2,4 m Kamerahöhe: Er wird im Bild schnell langsamer, und vor dem hinteren Spieler fehlt er einmal. */
+    @Test
+    fun `Schneller Aufschlag bei 30 Bildern je Sekunde`() {
+        val ball = listOf(957.7 to 366.7, 904.3 to 407.3, 864.7 to 438.6, 834.1 to 463.9, null, 789.9 to 503.2, 773.5 to 519.1, null, null, null, null).map { p -> listOfNotNull(p?.let { doubleArrayOf(it.first, it.second) }) }
+        val s = Verknuepfung.spur(ball.map { Verknuepfung.vereine(it, emptyList(), emptyList()) }, 30.0)
+        assertEquals(ball.map { it.isNotEmpty() }, ball.indices.map { s.da(it) })
+        val bewegung = Verknuepfung.spur(ball.map { Verknuepfung.vereine(emptyList(), it, emptyList()) }, 30.0)
+        assertEquals(0, bewegung.anzahl()) // was nur die Bewegungserkennung sah, muss weiter genau passen
+    }
+
     @Test
     fun `Schuh des nahen Spielers wird nicht zum Ball`() {
         val schuh = Array(30) { doubleArrayOf(1100.0 - 20 * it, 770 + 0.3 * (it - 20) * (it - 20)) }

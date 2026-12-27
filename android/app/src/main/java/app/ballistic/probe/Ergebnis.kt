@@ -135,7 +135,7 @@ class Ergebnis(
 
     companion object {
         /** Erhöhen, wenn die Auswertung besser geworden ist: Beim Öffnen älterer Ergebnisse weist die App darauf hin. */
-        private const val FORMAT = 27 // seit 0.36.0: Treffen beim Aufschlag am Ende des Ballwurfs
+        private const val FORMAT = 28 // seit 0.41.0: schnelle Aufschläge bei 30 Bildern/s
 
         /** Bis 0.9.0 stand das Durchschnittstempo im Titel und das beim Abflug darunter: "Ø ~122 km/h", "Abflug 148 km/h\nAufschlag". */
         private fun nurAbflug(titel: String, zusatz: String): Pair<String, String> {

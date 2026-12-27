@@ -3,9 +3,7 @@ package app.ballistic.probe
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import app.ballistic.kern.Einstellung
 import app.ballistic.kern.KnapperBall
 import app.ballistic.kern.Platz
@@ -39,6 +37,7 @@ internal class Bildholer(private val e: Ergebnis, private val m: Mischer, privat
 internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Dekoder) {
     private val holer = Bildholer(e, m, d)
     private val zeichner = Platzzeichner(m)
+    private val tennisball = Tennisball()
     private lateinit var film: KnapperBall
 
     /** Farben des Platzes aus mehreren Bildern des echten Videos. Sie bleiben, damit „Nochmal“ genauso aussieht. */
@@ -79,12 +78,7 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Deko
         val (x, y, weit) = zeichner.stelle(q.ball ?: return, q, e.linse) ?: return
         val r = maxOf(2.2f * m.h / 720, (Platz.BALLRADIUS * q.kamera.f * m.b / q.kamera.breite / weit).toFloat())
         if (x < -r || y < -r || x > m.b + r || y > m.h + r) return
-        val k = q.kamera.r
-        fun licht(z: Int) = (0.5 * (k[z] * LICHT[0] + k[z + 1] * LICHT[1] + k[z + 2] * LICHT[2])).toFloat() * r
-        voll.shader = RadialGradient(x + licht(0), y + licht(3), 1.45f * r, intArrayOf(Color.rgb(236, 247, 72), Color.rgb(196, 206, 50), Color.rgb(76, 80, 20)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        voll.color = Color.argb((255 * q.dicht).toInt(), 255, 255, 255)
-        c.drawCircle(x, y, r, voll)
-        voll.shader = null
+        tennisball.male(c, x, y, r, q.kamera.r, film.richtung, film.t - q.spurBis, q.dicht)
     }
 
     /** urteil: 0 nur die Überschrift, 1 das Urteil. */
@@ -125,7 +119,6 @@ internal class Ballfilm(private val e: Ergebnis, private val m: Mischer, d: Deko
     }
 
     private companion object {
-        val LICHT = doubleArrayOf(-0.35, -0.45, 0.82)
         const val PROBEN = 5; const val ABSTAND = 0.28 // s; alle in den 1,5 s, in denen nur das echte Bild zu sehen ist
     }
 }

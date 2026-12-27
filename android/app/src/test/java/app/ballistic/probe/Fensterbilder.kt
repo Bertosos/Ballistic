@@ -25,6 +25,7 @@ import app.ballistic.kern.Seite
 import app.ballistic.kern.Szene
 import app.ballistic.kern.Zeitlupe
 import java.io.File
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -302,6 +303,40 @@ class Fensterbilder {
         assertTrue(spaeter.sameAs(bild(50, -1, spur = true)))
         assertTrue(gelb(spaeter, 48) > 200 && gelb(spaeter, 42) > 120) // auch in der Lücke
         assertTrue(bild(50, 20, spur = true, lupenspur = false).sameAs(bild(50, -1)))
+    }
+
+    /** Ball der Animation: sauber gelb mit weißer Naht, weiche Kante, maßstäblich groß, dreht sich im Flug und liegt beim Aufsprung immer gleich. */
+    @Test fun `Tennisball der Animation`() {
+        val blick = Kamera.blickAuf(doubleArrayOf(0.3, -14.0, 2.0), doubleArrayOf(0.0, 0.0, 0.5), 60.0, 1920, 1080).r
+        val grund = android.graphics.Color.rgb(74, 128, 96)
+        val ball = Tennisball()
+        fun bild(r: Float, bisAuf: Double, deckkraft: Double = 1.0, x: Float = 150f) = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).also { it.eraseColor(grund); ball.male(Canvas(it), x, 150f, r, blick, 1.3, bisAuf, deckkraft) }
+        val gross = bild(120f, 0.0)
+        val reihe = Bitmap.createBitmap(1800, 600, Bitmap.Config.ARGB_8888)
+        Canvas(reihe).let { c ->
+            for (i in 0..5) c.drawBitmap(bild(120f, 0.004 * i), 300f * i, 0f, null)
+            for ((i, r) in listOf(3.3f, 6f, 10f, 16f, 25f, 40f).withIndex()) c.drawBitmap(bild(r, 0.0), 300f * i, 300f, null)
+        }
+        File(System.getProperty("fensterbilder")!!, "titel").apply { mkdirs() }.resolve("tennisball.png").outputStream().use { f -> reihe.compress(Bitmap.CompressFormat.PNG, 90, f) }
+        fun punkte(b: Bitmap) = IntArray(300 * 300).also { b.getPixels(it, 0, 300, 0, 0, 300, 300) }
+        fun rot(c: Int) = c shr 16 and 255
+        fun gruen(c: Int) = c shr 8 and 255
+        fun blau(c: Int) = c and 255
+        for (r in listOf(3.3f, 10f, 40f, 120f)) {
+            val p = punkte(bild(r, 0.0))
+            val flaeche = p.count { it != grund }
+            assertTrue("$r: $flaeche", flaeche / (Math.PI * r * r) in 0.95..(1 + 2.6 / r).pow(2)) // so groß wie gemessen, nur die Kante ist weicher
+        }
+        val innen = punkte(gross).filterIndexed { i, _ -> kotlin.math.hypot(i % 300 - 149.5, i / 300 - 149.5) < 110 }
+        val weiss = innen.count { blau(it) > 170 }
+        assertTrue("$weiss von ${innen.size}", weiss in innen.size / 25..innen.size / 4)
+        assertTrue(innen.filter { blau(it) < 120 }.let { g -> g.size > innen.size / 2 && g.all { rot(it) > 140 && gruen(it) > 140 && kotlin.math.abs(rot(it) - gruen(it)) < 25 } }) // keine dunklen Flecken, kein Grün
+        assertTrue(gross.sameAs(bild(120f, 0.0)) && gross.sameAs(bild(120f, -0.2))) // nach dem Aufsprung dreht er sich nicht weiter
+        assertTrue(!gross.sameAs(bild(120f, 0.004)))
+        assertTrue(punkte(bild(120f, 0.0, 0.0)).all { it == grund })
+        assertTrue(!bild(3.3f, 0.0).sameAs(bild(3.3f, 0.0, x = 150.4f))) // gleitet auch zwischen den Bildpunkten
+        val ab = System.nanoTime(); repeat(20) { ball.male(Canvas(gross), 150f, 150f, 25f, blick, 1.3, 0.01 * it, 1.0) }
+        println("Tennisball mit 25 Punkten Halbmesser: ${(System.nanoTime() - ab) / 20 / 1000} µs")
     }
 
     /** Der Ablauf in der Vorschau: gleich lang wie geplant, und jede Stelle des Balkens führt zu ihrem Bild und zurück. */

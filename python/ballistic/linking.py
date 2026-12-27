@@ -13,6 +13,7 @@ import numpy as np
 
 REF_FPS = 60.0
 NEAR_FACTOR = 1.7  # so viel genauer muss ein Fleck am nahen Spieler auf der Bahn liegen
+MAX_SLOWING = 0.3  # um diesen Anteil wird der Weg eines wegfliegenden Balls von Bild zu Bild höchstens kürzer (Aufschlag bei 30 Bildern/s)
 
 
 def fuse_candidates(net: list, classic: list | None = None, merge_px: float = 9.0, players: list | None = None) -> list[np.ndarray]:
@@ -93,6 +94,11 @@ def link_track(
         k = bisect.bisect_right(cut, a)
         return k < len(cut) and cut[k] <= b
 
+    def flies_away(v: np.ndarray, w: np.ndarray, side: float) -> bool:
+        """Ein schneller Ball, der von der Kamera wegfliegt, wird im Bild von Bild zu Bild langsamer, weicht zur Seite aber kaum ab."""
+        s = float(np.linalg.norm(v))
+        return s > 0 and abs(v[0] * w[1] - v[1] * w[0]) / s < side and (1 - MAX_SLOWING) * s <= (v @ w) / s <= s
+
     P = [c[:, :2] if len(c) else np.zeros((0, 2)) for c in cands]
     own = [len(p) for p in P]  # ab hier folgen die Flecken am nahen Spieler
     if near is not None:
@@ -130,7 +136,10 @@ def link_track(
             for i in np.nonzero(da < vmax)[0]:
                 e = np.linalg.norm(P[t + 1][: own[t + 1]] - (2 * b - P[t - 1][i]), axis=1)
                 k = int(np.argmin(e))
-                if e[k] >= tol_px or max(da[i], np.linalg.norm(P[t + 1][k] - b)) <= vmin:
+                ball = cands[t - 1][i, 2] and cands[t][j, 2] and cands[t + 1][k, 2]  # das Netz sah ihn in allen drei Bildern
+                if e[k] >= tol_px and not (ball and flies_away(b - P[t - 1][i], P[t + 1][k] - b, tol_px / 3)):
+                    continue
+                if max(da[i], np.linalg.norm(P[t + 1][k] - b)) <= vmin:
                     continue
                 if (t, int(i), j, k) in seen:
                     continue  # steckt schon in einer längeren Spur

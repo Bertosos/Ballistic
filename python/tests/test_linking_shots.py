@@ -4,6 +4,7 @@ import pytest
 from ballistic.camera import Camera
 from ballistic.court import BALL_RADIUS, HALF_LENGTH, Side
 from ballistic.linking import fill_near_player, fuse_candidates, gravity_px, link_track, split_segments
+from ballistic.physics import propagate
 from ballistic.shots import _dropped_by_hand, analyze_segments, image_bounce
 from ballistic.synthetic import make_rally, observe
 
@@ -240,3 +241,17 @@ def test_speed_of_near_shot_without_visible_bounce():
         hits = analyze_segments(CAM, uv, 30.0, [(0, len(uv))], player_y=lambda t, side: feet[side]).hits
         ratio.append(next(h for h in hits if abs(h.t - s.hit_time) < 0.1).speed_kmh / s.launch_speed_kmh)
     assert np.mean(ratio) == pytest.approx(1, abs=0.04) and max(np.abs(np.array(ratio) - 1)) < 0.08
+
+
+@pytest.mark.parametrize("kmh", [170, 190, 210])
+def test_fast_serve_at_30_fps_is_kept_when_one_frame_is_missing(kmh):
+    """Er fliegt von der Kamera weg und wird im Bild schnell langsamer; vor dem hinteren Spieler fehlt er in einem Bild."""
+    cam = Camera.look_at((0.4, -20.6, 2.4), (0, 0, 0.5), 63, 1920, 1080)
+    v = np.array([-4.5, 16.0, -2.7])
+    uv = cam.project(propagate([0.6, -11.5, 2.85], v * kmh / 3.6 / np.linalg.norm(v), np.arange(1, 8) / 30 - 0.003)[0])
+    seen = [i != 4 for i in range(7)]
+    net = [[tuple(p)] if s else [] for p, s in zip(uv, seen)]
+    got = link_track(fuse_candidates(net + [[]] * 4), 30.0, min_gravity_px=gravity_px(cam))
+    assert (~np.isnan(got[:7, 0])).tolist() == seen
+    motion = link_track(fuse_candidates([[]] * 11, net + [[]] * 4), 30.0, min_gravity_px=gravity_px(cam))
+    assert np.isnan(motion).all()  # was nur die Bewegungserkennung sah, muss weiter genau passen

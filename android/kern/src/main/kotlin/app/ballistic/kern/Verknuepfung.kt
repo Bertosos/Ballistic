@@ -24,6 +24,7 @@ object Verknuepfung {
     private const val REF_FPS = 60.0
     private const val SPRUNGKOSTEN = 14.0
     private const val NAH_FAKTOR = 1.7 // so viel genauer muss ein Fleck am nahen Spieler auf der Bahn liegen
+    private const val MAX_BREMSEN = 0.3 // um diesen Anteil wird der Weg eines wegfliegenden Balls von Bild zu Bild höchstens kürzer (Aufschlag bei 30 Bildern/s)
 
     fun vereine(netz: List<DoubleArray>, klassisch: List<DoubleArray>, spieler: List<Kasten>, naehe: Double = 9.0): List<Kandidat> {
         val p = netz.mapTo(ArrayList()) { Kandidat(it[0], it[1], true) }
@@ -88,6 +89,13 @@ object Verknuepfung {
         val schnitt = schnitte.sorted()
         fun trennt(a: Int, b: Int) = schnitt.any { it in (a + 1)..b }
 
+        /** Ein schneller Ball, der von der Kamera wegfliegt, wird im Bild von Bild zu Bild langsamer, weicht zur Seite aber kaum ab. */
+        fun entferntSich(vu: Double, vv: Double, wu: Double, wv: Double, seite: Double): Boolean {
+            val v = hypot2(vu, vv)
+            if (v <= 0) return false
+            return abs(vu * wv - vv * wu) / v < seite && (vu * wu + vv * wv) / v in (1 - MAX_BREMSEN) * v..v
+        }
+
         val gesehen = HashSet<List<Int>>()
         val spuren = LinkedHashMap<List<Int>, List<IntArray>>()
 
@@ -129,7 +137,7 @@ object Verknuepfung {
                     if (x < e) { e = x; k = q }
                 }
                 val c = eigene[t + 1][k]
-                if (e >= tol || max(da, hypot2(c.u - b.u, c.v - b.v)) <= vmin) continue
+                if (e >= tol && !(a.netz && b.netz && c.netz && entferntSich(b.u - a.u, b.v - a.v, c.u - b.u, c.v - b.v, tol / 3)) || max(da, hypot2(c.u - b.u, c.v - b.v)) <= vmin) continue
                 if (listOf(t, i, j, k) in gesehen) continue
                 val tr = ArrayDeque(listOf(intArrayOf(t - 1, i), intArrayOf(t, j), intArrayOf(t + 1, k)))
                 verlaengere(tr, 1)
