@@ -3,7 +3,7 @@
 
     python tools/kern_referenz.py            -> android/kern/src/test/resources/referenz.txt
 
-Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py, sound.py oder closeup.py neu erzeugen; der Kotlin-Test zeigt dann,
+Nach Änderungen an linking.py, trajectory.py, serves.py, shots.py, points.py, players.py, strokes.py, sound.py, closeup.py oder contact.py neu erzeugen; der Kotlin-Test zeigt dann,
 was im Port nachgezogen werden muss.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(_h, ".."))
 
 from ballistic.camera import Camera  # noqa: E402
 from ballistic.closeup import DURATION, CloseUp  # noqa: E402
+from ballistic.contact import serve_height  # noqa: E402
 from ballistic.court import HALF_LENGTH, CourtHalf, Side  # noqa: E402
 from ballistic.linking import fuse_candidates, gravity_px, link_track, split_segments  # noqa: E402
 from ballistic.players import clothing, sides  # noqa: E402
@@ -636,6 +637,30 @@ def closeups() -> list[str]:
     return out
 
 
+def contacts() -> list[str]:
+    """Abschlaghöhe von vorn und hinten, mit Lücken am Treffen, zu kurzer Spur und Bildern, die nicht dazugehören."""
+    out = []
+    for i in range(36):
+        rng = np.random.default_rng(i)
+        name, fps, far = list(CAMS)[i % 3], (30.0, 60.0, 120.0)[i // 3 % 3], 1 if i % 2 else -1
+        start = [float(rng.uniform(-2, 2)), far * float(rng.uniform(11.4, 12.1)), float(rng.uniform(2.3, 3.1))]
+        _, uv, t = tossed_serve(CAMS[name], fps, start, (float(rng.uniform(-3.5, 3.5)), -far * float(rng.uniform(4.5, 6.2))), float(rng.uniform(120, 200)), seed=i)
+        first = int((t - 0.3) * fps)
+        uv, hit = np.round(uv[first : int((t + 0.3) * fps)], 3), t - first / fps + float(rng.normal(0, 0.004))
+        x = np.arange(len(uv)) / fps - hit
+        gap = i // 9
+        if gap == 1:
+            uv[np.abs(x) < rng.choice([0.03, 0.05, 0.08])] = np.nan
+        elif gap == 2:
+            uv[(x < 0) if i % 4 < 2 else (x > rng.choice([0.05, 0.1]))] = np.nan
+        elif gap == 3:
+            uv[rng.integers(0, len(uv), 3)] += rng.normal(0, 25, (3, 2))
+        cam = CAMS[name]
+        z = serve_height(uv, fps, cam, hit, Side.FAR if far > 0 else Side.NEAR)
+        out.append("abschlag " + " ".join(repr(float(q)) for q in [cam.focal_px, *cam.R.ravel(), *cam.t, fps, hit, far]) + "|" + ";".join(f"{f(a)},{f(b)}" for a, b in uv) + f"|{f(np.nan if z is None else z)}")
+    return out
+
+
 def main() -> None:
     path = os.path.join(_h, "..", "..", "android", "kern", "src", "test", "resources", "referenz.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -643,7 +668,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (tossed, "tief", 30.0, 1, [-1.4, 11.6, 2.9], (3.3, -5.4), 120), (tossed, "hoch", 60.0, 2, [1.7, 11.6, 2.9], (-3.0, -5.4), 170), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (tossed, "tief", 30.0, 1, [-1.4, 11.6, 2.9], (3.3, -5.4), 120), (tossed, "hoch", 60.0, 2, [1.7, 11.6, 2.9], (-3.0, -5.4), 170), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11), (contacts,)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

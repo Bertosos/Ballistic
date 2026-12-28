@@ -33,6 +33,8 @@ from ballistic.trajectory import fit_anchored  # noqa: E402
 
 W, H, FPS = 1280, 720, 30
 WHITE, SKY, YELLOW = np.array([242, 240, 238.0]), np.array([34, 42, 54.0]), np.array([205, 235, 60.0])  # RGB
+NET_HALF, POST, MESH, THREAD = 6.4, 0.044, 0.045, 0.0032  # m: halbe Breite, Radius der Pfosten, Maschen, Fäden
+NET_WHITE = np.array([238, 238, 234.0])
 COLOURS = {"IN": (40, 160, 80), "OUT": (225, 60, 50), "ZU KNAPP": (225, 160, 30)}
 
 
@@ -173,23 +175,51 @@ class Scene:
         e = np.abs(np.hypot(a, b) - film.uncertainty_m - film.mark[1] / 2) / np.maximum(px * 1.3, 0.0009)
         k = (np.clip(1.1 - e, 0, 1) * (np.sin(np.arctan2(b, a) * 18) > -0.2) * s.ring * 0.8)[..., None]
         B = B * (1 - k) + 255 * k
+        # Unter dem Netz und um die Pfosten ist es dunkler
+        under = (0.3 * np.exp(-((Y / 0.16) ** 2)) + 0.13 * np.exp(-((Y / 0.55) ** 2))) * np.clip((NET_HALF + 0.1 - np.abs(X)) / 0.2, 0, 1)
+        B = B * (1 - np.maximum(under, 0.5 * np.exp(-((np.abs(X) - NET_HALF) ** 2 + Y**2) / 0.11**2)))[..., None]
         k = np.clip((far - 55) / 60, 0, 1)[..., None]
-        return B * (1 - k) + SKY * k
+        return self.net(B * (1 - k) + SKY * k, d, np.asarray(C, float), far)
 
-    def net(self, B, s: Shot) -> np.ndarray:
-        xs = np.linspace(-6.4, 6.4, 25)
-        top = self.project(np.c_[xs, 0 * xs, 0.914 + 0.156 * np.abs(xs) / 6.4], s.R, s.C, s.lens)
-        foot = self.project(np.c_[xs, 0 * xs, 0 * xs], s.R, s.C, s.lens)
-        if min(top[:, 2].min(), foot[:, 2].min()) < 0.3:
-            return B
-        for shape, level, strength in ((np.r_[top[:, :2], foot[::-1, :2]], 30, 0.38), (top[:, :2], 235, 1.0)):
-            m = np.zeros((H, W), np.uint8)
-            if strength < 1:
-                cv2.fillPoly(m, [shape.round().astype(np.int32)], 255, cv2.LINE_AA)
-            else:
-                cv2.polylines(m, [shape.round().astype(np.int32)], False, 255, max(2, int(0.06 * self.f / self.scale / top[12, 2])), cv2.LINE_AA)
-            k = m[..., None] / 255 * strength
-            B = B * (1 - k) + level * k
+    def net(self, B, d, C, far) -> np.ndarray:
+        """Netz bei y = 0 und beide Pfosten, je Bildpunkt aus dessen Sehstrahl d. far: so weit weg ist dort der Boden."""
+        foot = np.linalg.norm(d, axis=-1) * self.scale / self.f  # Meter je Bildpunkt in 1 m Tiefe
+        cover = lambda dist, size: np.clip(0.5 - dist / np.maximum(size, 1e-4), 0, 1)  # noqa: E731
+
+        def mix(B, colour, k):
+            return B * (1 - k[..., None]) + colour * k[..., None]
+
+        def threads(q, size):
+            """Fäden von 3,2 mm alle 4,5 cm. Sind sie feiner als ein Bildpunkt, bleibt ein gleichmäßiger Schleier."""
+            a = MESH / 2 - np.abs(q / MESH % 1 - 0.5) * MESH
+            size = np.maximum(size, 1e-5)
+            sharp = np.clip((THREAD / 2 - a) / size + 0.5, 0, 1) * np.minimum(1, THREAD / size + 0.25 * (size < THREAD))
+            k = np.clip(size / MESH * 2.2 - 0.4, 0, 1)
+            return sharp * (1 - k) + THREAD / MESH * k
+
+        t = np.where(np.abs(d[..., 1]) > 1e-6, -C[1] / np.where(np.abs(d[..., 1]) > 1e-6, d[..., 1], 1), -1)
+        there = (t > 0.05) & (t < far)
+        t = np.where(there, t, 1)
+        x, z = C[0] + t * d[..., 0], C[2] + t * d[..., 2]
+        fz, fx = t * foot, t * foot / np.maximum(np.abs(d[..., 1]) / np.linalg.norm(d, axis=-1), 0.05)
+        top = 0.914 + 0.156 * np.minimum(np.abs(x) / NET_HALF, 1)
+        inside = cover(np.abs(x) - NET_HALF, fx) * cover(z - top, fz) * cover(-z, fz) * there
+        B = mix(B, np.array([20, 24, 26]), np.minimum(1.9 * (1 - (1 - threads(x, fx)) * (1 - threads(z, fz))), 0.9) * inside)
+        band = (0.86 + 0.14 * np.clip((z - top + 0.058) / 0.058, 0, 1))[..., None]
+        B = mix(B, NET_WHITE * band, cover(top - 0.058 - z, fz) * inside)
+        B = mix(B, NET_WHITE * 0.93, cover(np.abs(x) - 0.025, fx) * inside)  # Mittelgurt
+        B = mix(B, NET_WHITE * 0.4, 0.55 * cover(z - 0.02, fz) * inside)
+        for side in (-1, 1):  # Pfosten: rundes Rohr mit dunkler Kappe
+            to = np.array([side * (NET_HALF + 0.04), 0.0]) - C[:2]
+            v = to / np.hypot(*to)
+            n = d[..., 0] * v[0] + d[..., 1] * v[1]
+            t = np.where(n > 1e-4, np.hypot(*to) / np.maximum(n, 1e-4), 1e9)
+            there = t < far + 0.2
+            t = np.where(there, t, 1)
+            q, z = ((t * d[..., 1] - to[1]) * v[0] - (t * d[..., 0] - to[0]) * v[1]) / POST, C[2] + t * d[..., 2]
+            m = cover((np.abs(q) - 1) * POST, t * foot) * cover(z - 1.1, t * foot) * cover(-z, t * foot) * there
+            light = (0.35 + 0.65 * np.clip(0.8 * np.sqrt(np.clip(1 - q**2, 0, 1)) - 0.35 * q, 0, 1))[..., None]
+            B = mix(B, mix(np.array([193, 202, 207]) * light, np.array([48, 54, 58]) * light, cover(1.065 - z, t * foot)), m)
         return B
 
     def trail(self, B, s: Shot) -> np.ndarray:
@@ -253,7 +283,7 @@ class Scene:
             i = min(self.last, max(min(self.frames), round(s.video_t * self.w.fps)))
             B = self.frames[i]
         if s.drawn > 0:
-            V = self.net(self.ground(s), s)
+            V = self.ground(s)
             B = V if B is None else B * (1 - s.drawn) + V * s.drawn
         return self.sign(self.ball(self.trail(B, s), s), s.sign)[..., ::-1]
 

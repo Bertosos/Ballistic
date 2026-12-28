@@ -84,6 +84,7 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.io.File
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
@@ -1890,6 +1891,12 @@ class Geraetetest : Instrumentation() {
                                 val neben = szene.kamera.projiziere(if (quer) x + 0.4 else x, if (quer) y else y + 0.6).let { hell(it[0], it[1]) }
                                 check(auf > neben + 60) { "Linie bei $x, $y: $auf, daneben $neben" }
                             }
+                            // Beide Netzpfosten und der Gurt in der Mitte stehen, wo sie hingehören
+                            for (x in listOf(-6.44, 0.0, 6.44)) {
+                                fun ton(quer: Double) = szene.kamera.projiziere(x + quer, 0.0, 0.6).let { p -> (-1..1).maxOf { hell(p[0] + it, p[1]) } }
+                                melde("  Netz bei %.2f m: %d, daneben %d und %d".format(x, ton(0.0), ton(-0.25), ton(0.25)))
+                                check(ton(0.0) > maxOf(ton(-0.25), ton(0.25)) + 40) { "Am Netz fehlt etwas bei $x m" }
+                            }
                         }
                         n - 1 -> bitmap(b).let { foto("animation_gespeichert", it); pruefeSchluss(it, film) }
                     }
@@ -1922,6 +1929,12 @@ class Geraetetest : Instrumentation() {
             for (z in listOf("Asse: Anna 0, Ben 0", "1. Aufschlag im Feld: Anna –, Ben 100 %", "Punkte gewonnen: Anna 0 %, Ben 100 %")) {
                 check(ansichten.any { it.contentDescription == z }) { "Zeile fehlt: $z; da sind ${ansichten.mapNotNull { it.contentDescription }}" }
             }
+            // Der Ball wurde in 2,6 m Höhe getroffen; ein einziger Aufschlag zählt nur ungefähr
+            val hoch = e.ball.single { it.aufschlag }.abschlaghoehe
+            melde("  Abschlaghöhe %.2f m".format(hoch ?: Double.NaN))
+            check(hoch != null && kotlin.math.abs(hoch - 2.6) < 0.12) { "Abschlaghöhe $hoch statt 2,6 m" }
+            check(ansichten.any { it.contentDescription == "Mittlere Abschlaghöhe: Anna –, Ben ~%.1f m".format(Locale.GERMANY, hoch) }) { "Die Abschlaghöhe fehlt in der Statistik" }
+            ansichten.first { it.contentDescription?.startsWith("Mittlere Abschlaghöhe") == true }.let(::rolleZu)
             Thread.sleep(300)
             foto("statistik")
             // Karten der Schläge: Im Testvideo gibt es nur den Aufschlag

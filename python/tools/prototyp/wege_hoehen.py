@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Lassen sich Laufwege und Treffhöhen aus den Messdaten ablesen? Vorversuch, die App zeigt davon noch nichts.
+"""Lassen sich Laufwege und Treffhöhen aus den Messdaten ablesen? Vorversuch; die App zeigt davon nur die Abschlaghöhe (contact.py).
 
     python tools/prototyp/wege_hoehen.py "Messdaten match.zip"
 
 Laufweg: Fußpunkt des Spielerkastens (alle vier Bilder neu) auf dem Platz, geglättet, vom Aufschlag bis 1 s nach dem letzten Schlag. Wie gut das
 ist, zeigen zwei Proben: der Unterschied zwischen geraden und ungeraden Kästen und ein Nachbau, der den geglätteten Weg mit demselben Rauschen
 noch einmal misst. Treffhöhe: Sehstrahl zum Ball im Augenblick des Treffens, geschnitten mit der Tiefe des Spielers, beim Aufschlag mit der
-Grundlinie. Der Wert, den die App für das Tempo nimmt, taugt dafür nicht: Beim Aufschlag ist er mit 2,7 m angenommen."""
+Grundlinie."""
 from __future__ import annotations
 
 import os
@@ -21,13 +21,13 @@ import messdaten  # noqa: E402
 from pipeline import player_locator  # noqa: E402
 
 from ballistic.camera_motion import stabilize  # noqa: E402
+from ballistic.contact import serve_height  # noqa: E402
 from ballistic.court import Side  # noqa: E402
 from ballistic.players import plausible_box  # noqa: E402
 
 BEFORE, AFTER = 0.3, 1.0  # s vor dem Aufschlag und nach dem letzten Schlag
 SMOOTH_X, SMOOTH_Y = 0.25, 0.35  # s; in der Tiefe ist ein Bildpunkt viel mehr Meter
 STEP = 0.1  # s
-SERVE_Y = 11.75  # m; hier wird der Aufschlag getroffen
 NEAR_HIT = 0.16  # s um das Treffen, aus denen der Ort des Balls kommt
 
 
@@ -137,15 +137,18 @@ def heights(m, flat: np.ndarray, res) -> None:
         s = 1 if e.side is Side.FAR else -1
         r = rows.setdefault(("Aufschlag" if e.serve else "Schlag   ", e.side), [0, []])
         r[0] += 1
-        y = None if e.serve else depth(e.t, e.side)
-        y = s * SERVE_Y if e.serve else None if y is None else y - s * 0.5
+        if e.serve:
+            r[1] += [q for q in [serve_height(flat, fps, cam, e.t, e.side)] if q is not None]
+            continue
+        y = depth(e.t, e.side)
         if y is None:
             continue
+        y -= s * 0.5
         z = []
         for p in seen(e.t):
             d = cam.R.T @ np.linalg.solve(cam.K, [p[0], p[1], 1.0])
             z.append(cam.center[2] + (y - cam.center[1]) / d[1] * d[2])
-        if z and max(z) - min(z) < 0.4 and (1.8 if e.serve else 0.0) < np.mean(z) < (3.6 if e.serve else 3.2):
+        if z and max(z) - min(z) < 0.4 and 0 < np.mean(z) < 3.2:
             r[1].append(float(np.mean(z)))
     for (what, side), (n, z) in sorted(rows.items(), key=lambda q: (q[0][0], q[0][1].name)):
         print(f"Treffhöhe {what} {'vorn  ' if side is Side.NEAR else 'hinten'}: {len(z)} von {n} messbar" + ("" if len(z) < 3 else f", im Mittel {np.mean(z):.2f} m, Streuung {np.std(z):.2f} m"))

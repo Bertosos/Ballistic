@@ -134,6 +134,8 @@ Ab v0.36.0 misst die App das Tempo beim Aufschlag genauer: Ist der Ballwurf zu s
 Ab v0.41.0 fliegt in der Animation zu knappen Bällen ein Tennisball mit Naht, der sich dreht (die Drehung ist gezeichnet, nicht gemessen). In Videos mit 30 Bildern je Sekunde gehen sehr schnelle Aufschläge von vorn seltener verloren; dafür genügt Öffnen. Beim Tempo gilt dort weiter: Ein einzelner Aufschlag kann 10 bis 15 % danebenliegen, besonders wenn das Netz den Aufsprung verdeckt.
 
 Ab v0.42.0 lässt sich ein Video mit dem Eimer aus der Liste entfernen: Gelöscht wird nur die Auswertung, das Video bleibt auf dem Handy. Im Kurzvideo kommt jeder Punkt höchstens einmal vor, und auch um den schnellsten Schlag ist der ganze Ballwechsel zu sehen; dafür gibt es zusätzlich 2:00 min. Unter „Einstellungen“ stellst du ein, wie lange Titel und Statistik stehen.
+
+Ab v0.43.0 steht in der Statistik unter „Aufschlag“ auch die **mittlere Abschlaghöhe** je Spieler, auf etwa 10 cm genau; ein „~“ heißt, dass sie aus weniger als fünf Aufschlägen stammt. Schon ausgewertete Videos musst du dafür nur öffnen. In der Animation zu knappen Bällen hat das Netz jetzt Maschen, einen Mittelgurt und Pfosten.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

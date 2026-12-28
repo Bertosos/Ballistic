@@ -1437,6 +1437,44 @@ class KernTest {
         assertTrue(s.text(listOf(1 to "Anna", 0 to "Ben")).startsWith("Statistik: Anna | Ben\n6 Punkte, davon 1 unsicher · längster Ballwechsel 10 Schläge\n\nAufschlag\n  Asse: 1 | 0\n  Doppelfehler: 1 | 0"))
     }
 
+    @Test
+    fun `Abschlaghöhe wie in Python`() {
+        val zeilen = vorlage("abschlag").map { it.split("|") }
+        val paare = zeilen.map { (kopf, spur, soll) ->
+            val w = kopf.split(" ").map { it.toDouble() }.toDoubleArray(); val p = punkte(spur)
+            val k = Kamera(w[0], w.copyOfRange(1, 10), w.copyOfRange(10, 13), 1920, 1080)
+            val seite = if (w[15] > 0) Seite.HINTEN else Seite.VORN
+            fun hoehe(u: (Int) -> DoubleArray, linse: Linse = Linse(0.0, 0.0, 1920, 1080), lagen: List<DoubleArray>? = null) =
+                Abschlaghoehe.aus(DoubleArray(p.size) { u(it)[0] }, DoubleArray(p.size) { u(it)[1] }, w[13], k, linse, lagen, w[14], seite)
+            val ist = hoehe({ p[it] })
+            // Mit Verzeichnung und gedrehter Kamera sieht das Bild anders aus, die Höhe bleibt
+            val linse = Linse(-0.05, 0.01, 1920, 1080); val lagen = List(p.size) { doubleArrayOf(0.004, -0.003 + 1e-5 * it, 0.002) }
+            val anders = hoehe({ i -> if (p[i][0].isNaN()) p[i] else Drehung.punkt(p[i][0], p[i][1], Drehung.matrix(lagen[i]), k.f, 1920, 1080).let { linse.verzerre(it[0], it[1]) } }, linse, lagen)
+            assertEquals(ist ?: Double.NaN, anders ?: Double.NaN, 2e-3)
+            zahl(soll) to (ist ?: Double.NaN)
+        }
+        for ((soll, ist) in paare) assertEquals(soll, ist, 2e-4)
+        assertEquals(36, paare.size)
+        assertTrue(paare.count { it.first.isNaN() } in 3..18)
+    }
+
+    @Test
+    fun `Mittlere Abschlaghöhe je Spieler`() {
+        fun mit(vararg hoehen: Pair<Double, Double>) = Statistik.aus(Punktetafel.zeilen(spielMitBreak, emptyList()), baelle.map { b ->
+            Ballkontakt(b.aufsprung, b.t, b.seite, b.x, b.y, b.aufschlag, b.kmh, abschlaghoehe = hoehen.toMap()[b.t])
+        })
+        fun zeile(s: Statistik) = s.gruppen.first { it.titel == "Aufschlag" }.zeilen.firstOrNull { it.titel == "Mittlere Abschlaghöhe" }
+        assertNull(zeile(mit())) // nirgends messbar
+        // Auch der Fehler bei 20 s zählt mit; der eine Ausreißer nach unten ändert wenig
+        val s = mit(10.0 to 2.74, 20.0 to 2.71, 26.0 to 2.05, 30.0 to 2.78, 46.0 to 2.8)
+        assertEquals(listOf(null, 2.74), s.spieler.map { it.abschlaghoehe })
+        val z = zeile(s)!!
+        assertEquals(listOf("–", "2,7 m"), z.werte.map { it.text })
+        assertTrue(!z.besser(0) && !z.besser(1))
+        assertEquals("~2,8 m", zeile(mit(10.0 to 2.84))!!.werte[1].text) // aus einem einzigen
+        assertTrue("Mittlere Abschlaghöhe" !in s.kurz.map { it.titel })
+    }
+
     /** winner: wie sicher es ein Winner war, wenn vorn oder hinten gewonnen hat. */
     private fun ende(t: Double, h: Haelfte, vorn: Double, winnerVorn: Double, winnerHinten: Double, s: Seite = Seite.HINTEN, schlaege: Int = 5) =
         Punktvorschlag(listOf(t), s, h, Punktende(vorn, Ausgang(t + 4, "falls vorn", schlaege, winnerVorn), Ausgang(t + 6, "falls hinten", schlaege, winnerHinten)))
@@ -2270,6 +2308,7 @@ class KernTest {
         assertEquals(listOf(false, true), e.map { it.aufsprung })
         assertEquals(null, szene.pruefeAufsprung(e[1].t, e[1].ort[0], e[1].ort[1]))
         assertEquals(szene.abflugKmh, e[0].kmh, 9.0)
+        assertEquals(2.6, Abschlaghoehe.aus(r.spur.u, r.spur.v, fps, kamera, Linse(0.0, 0.0, W, H), r.lagen, e[0].t, e[0].seite)!!, 0.1)
     }
 
     /** Vom Bild bis zur Farbe der Hemden, so wie die App nach der Auswertung noch einmal ins Video sieht. */

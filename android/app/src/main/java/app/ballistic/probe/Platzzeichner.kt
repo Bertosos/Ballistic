@@ -53,7 +53,7 @@ internal class Platzfarben(val innen: FloatArray, val aussen: FloatArray) {
 
 /**
  * Zeichnet den Platz mit Schatten, Abdruck, Netz und Ballspur aus jeder Richtung. Für jeden Bildpunkt rechnet der Grafikchip, wo sein
- * Sehstrahl den Boden trifft: So bleiben Linien und Abdruck auch ganz nah scharf. Gegenstück zu tools/prototyp/knapper_ball.py.
+ * Sehstrahl Boden, Netz und Pfosten trifft: So bleiben Linien, Abdruck und Maschen auch ganz nah scharf. Gegenstück zu tools/prototyp/knapper_ball.py.
  */
 internal class Platzzeichner(private val m: Mischer) {
     private val boden = m.programm(Mischer.ECKEN, BODEN)
@@ -103,21 +103,9 @@ internal class Platzzeichner(private val m: Mischer) {
         GLES20.glUniform4f(ort("staerke"), e.abdruck.toFloat(), e.ring.toFloat(), film.unsicherM.toFloat(), e.deckkraft.toFloat())
         GLES20.glEnable(GLES20.GL_BLEND)
         m.flaeche(boden, GLES20.GL_TEXTURE_2D, rauschen, Mischer.KOPFUEBER)
-
-        val oben = netz(e, l) { Platz.netzhoehe(it) } ?: return
-        val unten = netz(e, l) { 0.0 } ?: return
-        val dicht = 0.38f * e.deckkraft.toFloat()
-        val n = oben.size
-        male(listOf(oben, unten, unten.map { floatArrayOf(it[0], it[1] + 1) }), listOf(dicht, dicht, 0f).map { a -> FloatArray(n) { a } }, Color.rgb(30, 30, 30))
-        val mitte = oben[n / 2]
-        linie(oben, max(2f, (0.06 * k.f * m.b / k.breite / mitte[2]).toFloat()), FloatArray(n) { e.deckkraft.toFloat() }, Color.rgb(235, 235, 235))
     }
 
     private fun farbe(name: String, f: FloatArray) = GLES20.glUniform3f(ort(name), f[0] / 255, f[1] / 255, f[2] / 255)
-
-    /** null: Das Netz ist nicht ganz vor der Kamera. */
-    private fun netz(e: Einstellung, l: Linse, hoehe: (Double) -> Double): List<FloatArray>? =
-        List(25) { i -> (-NETZ + 2 * NETZ * i / 24).let { x -> stelle(doubleArrayOf(x, 0.0, hoehe(x)), e, l) } }.map { p -> p?.takeIf { it[2] > 0.3f } ?: return null }
 
     /** Ballspur aus dem gerechneten Flug: am Ball am kräftigsten. */
     fun spur(e: Einstellung, l: Linse, film: KnapperBall) {
@@ -131,8 +119,6 @@ internal class Platzzeichner(private val m: Mischer) {
         }
         if (p.size > 1) linie(p, breit.toFloatArray(), a.toFloatArray(), Color.rgb(205, 235, 60))
     }
-
-    private fun linie(p: List<FloatArray>, breite: Float, deckt: FloatArray, farbe: Int) = linie(p, FloatArray(p.size) { breite }, deckt, farbe)
 
     /** Linienzug, an beiden Rändern auf einem Bildpunkt weich. */
     private fun linie(p: List<FloatArray>, breite: FloatArray, deckt: FloatArray, farbe: Int) {
@@ -173,7 +159,6 @@ internal class Platzzeichner(private val m: Mischer) {
     internal companion object {
         private const val KACHEL = 512
         private const val TIEFE = 8f // Streuung des Rauschens: ein Achtel des Wertebereichs
-        private const val NETZ = 6.4 // m; halbe Breite
         private const val SPUR = 60
 
         /** Drei weiche Muster, die sich nahtlos aneinanderreihen lassen, in R, G und B. */
@@ -211,15 +196,58 @@ uniform vec3 linse, auge, innen, aussen, himmel, koernung;
 uniform mat3 dreh;
 uniform vec4 ball, abdruck, staerke;
 
-vec3 boden(vec2 uv) {
+vec3 strahl(vec2 uv) {
     vec2 q = uv - bild * 0.5;
     float r = dot(q, q) / dot(bild, bild) * 4.0;
-    vec3 d = dreh * vec3(q * (1.0 + linse.y * r + linse.z * r * r) / linse.x, 1.0);
+    return dreh * vec3(q * (1.0 + linse.y * r + linse.z * r * r) / linse.x, 1.0);
+}
+vec3 boden(vec2 uv) {
+    vec3 d = strahl(uv);
     float weit = d.z < -0.0001 ? min(-auge.z / d.z, 400.0) : 400.0;
     return vec3(auge.xy + weit * d.xy, weit);
 }
 float deckt(float abstand, float fuss) { return clamp(0.5 - abstand / max(fuss, 0.0001), 0.0, 1.0); }
 float linie(vec2 p, vec4 r, vec2 fuss) { return deckt(max(r.x - p.x, p.x - r.y), fuss.x) * deckt(max(r.z - p.y, p.y - r.w), fuss.y); }
+
+/** Fäden von 3,2 mm alle 4,5 cm. Sind sie feiner als ein Bildpunkt, bleibt ein gleichmäßiger Schleier. */
+float faden(float q, float fuss) {
+    float a = 0.0225 - abs(fract(q / 0.045) - 0.5) * 0.045;
+    float f = max(fuss, 0.00001);
+    float scharf = clamp((0.0016 - a) / f + 0.5, 0.0, 1.0) * min(1.0, 0.0032 / f + (fuss < 0.0032 ? 0.25 : 0.0));
+    return mix(scharf, 0.0711, clamp(fuss / 0.045 * 2.2 - 0.4, 0.0, 1.0));
+}
+
+/** Das Netz steht bei y = 0: Maschen, Band, Mittelgurt und die Kante unten. mass: Meter je Bildpunkt in 1 m Tiefe. */
+vec3 netz(vec3 f, vec3 d, float mass, float weit) {
+    float t = abs(d.y) > 0.000001 ? -(ziel.y + auge.y) / d.y : -1.0;
+    if (t < 0.05 || t > weit) return f;
+    float x = auge.x + ziel.x + t * d.x;
+    float z = auge.z + t * d.z;
+    float fz = t * mass;
+    float fx = fz / max(abs(d.y) / length(d), 0.05);
+    float h = 0.914 + 0.156 * min(abs(x) / 6.4, 1.0);
+    float drin = deckt(abs(x) - 6.4, fx) * deckt(z - h, fz) * deckt(-z, fz);
+    f = mix(f, vec3(0.078, 0.094, 0.102), min(1.9 * (1.0 - (1.0 - faden(x, fx)) * (1.0 - faden(z, fz))), 0.9) * drin);
+    vec3 weiss = vec3(0.933, 0.933, 0.918);
+    f = mix(f, weiss * (0.86 + 0.14 * clamp((z - h + 0.058) / 0.058, 0.0, 1.0)), deckt(h - 0.058 - z, fz) * drin);
+    f = mix(f, weiss * 0.93, deckt(abs(x) - 0.025, fx) * drin);
+    return mix(f, weiss * 0.4, 0.55 * deckt(z - 0.02, fz) * drin);
+}
+
+/** Rundes Rohr mit dunkler Kappe am Ende des Netzes, seite: -1 links, 1 rechts. */
+vec3 pfosten(vec3 f, vec3 d, float mass, float weit, float seite) {
+    vec2 fuss = vec2(seite * 6.44, 0.0) - ziel - auge.xy;
+    float fern = length(fuss);
+    vec2 v = fuss / fern;
+    float n = dot(d.xy, v);
+    if (n < 0.0001 || fern / n > weit + 0.2) return f;
+    float t = fern / n;
+    float q = dot(t * d.xy - fuss, vec2(-v.y, v.x)) / 0.044;
+    float z = auge.z + t * d.z;
+    float m = deckt((abs(q) - 1.0) * 0.044, t * mass) * deckt(z - 1.1, t * mass) * deckt(-z, t * mass);
+    float hell = 0.35 + 0.65 * clamp(0.8 * sqrt(max(1.0 - q * q, 0.0)) - 0.35 * q, 0.0, 1.0);
+    return mix(f, mix(vec3(0.758, 0.794, 0.812) * hell, vec3(0.188, 0.213, 0.226) * hell, deckt(1.065 - z, t * mass)), m);
+}
 
 void main() {
     vec2 uv = ort * bild - 0.5;
@@ -240,6 +268,10 @@ void main() {
     l = max(l, linie(vec2(welt.x, p.y), vec4(-0.025, 0.025, 11.685, 11.885), fuss));
     f = mix(f, vec3(0.95, 0.94, 0.93) + 0.5 * korn, 0.94 * l);
 
+    // Unter dem Netz und um die Pfosten ist es dunkler
+    float unter = (0.3 * exp(-p.y * p.y / 0.0256) + 0.13 * exp(-p.y * p.y / 0.3025)) * clamp((6.5 - p.x) / 0.2, 0.0, 1.0);
+    f *= 1.0 - max(unter, 0.5 * exp(-((p.x - 6.4) * (p.x - 6.4) + p.y * p.y) / 0.0121));
+
     vec2 s = rel - ball.xy;
     float r = 0.0335 * (1.0 + 1.5 * ball.z);
     f *= 1.0 - 0.55 * ball.w / (1.0 + 1.2 * ball.z) * exp(-1.1 * dot(s, s) / (r * r));
@@ -252,6 +284,10 @@ void main() {
     if (ring > 0.0 && sin(atan(rel.y, rel.x) * 18.0) > -0.2) f = mix(f, vec3(1.0), 0.8 * ring * staerke.y);
 
     f = mix(clamp(f, 0.0, 1.0), himmel, clamp((b.z - 55.0) / 60.0, 0.0, 1.0));
+    vec3 d = strahl(uv);
+    float mass = length(d) * punkt.x / linse.x;
+    f = netz(f, d, mass, b.z);
+    f = pfosten(pfosten(f, d, mass, b.z, -1.0), d, mass, b.z, 1.0);
     gl_FragColor = vec4(f, 1.0) * staerke.w;
 }
 """

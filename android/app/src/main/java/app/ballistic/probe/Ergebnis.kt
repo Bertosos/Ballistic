@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import app.ballistic.kern.Abschlaghoehe
 import app.ballistic.kern.Ausgang
 import app.ballistic.kern.Auswerter
 import app.ballistic.kern.Ballkontakt
@@ -81,8 +82,12 @@ class Ergebnis(
 
     /** Schläge und Aufsprünge für Statistik und Schnitt, in derselben Reihenfolge wie [marken]. */
     val ball: List<Ballkontakt> by lazy {
-        marken.map { Ballkontakt(it.aufsprung, it.t, it.wo, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley, it.z, it.verworfen, it.haltung, knapp(it)) }
+        marken.map { Ballkontakt(it.aufsprung, it.t, it.wo, it.x, it.y, it.aufschlag, it.kmh, it.geschaetzt, it.urteil == "OUT", it.rechts, it.volley, it.z, it.verworfen, it.haltung, knapp(it), abschlaghoehe(it)) }
     }
+
+    /** Aus der Ballspur, also auch bei Auswertungen von früher. Ohne gemessenen Flug ist manchmal auch der Augenblick des Treffens nur erschlossen. */
+    private fun abschlaghoehe(m: Marke) =
+        if (m.aufschlag && (m.kmh != null || m.verworfen)) Abschlaghoehe.aus(u, v, fps, kamera, linse, lagen, m.t, m.wo) else null
     val dauer get() = zeitenUs.size / fps
 
     /** Kamera, wie sie bei diesem Bild stand. */

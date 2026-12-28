@@ -14,6 +14,7 @@ class Ballkontakt(
     /** Schlag: Das gemessene Tempo war unglaubwürdig, deshalb fehlt es, siehe [Ereignis.tempoGilt] */ val verworfen: Boolean = false,
     /** Schlag: siehe [Ereignis.haltung] */ val haltung: Haltung? = null,
     /** Aufsprung: siehe [KnapperBall.knapp] */ val knapp: Boolean = false,
+    /** Aufschlag: gemessen, siehe [Abschlaghoehe]; hoehe ist dort nur angenommen */ val abschlaghoehe: Double? = null,
 ) {
     /** Bei Schlägen ohne messbares Tempo ist meist auch der Treffpunkt unbekannt (0, 0). */
     val ortBekannt get() = x != 0.0 || y != 0.0
@@ -99,6 +100,10 @@ class Spielerwerte {
     /** Alle Aufschläge, auch die Fehler; [orte] nur, wenn der Aufsprung zu sehen war. */
     var aufschlaege = 0; internal set
     val orte = ArrayList<Aufschlagort>()
+    /** Alle Aufschläge, bei denen sie messbar war [m]. */
+    val abschlaghoehen = ArrayList<Double>()
+    /** Die mittlere davon: Von hinten liegen einzelne weit daneben, das zöge einen Durchschnitt mit. */
+    val abschlaghoehe get() = if (abschlaghoehen.isEmpty()) null else median(abschlaghoehen.toDoubleArray())
 
     /** Schläge im Ballwechsel ohne Aufschläge; [platzierung] nur, wenn der Aufsprung, [position] nur, wenn der Treffpunkt bekannt ist. */
     var schlaege = 0; internal set
@@ -150,6 +155,12 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 quote("Punkte mit 2. Aufschlag") { it.punkteZweiter },
                 quote("Breakbälle abgewehrt") { it.breakAbgewehrt },
                 quote("Aufschlagspiele gewonnen") { it.aufschlagspiele },
+                // Auf mehr als 10 cm genau ist sie nicht. Wer größer ist, trifft höher; besser ist das nicht
+                Statistikzeile("Mittlere Abschlaghöhe", spieler.map { s ->
+                    val z = s.abschlaghoehe
+                    if (z == null) Statistikwert("–", "", null, false)
+                    else Statistikwert(String.format(Locale.GERMANY, "%s%.1f m", if (s.abschlaghoehen.size < WENIGE) "~" else "", z), "", z, false)
+                }, null),
             )),
             Statistikgruppe("Return", listOf(
                 quote("Punkte gegen 1. Aufschlag") { it.returnErster },
@@ -211,6 +222,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
         /** Schläge je Ballwechsel, mit Aufschlag und dem letzten Schlag. */
         val LAENGEN = listOf(0..4, 5..8, 9..Int.MAX_VALUE)
         private const val GLEICH = 0.05 // s; Punkteliste und Schläge nennen dieselbe Zeit
+        private const val WENIGE = 5 // Aufschläge; darunter ist die mittlere Abschlaghöhe nur ungefähr
         private const val MAX_FLUG = 1.5 // s; länger ist kein Aufschlag unterwegs
         private const val MAX_FLUG_SCHLAG = 3.5 // s, für hohe Bälle
 
@@ -265,6 +277,7 @@ class Statistik private constructor(val spieler: List<Spielerwerte>, val punkte:
                 a.aufschlaege += n
                 for ((i, t) in p.aufschlaege.withIndex()) {
                     val b = ball.indexOfFirst { it.aufschlag && abs(it.t - t) < GLEICH }.takeIf { it >= 0 } ?: continue
+                    ball[b].abschlaghoehe?.let { a.abschlaghoehen += it }
                     val letzter = i == n - 1
                     val drin = letzter && !doppelfehler // mit ihm wurde gespielt, auch wenn er knapp im Aus gemessen ist
                     val zweiterVersuch = z.zweiterVersuch(i)

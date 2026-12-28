@@ -59,16 +59,19 @@ class Fensterbilder {
         val fps = 50.0; val n = (74 * 60 * fps).toInt()
         val k = Kamera.blickAuf(doubleArrayOf(0.3, -Platz.HALBE_LAENGE - 7, 3.0), doubleArrayOf(0.0, 1.0, 0.0), 75.0, 1920, 1080)
         val marken = ArrayList<Marke>(); val punkte = ArrayList<Punktvorschlag>()
+        val u = DoubleArray(n) { Double.NaN }; val v = DoubleArray(n) { Double.NaN }
         for (i in 0 until 86) {
             val t = 10.0 + 50 * i
             val seite = if ((i / 5 + 1) / 2 % 2 == 0) Seite.VORN else Seite.HINTEN; val y = if (seite == Seite.VORN) -1 else 1
             marken += Marke(false, t, 0.0, 12.0 * y, 2.7, "~154 km/h", "Aufschlag", "", 0.0, seite, true, 154.0)
+            // Rund um das Treffen ist der Ball zu sehen; wer die ersten fünf Punkte aufschlägt, trifft höher
+            k.projiziere(0.3, 11.75 * y, if (i / 5 % 2 == 0) 2.92 else 2.64).let { p -> for (j in -8..8) (t * fps).toInt().let { u[it + j] = p[0]; v[it + j] = p[1] } }
             marken += Marke(true, t + 0.7, 1.0, -5.0 * y, 0.0, "IN", "1,2 ± 0,1 m im Feld", "IN", 2.0)
             marken += Marke(false, t + 1.4, 2.0, -12.0 * y, 1.0, "~104 km/h", "", "", 0.0, seite.andere, false, 104.0, true, i % 2 == 0)
             marken += Marke(true, t + 2.4, 4.21, 9.32 * y, 0.0, "OUT", "10 ± 4 cm im Aus", "OUT", 2.0, abstandM = -0.095, unsicherM = 0.041)
             punkte += Punktvorschlag(listOf(t), seite, if (i % 5 % 2 == 0) Haelfte.EINSTAND else Haelfte.VORTEIL, Punktende(if (i % 7 == 0) 0.55 else if (i % 3 == 0) 0.03 else 0.97, t + 2.4, "Ball des vorderen Spielers im Aus", 2))
         }
-        val e = Ergebnis(uri, "Samstag Sandplatz.mp4", 1920, 1080, fps, LongArray(n) { (it * 1e6 / fps).toLong() }, DoubleArray(n) { Double.NaN }, DoubleArray(n) { Double.NaN }, k, Linse(0.0, 0.0, 1920, 1080), marken, "1920 × 1080\n\n", punkte = punkte)
+        val e = Ergebnis(uri, "Samstag Sandplatz.mp4", 1920, 1080, fps, LongArray(n) { (it * 1e6 / fps).toLong() }, u, v, k, Linse(0.0, 0.0, 1920, 1080), marken, "1920 × 1080\n\n", punkte = punkte)
         e.speichere(ctx)
         Wertung(ctx, e).run { nenne(Spielerpaar("Anna", "Ben")); ordneZu(0, true); frageErledigt() }
     }
@@ -125,6 +128,11 @@ class Fensterbilder {
         dialog().let { d -> alle(d.window!!.decorView).filterIsInstance<Button>().first { it.text.startsWith("Fehlenden Punkt") }.performClick() }
         zeige("fehlender_punkt")
         tippe(v, "Statistik"); val st = zeige("statistik", zu = false)
+        alle(st).first { it.contentDescription?.startsWith("Mittlere Abschlaghöhe") == true }.let { z ->
+            check(z.contentDescription == "Mittlere Abschlaghöhe: Anna 2,9 m, Ben 2,6 m") { "${z.contentDescription}" }
+            z.requestRectangleOnScreen(android.graphics.Rect(0, 0, z.width, z.height), true); ruhe()
+        }
+        zeige("statistik_abschlag", zu = false)
         tippe(st, "Platzierung"); zeige("statistik_platzierung", zu = false)
         tippe(st, "Teilen"); zeige("statistik_teilen"); ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
         l.markiere(1); l.markiere(4)
