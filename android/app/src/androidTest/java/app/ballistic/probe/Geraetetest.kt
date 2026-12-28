@@ -3090,7 +3090,7 @@ class Geraetetest : Instrumentation() {
         if (b == null) return
         val aus = ByteArrayOutputStream()
         Bitmap.createScaledBitmap(b, 960, 960 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 70, aus)
-        File(targetContext.filesDir, "fotos").apply { mkdirs() }.resolve("foto_$name.jpg").writeBytes(aus.toByteArray())
+        File(targetContext.getExternalFilesDir(null)!!, "fotos").apply { mkdirs() }.resolve("foto_$name.jpg").writeBytes(aus.toByteArray())
     }
 
     private companion object {

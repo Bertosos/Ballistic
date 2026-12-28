@@ -26,8 +26,11 @@ for _ in $(seq 1 240); do # höchstens gut 20 Minuten
   if [ "$m" -gt "$n" ]; then sed -n "$((n + 1)),${m}p" ergebnis.txt; n=$m; fi
   if grep -q "^BEENDET" ergebnis.txt; then break; fi
 done
-mkdir -p fotos
-adb exec-out run-as app.ballistic.probe tar -c -C files fotos | tar -x || echo "Fotos nicht vollständig abgeholt"
+# Der private Ordner der App geht nicht: Sie ist nicht „debuggable“ gebaut, run-as lehnt ab
+F=/sdcard/Android/data/app.ballistic.probe/files/fotos
+rm -rf fotos
+adb pull "$F" fotos > /dev/null || { adb root; adb wait-for-device; adb pull "$F" fotos > /dev/null; } || echo "Fotos nicht vollständig abgeholt"
+echo "$(find fotos -name '*.jpg' | wc -l) Fotos"
 for f in fotos/*.jpg; do
   if [ -f "$f" ]; then echo "FOTO $(basename "$f") $(base64 -w0 "$f")"; fi
 done
