@@ -60,6 +60,12 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Welcher Spieler (siehe [Punktzeile.werVorn]) der erste der beiden Namen ist; null: noch nicht zugeordnet. */
     private var a: Int? = null
 
+    /** Was der Nutzer für den Anfang seines Highlight-Videos eingegeben hat; null: noch nichts. */
+    var vorspann: Vorspann?
+        get() = eingegeben
+        set(v) { eingegeben = v; speichere() }
+    private var eingegeben: Vorspann? = null
+
     /** Zeiten [s] der Aufsprünge, deren Animation der Nutzer im gespeicherten Video haben will. */
     private var baelle = emptyList<Double>()
 
@@ -177,7 +183,10 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Nummern der als Highlight markierten Punkte. */
     val favoriten get() = zeilen.indices.filter { zeilen[it].favorit }
 
-    fun punktbild() = Punktbild(Punktetafel.spiele(zeilen), zeilen.map { it.punkt.t }, Punktetafel.aufschlaege(zeilen), tafel(), arten())
+    /** spannend: Der neue Spielstand steht erst nach dem letzten Schlag da, siehe [Schnitt.spannend]. */
+    fun punktbild(spannend: Boolean = false) = Punktbild(Punktetafel.spiele(zeilen), zeilen.map { it.punkt.t }, Punktetafel.aufschlaege(zeilen), if (spannend) spannendeTafel() else tafel(), arten())
+
+    private fun spannendeTafel() = staende().let { s -> s.zip(Schnitt.spannend(zeilen, erg.ball, s)) { stand, ab -> Tafelbild(ab, bild(stand).zeilen) } }
 
     /** Je Spieler (siehe [Punktzeile.werVorn]). Solange offen ist, wer wer ist, gelten beide als Rechtshänder. */
     val linkshaender: List<Boolean> get() {
@@ -276,12 +285,6 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** „4:3“: gewonnene Spiele in diesem Satz vor diesem Punkt. */
     fun spieleVor(zeile: Int): String? = staende().firstOrNull { it.zeile == zeile && !it.danach }?.let { t -> reihe.joinToString(":") { "${t.spiele[it]}" } }
 
-    /** „6:4“, wenn dieser Punkt einen Satz gewann; der Sieger zuerst. */
-    fun satzergebnis(zeile: Int): String? {
-        val davor = staende().firstOrNull { it.zeile == zeile && !it.danach }?.saetze?.size ?: return null
-        return staende().first { it.zeile == zeile && it.danach }.saetze.getOrNull(davor)?.sortedDescending()?.joinToString(":")
-    }
-
     /** satz: ab 0; null: das ganze Video. */
     fun statistik(satz: Int? = null) = Statistik.aus(zeilen, erg.ball, linkshaender, satz?.let { s -> saetze.withIndex().filter { it.value == s }.map { it.index }.toSet() })
 
@@ -349,6 +352,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         j.putOpt("gefragt", gefragtNach)
         if (baelle.isNotEmpty()) j.put("baelle", JSONArray(baelle))
         if (unklar.isNotEmpty()) j.put("unklar", JSONArray(unklar.toList()))
+        vorspann?.let { j.put("vorspann", JSONObject().put("a", it.a).put("b", it.b).put("datum", it.datum).put("ort", it.ort)) }
         namen?.let { j.put("namen", JSONObject().put("a", it.a).put("b", it.b).put("linksA", it.paar.linksA).put("linksB", it.paar.linksB).putOpt("anker", it.anker).put("aVorn", it.aVorn)) }
         val neu = File(datei.path + ".neu")
         neu.writeText(j.toString())
@@ -370,6 +374,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
                     if (has("gesehen")) getBoolean("gesehen") else null)
             }
         }
+        eingegeben = j.optJSONObject("vorspann")?.run { Vorspann(getString("a"), getString("b"), getString("datum"), getString("ort")) }
         namen = j.optJSONObject("namen")?.run { Spielernamen(paar(this), if (has("anker")) getDouble("anker") else null, getBoolean("aVorn")) }
     }
 

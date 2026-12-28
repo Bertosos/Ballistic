@@ -155,13 +155,48 @@ class Fensterbilder {
         // Einstellungen: Ein längerer Titel macht nur das Video länger, die Szenen bleiben
         fun lang() = alle(ex).filterIsInstance<Button>().first { it.isShown && it.text.startsWith("Speichern (") }.text.toString().substringAfter("(").trim(')').split(":").let { 60 * it[0].toInt() + it[1].toInt() }
         val szenen = zeilen(); val vorhin = lang(); val titel = alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene ") == true }.count { z -> alle(z).filterIsInstance<android.widget.CheckBox>().single().isChecked }
-        tippe(ex, "Einstellungen: Zeiten für Titel und Statistik"); val blatt = zeige("export_einstellungen", zu = false)
-        tippe(blatt, "4"); tippe(blatt, "Fertig"); gleichLang()
+        /** In der Zeile mit dieser Überschrift. */
+        fun stelle(was: String, wert: String, vorher: () -> Unit = {}) {
+            tippe(ex, "Einstellungen: Zeiten für Szenen, Titel und Statistik"); vorher()
+            val blatt = dialog().window!!.decorView
+            val zeile = alle(blatt).filterIsInstance<android.widget.TextView>().single { it.text.toString() == was }.parent as View
+            tippe(zeile, wert); tippe(blatt, "Fertig"); gleichLang()
+        }
+        stelle("So lange steht ein Titel", "4") { zeige("export_einstellungen", zu = false) }
         assertEquals(szenen, zeilen())
         assertTrue("$vorhin s, dann ${lang()} s mit $titel Szenen", lang() - vorhin in 2..(1.5 * titel).toInt() + 1)
         assertEquals(4f, ctx.getSharedPreferences("export", android.content.Context.MODE_PRIVATE).getFloat("titelzeit", 0f))
-        tippe(ex, "Einstellungen: Zeiten für Titel und Statistik"); dialog().window!!.decorView.let { tippe(it, "2,5"); tippe(it, "Fertig") }
+        stelle("So lange steht ein Titel", "2,5")
+        // Szenen 3 s länger: wieder dieselben, und jeder andere Eintrag bleibt
+        val dabei = alle(ex).filterIsInstance<android.widget.CheckBox>().filter { it.isShown && it.isChecked }.map { name(it) }.toList()
+        stelle("Ende: Sekunden nach dem letzten Schlag", "8")
+        assertTrue("$vorhin s, dann ${lang()} s mit $titel Szenen", lang() - vorhin in 3..3 * titel + 1)
+        assertEquals(dabei, alle(ex).filterIsInstance<android.widget.CheckBox>().filter { it.isShown && it.isChecked }.map { name(it) }.toList())
+        stelle("Ende: Sekunden nach dem letzten Schlag", "5")
+        assertEquals(szenen, zeilen()); assertEquals(vorhin, lang())
+
+        // Vorspann: Beim ersten Mal fragt die App. Bricht man ab, bleibt er aus
+        fun vorspann() = alle(ex).single { it.contentDescription == "Szene Vorspann" }
+        fun worte(v: View) = alle(v).filterIsInstance<android.widget.TextView>().map { it.text.toString() }.filter { it.isNotEmpty() }.toList()
+        fun haken(s: String) { alle(ex).filterIsInstance<android.widget.CheckBox>().single { it.isShown && name(it) == s }.performClick(); ruhe() }
+        fun feld(s: String) = alle(dialog().window!!.decorView).filterIsInstance<android.widget.EditText>().single { it.contentDescription == s }
+        assertEquals(listOf("Vorspann", "Wer gegen wen, Datum und Ort"), worte(vorspann()))
+        haken("Vorspann dazunehmen"); tippe(dialog().window!!.decorView, "Abbrechen")
+        assertEquals(vorhin, lang()); assertEquals("Vorspann dazunehmen", name(alle(vorspann()).filterIsInstance<android.widget.CheckBox>().single()))
+        haken("Vorspann dazunehmen")
+        assertEquals(listOf("Anna", "Ben", ""), listOf("Spieler 1", "Spieler 2", "Ort").map { feld(it).text.toString() })
+        feld("Datum").setText("22. Dezember 2026"); feld("Ort").setText("Tennishalle Musterstadt"); zeige("export_vorspann_frage", zu = false)
+        tippe(dialog().window!!.decorView, "Fertig")
+        assertEquals(listOf("Vorspann", "Anna gegen Ben · 22. Dezember 2026 · Tennishalle Musterstadt"), worte(vorspann()))
+        gleichLang(); assertEquals(vorhin + 5, lang())
+        zeige("export_vorspann", zu = false)
+        assertEquals(Vorspann("Anna", "Ben", "22. Dezember 2026", "Tennishalle Musterstadt"), Wertung(ctx, Ergebnis.lade(ctx, uri)!!).vorspann)
+        stelle("So lange steht der Vorspann", "3"); assertEquals(vorhin + 3, lang()); stelle("So lange steht der Vorspann", "5")
+        haken("Vorspann herausnehmen"); assertEquals(vorhin, lang())
+        haken("Vorspann dazunehmen"); assertEquals(vorhin + 5, lang()) // fragt nicht noch einmal
         tippe(ex, "Match-Highlights"); gleichLang(); zeige("export_match", zu = false)
+        // Nur in der Liste steht, wie es ausging
+        assertTrue(alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene Punkt") == true }.map { worte(it) }.any { (oben, unten) -> "Break" !in oben.split(" + ") && unten.endsWith(" · Break") })
         tippe(ex, "Statistik 1. Satz"); zeige("export_match_tafel", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_match_unten", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0); tippe(ex, "1:30 min")
@@ -270,7 +305,11 @@ class Fensterbilder {
         val lang = Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben"))
         val kurz = Titelkarte(ctx, "", "Knapper Ball", listOf("In oder Out?", ""))
         val ganz = app.ballistic.kern.Tafelzeiten.VORGABE.titel
-        for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in listOf("lang" to lang, "kurz" to kurz)) {
+        fun vorspann(a: String, b: String, datum: String, ort: String) = Titelkarte.vorspann(ctx, Vorspann(a, b, datum, ort), ganz)
+        val karten = listOf("lang" to lang, "kurz" to kurz, "satzball" to Titelkarte(ctx, "1. Satz · Anna 5:4 Ben", "Satzball", listOf("Chance für Anna", "+ Zweitlängster Ballwechsel")),
+            "vorspann" to vorspann("Anna", "Ben", "22. Dezember 2026", "Tennishalle Musterstadt"), "vorspann_lang" to vorspann("Maximiliane Mustermann-Beispiel", "Bartholomäus Langename", "Samstag, 22. Dezember 2026", "Tennishalle Musterstadt, Platz 12"),
+            "vorspann_ohne" to vorspann("", "", "22. Dezember 2026", ""))
+        for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in karten) {
             val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
             val punkte = IntArray(b * h)
             for (t in listOf(-Wischkarte.ZU, -Wischkarte.ZU / 2, 0.0, 0.1, ganz - 0.1, ganz, ganz + Wischkarte.AUF / 2, ganz + Wischkarte.AUF)) {

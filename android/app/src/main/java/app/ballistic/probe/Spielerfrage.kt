@@ -31,26 +31,31 @@ import app.ballistic.probe.Bausteine.text
 object Spielerfrage {
     private const val LAENGE = 14 // Buchstaben; mehr passt nicht in die Punkteliste
 
+    /** Eingabefeld für eine Zeile. letztes: Danach ist die Tastatur fertig, sonst springt sie ins nächste. */
+    internal fun eingabe(ctx: Context, was: String, s: String, letztes: Boolean) = EditText(ctx).apply {
+        hint = was
+        contentDescription = was
+        setText(s)
+        setSelection(text.length)
+        // Quer gehalten würde die Tastatur sonst den ganzen Bildschirm füllen
+        imeOptions = (if (letztes) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        maxLines = 1
+        textSize = 22f
+        typeface = Schrift.fett(ctx)
+        setTextColor(HELL); setHintTextColor(GRAU)
+        setPadding(ctx.px(12), 0, ctx.px(12), 0)
+        fun rahme(an: Boolean) { background = ctx.flaeche(TIEF, if (an) GELB else RAND, if (an) 2f else 1.5f) }
+        rahme(false)
+        setOnFocusChangeListener { _, an -> rahme(an) }
+    }
+
     /** Beide Namen und Linkshänder eingeben, vorbelegt mit bisher oder denen vom letzten Mal. fertig bekommt null, wenn es ohne Namen weitergehen soll. */
     fun namen(ctx: Context, bisher: Spielerpaar?, weiter: String, ohne: String, fertig: (Spielerpaar?) -> Unit) {
         val prefs = ctx.getSharedPreferences("spieler", Context.MODE_PRIVATE)
-        fun feld(nr: Int, s: String?) = EditText(ctx).apply {
-            hint = "Spieler $nr"
+        fun feld(nr: Int, s: String?) = eingabe(ctx, "Spieler $nr", s ?: prefs.getString("name$nr", "").orEmpty(), letztes = nr == 2).apply {
             contentDescription = "Name Spieler $nr"
             filters = arrayOf(InputFilter.LengthFilter(LAENGE))
-            setText(s ?: prefs.getString("name$nr", ""))
-            setSelection(text.length)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
-            // Quer gehalten würde die Tastatur sonst den ganzen Bildschirm füllen
-            imeOptions = (if (nr == 1) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            maxLines = 1
-            textSize = 22f
-            typeface = Schrift.fett(ctx)
-            setTextColor(HELL); setHintTextColor(GRAU)
-            setPadding(ctx.px(12), 0, ctx.px(12), 0)
-            fun rahme(an: Boolean) { background = ctx.flaeche(TIEF, if (an) GELB else RAND, if (an) 2f else 1.5f) }
-            rahme(false)
-            setOnFocusChangeListener { _, an -> rahme(an) }
         }
         fun hand(nr: Int, links: Boolean?) = ctx.haken("Linkshänder", links ?: prefs.getBoolean("links$nr", false)).apply { contentDescription = "Spieler $nr ist Linkshänder" }
         val a = feld(1, bisher?.a); val b = feld(2, bisher?.b)

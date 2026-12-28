@@ -1804,6 +1804,17 @@ class Geraetetest : Instrumentation() {
         aufnahme.get()?.let { foto("kurzvideo_vorschau_titel", it) }
         Thread.sleep(300)
         foto("kurzvideo_animation")
+        // Vorspann: Beim ersten Mal fragt die App, danach steht er in der Vorschau und im gespeicherten Video ganz am Anfang
+        druecke("Vorspann dazunehmen")
+        trageEin("Datum", "22. Dezember 2026"); trageEin("Ort", "Musterstadt")
+        foto("vorspann_frage")
+        klicke("Fertig")
+        val vorspann = warte("Vorspann eingegeben") { w.vorspann }
+        check(vorspann == Vorspann(w.namen?.a.orEmpty(), w.namen?.b.orEmpty(), "22. Dezember 2026", "Musterstadt")) { "Vorspann: $vorspann" }
+        warte("Vorspann in der Vorschau") { sicht.tafel }
+        warte("Fenster wieder vorn") { if (d.window!!.decorView.hasWindowFocus()) true else null }
+        Thread.sleep(300)
+        foto("vorspann_vorschau")
         druecke("Speichern (")
         warte("Kurzvideo gespeichert", 120_000) { uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Das Video liegt in der Galerie")?.firstOrNull() }
         val tabelle = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -1813,10 +1824,30 @@ class Geraetetest : Instrumentation() {
         }
         try {
             val dauer = Dekoder(ctx, uri, null).use { it.zeiten() }.let { (it.last() - it.first()) / 1e6 + 1 / e.fps }
-            melde("  Kurzvideo: %.2f s, geplant %.2f s".format(dauer, plan.dauer))
-            check(kotlin.math.abs(dauer - plan.dauer) < 0.1) { "%.2f s gespeichert statt %.2f s".format(dauer, plan.dauer) }
+            val soll = plan.dauer + VORSPANN
+            melde("  Kurzvideo: %.2f s, geplant %.2f s".format(dauer, soll))
+            check(kotlin.math.abs(dauer - soll) < 0.1) { "%.2f s gespeichert statt %.2f s".format(dauer, soll) }
+            Dekoder(ctx, uri, null).use { dek ->
+                val b = YuvBild(W, H); val bei = (2 * e.fps).roundToInt()
+                repeat(bei) { dek.naechstes().let { o -> check(o >= 0) { "Bild $it fehlt" }; dek.zeige(o, false) } }
+                dek.kopiere(dek.naechstes().also { o -> check(o >= 0) { "Bild $bei fehlt" } }, b)
+                val bild = bitmap(b)
+                foto("vorspann_gespeichert", bild)
+                val gemalt = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { Titelkarte.vorspann(ctx, vorspann, VORSPANN).zeichne(Canvas(it), W.toFloat(), H.toFloat(), bei / e.fps) }
+                abweichung(bild, gemalt).let { melde("  Der Vorspann weicht im Mittel um %.1f vom Gemalten ab".format(it)); check(it < 8) { "Der Vorspann weicht um $it ab" } }
+            }
         } finally { ctx.contentResolver.delete(uri, null, null) }
         klicke("OK")
+    }
+
+    /** Mittlerer Unterschied zweier Bilder je Farbe. */
+    private fun abweichung(x: Bitmap, y: Bitmap): Double {
+        var summe = 0L; var zahl = 0
+        for (v in 0 until H step 8) for (u in 0 until W step 8) {
+            val p = x.getPixel(u, v); val q = y.getPixel(u, v)
+            summe += kotlin.math.abs(Color.red(p) - Color.red(q)) + kotlin.math.abs(Color.green(p) - Color.green(q)) + kotlin.math.abs(Color.blue(p) - Color.blue(q)); zahl += 3
+        }
+        return summe / zahl.toDouble()
     }
 
     /** Letztes Bild der Animation: Abdruck in der Mitte, die Linie daneben, das Urteil im Schild. */
@@ -2283,12 +2314,14 @@ class Geraetetest : Instrumentation() {
 
             var wahl: Exportfenster.Wahl? = null
             val anzeige = Anzeige(e, w.punktbild())
+            // Mit kurzem Ende passen in 90 s alle sechs Szenen, und jede lässt sich ausprobieren
+            ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().putFloat("weiter", 2f).commit()
             runOnMainSync { d = Exportfenster.zeige(a, e, w, anzeige, -1) { wahl = it } }
             val (alles, druecke) = fenster(d, "Exportfenster")
             fun steht(text: String) = warte(text) { alles.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.startsWith(text) } }
             // Kurzvideo: Vorschlag, eine Szene heraus, eine tauschen, kürzer
             fun tippeAuf(name: String) = tippe(mitte(a, warte(name) { alles.firstOrNull { it.contentDescription?.toString() == name && it.isShown && it.width > 0 } }.also(::rolleZu), name))
-            val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
+            val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps, weiter = 2.0)
             val sicht = alles.filterIsInstance<Vorschau>().single()
             fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
             val vorschlag = kurz.plane(90.0, titel = TITEL, zeitlupe = true)
@@ -2374,6 +2407,14 @@ class Geraetetest : Instrumentation() {
             druecke("Statistik nach jedem Satz", 0)
             dauert(kurz.planeMatch(zeiten = Tafelzeiten(TITEL), zeitlupe = true))
             druecke("Statistik nach jedem Satz", 0)
+            // Der Titel verrät nicht, wie es ausgeht, die Liste schon; der Spielstand springt nie vor dem letzten Schlag um
+            for (k in Titelkarte.zu(ctx, w, match, satzweise = true).flatten().filterIsInstance<Titelkarte>()) check(k.text.none { "Break" in it.split(' ') || "gewinn" in it || "wehrt" in it }) { "Der Titel verrät etwas: ${k.text}" }
+            warte("Ausgang in der Liste") { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.text.endsWith(" · Break") } }
+            for (z in match.szenen.map { it.zeile }) {
+                val davor = w.tafel()[2 * z].zeilen.map { it.punkte to it.spiele }
+                val letzter = e.ball.last { !it.aufsprung && it.t < (w.zeilen.getOrNull(z + 1)?.punkt?.t ?: Double.MAX_VALUE) }.t
+                check(sicht.anzeige.liste.tafel.last { it.ab <= letzter + 0.1 }.zeilen.map { it.punkte to it.spiele } == davor) { "Punkt ${z + 1}: Der neue Stand steht schon vor dem letzten Schlag da" }
+            }
             druecke("1:30 min", 0)
             gezeigt(zeit()) // noch wie vorher zusammengestellt
 
@@ -2422,6 +2463,7 @@ class Geraetetest : Instrumentation() {
             val lange = w.finde(Punktfilter(satz = 1, laengste = 5))
             check(wahl!!.zusatz == "Satz 2 5 längste" && wahl!!.teile!!.size >= 5 && lange.size == 5 && lange.all { w.zeilen[it].schlaege!! >= 10 }) { "${wahl!!.zusatz}: ${wahl!!.teile}, ${lange.map { w.zeilen[it].schlaege }}" }
         } finally {
+            ctx.getSharedPreferences("export", Context.MODE_PRIVATE).edit().remove("weiter").commit()
             runOnMainSync { a.finish() }
             for (o in listOf("auswertungen", "wertungen")) File(ctx.filesDir, "$o/${Ergebnis.kennung(uri)}.json").delete()
         }
@@ -2741,14 +2783,6 @@ class Geraetetest : Instrumentation() {
                     val p = x.getPixel(u[i].roundToInt().coerceIn(0, W - 1), v[i].roundToInt().coerceIn(0, H - 1))
                     if (Color.red(p) > 170 && Color.green(p) > 140 && Color.blue(p) < 130) 1.0 else 0.0
                 }.also { check(it.size > 4) { "Nur ${it.size} Ballorte in der Zeitlupe" } }.average()
-                fun abweichung(x: Bitmap, y: Bitmap): Double {
-                    var summe = 0L; var zahl = 0
-                    for (v in 0 until H step 8) for (u in 0 until W step 8) {
-                        val p = x.getPixel(u, v); val q = y.getPixel(u, v)
-                        summe += kotlin.math.abs(Color.red(p) - Color.red(q)) + kotlin.math.abs(Color.green(p) - Color.green(q)) + kotlin.math.abs(Color.blue(p) - Color.blue(q)); zahl += 3
-                    }
-                    return summe / zahl.toDouble()
-                }
                 for (j in z.indices) {
                     val o = d.naechstes()
                     check(o >= 0) { "Bild $j fehlt" }
@@ -3063,6 +3097,7 @@ class Geraetetest : Instrumentation() {
     private companion object {
         const val W = 1280
         val TITEL = Tafelzeiten.VORGABE.titel // s; so steht er, wenn niemand etwas anderes einstellt
+        const val VORSPANN = 5.0 // s; ebenso
         const val H = 720
         const val FPS = 60
         val IM_FLUG = setOf(240, 250) // Bilder der gespeicherten Animation; bei 261 springt der Ball auf

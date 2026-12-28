@@ -49,7 +49,7 @@ data class Punktfilter(
             val z = zeilen[i]; val g = z.gewertet
             g != null && (satz == null || saetze[i] == satz) &&
                 (aufschlaeger == null || z.spieler(g.seite) == aufschlaeger) && (gewinner == null || z.spieler(g.gewinner) == gewinner) &&
-                (lagen.isEmpty() || lagen.any { it.gilt(g) || it == Lage.SATZBALL && satzball(z, g, davor.getValue(i)) }) &&
+                (lagen.isEmpty() || lagen.any { it.gilt(g) || it == Lage.SATZBALL && satzballVon(z, g, davor.getValue(i)) != null }) &&
                 (eroeffnungen.isEmpty() || eroeffnungen.any { it.gilt(z) }) &&
                 (abschluesse.isEmpty() || z.abschluss in abschluesse) && (abSchlaege == 0 || (z.schlaege ?: 0) >= abSchlaege) && (!favoriten || z.favorit) && (!knapp || Schnitt.knappe(zeilen, i, ball).isNotEmpty())
         }
@@ -61,10 +61,8 @@ data class Punktfilter(
     /** Je Punkt der Schlag, der zu [tempo] passt, der schnellste zuerst. nur: Nummern in der Punkteliste. */
     fun tempo(zeilen: List<Punktzeile>, nur: List<Int>, ball: List<Ballkontakt>, linkshaender: List<Boolean>): List<Schnellschlag> =
         tempo?.run { Schnellste.finde(zeilen, ball, welche, anzahl, spieler, nur, linkshaender, jePunkt = true) } ?: emptyList()
-
-    /** Könnte einer der beiden mit diesem Punkt den Satz gewinnen? */
-    private fun satzball(z: Punktzeile, g: Gewertet, davor: Tafelstand) = g.bekannt && listOf(true, false).any { aufschlaeger ->
-        val wer = z.spieler(if (aufschlaeger) g.seite else g.seite.andere)
-        g.vorher.nach(aufschlaeger).vorbei && Punktetafel.satzgewinn(davor, wer, g.vorher.tiebreak)
-    }
 }
+
+/** Welcher Spieler (siehe [Punktzeile.werVorn]) könnte mit diesem Punkt den Satz gewinnen? null: keiner. davor: der Stand vor dem Punkt. */
+internal fun satzballVon(z: Punktzeile, g: Gewertet, davor: Tafelstand): Int? = if (!g.bekannt) null else listOf(true, false).filter { g.vorher.nach(it).vorbei }
+    .map { aufschlaeger -> z.spieler(if (aufschlaeger) g.seite else g.seite.andere) }.firstOrNull { Punktetafel.satzgewinn(davor, it, g.vorher.tiebreak) }

@@ -1651,7 +1651,7 @@ class KernTest {
         val laengen = listOf(4, 21, 3, 9, 5, 4)
         val p = laengen.mapIndexed { k, n -> punkt(k + 1, n) }
         val b = ball(1, 4, 150.0, vorhand = 120.0) + ball(2, 21, 140.0) + ball(3, 3, 180.0) + ball(4, 9, 130.0) + ball(5, 5, 120.0, rueckhand = 110.0) + ball(6, 4, 125.0, knapp = true)
-        fun video(vararg a: Angabe, ball: List<Ballkontakt> = b) = Kurzvideo(Punktetafel.zeilen(p, a.toList()), ball, 1000.0)
+        fun video(vararg a: Angabe, ball: List<Ballkontakt> = b) = Kurzvideo(Punktetafel.zeilen(p, a.toList()), ball, 1000.0, weiter = 2.0)
         fun Kurzplan.punkte() = szenen.associate { it.anlass to it.zeile + 1 }
         fun geprueft(q: Kurzplan, hoechstens: Double) = q.also {
             assertTrue("${it.dauer}", it.dauer <= hoechstens + 1e-9)
@@ -1662,8 +1662,8 @@ class KernTest {
         val lang = geprueft(video().plane(90.0), 90.0)
         assertEquals(mapOf(Anlass.LAENGSTER to 2, Anlass.AUFSCHLAG to 3, Anlass.KNAPP to 6, Anlass.ZWEITER to 4, Anlass.VORHAND to 1, Anlass.RUECKHAND to 5), lang.punkte())
         assertEquals(listOf(200.0), lang.szenen.filter { it.anlass == Anlass.LAENGSTER }.map { it.teil.endInclusive - 42 }) // das Ende ist immer dabei
-        assertTrue(lang.szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer <= Kurzvideo.LANG })
-        assertTrue(video().plane(100.0).szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer > Kurzvideo.LANG }) // länger, weil noch Platz war
+        assertTrue(lang.szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer <= Kurzvideo.LANG + 2 })
+        assertTrue(video().plane(100.0).szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer > Kurzvideo.LANG + 2 }) // länger, weil noch Platz war
         // Die Animation läuft nach dem Aufsprung, solange dieser Punkt zu sehen ist
         val (stelle, nach) = lang.animationen.single()
         assertEquals(606.7, b[stelle].t, 1e-9)
@@ -1767,6 +1767,17 @@ class KernTest {
             assertTrue("${vorhand?.zeile}", vorhand == null || q.szenen.none { it.anlass != Anlass.VORHAND && it.zeile == vorhand.zeile })
         }
 
+        // Nach dem letzten Schlag läuft jede Szene so lange weiter wie gewünscht. Wer das ändert, behält seine Szenen
+        val ende = Kurzvideo(Punktetafel.zeilen(p, listOf(Angabe(200.0, Seite.HINTEN, E, winner = true))), b, 1000.0, weiter = 5.0)
+        geprueft(ende.plane(120.0, titel = TITEL, zeitlupe = true), 120.0).let { q ->
+            for (s in q.szenen) assertEquals("${s.titel}", 5.0, s.teil.endInclusive - b.last { !it.aufsprung && it.t < s.teil.endInclusive }.t, 1e-9)
+            assertTrue(q.zeitlupen.isNotEmpty() && (q.zeitlupen.map { it.second } + q.animationen.map { it.second }).all { ab -> q.teile.any { abs(it.endInclusive - ab) < 1e-9 } })
+            val laenger = Kurzvideo(Punktetafel.zeilen(p, listOf(Angabe(200.0, Seite.HINTEN, E, winner = true))), b, 1000.0, weiter = 8.0).run { stelleZusammen(mitDiesemEnde(q.auswahl), TITEL) }
+            assertEquals(q.punkte(), laenger.punkte())
+            assertEquals(q.teile.map { it.start to it.endInclusive + 3 }, laenger.teile.map { it.start to it.endInclusive })
+            assertEquals(q.szenen.map { it.ganz }, laenger.szenen.map { it.ganz })
+        }
+
         // Ohne knappen Ball und Tempo bleibt, was es gibt; ohne Punkte nichts
         val ohne = video(ball = b.filter { !it.knapp }.map { Ballkontakt(it.aufsprung, it.t, it.seite, it.x, it.y, it.aufschlag) }).plane(90.0)
         assertEquals(setOf(Anlass.LAENGSTER, Anlass.ZWEITER), ohne.punkte().keys)
@@ -1793,19 +1804,29 @@ class KernTest {
         fun Kurzplan.punkte(satz: Int) = szenen.filter { saetze[it.zeile] == satz }.associate { it.zeile to listOf(it.titel) + it.weitere }
         val erster = mapOf(
             3 to listOf("Breakball"), 4 to listOf("Breakball"), 10 to listOf("Längster Ballwechsel"), 20 to listOf("Zweitlängster Ballwechsel"), 25 to listOf("Langer Ballwechsel"),
-            47 to listOf("Break"), 52 to listOf("Satzgewinn"),
+            47 to listOf("Breakball"), 52 to listOf("Satzball"),
         )
         plan.punkte(0).let { da ->
             for ((i, soll) in erster) assertEquals("Punkt $i in $da", soll, da[i])
-            assertEquals(3, da.values.count { it == listOf("Breakball") }) // alle abgewehrten
+            assertEquals(4, da.values.count { it == listOf("Breakball") }) // alle abgewehrten und das Break: Der Titel verrät nicht, wie es ausgeht
+            val breakbaelle = plan.szenen.filter { it.titel == "Breakball" && saetze[it.zeile] == 0 }
+            assertEquals(listOf("abgewehrt", "abgewehrt", "abgewehrt", "Break"), breakbaelle.map { it.ausgang.single() })
+            assertTrue(breakbaelle.all { s -> s.chance == z[s.zeile].run { spieler(gewertet!!.seite.andere) } })
+            assertEquals(listOf("Satzgewinn"), plan.szenen.single { it.zeile == 52 }.ausgang)
+            assertEquals(z[52].run { spieler(gewertet!!.gewinner) }, plan.szenen.single { it.zeile == 52 }.chance)
             assertTrue(15 !in da && 30 !in da) // dafür gab es schon drei längere
         }
         plan.punkte(1).let { da ->
             assertEquals(listOf("Längster Ballwechsel"), da[60])
             assertEquals("Highlight", da[70]!![0])
-            assertEquals(listOf("Break"), da.values.single { "Break" in it }.take(1))
-            assertEquals("Satzgewinn", da[97]!![0])
+            assertEquals(listOf("Break"), plan.szenen.filter { saetze[it.zeile] == 1 }.flatMap { it.ausgang }.filter { it == "Break" })
+            assertEquals("Satzball", da[97]!![0])
+            assertEquals("Satzgewinn", plan.szenen.single { it.zeile == 97 }.ausgang[0])
         }
+        // Auch abgewehrte Satzbälle: Sonst wüsste man bei jedem, dass der Satz gleich zu Ende ist
+        val baelle = Punktfilter(lagen = setOf(Lage.SATZBALL)).finde(z)
+        assertEquals(baelle, plan.szenen.filter { s -> (listOf(s.titel) + s.weitere).any { it == "Satzball" } }.map { it.zeile })
+        for (t in plan.szenen.flatMap { listOf(it.titel) + it.weitere }) assertTrue(t, t !in listOf("Break", "Satzgewinn", "abgewehrt"))
         // Zur Wahl stehen noch mehr Ballwechsel, in der Reihenfolge des Matches
         assertEquals(plan.auswahl.map { it.szene.zeile }.sorted(), plan.auswahl.map { it.szene.zeile })
         assertEquals(listOf(false, false), listOf(15, 30).map { i -> plan.auswahl.first { it.szene.zeile == i }.dabei })
@@ -1846,6 +1867,35 @@ class KernTest {
         val zweiter = p.mapIndexed { i, x -> if (i in listOf(1, 6)) Punktvorschlag(listOf(x.t - 5, x.t), x.seite, x.haelfte, x.ende, x.hemdHinten, x.hemdVorn) else x }
         assertEquals(Statistik.KURZ, Statistik.aus(video(zweiter).first, emptyList()).kurz.map { it.titel })
         assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).planeMatch(zeiten = TAFELN).run { teile.isEmpty() && auswahl.isEmpty() && tafeln.isEmpty() })
+    }
+
+    @Test
+    fun `Highlights laufen zu Ende und die Tafel verrät nichts`() {
+        // Drei Schläge je Punkt, der letzte 3 s nach dem Aufschlag; die App glaubt, er sei schon mit dem ersten entschieden.
+        // Zwischen dem zweiten und dem dritten Punkt ist geschnitten: Der nächste Aufschlag kommt 3,2 s nach dem letzten Schlag
+        val beginn = listOf(10.0, 40.0, 46.2, 80.0)
+        val p = beginn.mapIndexed { i, t -> Punktvorschlag(listOf(t), Seite.HINTEN, if (i % 2 == 0) E else V, Punktende(0.02, t, "Test", 3)) }
+        val b = beginn.flatMap { t ->
+            listOf(Ballkontakt(false, t, Seite.HINTEN, 1.0, 12.0, true, 150.0), aufsprung(t + 0.6, 1.0, -5.0), schlag(t + 1.5, Seite.VORN), aufsprung(t + 2.2, 1.0, 5.0), schlag(t + 3, Seite.HINTEN), aufsprung(t + 3.8, 1.0, -8.0))
+        }
+        val z = Punktetafel.zeilen(p, beginn.mapIndexed { i, t -> Angabe(t, Seite.HINTEN, if (i % 2 == 0) E else V, favorit = true) })
+        fun runde(x: Double) = Math.round(x * 10) / 10.0
+        val v = Kurzvideo(z, b, 100.0)
+        assertEquals(listOf(8.5 to 18.0, 38.5 to 45.0, 44.7 to 54.2, 78.5 to 88.0), v.match.map { runde(it.teil.start) to runde(it.teil.endInclusive) })
+        // Zeitlupe und Animation unterbrechen keinen Ballwechsel, sie kommen am Ende der Szene. Liegen zwei dicht beieinander, sind sie ein Teil,
+        // und die Zeitlupe zur ersten kommt, bevor die zweite beginnt
+        val q = v.planeMatch(zeitlupe = true, knappe = listOf(b.size - 1), langsam = mapOf(0 to true, 1 to true, 2 to true, 3 to false))
+        assertEquals(listOf(8.5 to 18.0, 38.5 to 54.2, 78.5 to 88.0), q.teile.map { runde(it.start) to runde(it.endInclusive) })
+        assertEquals(listOf(10.0 to 18.0, 40.0 to 44.7, 46.2 to 54.2), q.zeitlupen.map { (l, ab) -> runde(l.schlag) to runde(ab) })
+        assertEquals(listOf(b.size - 1 to 88.0), q.animationen)
+
+        // Der neue Stand steht erst nach dem letzten Schlag da, sonst schon 1,5 s nach dem Aufschlag; spätestens wenn die nächste Szene beginnt
+        val tafel = Punktetafel.tafel(z); val ab = Schnitt.spannend(z, b, tafel)
+        fun List<Double>.von(danach: Boolean) = tafel.indices.filter { tafel[it].danach == danach }.map { runde(this[it]) }
+        assertEquals(listOf(11.5, 41.5, 47.7, 81.5), tafel.map { it.ab }.von(true))
+        assertEquals(listOf(14.5, 44.5, 50.7, 84.5), ab.von(true))
+        assertEquals(listOf(0.0, 38.0, 44.2, 78.0), tafel.map { it.ab }.von(false))
+        assertEquals(listOf(0.0, 38.0, 44.5, 78.0), ab.von(false)) // sonst stünde der neue Stand schon vor dem letzten Schlag da
     }
 
     @Test

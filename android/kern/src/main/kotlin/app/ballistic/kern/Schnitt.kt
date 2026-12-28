@@ -18,6 +18,7 @@ object Schnitt {
     private const val AUFSPRUNG = 1.0 // s nach dem letzten Schlag
     private const val NACH_BALL = 1.0 // s; so lange nach einem knappen Ball läuft das Video mindestens weiter
     private const val NACH_FEHLER = 0.5 // s nach einem Aufschlag, dem noch einer folgt; dazu kommt der Nachlauf
+    private const val NACH_STAND = 1.5; private const val VOR_NAECHSTEM = 1.5 // s um den neuen Stand, siehe spannend
     private const val LUECKE = 1.5 // s; kürzere Pausen bleiben drin
     private const val BALLWECHSEL = 4 // Schläge ohne erkannten Aufschlag: Das war wohl trotzdem ein Punkt
     private const val MAX_FLUG = 2.0 // s; so lange dauert ein Schlag höchstens, wenn weder Aufsprung noch Rückschlag zu sehen ist
@@ -49,6 +50,20 @@ object Schnitt {
         val nochmal = zeilen[nr].punkt.aufschlaege.firstOrNull { it > t }
         val ruhe = if (nochmal != null) t + NACH_BALL else max(ende(zeilen, nr, ball), t + NACH_BALL)
         return max(t + 0.3, min(ruhe, (nochmal ?: zeilen.getOrNull(nr + 1)?.punkt?.t ?: Double.MAX_VALUE) - 0.5))
+    }
+
+    /**
+     * Ab wann [s] jeder Stand auf der Tafel zu sehen ist, wenn sie nichts verraten soll: der neue erst nach dem letzten Schlag, nicht schon ab dem
+     * vermuteten Ende. Das liegt oft davor, weil der Ball noch einmal zurückkommt, und manchmal falsch. Spätestens steht er da, wenn der nächste Punkt beginnt.
+     */
+    fun spannend(zeilen: List<Punktzeile>, ball: List<Ballkontakt>, tafel: List<Tafelstand>): List<Double> {
+        val schlaege = schlaege(ball)
+        var bisher = 0.0
+        return tafel.map { s ->
+            val bis = zeilen.getOrNull(s.zeile + 1)?.punkt?.t ?: Double.MAX_VALUE
+            val ab = if (!s.danach) s.ab else max(s.ab, min(letzter(schlaege, zeilen[s.zeile].punkt.aufschlaege.last(), bis) + NACH_STAND, bis - VOR_NAECHSTEM))
+            max(ab, bisher).also { bisher = it }
+        }
     }
 
     /** Ein einzelner Punkt ab dem Aufschlag, mit dem er gespielt wurde. */

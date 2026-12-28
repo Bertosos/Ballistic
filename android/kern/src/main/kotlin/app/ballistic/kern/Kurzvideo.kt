@@ -3,12 +3,15 @@ package app.ballistic.kern
 import kotlin.math.max
 import kotlin.math.min
 
-/** Weshalb eine Szene ins Kurzvideo kommt; was zuerst steht, ist wichtiger. weitere: So heißt sie, wenn der Nutzer eine der nächstbesten nimmt. */
-enum class Anlass(val text: String, val weitere: String = text) {
-    /** nur in den Match-Highlights */ SATZGEWINN("Satzgewinn"),
-    LAENGSTER("Längster Ballwechsel", "Langer Ballwechsel"), HIGHLIGHT("Highlight"), BREAK("Break"), AUFSCHLAG("Härtester Aufschlag", "Harter Aufschlag"), KNAPP("Knapper Ball"),
+/**
+ * Weshalb eine Szene ins Kurzvideo kommt; was zuerst steht, ist wichtiger. text: So heißt sie im Video, und das verrät nie, wie sie ausgeht.
+ * weitere: ebenso, wenn der Nutzer eine der nächstbesten nimmt. ausgang: wie sie ausging, nur für die Liste in der App.
+ */
+enum class Anlass(val text: String, val weitere: String = text, val ausgang: String? = null) {
+    /** nur in den Match-Highlights */ SATZGEWINN("Satzball", ausgang = "Satzgewinn"),
+    LAENGSTER("Längster Ballwechsel", "Langer Ballwechsel"), HIGHLIGHT("Highlight"), BREAK("Breakball", ausgang = "Break"), AUFSCHLAG("Härtester Aufschlag", "Harter Aufschlag"), KNAPP("Knapper Ball"),
     ZWEITER("Zweitlängster Ballwechsel", "Langer Ballwechsel"), VORHAND("Schnellste Vorhand", "Schnelle Vorhand"), RUECKHAND("Schnellste Rückhand", "Schnelle Rückhand"),
-    /** abgewehrt, nur in den Match-Highlights */ BREAKBALL("Breakball"),
+    /** abgewehrt, nur in den Match-Highlights */ BREAKBALL("Breakball", ausgang = "abgewehrt"), SATZBALL("Satzball", ausgang = "abgewehrt"),
 }
 
 /** Ein Schlag noch einmal in Zeitlupe [s]: von kurz vor dem Treffen bis kurz nach dem Aufsprung, mit Ballspur ab dem Schlag. */
@@ -24,11 +27,11 @@ class Zeitlupe(val von: Double, val schlag: Double, val bis: Double) {
 /**
  * zeile: Nummer in der Punkteliste; teil [s]; stelle: um diesen Ballkontakt geht es, sonst -1; ganz: Der ganze Punkt ist zu sehen.
  * platz: der wievielte seiner Art er im Match ist, in den Match-Highlights im Satz, ab 0. lupe: Dieser Schlag lässt sich danach in Zeitlupe
- * zeigen; lohnt: Das schlägt die App auch vor. auch: weshalb er noch dabei ist.
+ * zeigen; lohnt: Das schlägt die App auch vor. auch: weshalb er noch dabei ist. chance: Dieser Spieler (siehe [Punktzeile.werVorn]) hat den Break- oder Satzball.
  */
 class Kurzszene(
     val anlass: Anlass, val zeile: Int, val teil: ClosedFloatingPointRange<Double>, val stelle: Int = -1, val ganz: Boolean = true, val platz: Int = 0, val lupe: Zeitlupe? = null,
-    val lohnt: Boolean = false, val auch: List<Anlass> = emptyList(),
+    val lohnt: Boolean = false, val auch: List<Anlass> = emptyList(), val chance: Int? = null,
 ) {
     val dauer get() = teil.endInclusive - teil.start
 
@@ -39,6 +42,9 @@ class Kurzszene(
     val titel get() = name(anlass)
     val weitere get() = auch.map(::name)
 
+    /** Wie sie ausging, nicht fürs Video. */
+    val ausgang get() = (listOf(anlass) + auch).mapNotNull { it.ausgang }.distinct()
+
     private fun name(a: Anlass) = when {
         a == Anlass.LAENGSTER || a == Anlass.ZWEITER -> when (platz) { 0 -> Anlass.LAENGSTER.text; 1 -> Anlass.ZWEITER.text; else -> a.weitere }
         platz == 0 -> a.text
@@ -46,7 +52,7 @@ class Kurzszene(
     }
 
     internal fun mit(teil: ClosedFloatingPointRange<Double> = this.teil, ganz: Boolean = this.ganz, platz: Int = this.platz, lupe: Zeitlupe? = this.lupe, lohnt: Boolean = this.lohnt) =
-        Kurzszene(anlass, zeile, teil, stelle, ganz, platz, lupe, lohnt, auch)
+        Kurzszene(anlass, zeile, teil, stelle, ganz, platz, lupe, lohnt, auch, chance)
 }
 
 /** Eine Szene zur Wahl: ob sie ins Video kommt und ob ihr Schlag danach noch einmal in Zeitlupe läuft. */
@@ -84,15 +90,27 @@ class Kurzplan(
  * Spielstand stimmt. Den Schlag, um den es geht, gibt es danach auf Wunsch in Zeitlupe. [plane] macht den Vorschlag; was der
  * Nutzer danach ändert, geht mit [stelleZusammen], und alles andere bleibt, wie es ist.
  * Dazu die Match-Highlights ohne Grenze für die Länge, siehe [planeMatch]. spiele: gewonnene Spiele vor dem ersten Punkt.
+ * weiter [s]: So lange läuft ein Ballwechsel nach dem letzten erkannten Schlag weiter. Manchmal kommt noch einer, den die App nicht erkannt hat.
  */
 class Kurzvideo(
     private val zeilen: List<Punktzeile>, private val ball: List<Ballkontakt>, private val dauer: Double, private val linkshaender: List<Boolean> = listOf(false, false),
-    private val fps: Double = 30.0, private val spiele: List<Int> = listOf(0, 0),
+    private val fps: Double = 30.0, private val spiele: List<Int> = listOf(0, 0), private val weiter: Double = WEITER,
 ) {
     private val gezaehlt = zeilen.indices.filter { zeilen[it].gewertet != null }
     private val moegliche = Anlass.entries.associateWith(::suche)
 
-    private fun ganz(a: Anlass, i: Int, k: Int = -1) = Kurzszene(a, i, Schnitt.punkt(zeilen, i, ball, dauer, REGEL), k)
+    /**
+     * Der ganze Punkt i. In einem geschnittenen Video folgt vielleicht schon nach 2 s der nächste: Dann nur bis dorthin, wo dessen Szene beginnt,
+     * sonst wäre am Ende noch jemand beim Aufschlagen zu sehen.
+     */
+    private fun teil(i: Int): ClosedFloatingPointRange<Double> {
+        val kurz = Schnitt.punkt(zeilen, i, ball, dauer, REGEL)
+        val lang = Schnitt.punkt(zeilen, i, ball, dauer, REGEL.copy(nachlauf = REGEL.nachlauf + max(0.0, weiter - MINDESTENS)))
+        val naechster = zeilen.getOrNull(i + 1)?.punkt?.t ?: Double.MAX_VALUE
+        return kurz.start..max(kurz.endInclusive, min(lang.endInclusive, naechster - REGEL.vorlauf))
+    }
+
+    private fun ganz(a: Anlass, i: Int, k: Int = -1) = Kurzszene(a, i, teil(i), k, chance = if (a == Anlass.BREAK) breakchance(i) else null)
 
     private fun lupe(k: Int): Zeitlupe {
         val t = ball[k].t
@@ -113,6 +131,7 @@ class Kurzvideo(
 
     private fun istBreakball(i: Int) = zeilen[i].gewertet?.let { Lage.BREAKBALL.gilt(it) } == true
     private fun istBreak(i: Int) = istBreakball(i) && !zeilen[i].gewertet!!.aufschlaeger
+    private fun breakchance(i: Int) = zeilen[i].run { spieler(gewertet!!.seite.andere) }
 
     private fun suche(a: Anlass): List<Kurzszene> {
         val lange = laengste(gezaehlt)
@@ -121,7 +140,7 @@ class Kurzvideo(
             Anlass.LAENGSTER, Anlass.ZWEITER -> lange.take(ZUR_WAHL).map { ganz(a, it) }
             Anlass.HIGHLIGHT -> gezaehlt.filter { zeilen[it].favorit }.sortedByDescending { zeilen[it].schlaege ?: 0 }.map { ganz(a, it) }
             Anlass.BREAK -> laengste(gezaehlt.filter(::istBreak)).take(ZUR_WAHL).map { ganz(a, it) }
-            Anlass.BREAKBALL, Anlass.SATZGEWINN -> emptyList()
+            Anlass.BREAKBALL, Anlass.SATZGEWINN, Anlass.SATZBALL -> emptyList()
             Anlass.AUFSCHLAG -> schnell(Schnitt.Schlaege.AUFSCHLAG).map { ganz(a, it.zeile, it.stelle) }
             Anlass.VORHAND -> schnell(Schnitt.Schlaege.VORHAND).map { ganz(a, it.zeile, it.stelle) }
             Anlass.RUECKHAND -> schnell(Schnitt.Schlaege.RUECKHAND).map { ganz(a, it.zeile, it.stelle) }
@@ -171,7 +190,13 @@ class Kurzvideo(
         return s.mit(t..s.teil.endInclusive, ganz = false)
     }
 
-    private fun gekuerzt(s: Kurzszene) = if (s.anlass in GANZE) kuerze(s, if (s.anlass == Anlass.BREAK) BREAK_LANG else LANG) else s
+    private fun gekuerzt(s: Kurzszene) = if (s.anlass in GANZE) kuerze(s, (if (s.anlass == Anlass.BREAK) BREAK_LANG else LANG) + max(weiter, MINDESTENS)) else s
+
+    /** Dieselben Szenen, die mit einem anderen [weiter] geplant wurden, mit diesem hier; sonst ändert sich nichts. */
+    fun mitDiesemEnde(wahl: List<Szenenwahl>) = wahl.map { w ->
+        val s = w.szene
+        if (s.anlass == Anlass.KNAPP && !s.ganz) w else w.copy(szene = s.mit(s.teil.start..max(teil(s.zeile).endInclusive, s.teil.start + 1)))
+    }
 
     /**
      * Der Vorschlag. laenge [s]: So lang soll es höchstens werden. fest: Darüber hat der Nutzer schon entschieden, egal wie lang es wird.
@@ -219,8 +244,9 @@ class Kurzvideo(
         val auswahl = wahl.map { w -> jePunkt[w.szene.zeile]?.takeIf { w.dabei && it != w.szene.teil }?.let { w.copy(szene = w.szene.mit(it, ganz = it == ganz(w.szene.anlass, w.szene.zeile).teil)) } ?: w }
         val dabei = auswahl.filter { it.dabei }
         val teile = teile(dabei.map { it.szene })
-        val filme = dabei.filter { it.szene.anlass == Anlass.KNAPP }.map { it.szene.stelle to nach(teile, it.szene, ball[it.szene.stelle].t) }
-        return Kurzplan(auswahl, teile, filme, titel, gelupt(dabei).map { it.lupe!! to nach(teile, it, it.lupe.schlag) }, fps)
+        val szenen = dabei.map { it.szene }
+        val filme = szenen.filter { it.anlass == Anlass.KNAPP }.map { it.stelle to nach(teile, szenen, it, ball[it.stelle].t) }
+        return Kurzplan(auswahl, teile, filme, titel, gelupt(dabei).map { it.lupe!! to nach(teile, szenen, it, it.lupe.schlag) }, fps)
     }
 
     /** Zeitlupe überall, wo sie lohnt, je Punkt eine, oder nirgends. */
@@ -241,10 +267,11 @@ class Kurzvideo(
         return (1 until alle.size).map { alle[(n + it) % alle.size] }.firstOrNull { it.zeile !in belegt || a !in GANZE && it.platz == 0 }?.let(::gekuerzt)
     }
 
-    /** Läuft der Ballwechsel nach der Zeit t noch weiter, kommt der Einschub erst an seinem Ende. */
-    private fun nach(teile: List<ClosedFloatingPointRange<Double>>, s: Kurzszene, t: Double): Double {
+    /** Zeitlupe und Animation zum Schlag oder Ball zur Zeit t kommen, wenn die Szene zu Ende ist: Mitten hinein unterbräche sie den Ballwechsel. */
+    private fun nach(teile: List<ClosedFloatingPointRange<Double>>, szenen: List<Kurzszene>, s: Kurzszene, t: Double): Double {
         val teil = teile.first { s.teil.start in it }
-        val nach = if (teil.endInclusive > s.teil.endInclusive + 0.1) Schnitt.einschub(zeilen, ball, t) else s.teil.endInclusive
+        val naechste = szenen.filter { it.zeile > s.zeile && it.teil.start in teil }.minOfOrNull { it.teil.start }
+        val nach = if (naechste == null) teil.endInclusive else max(Schnitt.einschub(zeilen, ball, t), min(s.teil.endInclusive, naechste))
         return nach.coerceIn(t, teil.endInclusive)
     }
 
@@ -253,23 +280,25 @@ class Kurzvideo(
 
     /**
      * Was für die Match-Highlights infrage kommt, in der Reihenfolge des Matches: aus jedem Satz die längsten Ballwechsel, alle Highlights, alle
-     * Breakbälle und der Punkt zum Satzgewinn. Dabei ist zunächst alles bis auf die Ballwechsel, die nicht zu den [LANGE_JE_SATZ] längsten gehören.
+     * Break- und Satzbälle, auch die abgewehrten: Sonst wüsste man beim Titel „Satzball“ schon, wie es ausgeht. Dabei ist zunächst alles bis auf die Ballwechsel, die nicht zu den [LANGE_JE_SATZ] längsten gehören.
      */
     val match: List<Kurzszene> by lazy {
-        val gewonnen = Punktetafel.tafel(zeilen, spiele).groupBy { it.zeile }.filterValues { t -> t.first().saetze.size < t.last().saetze.size }.keys
+        val stand = Punktetafel.tafel(zeilen, spiele).groupBy { it.zeile }
+        val gewonnen = stand.filterValues { t -> t.first().saetze.size < t.last().saetze.size }.keys
+        val satzball = gezaehlt.associateWith { i -> satzballVon(zeilen[i], zeilen[i].gewertet!!, stand.getValue(i).first()) }
         var ab = 0.0 // In einem geschnittenen Video beginnt der nächste Satz vielleicht sofort; dazwischen kommt trotzdem die Statistik
         gezaehlt.groupBy { saetze[it] }.values.flatMap { satz ->
             val lange = laengste(satz)
             satz.mapNotNull { i ->
                 val platz = lange.indexOf(i)
                 val warum = listOfNotNull(
-                    Anlass.SATZGEWINN.takeIf { i in gewonnen }, Anlass.BREAK.takeIf { istBreak(i) }, Anlass.LAENGSTER.takeIf { platz == 0 }, Anlass.HIGHLIGHT.takeIf { zeilen[i].favorit },
-                    Anlass.BREAKBALL.takeIf { istBreakball(i) && !istBreak(i) }, Anlass.LAENGSTER.takeIf { platz in 1 until LANGE_ZUR_WAHL },
+                    if (i in gewonnen) Anlass.SATZGEWINN else Anlass.SATZBALL.takeIf { satzball[i] != null }, if (istBreak(i)) Anlass.BREAK else Anlass.BREAKBALL.takeIf { istBreakball(i) },
+                    Anlass.LAENGSTER.takeIf { platz == 0 }, Anlass.HIGHLIGHT.takeIf { zeilen[i].favorit }, Anlass.LAENGSTER.takeIf { platz in 1 until LANGE_ZUR_WAHL },
                 )
                 if (warum.isEmpty()) return@mapNotNull null
-                val teil = Schnitt.punkt(zeilen, i, ball, dauer, REGEL).let { max(it.start, ab)..max(it.endInclusive, ab + 0.1) }
+                val teil = teil(i).let { max(it.start, ab)..max(it.endInclusive, ab + 0.1) }
                 val (lupe, lohnt) = schlussschlag(i)
-                Kurzszene(warum[0], i, teil, platz = max(0, platz), lupe = lupe, lohnt = lohnt, auch = warum.drop(1))
+                Kurzszene(warum[0], i, teil, platz = max(0, platz), lupe = lupe, lohnt = lohnt, auch = warum.drop(1), chance = satzball[i] ?: if (istBreakball(i)) breakchance(i) else null)
             }.also { ab = (it.maxOfOrNull { s -> s.teil.endInclusive } ?: ab) + 0.1 }
         }
     }
@@ -294,17 +323,18 @@ class Kurzvideo(
             if (zeiten.satz > 0 && saetze.last() > 0) tafeln += Statistiktafel(satz, teile.size, zeiten.satz)
         }
         if (zeiten.match > 0 && teile.isNotEmpty()) tafeln += Statistiktafel(null, teile.size, zeiten.match)
-        fun nach(t: Double) = Schnitt.einschub(zeilen, ball, t).coerceIn(t, teile.first { t in it }.endInclusive)
-        val filme = knappe.filter { k -> teile.any { ball[k].t in it } }
-        val lupen = gelupt(auswahl.filter { it.dabei }).map { it.lupe!! }.filter { l -> teile.any { l.schlag in it } }
-        return Kurzplan(auswahl, teile, filme.map { it to nach(ball[it].t) }, zeiten.titel, lupen.map { it to nach(it.schlag) }, fps, tafeln)
+        val filme = knappe.mapNotNull { k -> dabei.lastOrNull { ball[k].t in it.teil }?.let { k to nach(teile, dabei, it, ball[k].t) } }
+        val lupen = gelupt(auswahl.filter { it.dabei }).filter { it.lupe!!.schlag in it.teil }.map { it.lupe!! to nach(teile, dabei, it, it.lupe.schlag) }
+        return Kurzplan(auswahl, teile, filme, zeiten.titel, lupen, fps, tafeln)
     }
 
     companion object {
         private val REGEL = Schnittregel(vorlauf = 1.5, nachlauf = 1.0, fehlaufschlaege = false)
         private const val ZUR_WAHL = 10 // so viele je Anlass lassen sich nacheinander nehmen
-        const val LANG = 25.0 // s; länger wird ein Ballwechsel nur, wenn sonst Platz übrig bleibt
-        private const val BREAK_LANG = 12.0 // s; ebenso, denn beim Break zählt vor allem das Ende
+        const val WEITER = 5.0 // s
+        private const val MINDESTENS = 2.0 // s; so lange geht es nach dem letzten Schlag auch dann weiter, wenn gleich der nächste Punkt beginnt; soviel wie in REGEL
+        const val LANG = 23.0 // s bis zum letzten Schlag; länger wird ein Ballwechsel nur, wenn sonst Platz übrig bleibt
+        private const val BREAK_LANG = 10.0 // s; ebenso, denn beim Break zählt vor allem das Ende
         private const val VOR_SCHLAG = 1.5 // s; spätestens so früh beginnt die Szene mit einem knappen Ball
         private const val VOR_LUPE = 0.3; private const val NACH_LUPE = 0.4 // s um den Schlag in Zeitlupe, gemessen im Original
         private val GANZE = listOf(Anlass.LAENGSTER, Anlass.HIGHLIGHT, Anlass.BREAK, Anlass.ZWEITER) // der ganze Ballwechsel, soweit Platz ist

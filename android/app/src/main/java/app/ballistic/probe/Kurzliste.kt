@@ -28,16 +28,22 @@ import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Bausteine.zeichenknopf
 import kotlin.math.roundToInt
 
-/** Eine Szene zum Antippen mit Haken davor und der Uhr für die Zeitlupe dahinter. name: für Bedienungshilfen; tausche: null, wo es nichts zu tauschen gibt. */
+/**
+ * Eine Szene zum Antippen mit Haken davor und der Uhr für die Zeitlupe dahinter. name: für Bedienungshilfen; tausche: null, wo es nichts zu tauschen
+ * gibt; tauschname, tauschbild: was dieser Knopf tut.
+ */
 @SuppressLint("ViewConstructor")
-internal class Szenenzeile(ctx: Context, private val name: String, spiele: () -> Unit, dabei: (Boolean) -> Unit, langsam: (Boolean) -> Unit, tausche: (() -> Unit)? = null) : LinearLayout(ctx) {
+internal class Szenenzeile(
+    ctx: Context, private val name: String, spiele: () -> Unit, dabei: (Boolean) -> Unit, langsam: (Boolean) -> Unit, tausche: (() -> Unit)? = null,
+    tauschname: String = "$name: nächste nehmen", tauschbild: Int = R.drawable.sym_tausch,
+) : LinearLayout(ctx) {
     private var still = false // Der Haken folgt dem Plan, nicht dem Nutzer
     private val haken: CheckBox = ctx.haken("", false) { if (!still) dabei(it) }.apply { setPadding(0, 0, 0, 0) }
     private val titel: TextView = ctx.text(17f, HELL, "", fett = true).apply { includeFontPadding = false; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private val was: TextView = ctx.text(15f, GRAU, "").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private val uhr: Knopf = ctx.zeichenknopf("", R.drawable.sym_uhr, Art.NACKT) { langsam(!laeuftLangsam) }
     private var laeuftLangsam = false
-    private val tausch: Knopf? = tausche?.let { ctx.zeichenknopf("$name: nächste nehmen", R.drawable.sym_tausch, Art.NACKT) { it() } }
+    private val tausch: Knopf? = tausche?.let { ctx.zeichenknopf(tauschname, tauschbild, Art.NACKT) { it() } }
     var tauschbar = false
         set(ja) { field = ja; tausch?.visibility = if (ja) VISIBLE else INVISIBLE }
 
@@ -81,7 +87,7 @@ class Kurzliste(
     private val tausche: (Anlass) -> Unit,
 ) : LinearLayout(ctx) {
     private val alle = ctx.knopf("Alles", R.drawable.sym_start, Art.LINIE) { spiele(null) }.apply { contentDescription = "Ganzes Kurzvideo abspielen"; setPadding(ctx.px(4), 0, ctx.px(4), 0); passendeSchrift() }
-    private val zeilen: Map<Anlass, Szenenzeile> = Anlass.entries.associateWith { a -> Szenenzeile(ctx, a.text, { spiele(a) }, { dabei(a, it) }, { langsam(a, it) }) { tausche(a) } }
+    private val zeilen: Map<Anlass, Szenenzeile> = Anlass.entries.associateWith { a -> Szenenzeile(ctx, a.text, { spiele(a) }, { dabei(a, it) }, { langsam(a, it) }, { tausche(a) }) }
 
     init {
         orientation = VERTICAL
@@ -106,7 +112,7 @@ class Kurzliste(
                 Anlass.KNAPP -> "mit Animation"
                 else -> z.schlaege?.let { "$it Schläge" }
             },
-        ).joinToString(" · ")
+        ).plus(s.ausgang).joinToString(" · ")
     }
 
     /** einzeln: Nur diese Szene zeigt die Vorschau. angefasst: Darüber hat der Nutzer selbst entschieden. mehrere: Hier gibt es etwas zu tauschen. */

@@ -136,6 +136,8 @@ Ab v0.41.0 fliegt in der Animation zu knappen Bällen ein Tennisball mit Naht, d
 Ab v0.42.0 lässt sich ein Video mit dem Eimer aus der Liste entfernen: Gelöscht wird nur die Auswertung, das Video bleibt auf dem Handy. Im Kurzvideo kommt jeder Punkt höchstens einmal vor, und auch um den schnellsten Schlag ist der ganze Ballwechsel zu sehen; dafür gibt es zusätzlich 2:00 min. Unter „Einstellungen“ stellst du ein, wie lange Titel und Statistik stehen.
 
 Ab v0.43.0 steht in der Statistik unter „Aufschlag“ auch die **mittlere Abschlaghöhe** je Spieler, auf etwa 10 cm genau; ein „~“ heißt, dass sie aus weniger als fünf Aufschlägen stammt. Schon ausgewertete Videos musst du dafür nur öffnen. In der Animation zu knappen Bällen hat das Netz jetzt Maschen, einen Mittelgurt und Pfosten.
+
+Ab v0.44.0 läuft in Kurzvideo und Match-Highlights jeder Ballwechsel nach dem letzten Schlag noch 5 Sekunden weiter; unter „Einstellungen“ sind 2 bis 8 möglich. Die Titel verraten nicht mehr, wie es ausgeht: Dort steht **„Breakball“** oder **„Satzball“**, auch bei abgewehrten, und der Spielstand springt erst nach dem letzten Schlag um. Auf Wunsch beginnt das Video mit einem **Vorspann**: wer gegen wen, Datum und Ort. Beim Einschalten fragt die App danach, mit dem Stift änderst du es.
 Bricht die Auswertung ab (Akku leer, App beendet, „Abbrechen“), geht sie ab v0.15.0 an derselben Stelle weiter: **„Auswertung fortsetzen“** auf dem Startbildschirm. Verloren geht höchstens die letzte Minute.
 
 ## Was der Kamera-Test entscheidet

@@ -41,6 +41,8 @@ import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Filterwahl.Companion.SCHNELLSTE
 import app.ballistic.probe.Filterwahl.Companion.schlagname
 import app.ballistic.probe.Filterwahl.Companion.tempo
+import java.util.concurrent.FutureTask
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /** Fragt, was vom Video gespeichert wird: ein vorgeschlagenes Kurzvideo, Punkt für Punkt, Schlag für Schlag oder alles. Daneben läuft die [Vorschau]. */
@@ -78,26 +80,36 @@ object Exportfenster {
 
     private fun merker(ctx: Context) = ctx.getSharedPreferences("export", Context.MODE_PRIVATE)
 
-    /** Was sich in den Einstellungen wählen lässt [s]; die Vorgabe aus [Tafelzeiten] ist jeweils dabei. */
+    /** Alles, was sich in den Einstellungen wählen lässt [s]. weiter: So lange läuft eine Szene nach dem letzten Schlag weiter, siehe [Kurzvideo]. */
+    private data class Zeiten(val tafeln: Tafelzeiten, val weiter: Double, val vorspann: Double)
+
+    /** Zur Wahl; die Vorgabe aus [Tafelzeiten] und [Kurzvideo.WEITER] ist jeweils dabei. */
     private val TITELZEITEN = listOf(1.5, 2.0, 2.5, 3.0, 4.0)
     private val STATISTIKZEITEN = listOf(6.0, 10.0, 12.0, 15.0, 20.0)
+    private val WEITERZEITEN = listOf(2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
+    private val VORSPANNZEITEN = listOf(3.0, 4.0, 5.0, 6.0, 8.0)
+    private const val VORSPANN = 5.0
 
     private fun zeiten(ctx: Context) = merker(ctx).run {
         fun zeit(name: String, wahl: List<Double>, sonst: Double) = getFloat(name, sonst.toFloat()).toDouble().takeIf { it in wahl } ?: sonst
-        Tafelzeiten.VORGABE.let { Tafelzeiten(zeit("titelzeit", TITELZEITEN, it.titel), zeit("satzzeit", STATISTIKZEITEN, it.satz), zeit("matchzeit", STATISTIKZEITEN, it.match)) }
+        val tafeln = Tafelzeiten.VORGABE.let { Tafelzeiten(zeit("titelzeit", TITELZEITEN, it.titel), zeit("satzzeit", STATISTIKZEITEN, it.satz), zeit("matchzeit", STATISTIKZEITEN, it.match)) }
+        Zeiten(tafeln, zeit("weiter", WEITERZEITEN, Kurzvideo.WEITER), zeit("vorspannzeit", VORSPANNZEITEN, VORSPANN))
     }
 
-    private fun merke(ctx: Context, z: Tafelzeiten) = merker(ctx).edit().putFloat("titelzeit", z.titel.toFloat()).putFloat("satzzeit", z.satz.toFloat()).putFloat("matchzeit", z.match.toFloat()).apply()
+    private fun merke(ctx: Context, z: Zeiten) = merker(ctx).edit().putFloat("titelzeit", z.tafeln.titel.toFloat()).putFloat("satzzeit", z.tafeln.satz.toFloat()).putFloat("matchzeit", z.tafeln.match.toFloat())
+        .putFloat("weiter", z.weiter.toFloat()).putFloat("vorspannzeit", z.vorspann.toFloat()).apply()
 
     /** Was selten jemand ändert, steht nicht auf der ersten Seite. */
-    private fun einstellungen(ctx: Context, jetzt: Tafelzeiten, geaendert: (Tafelzeiten) -> Unit) = Blatt(ctx, "Einstellungen: Zeiten in Sekunden").apply {
+    private fun einstellungen(ctx: Context, jetzt: Zeiten, geaendert: (Zeiten) -> Unit) = Blatt(ctx, "Einstellungen: Zeiten in Sekunden").apply {
         var z = jetzt
         fun reihe(titel: String, wahl: List<Double>, an: Double, tu: (Double) -> Unit) = inhalt.addView(
-            ctx.karte(titel, ctx.auswahl(wahl.map { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it".replace('.', ',') }, wahl.indexOf(an)) { tu(wahl[it]); merke(ctx, z); geaendert(z) }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(4) },
+            ctx.karte(titel, ctx.auswahl(wahl.map { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it".replace('.', ',') }, wahl.indexOf(an)) { tu(wahl[it]); merke(ctx, z); geaendert(z) }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(8) },
         )
-        reihe("So lange steht ein Titel", TITELZEITEN, z.titel) { z = z.copy(titel = it) }
-        reihe("Statistik nach einem Satz", STATISTIKZEITEN, z.satz) { z = z.copy(satz = it) }
-        reihe("Statistik am Ende", STATISTIKZEITEN, z.match) { z = z.copy(match = it) }
+        reihe("Ende: Sekunden nach dem letzten Schlag", WEITERZEITEN, z.weiter) { z = z.copy(weiter = it) }
+        reihe("So lange steht der Vorspann", VORSPANNZEITEN, z.vorspann) { z = z.copy(vorspann = it) }
+        reihe("So lange steht ein Titel", TITELZEITEN, z.tafeln.titel) { z = z.copy(tafeln = z.tafeln.copy(titel = it)) }
+        reihe("Statistik nach einem Satz", STATISTIKZEITEN, z.tafeln.satz) { z = z.copy(tafeln = z.tafeln.copy(satz = it)) }
+        reihe("Statistik am Ende", STATISTIKZEITEN, z.tafeln.match) { z = z.copy(tafeln = z.tafeln.copy(match = it)) }
         hinweis("Die Statistik gibt es in den Match-Highlights. Deine Szenen bleiben, nur die Länge des Videos ändert sich.")
         antwort("Fertig", haupt = true)
         show()
@@ -154,7 +166,14 @@ object Exportfenster {
         var mitLupe = merker.getBoolean("kurzlupe", true)
         var mitStatistik = merker.getBoolean("matchstatistik", true)
         var zeiten = zeiten(ctx)
-        fun titel() = if (mitTitel) zeiten.titel else 0.0
+        fun titel() = if (mitTitel) zeiten.tafeln.titel else 0.0
+        var mitVorspann = merker.getBoolean("vorspann", false)
+        // Den Tag der Aufnahme zu lesen, dauert bei großen Videos einen Augenblick
+        val datum = FutureTask { Vorspann.datum(ctx.applicationContext, e.uri, e.name) }.also { if (w.vorspann == null) thread { it.run() } }
+        /** Was der Nutzer eingegeben hat, sonst ein Vorschlag dafür. */
+        fun vorspann() = w.vorspann ?: Vorspann(w.namen?.a.orEmpty(), w.namen?.b.orEmpty(), datum.get(), merker.getString("ort", "").orEmpty())
+        fun vorspannkarte() = Titelkarte.vorspann(ctx, vorspann(), zeiten.vorspann)
+        fun vorspanndauer() = if (mitVorspann) zeiten.vorspann else 0.0
         var spur = anzeige.spur
         var kurzspur = merker.getInt("kurzspur", 1).coerceIn(SPUREN.indices)
         var szenenwahl: List<Szenenwahl>? = null // null: Ein neuer Vorschlag ist fällig. Was der Nutzer ändert, ändert sonst nichts
@@ -166,8 +185,9 @@ object Exportfenster {
         val langsamePunkte = HashMap<Int, Boolean>()
         var einzelnerPunkt: Int? = null
         var tafel: Int? = null // diese Statistik zeigt die Vorschau; -1: die zum ganzen Match
-        fun nichtsEinzeln() { einzelneSzene = null; einzelnerPunkt = null; tafel = null }
-        fun neuesKurzvideo() = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps, w.anfang.spiele)
+        var zeigtVorspann = false
+        fun nichtsEinzeln() { einzelneSzene = null; einzelnerPunkt = null; tafel = null; zeigtVorspann = false }
+        fun neuesKurzvideo() = w.zeilen to Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps, w.anfang.spiele, zeiten.weiter)
         var kurz = neuesKurzvideo()
         fun kurzvideo(): Kurzvideo {
             if (kurz.first !== w.zeilen) { kurz = neuesKurzvideo(); wahllaenge = 0 } // Ein Highlight kam dazu oder fiel weg
@@ -177,17 +197,19 @@ object Exportfenster {
         fun wahl(): List<Szenenwahl> {
             val v = kurzvideo()
             if (wahllaenge != kurzlaenge) {
-                szenenwahl = v.plane(kurzlaenge.toDouble(), szenenwahl.orEmpty().filter { it.szene.anlass in angefasst }, titel(), mitLupe).auswahl
+                szenenwahl = v.plane(kurzlaenge - vorspanndauer(), szenenwahl.orEmpty().filter { it.szene.anlass in angefasst }, titel(), mitLupe).auswahl
                 wahllaenge = kurzlaenge
             }
             return szenenwahl!!
         }
         fun aendere(a: Anlass, tu: (Szenenwahl) -> Szenenwahl) { szenenwahl = wahl().map { if (it.szene.anlass == a) tu(it) else it }; angefasst += a }
-        fun matchplan(punkte: Map<Int, Boolean>, statistik: Boolean) = kurzvideo().planeMatch(punkte, if (statistik) zeiten.copy(titel = titel()) else Tafelzeiten(titel()), mitLupe,
+        fun matchplan(punkte: Map<Int, Boolean>, statistik: Boolean) = kurzvideo().planeMatch(punkte, if (statistik) zeiten.tafeln.copy(titel = titel()) else Tafelzeiten(titel()), mitLupe,
             if (animationen == Einlage.KEINE) emptyList() else w.baelle(nurMarkierte = animationen == Einlage.MARKIERTE).map { e.marken.indexOf(it) }, langsamePunkte)
         fun plan(): Kurzplan = if (match()) matchplan(gewuenschtePunkte, mitStatistik) else kurzvideo().stelleZusammen(wahl(), titel())
         /** Nur diese Szene, auch wenn sie nicht dabei ist. */
         fun planEinzeln(s: Kurzszene) = if (match()) matchplan(kurzvideo().match.associate { it.zeile to (it.zeile == s.zeile) }, false) else kurzvideo().stelleZusammen(wahl().filter { it.szene.anlass == s.anlass }.map { it.copy(dabei = true) }, titel())
+        /** mitAllem: auch der Vorspann, nicht nur Titel und Statistik. */
+        fun karten(p: Kurzplan, mitAllem: Boolean = true) = Titelkarte.zu(ctx, w, p, match(), if (mitAllem && mitVorspann && p.teile.isNotEmpty()) vorspannkarte() else null)
         fun einlagen(p: Kurzplan) = p.zeitlupen.map { (l, nach) -> w.einlage(l, nach) } + p.animationen.map { (stelle, nach) -> w.einlage(e.marken[stelle], nach) }
         fun einlagen() = if (art == KURZ) einlagen(plan()) else w.einlagen(animationen)
 
@@ -222,6 +244,8 @@ object Exportfenster {
         lateinit var liste: Highlightliste
         lateinit var kurzliste: Kurzliste
         lateinit var matchliste: Matchliste
+        lateinit var vorspannzeile: Szenenzeile
+        val spielstand by lazy { w.punktbild(spannend = true) } // In den Highlights soll er nichts verraten
         val vorschau = Vorschau(ctx, e, w, anzeige, beiGross = { gross -> neben.forEach { it.visibility = if (gross) View.GONE else View.VISIBLE } }, beiPunkt = { liste.laeuft = it })
         dialog.vorschau = vorschau
 
@@ -250,6 +274,7 @@ object Exportfenster {
             val filme = filme(t) - lupen
             anzeige.spur = if (art == KURZ) kurzspur == 2 else spur
             anzeige.lupenspur = kurzspur > 0
+            anzeige.liste = if (art == KURZ) spielstand else bisher.liste
             val dauer = t?.sumOf { it.endInclusive - it.start } ?: e.dauer
             val leer = t != null && t.isEmpty()
             val plan = if (art == KURZ) plan() else null
@@ -257,15 +282,21 @@ object Exportfenster {
             if (szene == null) { einzelneSzene = null; einzelnerPunkt = null }
             val zuSehen = szene?.let(::planEinzeln) ?: plan
             vorschau.zeige(if (szene != null) Schnittfolge.aus(zuSehen!!.teile, e.fps, e.zeitenUs.size) else einzeln?.let { Schnittfolge.aus(teile(listOf(it)), e.fps, e.zeitenUs.size) } ?: bilder.takeIf { einzeln == null }, weiter,
-                if (zuSehen != null) einlagen(zuSehen) else einlagen(), if (zuSehen != null) Titelkarte.zu(ctx, w, zuSehen, match()) else emptyList())
+                if (zuSehen != null) einlagen(zuSehen) else einlagen(), if (zuSehen != null) karten(zuSehen, mitAllem = szene == null) else emptyList())
             val angesehen = if (match()) plan?.tafeln?.firstOrNull { (it.satz ?: -1) == tafel } else null
             if (angesehen == null) tafel = null else { vorschau.halte(); vorschau.tafel = Statistikkarte.fuer(ctx, w, angesehen) }
+            if (art == KURZ) {
+                if (zeigtVorspann) { vorschau.halte(); vorschau.tafel = vorspannkarte() }
+                val was = if (mitVorspann || zeigtVorspann) vorspann() else w.vorspann
+                vorspannzeile.zeige("Vorspann", was?.zeile ?: "Wer gegen wen, Datum und Ort", mitVorspann, null, zeigtVorspann)
+                zeigtVorspann = false
+            }
             if (match()) matchliste.zeige(plan!!, einzelnerPunkt, tafel)
             else if (plan != null) kurzliste.zeige(plan, einzelneSzene, angefasst) { kurzvideo().naechste(plan.auswahl, it) != null }
             if (liste.visibility == View.VISIBLE) liste.zeige(einzeln, gemerkt.filter { filme(teile(listOf(it))) > 0 }.toSet())
             speichern.isEnabled = !leer
             // Genau so lang, wie es die Vorschau zeigt: Im Plan fehlt je Szene ein Bild
-            val kurzdauer = if (plan == null || bilder == null) null else Ablauf(ctx, e, bilder.teile, einlagen(plan), Titelkarte.zu(ctx, w, plan, match())).dauer
+            val kurzdauer = if (plan == null || bilder == null) null else Ablauf(ctx, e, bilder.teile, einlagen(plan), karten(plan)).dauer
             speichern.text = if (leer) "Speichern" else "Speichern (${uhr(kurzdauer ?: (dauer + filme * KnapperBall.DAUER))})"
             stand.setTextColor(if (leer) GELB else GRAU)
             stand.text = when {
@@ -280,7 +311,16 @@ object Exportfenster {
             } + if (filme + lupen == 0) { if (animationen == Einlage.KEINE || leer || plan != null) "" else " Ohne Animation: Von den knappen Bällen ist hier keiner dabei." } else " Dazu " + listOfNotNull(
                 if (filme == 0) null else if (filme == 1) "eine Animation" else "$filme Animationen", if (lupen == 0) null else if (lupen == 1) "eine Zeitlupe" else "$lupen Zeitlupen",
             ).joinToString(" und ") + " nach dem Ballwechsel."
-            if (plan != null && !match() && plan.dauer > kurzlaenge + 0.5) stand.append(" Länger als ${uhr(kurzlaenge.toDouble())} min, weil du es so gewählt hast.")
+            if (plan != null && !match() && plan.dauer + vorspanndauer() > kurzlaenge + 0.5) stand.append(" Länger als ${uhr(kurzlaenge.toDouble())} min, weil du es so gewählt hast.")
+        }
+
+        /** Nach der Eingabe steht er gleich in der Vorschau. */
+        fun frageVorspann(weiter: String = "Fertig", abgebrochen: () -> Unit = {}, danach: () -> Unit = {}) = Vorspann.frage(ctx, vorspann(), weiter, abgebrochen) {
+            w.vorspann = it
+            merker.edit().putString("ort", it.ort).apply()
+            nichtsEinzeln(); zeigtVorspann = true
+            zeichne()
+            danach()
         }
 
         val beide = w.reihe.map { w.spieler(it) }
@@ -297,11 +337,27 @@ object Exportfenster {
                 addView(LinearLayout(ctx).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(text(15f, GRAU, "Wie lang höchstens?").apply { typeface = Schrift.mittel(ctx) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                    addView(knopf("Einstellungen", R.drawable.sym_regler, Art.NACKT) { einstellungen(ctx, zeiten) { zeiten = it; zeichne(weiter = true) } }.apply { contentDescription = "Einstellungen: Zeiten für Titel und Statistik" }, LinearLayout.LayoutParams(WRAP_CONTENT, px(KNOPF_ENG)))
+                    addView(knopf("Einstellungen", R.drawable.sym_regler, Art.NACKT) {
+                        einstellungen(ctx, zeiten) {
+                            val anderesEnde = it.weiter != zeiten.weiter
+                            zeiten = it
+                            if (anderesEnde) { kurz = neuesKurzvideo(); szenenwahl = szenenwahl?.let { x -> kurz.second.mitDiesemEnde(x) } }
+                            zeichne(weiter = true)
+                        }
+                    }.apply { contentDescription = "Einstellungen: Zeiten für Szenen, Titel und Statistik" }, LinearLayout.LayoutParams(WRAP_CONTENT, px(KNOPF_ENG)))
                 })
                 addView(auswahl(LAENGEN.map { if (it == MATCH) "Match-Highlights" else uhr(it.toDouble()) + " min" }, LAENGEN.indexOf(kurzlaenge)) { kurzlaenge = LAENGEN[it]; nichtsEinzeln(); zeichne() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF_ENG)))
             }.also { nurKurz += it })
-            kurzliste = Kurzliste(ctx, w, spiele = { einzelneSzene = it; zeichne(); vorschau.spieleAb() }, dabei = { a, an -> aendere(a) { it.copy(dabei = an) }; zeichne(weiter = true) },
+            vorspannzeile = Szenenzeile(ctx, "Vorspann", spiele = { nichtsEinzeln(); zeigtVorspann = true; zeichne() }, dabei = { an ->
+                mitVorspann = an
+                nichtsEinzeln()
+                zeigtVorspann = an && w.vorspann != null
+                // Beim ersten Mal gleich fragen: Der Ort steht nirgends im Video
+                if (an && w.vorspann == null) frageVorspann(abgebrochen = { mitVorspann = false; zeichne() })
+                zeichne(weiter = true)
+            }, langsam = {}, tausche = { frageVorspann() }, tauschname = "Vorspann ändern", tauschbild = R.drawable.sym_stift).apply { tauschbar = true }
+            addView(vorspannzeile.also { nurKurz += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(px(6), px(5), px(6), 0) })
+            kurzliste = Kurzliste(ctx, w, spiele = { nichtsEinzeln(); einzelneSzene = it; zeichne(); vorschau.spieleAb() }, dabei = { a, an -> aendere(a) { it.copy(dabei = an) }; zeichne(weiter = true) },
                 langsam = { a, an -> aendere(a) { it.copy(langsam = an) }; zeichne(weiter = true) },
                 tausche = { a ->
                     kurzvideo().naechste(wahl(), a)?.let { neu ->
@@ -345,12 +401,16 @@ object Exportfenster {
             nichtKurz += schalter.getChildAt(einblenden.indexOfFirst { it.first == "Ballspur" })
             addView(karte("Einblenden", schalter))
         }
-        speichern = knopf("Speichern", R.drawable.sym_speicher, Art.HAUPT) {
-            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putInt("kurzspur", kurzspur).putBoolean("kurztitel", mitTitel).putBoolean("kurzlupe", mitLupe).putBoolean("matchstatistik", mitStatistik)
+        fun speichereJetzt() {
+            merker.edit().putInt("vorlauf", regel.vorlauf.toInt()).putInt("nachlauf", regel.nachlauf.toInt()).putBoolean("fehlaufschlaege", regel.fehlaufschlaege).putInt("animationen", animationen).putInt("kurzlaenge", kurzlaenge).putInt("kurzspur", kurzspur).putBoolean("kurztitel", mitTitel).putBoolean("kurzlupe", mitLupe).putBoolean("matchstatistik", mitStatistik).putBoolean("vorspann", mitVorspann)
                 .apply { if (hatPunkte) putInt("art", art) }.apply()
             vorschau.beende()
             dialog.dismiss()
-            speichere(Wahl(teile(), zusatz(), anzeige, einlagen(), if (art == KURZ) Titelkarte.zu(ctx, w, plan(), match()) else emptyList()))
+            speichere(Wahl(teile(), zusatz(), anzeige, einlagen(), if (art == KURZ) karten(plan()) else emptyList()))
+        }
+        speichern = knopf("Speichern", R.drawable.sym_speicher, Art.HAUPT) {
+            // Beim nächsten Video ist der Vorspann noch an, aber Ort und Datum hat noch niemand bestätigt
+            if (art == KURZ && mitVorspann && w.vorspann == null) frageVorspann("Speichern") { speichereJetzt() } else speichereJetzt()
         }.apply { passendeSchrift(19f) }
         val links = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
