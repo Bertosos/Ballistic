@@ -196,7 +196,7 @@ class Fensterbilder {
         haken("Vorspann dazunehmen"); assertEquals(vorhin + 5, lang()) // fragt nicht noch einmal
         tippe(ex, "Match-Highlights"); gleichLang(); zeige("export_match", zu = false)
         // Nur in der Liste steht, wie es ausging
-        assertTrue(alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene Punkt") == true }.map { worte(it) }.any { (oben, unten) -> "Break" !in oben.split(" + ") && unten.endsWith(" · Break") })
+        assertTrue(alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene Punkt") == true }.map { worte(it) }.any { (oben, unten) -> "Break" !in oben.split(" + ") && unten.startsWith("Break · ") })
         tippe(ex, "Statistik 1. Satz"); zeige("export_match_tafel", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_match_unten", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.scrollTo(0, 0); tippe(ex, "1:30 min")

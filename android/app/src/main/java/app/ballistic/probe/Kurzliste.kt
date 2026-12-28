@@ -104,7 +104,7 @@ class Kurzliste(
     private fun worte(s: Kurzszene, warumNicht: String?, schon: Boolean): String {
         val z = w.zeilen[s.zeile]
         val schlag = w.erg.ball.getOrNull(s.stelle)
-        return listOfNotNull(
+        return (s.ausgang + listOfNotNull(
             if (schon) null else (if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT, Anlass.BREAK)) "" else "letzte ") + Exportfenster.uhr(s.dauer),
             if (warumNicht != null) null else if (schon) "gleicher Punkt wie oben (${s.zeile + 1})" else "Punkt ${s.zeile + 1}",
             warumNicht ?: when (s.anlass) {
@@ -112,7 +112,7 @@ class Kurzliste(
                 Anlass.KNAPP -> "mit Animation"
                 else -> z.schlaege?.let { "$it Schläge" }
             },
-        ).plus(s.ausgang).joinToString(" · ")
+        )).joinToString(" · ")
     }
 
     /** einzeln: Nur diese Szene zeigt die Vorschau. angefasst: Darüber hat der Nutzer selbst entschieden. mehrere: Hier gibt es etwas zu tauschen. */

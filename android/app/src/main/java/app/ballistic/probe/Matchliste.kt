@@ -65,7 +65,7 @@ class Matchliste(
         baue(plan.auswahl.map { it.szene })
         for ((s, an, langsam) in plan.auswahl) zeilen.getValue(s.zeile).zeige(
             (listOf(s.titel) + s.weitere).joinToString(" + "),
-            listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.spieleVor(s.zeile)?.let { "bei $it" }).plus(s.ausgang).joinToString(" · "),
+            (s.ausgang + listOfNotNull(name(s), Exportfenster.uhr(s.dauer), w.zeilen[s.zeile].schlaege?.takeIf { it > 1 }?.let { "$it Schläge" }, w.spieleVor(s.zeile)?.let { "bei $it" })).joinToString(" · "), // Der Ausgang zuerst: Hinten wäre er oft abgeschnitten
             an, if (s.lupe == null) null else langsam, s.zeile == einzeln,
         )
         for ((satz, k) in tafeln) {

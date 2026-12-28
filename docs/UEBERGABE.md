@@ -50,14 +50,15 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.44.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.44.1, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
-- **v0.44.0** (auf `claude/relaxed-brown-79lf9d`; am S23 noch nicht gelaufen): **Highlights laufen zu Ende, die Titel verraten nichts, Vorspann mit Namen, Datum und Ort.** Wünsche des Nutzers vom 28.12.2026, nachdem er die Match-Highlights am S23 gespeichert hatte
+- **v0.44.1** (auf `claude/relaxed-brown-79lf9d`): In der Szenenliste steht der Ausgang („Break“, „abgewehrt“, „Satzgewinn“) jetzt vorn in der zweiten Zeile. In 0.44.0 stand er hinten und war auf dem Handy abgeschnitten; im Video ändert sich nichts
+- **v0.44.0** (auf `claude/relaxed-brown-79lf9d`, am 28.12.2026 an den Nutzer geschickt; Gerätetest grün, Lauf 52270645593, 28 Prüfungen; am S23 noch nicht gelaufen): **Highlights laufen zu Ende, die Titel verraten nichts, Vorspann mit Namen, Datum und Ort.** Wünsche des Nutzers vom 28.12.2026, nachdem er die Match-Highlights am S23 gespeichert hatte
   - **Zu frühes Ende, zwei Ursachen:** Jede Szene endete 2 s nach dem letzten erkannten Schlag, und der Wischer zum nächsten Titel verdeckte davon 0,45 s. Und in den Match-Highlights kam die Zeitlupe schon 1 s nach dem letzten Schlag, mitten in die Szene (`Schnitt.einschub`); im Kurzvideo kam sie schon immer am Ende
   - **Jetzt** geht es 5 s weiter (`Kurzvideo.WEITER`, einstellbar 2 bis 8 s: „Ende: Sekunden nach dem letzten Schlag“), Zeitlupe und Animation kommen am Ende der Szene (`Kurzvideo.nach`). Beginnt kurz danach der nächste Punkt (geschnittene Videos), endet die Szene spätestens, wo dessen Szene beginnt, aber nie früher als bisher. In der Halle (9 min) kommt nach dem letzten erkannten Schlag manchmal noch einer: bei Punkt 5 schlägt der vordere Spieler 2 s danach noch einmal
   - **Preis:** Die Match-Highlights des 74-min-Matches werden 45 s länger (6:34 → 7:19 min), geschnittene Videos 0 bis 19 s. Im Kurzvideo von 1:30 min fehlt dafür in zwei der sieben Testvideos eine Szene; bei 2:00 min sind es überall fünf oder sechs

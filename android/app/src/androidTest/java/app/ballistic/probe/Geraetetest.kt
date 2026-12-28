@@ -2409,7 +2409,7 @@ class Geraetetest : Instrumentation() {
             druecke("Statistik nach jedem Satz", 0)
             // Der Titel verrät nicht, wie es ausgeht, die Liste schon; der Spielstand springt nie vor dem letzten Schlag um
             for (k in Titelkarte.zu(ctx, w, match, satzweise = true).flatten().filterIsInstance<Titelkarte>()) check(k.text.none { "Break" in it.split(' ') || "gewinn" in it || "wehrt" in it }) { "Der Titel verrät etwas: ${k.text}" }
-            warte("Ausgang in der Liste") { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.text.endsWith(" · Break") } }
+            warte("Ausgang in der Liste") { alle(d.window!!.decorView).filterIsInstance<TextView>().firstOrNull { it.text.startsWith("Break · ") } }
             for (z in match.szenen.map { it.zeile }) {
                 val davor = w.tafel()[2 * z].zeilen.map { it.punkte to it.spiele }
                 val letzter = e.ball.last { !it.aufsprung && it.t < (w.zeilen.getOrNull(z + 1)?.punkt?.t ?: Double.MAX_VALUE) }.t
