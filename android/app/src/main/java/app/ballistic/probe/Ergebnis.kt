@@ -156,6 +156,17 @@ class Ergebnis(
 
         private fun ordner(ctx: Context) = File(ctx.filesDir, "auswertungen").apply { mkdirs() }
 
+        /**
+         * Löscht alles, was die App zu diesem Video gespeichert hat: Auswertung, Angaben und Highlights, Messdaten und Bilder. Das Video selbst
+         * bleibt, wo es ist. false: Die Auswertung ließ sich nicht löschen.
+         */
+        fun entferne(ctx: Context, uri: Uri): Boolean {
+            val k = kennung(uri)
+            for (o in listOf("auswertungen", "wertungen", "messdaten", "uebersicht", "spieler", "unterbrochen"))
+                File(ctx.filesDir, o).listFiles { f -> f.name.substringBefore('.') == k }.orEmpty().forEach { it.deleteRecursively() }
+            return !datei(ctx, uri).exists()
+        }
+
         fun kennung(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray()).take(12).joinToString("") { "%02x".format(it) }
         private fun datei(ctx: Context, uri: Uri) = File(ordner(ctx), kennung(uri) + ".json")
         private fun messdatei(ctx: Context, uri: Uri) = File(File(ctx.filesDir, "messdaten").apply { mkdirs() }, kennung(uri) + ".zip")

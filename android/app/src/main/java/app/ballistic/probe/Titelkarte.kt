@@ -10,8 +10,8 @@ import android.graphics.Shader
 import app.ballistic.kern.Anlass
 import app.ballistic.kern.Kurzplan
 import app.ballistic.kern.Kurzszene
-import app.ballistic.kern.Kurzvideo
 import app.ballistic.kern.Seite
+import app.ballistic.kern.Tafelzeiten
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -59,8 +59,8 @@ abstract class Wischkarte(ctx: Context, val steht: Double) {
 
     companion object {
         /** So lange [s] wischt es über das Ende der vorigen Szene zu und über den Anfang der nächsten wieder auf. */
-        const val ZU = 0.35
-        const val AUF = 0.40
+        const val ZU = 0.45
+        const val AUF = 0.50
         private val STREIFEN = listOf(Triple(0.44f, 0.10f, 0.20f), Triple(0.57f, 0.20f, 0.34f), Triple(0.80f, 0.05f, 0.55f)) // Ort, Breite, Deckkraft
 
         private fun weich(x: Double) = x.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }.toFloat()
@@ -75,7 +75,7 @@ abstract class Wischkarte(ctx: Context, val steht: Double) {
 }
 
 /** Titel vor einer Szene des Kurzvideos: was gleich kommt. kopf: klein darüber; unter: darunter, die erste Zeile größer; was leer ist, fehlt. */
-class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>, steht: Double = Kurzvideo.TITEL) : Wischkarte(ctx, steht) {
+class Titelkarte(ctx: Context, private val kopf: String, private val titel: String, private val unter: List<String>, steht: Double = Tafelzeiten.VORGABE.titel) : Wischkarte(ctx, steht) {
     private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
     override fun inhalt(c: Canvas, b: Float, h: Float, t: Double) {
@@ -150,17 +150,17 @@ class Titelkarte(ctx: Context, private val kopf: String, private val titel: Stri
          */
         fun zu(ctx: Context, w: Wertung, plan: Kurzplan, satzweise: Boolean = false): List<List<Wischkarte>> {
             if (!plan.mitTitel && plan.tafeln.isEmpty()) return emptyList()
-            val titel = if (plan.mitTitel) plan.gruppen.map { fuer(ctx, w, it, satzweise) } else emptyList()
+            val titel = if (plan.mitTitel) plan.gruppen.map { fuer(ctx, w, it, satzweise, plan.titel) } else emptyList()
             return (0..plan.teile.size).map { k -> plan.tafeln.filter { it.nach == k }.map { Statistikkarte.fuer(ctx, w, it) } + listOfNotNull(titel.getOrNull(k)) }
         }
 
         /** szenen: was im selben Teil zu sehen ist, das Wichtigste zuerst. */
-        fun fuer(ctx: Context, w: Wertung, szenen: List<Kurzszene>, satzweise: Boolean = false): Titelkarte {
+        fun fuer(ctx: Context, w: Wertung, szenen: List<Kurzszene>, satzweise: Boolean = false, steht: Double = Tafelzeiten.VORGABE.titel): Titelkarte {
             val erste = szenen[0]
             val weitere = erste.weitere + szenen.drop(1).flatMap { s -> listOf(listOf(s.titel, if (satzweise) "" else wert(w, s)).filter { it.isNotEmpty() }.joinToString(", ")) + s.weitere }
             return Titelkarte(
                 ctx, if (satzweise) w.standVor(erste.zeile) else w.namen?.let { "${it.a} – ${it.b}" }.orEmpty(), erste.titel,
-                listOf(wert(w, erste).ifEmpty { if (erste.anlass == Anlass.KNAPP) "In oder Out?" else "" }, weitere.filter { it != erste.titel }.distinct().joinToString("  ") { "+ $it" }),
+                listOf(wert(w, erste).ifEmpty { if (erste.anlass == Anlass.KNAPP) "In oder Out?" else "" }, weitere.filter { it != erste.titel }.distinct().joinToString("  ") { "+ $it" }), steht,
             )
         }
 

@@ -76,6 +76,7 @@ import app.ballistic.kern.Statistikzeile
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Szenenwahl
+import app.ballistic.kern.Tafelzeiten
 import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.Zwischenstand
 import app.ballistic.kern.hypot2
@@ -1725,7 +1726,7 @@ class Geraetetest : Instrumentation() {
     private fun kurzvideo(a: VideoActivity, l: Punkteliste) {
         val w = l.wertung; val e = w.erg
         val kern = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
-        val plan = kern.plane(90.0, titel = true, zeitlupe = true)
+        val plan = kern.plane(90.0, titel = TITEL, zeitlupe = true)
         check(plan.szenen.map { it.anlass } == listOf(Anlass.HIGHLIGHT, Anlass.AUFSCHLAG, Anlass.KNAPP) && plan.animationen.size == 1) { "Szenen: ${plan.szenen.map { it.anlass }}, ${plan.animationen}" }
         warte("Player") { if (a.hasWindowFocus()) true else null }
         tippe(a, "Export")
@@ -1751,7 +1752,7 @@ class Geraetetest : Instrumentation() {
         fun lupe(an: Boolean) {
             druecke("Härtester Aufschlag ${if (an) "mit" else "ohne"} Zeitlupe")
             warte("Uhr umgeschaltet") { alles().firstOrNull { it.contentDescription?.toString() == "Härtester Aufschlag ${if (an) "ohne" else "mit"} Zeitlupe" } }
-            val n = kern.stelleZusammen(plan.auswahl.map { if (it.szene.anlass == Anlass.AUFSCHLAG) it.copy(langsam = an) else it }, true).zeitlupen.size
+            val n = kern.stelleZusammen(plan.auswahl.map { if (it.szene.anlass == Anlass.AUFSCHLAG) it.copy(langsam = an) else it }, TITEL).zeitlupen.size
             val soll = "Dazu eine Animation" + if (n == 0) " nach" else if (n == 1) " und eine Zeitlupe nach" else " und $n Zeitlupen nach"
             warte(soll) { alles().filterIsInstance<TextView>().firstOrNull { soll in it.text } }
         }
@@ -1783,7 +1784,7 @@ class Geraetetest : Instrumentation() {
         check(titelAb.get() != 0L && bildAb.get() != 0L) { "In der Vorschau kam kein Titel" }
         val stand = (bildAb.get() - titelAb.get()) / 1e9
         melde("  In der Vorschau steht der Titel %.2f s, dann läuft das Bild".format(stand))
-        check(stand > Kurzvideo.TITEL - 0.01 && stand < Kurzvideo.TITEL + 1) { "Der Titel steht in der Vorschau $stand s" }
+        check(stand > TITEL - 0.01 && stand < TITEL + 1) { "Der Titel steht in der Vorschau $stand s" }
         melde("  Die Animation lief in der Vorschau %.1f s".format(filmBis.get()))
         check(filmBis.get() > KnapperBall.DAUER - 0.3) { "Die Animation lief in der Vorschau nur ${filmBis.get()} s" }
         aufnahme.get()?.let { foto("kurzvideo_vorschau_titel", it) }
@@ -2264,7 +2265,7 @@ class Geraetetest : Instrumentation() {
             val kurz = Kurzvideo(w.zeilen, e.ball, e.dauer, w.linkshaender, e.fps)
             val sicht = alles.filterIsInstance<Vorschau>().single()
             fun gezeigt(plan: Kurzplan) = warte("Vorschau mit ${plan.szenen.map { it.anlass to it.zeile + 1 }}") { if (sicht.folge?.teile == Schnittfolge.aus(plan.teile, e.fps, e.zeitenUs.size)?.teile) true else null }
-            val vorschlag = kurz.plane(90.0, titel = true, zeitlupe = true)
+            val vorschlag = kurz.plane(90.0, titel = TITEL, zeitlupe = true)
             check(vorschlag.szenen.map { it.anlass } == listOf(Anlass.LAENGSTER, Anlass.BREAK, Anlass.AUFSCHLAG, Anlass.ZWEITER, Anlass.VORHAND, Anlass.RUECKHAND) && vorschlag.dauer in 40.0..90.0) { "Vorschlag: ${vorschlag.szenen.map { it.anlass }}, ${vorschlag.dauer} s" }
             druecke("Kurzvideo", 0)
             steht("6 Szenen"); gezeigt(vorschlag)
@@ -2280,7 +2281,7 @@ class Geraetetest : Instrumentation() {
             fun dauert(plan: Kurzplan) = warte("Speichern (${Exportfenster.uhr(plan.dauer)})") {
                 alles.filterIsInstance<Button>().firstOrNull { it.isShown && it.text.startsWith("Speichern (") && it.text.toString().trim(')').substringAfter("(").split(":").let { t -> 60 * t[0].toInt() + t[1].toInt() } - plan.dauer in -0.6..(plan.szenen.size + 3 * plan.zeitlupen.size) / e.fps + 0.6 }
             }
-            fun zeit(titel: Boolean = true) = kurz.stelleZusammen(jetzt, titel).also { dauert(it) }
+            fun zeit(titel: Boolean = true) = kurz.stelleZusammen(jetzt, if (titel) TITEL else 0.0).also { dauert(it) }
             aendere(Anlass.ZWEITER) { it.copy(dabei = false) }
             steht("5 Szenen"); gezeigt(zeit())
             tippeAuf("Härtester Aufschlag: nächste nehmen")
@@ -2296,7 +2297,7 @@ class Geraetetest : Instrumentation() {
             tippeAuf("Ganzes Kurzvideo abspielen")
             gezeigt(laenger)
             // Eine andere Länge ist ein neuer Vorschlag um das herum, was der Nutzer selbst entschieden hat
-            fun vorschlagen(laenge: Double) = kurz.plane(laenge, jetzt.filter { it.szene.anlass == Anlass.AUFSCHLAG || it.szene.anlass == Anlass.ZWEITER }, titel = true, zeitlupe = true).also { jetzt = it.auswahl }
+            fun vorschlagen(laenge: Double) = kurz.plane(laenge, jetzt.filter { it.szene.anlass == Anlass.AUFSCHLAG || it.szene.anlass == Anlass.ZWEITER }, titel = TITEL, zeitlupe = true).also { jetzt = it.auswahl }
             druecke("1:00 min", 0)
             gezeigt(vorschlagen(60.0)); zeit()
             Thread.sleep(300)
@@ -2320,7 +2321,7 @@ class Geraetetest : Instrumentation() {
 
             // Match-Highlights: Satz für Satz, dazwischen und am Ende die Statistik
             druecke("Match-Highlights", 0)
-            val match = kurz.planeMatch(titel = true, zeitlupe = true)
+            val match = kurz.planeMatch(zeiten = Tafelzeiten.VORGABE, zeitlupe = true)
             melde("  Match-Highlights: ${match.szenen.size} Szenen in ${match.teile.size} Teilen, %.0f s, Tafeln ${match.tafeln.map { it.satz to it.nach }}".format(match.dauer))
             check(match.tafeln.map { it.satz } == listOf(0, 1, null) && match.szenen.any { it.anlass == Anlass.BREAK } && match.szenen.count { it.anlass == Anlass.SATZGEWINN } == 2) { "Match-Highlights: ${match.szenen.map { it.anlass to it.zeile + 1 }}" }
             gezeigt(match)
@@ -2336,7 +2337,7 @@ class Geraetetest : Instrumentation() {
             foto("export_match_tafel")
             val weg = match.szenen.first()
             inListe("Punkt ${weg.zeile + 1} herausnehmen")
-            gezeigt(kurz.planeMatch(mapOf(weg.zeile to false), titel = true, zeitlupe = true))
+            gezeigt(kurz.planeMatch(mapOf(weg.zeile to false), Tafelzeiten.VORGABE, zeitlupe = true))
             check(sicht.tafel == null) { "Die Statistik liegt noch über dem Bild" }
             inListe("Punkt ${weg.zeile + 1} dazunehmen")
             gezeigt(match)
@@ -2345,7 +2346,7 @@ class Geraetetest : Instrumentation() {
             inListe("Alle Match-Highlights abspielen")
             gezeigt(match)
             druecke("Statistik nach jedem Satz", 0)
-            dauert(kurz.planeMatch(titel = true, zeitlupe = true, statistik = false))
+            dauert(kurz.planeMatch(zeiten = Tafelzeiten(TITEL), zeitlupe = true))
             druecke("Statistik nach jedem Satz", 0)
             druecke("1:30 min", 0)
             gezeigt(zeit()) // noch wie vorher zusammengestellt
@@ -2670,7 +2671,7 @@ class Geraetetest : Instrumentation() {
             val b = IntArray(W * H).also { gemalt(karten[0], t).getPixels(it, 0, W, 0, 0, W, H) }
             return b.count { it == Color.MAGENTA } / b.size.toDouble()
         }
-        val ganz = Kurzvideo.TITEL
+        val ganz = TITEL
         val anteile = listOf(-Wischkarte.ZU, -Wischkarte.ZU / 2, 0.0, ganz / 2, ganz - 1e-3, ganz, ganz + Wischkarte.AUF / 2, ganz + Wischkarte.AUF).map(::frei)
         check(anteile[0] == 1.0 && anteile[1] in 0.1..0.9 && anteile.subList(2, 6).all { it == 0.0 } && anteile[6] in 0.1..0.9 && anteile[7] == 1.0) { "Frei bleiben: $anteile" }
         foto("titel_mehrere", gemalt(Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben")), ganz - 0.1))
@@ -2977,9 +2978,19 @@ class Geraetetest : Instrumentation() {
     }
 
     private fun start0() {
+        // Eine zweite Auswertung, die gleich wieder aus der Liste verschwindet
+        val anderes = Uri.parse("file:///gibt/es/nicht.mp4")
+        ergebnis!!.let { e -> Ergebnis(anderes, "Weg damit", e.breite, e.hoehe, e.fps, e.zeitenUs, e.u, e.v, e.kamera, e.linse, emptyList(), "").speichere(ctx) }
         val a = oeffne(MainActivity::class.java, null)
         try {
             warte("Fenster") { if (a.hasWindowFocus()) true else null }
+            fun eimer() = suche<View>(a) { it.isShown && it.width > 0 && it.contentDescription == "Weg damit aus der Liste entfernen" }
+            tippe(mitte(a, warte("Knopf zum Entfernen") { eimer() }, "Weg damit entfernen"))
+            Thread.sleep(500)
+            foto("start_entfernen")
+            klicke("Entfernen")
+            warte("eine Zeile weniger") { if (eimer() == null && suche<View>(a) { it.contentDescription == "Gerätetest" } != null) true else null }
+            check(Ergebnis.lade(ctx, anderes) == null && Ergebnis.lade(ctx, ergebnis!!.uri) != null) { "Entfernt wurde das Falsche" }
             // Die Zeile sagt, wer gespielt hat und wie es steht, mit einem Bild aus dem Video
             val zeile = warte("Zeile zum Testvideo") { suche<View>(a) { it.isShown && it.width > 0 && it.contentDescription == "Gerätetest" } }
             val w = Wertung(ctx, ergebnis!!)
@@ -3025,6 +3036,7 @@ class Geraetetest : Instrumentation() {
 
     private companion object {
         const val W = 1280
+        val TITEL = Tafelzeiten.VORGABE.titel // s; so steht er, wenn niemand etwas anderes einstellt
         const val H = 720
         const val FPS = 60
         val IM_FLUG = setOf(240, 250) // Bilder der gespeicherten Animation; bei 261 springt der Ball auf

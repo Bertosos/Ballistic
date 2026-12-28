@@ -94,13 +94,13 @@ class Kurzliste(
         for (z in zeilen.values) addView(z, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(3) })
     }
 
-    /** warumNicht: Die App hat sie weggelassen. */
-    private fun worte(s: Kurzszene, warumNicht: String?): String {
+    /** warumNicht: Die App hat sie weggelassen. schon: Dieser Punkt steht weiter oben und kommt trotzdem nur einmal vor. */
+    private fun worte(s: Kurzszene, warumNicht: String?, schon: Boolean): String {
         val z = w.zeilen[s.zeile]
         val schlag = w.erg.ball.getOrNull(s.stelle)
         return listOfNotNull(
-            (if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT, Anlass.BREAK)) "" else "letzte ") + Exportfenster.uhr(s.dauer),
-            if (warumNicht != null) null else "Punkt ${s.zeile + 1}",
+            if (schon) null else (if (s.ganz || s.anlass !in listOf(Anlass.LAENGSTER, Anlass.ZWEITER, Anlass.HIGHLIGHT, Anlass.BREAK)) "" else "letzte ") + Exportfenster.uhr(s.dauer),
+            if (warumNicht != null) null else if (schon) "gleicher Punkt wie oben (${s.zeile + 1})" else "Punkt ${s.zeile + 1}",
             warumNicht ?: when (s.anlass) {
                 Anlass.AUFSCHLAG, Anlass.VORHAND, Anlass.RUECKHAND -> schlag?.kmh?.let { "${if (schlag.geschaetzt) "~" else ""}${it.roundToInt()} km/h" }
                 Anlass.KNAPP -> "mit Animation"
@@ -112,11 +112,12 @@ class Kurzliste(
     /** einzeln: Nur diese Szene zeigt die Vorschau. angefasst: Darüber hat der Nutzer selbst entschieden. mehrere: Hier gibt es etwas zu tauschen. */
     fun zeige(plan: Kurzplan, einzeln: Anlass?, angefasst: Set<Anlass>, mehrere: (Anlass) -> Boolean) {
         val da = plan.auswahl.associateBy { it.szene.anlass }
+        val gezeigt = HashSet<Int>()
         for ((a, z) in zeilen) {
             val (s, an, langsam) = da[a] ?: run { z.visibility = GONE; null } ?: continue
             z.visibility = VISIBLE
             val warumNicht = if (an || a in angefasst) null else if (a == Anlass.ZWEITER && da[Anlass.HIGHLIGHT]?.dabei == true) "Highlight dafür" else "kein Platz mehr"
-            z.zeige(s.titel, worte(s, warumNicht), an, if (s.lupe == null) null else langsam, a == einzeln)
+            z.zeige(s.titel, worte(s, warumNicht, an && !gezeigt.add(s.zeile)), an, if (s.lupe == null) null else langsam, a == einzeln)
             z.tauschbar = mehrere(a)
         }
         alle.isEnabled = plan.teile.isNotEmpty()

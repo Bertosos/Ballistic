@@ -97,7 +97,7 @@ class Fensterbilder {
         File(System.getProperty("fensterbilder")!!, "$schrift").apply { mkdirs() }.resolve("$name.png").outputStream().use { Bitmap.createScaledBitmap(b, v.width / 2, v.height / 2, true).compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
-    private fun dialog(): Dialog = ShadowDialog.getLatestDialog().also { check(it.isShowing) }
+    private fun dialog(): Dialog = ShadowDialog.getShownDialogs().last { it.isShowing } // Darüber kann schon eins zugegangen sein
     private fun zeige(name: String, zu: Boolean = true): View { ruhe(); val d = dialog(); return d.window!!.decorView.also { bild(name, it); if (zu) { d.dismiss(); ruhe() } } }
 
     private fun durchgang(s: Float) {
@@ -144,6 +144,15 @@ class Fensterbilder {
             assertEquals(texte.first { it.startsWith("Speichern (") }.substringAfter("(").trim(')'), texte.first { " / " in it }.substringAfter(" / "))
         }
         tippe(ex, "Ganzes Kurzvideo abspielen"); gleichLang()
+        // Einstellungen: Ein längerer Titel macht nur das Video länger, die Szenen bleiben
+        fun lang() = alle(ex).filterIsInstance<Button>().first { it.isShown && it.text.startsWith("Speichern (") }.text.toString().substringAfter("(").trim(')').split(":").let { 60 * it[0].toInt() + it[1].toInt() }
+        val szenen = zeilen(); val vorhin = lang(); val titel = alle(ex).filter { it.isShown && it.contentDescription?.startsWith("Szene ") == true }.count { z -> alle(z).filterIsInstance<android.widget.CheckBox>().single().isChecked }
+        tippe(ex, "Einstellungen: Zeiten für Titel und Statistik"); val blatt = zeige("export_einstellungen", zu = false)
+        tippe(blatt, "4"); tippe(blatt, "Fertig"); gleichLang()
+        assertEquals(szenen, zeilen())
+        assertTrue("$vorhin s, dann ${lang()} s mit $titel Szenen", lang() - vorhin in 2..(1.5 * titel).toInt() + 1)
+        assertEquals(4f, ctx.getSharedPreferences("export", android.content.Context.MODE_PRIVATE).getFloat("titelzeit", 0f))
+        tippe(ex, "Einstellungen: Zeiten für Titel und Statistik"); dialog().window!!.decorView.let { tippe(it, "2,5"); tippe(it, "Fertig") }
         tippe(ex, "Match-Highlights"); gleichLang(); zeige("export_match", zu = false)
         tippe(ex, "Statistik 1. Satz"); zeige("export_match_tafel", zu = false)
         alle(ex).filterIsInstance<ScrollView>().first { it.isShown }.let { it.scrollTo(0, it.getChildAt(0).height) }; zeige("export_match_unten", zu = false)
@@ -209,6 +218,22 @@ class Fensterbilder {
         a.setContentView(f); ruhe()
         bild("auswerten", a.window.decorView)
         a.finish()
+
+        // Aus der Liste entfernen: erst nach der Rückfrage, dann aber alles, was dazu gespeichert ist
+        val zuletzt = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun warte() = repeat(10) { Thread.sleep(50); ruhe() }
+        fun gespeichert() = ctx.filesDir.walk().filter { it.isFile && it.path.contains(Ergebnis.kennung(uri)) }.map { it.parentFile!!.name }.toSet()
+        warte()
+        val liste = zuletzt.window.decorView
+        val entfernen = "Samstag Sandplatz.mp4 aus der Liste entfernen"
+        assertTrue("${gespeichert()}", gespeichert().containsAll(setOf("auswertungen", "wertungen", "uebersicht")))
+        tippe(liste, entfernen); zeige("entfernen", zu = false); tippe(dialog().window!!.decorView, "Abbrechen"); warte()
+        assertTrue(Ergebnis.lade(ctx, uri) != null)
+        tippe(liste, entfernen); tippe(dialog().window!!.decorView, "Entfernen"); warte()
+        assertEquals(emptySet<String>(), gespeichert())
+        assertTrue(alle(liste).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text.startsWith("Hier stehen deine ausgewerteten Videos") })
+        bild("start_leer", liste)
+        zuletzt.finish()
     }
 
     /** Was ins Video gezeichnet wird, einmal so groß wie im Player neben der Punkteliste und einmal wie im gespeicherten Video. */
@@ -236,7 +261,7 @@ class Fensterbilder {
     @Test fun `Titelkarten`() {
         val lang = Titelkarte(ctx, "Anna – Ben", "Zweitlängster Ballwechsel", listOf("18 Schläge", "+ Härtester Aufschlag, 194 km/h · Anna  + Knapper Ball  + Schnellste Vorhand, 132 km/h · Ben"))
         val kurz = Titelkarte(ctx, "", "Knapper Ball", listOf("In oder Out?", ""))
-        val ganz = app.ballistic.kern.Kurzvideo.TITEL
+        val ganz = app.ballistic.kern.Tafelzeiten.VORGABE.titel
         for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in listOf("lang" to lang, "kurz" to kurz)) {
             val bild = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
             val punkte = IntArray(b * h)
@@ -258,7 +283,7 @@ class Fensterbilder {
         val z = w.statistik().kurz
         assertTrue("${z.map { it.titel }}", z.size >= 6)
         val karten = listOf(
-            "satz" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(0, 1)), "match" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(null, 1)),
+            "satz" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(0, 1, 10.0)), "match" to Statistikkarte.fuer(ctx, w, app.ballistic.kern.Statistiktafel(null, 1, 12.0)),
             "lang" to Statistikkarte(ctx, "Match", listOf("Maximiliane Mustermann-Beispiel", "Bartholomäus Langename"), listOf(listOf(7, 6), listOf(3, 6), listOf(6, 7), listOf(6, 4), listOf(10, 8)), z, w.reihe, 8.0),
         )
         for ((b, h) in listOf(1920 to 1080, 1080 to 1920, 2340 to 1080)) for ((name, karte) in karten) {
@@ -345,7 +370,7 @@ class Fensterbilder {
         val lupe = Zeitlupe(1.4, 1.7, 2.4)
         val leer = Reihe(DoubleArray(0), DoubleArray(0), DoubleArray(0))
         val film = KnapperBall(Flugbahn(5.0, doubleArrayOf(4.21, -9.32, Platz.BALLRADIUS), doubleArrayOf(2.0, -20.0, -5.5), 0.0, 4.7, 5.0, leer), e.kamera, -0.1, 0.04, "OUT")
-        fun titel(s: String) = Titelkarte(ctx, "", s, emptyList())
+        fun titel(s: String) = Titelkarte(ctx, "", s, emptyList(), steht = 1.4)
         val tafel = object : Wischkarte(ctx, 6.0) { override fun inhalt(c: Canvas, b: Float, h: Float, t: Double) = Unit }
         val bereiche = listOf(50..149, 200..299)
         val mit = Ablauf(ctx, e, bereiche, listOf(Einlage(lupe, 85, 149), Einlage(film, 250, 260)), listOf(listOf(titel("A")), listOf(titel("B")), listOf(tafel)))

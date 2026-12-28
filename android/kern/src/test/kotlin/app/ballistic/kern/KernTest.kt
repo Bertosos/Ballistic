@@ -1624,7 +1624,8 @@ class KernTest {
         val lang = geprueft(video().plane(90.0), 90.0)
         assertEquals(mapOf(Anlass.LAENGSTER to 2, Anlass.AUFSCHLAG to 3, Anlass.KNAPP to 6, Anlass.ZWEITER to 4, Anlass.VORHAND to 1, Anlass.RUECKHAND to 5), lang.punkte())
         assertEquals(listOf(200.0), lang.szenen.filter { it.anlass == Anlass.LAENGSTER }.map { it.teil.endInclusive - 42 }) // das Ende ist immer dabei
-        assertTrue(lang.szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer > Kurzvideo.LANG }) // länger, weil noch Platz war
+        assertTrue(lang.szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer <= Kurzvideo.LANG })
+        assertTrue(video().plane(100.0).szenen.first { it.anlass == Anlass.LAENGSTER }.run { !ganz && dauer > Kurzvideo.LANG }) // länger, weil noch Platz war
         // Die Animation läuft nach dem Aufsprung, solange dieser Punkt zu sehen ist
         val (stelle, nach) = lang.animationen.single()
         assertEquals(606.7, b[stelle].t, 1e-9)
@@ -1642,16 +1643,18 @@ class KernTest {
 
         // Tauschen: Alles andere bleibt genau, wie es war, nur die Zeit ändert sich
         fun List<Szenenwahl>.mit(a: Anlass, tu: (Szenenwahl) -> Szenenwahl) = map { if (it.szene.anlass == a) tu(it) else it }
-        fun Kurzvideo.getauscht(q: Kurzplan, a: Anlass) = stelleZusammen(q.auswahl.mit(a) { it.copy(szene = naechste(q.auswahl, a)!!) }, q.mitTitel)
+        fun Kurzvideo.getauscht(q: Kurzplan, a: Anlass) = stelleZusammen(q.auswahl.mit(a) { it.copy(szene = naechste(q.auswahl, a)!!) }, q.titel)
         fun Kurzplan.ohne(a: Anlass) = auswahl.filter { it.szene.anlass != a }
-        val anders = video().getauscht(lang, Anlass.AUFSCHLAG)
-        assertEquals(listOf(3, 1), listOf(lang, anders).map { it.punkte()[Anlass.AUFSCHLAG] })
-        assertEquals(lang.ohne(Anlass.AUFSCHLAG), anders.ohne(Anlass.AUFSCHLAG))
+        assertNull(video().naechste(lang.auswahl, Anlass.AUFSCHLAG)) // Hier sind alle sechs Punkte schon dabei
+        val luft = video().stelleZusammen(lang.auswahl.mit(Anlass.VORHAND) { it.copy(dabei = false) }.mit(Anlass.RUECKHAND) { it.copy(dabei = false) })
+        val anders = video().getauscht(luft, Anlass.AUFSCHLAG)
+        assertEquals(listOf(3, 1), listOf(luft, anders).map { it.punkte()[Anlass.AUFSCHLAG] })
+        assertEquals(luft.ohne(Anlass.AUFSCHLAG), anders.ohne(Anlass.AUFSCHLAG))
         // Der längste Ballwechsel: Der zweitlängste ist schon dabei, also kommt der dritte. Einmal rundherum ist es wieder der erste
-        val dritter = video().getauscht(lang, Anlass.LAENGSTER)
+        val dritter = video().getauscht(luft, Anlass.LAENGSTER)
         assertEquals(listOf(5, 4), listOf(Anlass.LAENGSTER, Anlass.ZWEITER).map { dritter.punkte()[it] })
         assertEquals("Langer Ballwechsel", dritter.szenen.first { it.anlass == Anlass.LAENGSTER }.titel)
-        assertEquals(2, generateSequence(lang) { video().getauscht(it, Anlass.LAENGSTER) }.drop(1).map { it.punkte()[Anlass.LAENGSTER] }.take(5).toList().last { it == 2 })
+        assertEquals(2, generateSequence(luft) { video().getauscht(it, Anlass.LAENGSTER) }.drop(1).map { it.punkte()[Anlass.LAENGSTER] }.take(5).toList().last { it == 2 })
         assertNull(video().naechste(lang.auswahl, Anlass.KNAPP)) // davon gibt es nur einen
         // Abwählen und dazunehmen, wenn es dann auch länger wird als gewünscht
         assertEquals(kurz.punkte() - Anlass.LAENGSTER, video().stelleZusammen(kurz.auswahl.mit(Anlass.LAENGSTER) { it.copy(dabei = false) }).punkte())
@@ -1661,22 +1664,22 @@ class KernTest {
         video().plane(60.0, fest).let { q -> assertEquals(1, q.punkte()[Anlass.AUFSCHLAG]); assertFalse(Anlass.LAENGSTER in q.punkte()); assertEquals(4, q.punkte()[Anlass.ZWEITER]) }
 
         // Titel zählen mit: je Teil einer. Wer eine nächstbeste nimmt, bekommt keinen falschen Titel
-        val titel = geprueft(video().plane(90.0, titel = true), 90.0)
-        assertEquals(titel.teile.sumOf { it.endInclusive - it.start } + KnapperBall.DAUER + titel.teile.size * Kurzvideo.TITEL, titel.dauer, 1e-9)
+        val titel = geprueft(video().plane(120.0, titel = TITEL), 120.0)
+        assertEquals(titel.teile.sumOf { it.endInclusive - it.start } + KnapperBall.DAUER + titel.teile.size * TITEL, titel.dauer, 1e-9)
         assertEquals(titel.szenen.sortedBy { it.teil.start }.map { listOf(it.anlass) }, titel.gruppen.map { g -> g.map { it.anlass } }) // hier liegt jede Szene für sich
         assertEquals(listOf("Schnellste Vorhand", "Längster Ballwechsel", "Härtester Aufschlag", "Zweitlängster Ballwechsel", "Schnellste Rückhand", "Knapper Ball"), titel.gruppen.map { it.first().titel })
         assertEquals("Harter Aufschlag", anders.szenen.first { it.anlass == Anlass.AUFSCHLAG }.titel)
         // Ohne den zweitlängsten ist beim Tauschen er der nächste, und so heißt er dann auch
-        video().getauscht(video().stelleZusammen(lang.auswahl.mit(Anlass.ZWEITER) { it.copy(dabei = false) }), Anlass.LAENGSTER).let { assertEquals("Zweitlängster Ballwechsel", it.szenen.first { x -> x.anlass == Anlass.LAENGSTER }.titel) }
+        video().getauscht(video().stelleZusammen(luft.auswahl.mit(Anlass.ZWEITER) { it.copy(dabei = false) }), Anlass.LAENGSTER).let { assertEquals("Zweitlängster Ballwechsel", it.szenen.first { x -> x.anlass == Anlass.LAENGSTER }.titel) }
         // Zwei Szenen im selben Punkt: ein Teil, ein Titel, das Wichtigere zuerst
-        val eins = video(ball = b.map { if (it.t == 302.0) Ballkontakt(false, it.t, it.seite, it.x, it.y, false, 160.0, rechts = true, hoehe = 1.0) else it }).plane(90.0, titel = true)
+        val eins = video(ball = b.map { if (it.t == 302.0) Ballkontakt(false, it.t, it.seite, it.x, it.y, false, 160.0, rechts = true, hoehe = 1.0) else it }).plane(90.0, titel = TITEL)
         assertEquals(listOf(Anlass.AUFSCHLAG, Anlass.VORHAND), eins.gruppen.single { it.size > 1 }.map { it.anlass })
 
         // Zeitlupe: der Aufschlag und der Schlag, der einen Ballwechsel gewann, jeweils nach der Szene; ein Fehler nicht
         assertTrue(titel.zeitlupen.isEmpty())
-        fun langsam(winner: Boolean, laenge: Double = 90.0) = geprueft(video(Angabe(200.0, Seite.HINTEN, E, winner = winner)).plane(laenge, titel = true, zeitlupe = true), laenge)
+        fun langsam(winner: Boolean, laenge: Double = 90.0) = geprueft(video(Angabe(200.0, Seite.HINTEN, E, winner = winner)).plane(laenge, titel = TITEL, zeitlupe = true), laenge)
         val gewonnen = langsam(true); val vergeben = langsam(false)
-        assertEquals(gewonnen.teile.sumOf { it.endInclusive - it.start + Kurzvideo.TITEL } + KnapperBall.DAUER + gewonnen.zeitlupen.sumOf { it.first.dauer(30.0) }, gewonnen.dauer, 1e-9)
+        assertEquals(gewonnen.teile.sumOf { it.endInclusive - it.start + TITEL } + KnapperBall.DAUER + gewonnen.zeitlupen.sumOf { it.first.dauer(30.0) }, gewonnen.dauer, 1e-9)
         gewonnen.zeitlupen.first { it.first.schlag == 240.0 }.let { (l, ab) ->
             assertEquals(listOf(239.7, 241.1), listOf(l.von, l.bis).map { Math.round(it * 10) / 10.0 })
             assertTrue(ab > l.bis && gewonnen.teile.any { ab in it })
@@ -1688,18 +1691,42 @@ class KernTest {
         assertEquals(kurz.punkte().keys - Anlass.VORHAND - Anlass.RUECKHAND, langsam(true, 60.0).punkte().keys - Anlass.VORHAND - Anlass.RUECKHAND) // nur Füller dürfen weichen
         // Auf Wunsch gibt es sie zu jedem Schlag, auch zu dem Fehler, der den längsten Ballwechsel beendete, und auf Wunsch zu keinem
         video(Angabe(200.0, Seite.HINTEN, E, winner = false)).let { v ->
-            val mitFehler = v.stelleZusammen(vergeben.auswahl.mit(Anlass.LAENGSTER) { it.copy(langsam = true) }, titel = true)
+            val mitFehler = v.stelleZusammen(vergeben.auswahl.mit(Anlass.LAENGSTER) { it.copy(langsam = true) }, titel = TITEL)
             assertEquals(vergeben.zeitlupen.map { it.first.schlag } + 240.0, mitFehler.zeitlupen.map { it.first.schlag }.sortedBy { it == 240.0 })
             assertEquals(vergeben.dauer + 2 * 1.4, mitFehler.dauer, 0.11)
             assertTrue(v.stelleZusammen(vergeben.auswahl.map { it.copy(langsam = false) }).zeitlupen.isEmpty())
         }
 
-        // Rund um einen einzelnen Schlag ist mehr zu sehen: kurze Ballwechsel ganz, von langen ein Stück mit den Schlägen davor und danach
-        assertTrue(lang.szenen.filter { it.anlass in listOf(Anlass.VORHAND, Anlass.RUECKHAND) }.all { it.ganz || it.dauer > 5 })
-        val mitten = video(ball = b.map { if (it.t == 218.0) Ballkontakt(false, it.t, it.seite, it.x, it.y, false, 170.0, rechts = true, hoehe = 1.0) else it })
-        mitten.stelleZusammen(mitten.plane(200.0).auswahl).szenen.first { it.anlass == Anlass.VORHAND }.let { x ->
-            assertEquals(listOf(2, false), listOf(x.zeile + 1, x.ganz))
-            assertEquals(listOf(213.3, 222.8), listOf(x.teil.start, x.teil.endInclusive).map { Math.round(it * 10) / 10.0 }) // ab dem Schlag bei 214 bis nach dem bei 222
+        // Auch um einen einzelnen Schlag ist der ganze Ballwechsel zu sehen, sonst fehlt die Szene lieber
+        for (q in listOf(lang, kurz, titel, gewonnen)) assertTrue(q.szenen.filter { it.anlass !in listOf(Anlass.LAENGSTER, Anlass.KNAPP) }.all { it.ganz })
+
+        // Jeder Punkt kommt nur einmal vor, auch wenn vom längsten Ballwechsel sonst nur das Ende zu sehen wäre und die schnellste Vorhand an seinem
+        // Anfang fiel: Dann ist er ganz zu sehen und heißt nach beidem
+        fun Ballkontakt.schnell(rechts: Boolean) = Ballkontakt(false, t, seite, x, y, false, 170.0, rechts = rechts, hoehe = 1.0)
+        fun Kurzplan.je(punkt: Int) = teile.filter { it.start < 100.0 * punkt + 90 && it.endInclusive > 100.0 * punkt - 5 }
+        val mitten = video(ball = b.map { if (it.t == 202.0) it.schnell(true) else if (it.t == 504.0) it.schnell(false) else if (it.t == 502.0) it.schnell(true) else it })
+        for (l in listOf(60.0, 90.0, 200.0)) geprueft(mitten.plane(l, titel = TITEL, zeitlupe = true), l).let { q -> for (k in 1..6) assertTrue("Punkt $k bei $l s: ${q.teile}", q.je(k).size <= 1) }
+        mitten.stelleZusammen(mitten.plane(200.0).auswahl.map { it.copy(dabei = it.szene.anlass in listOf(Anlass.LAENGSTER, Anlass.VORHAND)) }).let { q ->
+            val eine = q.je(2).single()
+            assertEquals(listOf(true, true), listOf(eine.start < 200.0, eine.endInclusive > 240.7))
+            assertEquals(listOf(Anlass.LAENGSTER, Anlass.VORHAND), q.gruppen.single().map { it.anlass })
+            assertTrue(q.szenen.all { it.ganz })
+        }
+        val knappLang = video(ball = b.map { if (it.t == 206.7) Ballkontakt(true, it.t, it.seite, it.x, it.y, knapp = true) else it }.filter { !it.knapp || it.t < 300 })
+        knappLang.plane(60.0, titel = TITEL).let { q ->
+            assertEquals(listOf(2, 2), listOf(Anlass.LAENGSTER, Anlass.KNAPP).map { a -> q.auswahl.first { it.szene.anlass == a }.szene.zeile + 1 })
+            assertEquals(1, q.je(2).size)
+            // Die Animation kommt nach dem Ballwechsel, nicht mitten hinein
+            if (q.animationen.isNotEmpty()) assertTrue(q.animationen.single().second > 240.7)
+        }
+        // Schnellste Vorhand und Rückhand im selben Punkt: eine Szene, eine Zeitlupe. Beim Tauschen kommt ein Punkt, der noch nicht dabei ist
+        val beide = video(ball = b.map { if (it.t == 502.0) it.schnell(true) else if (it.t == 504.0) it.schnell(false) else it })
+        beide.plane(200.0, titel = TITEL, zeitlupe = true).let { q ->
+            assertEquals(listOf(Anlass.VORHAND, Anlass.RUECKHAND), q.gruppen.single { g -> g[0].zeile == 4 }.map { it.anlass })
+            assertEquals(1, q.zeitlupen.count { it.first.schlag in 500.0..510.0 })
+            assertEquals(1, beide.mitZeitlupe(q.auswahl, true).count { it.langsam && it.szene.zeile == 4 })
+            val vorhand = beide.naechste(q.auswahl, Anlass.VORHAND)
+            assertTrue("${vorhand?.zeile}", vorhand == null || q.szenen.none { it.anlass != Anlass.VORHAND && it.zeile == vorhand.zeile })
         }
 
         // Ohne knappen Ball und Tempo bleibt, was es gibt; ohne Punkte nichts
@@ -1724,7 +1751,7 @@ class KernTest {
         val saetze = Punktetafel.saetze(z)
         assertEquals(listOf(53, 45), listOf(saetze.count { it == 0 }, saetze.count { it == 1 }))
 
-        val plan = v.planeMatch(titel = true)
+        val plan = v.planeMatch(zeiten = Tafelzeiten(TITEL, 10.0, 12.0))
         fun Kurzplan.punkte(satz: Int) = szenen.filter { saetze[it.zeile] == satz }.associate { it.zeile to listOf(it.titel) + it.weitere }
         val erster = mapOf(
             3 to listOf("Breakball"), 4 to listOf("Breakball"), 10 to listOf("Längster Ballwechsel"), 20 to listOf("Zweitlängster Ballwechsel"), 25 to listOf("Langer Ballwechsel"),
@@ -1750,21 +1777,21 @@ class KernTest {
         assertEquals(listOf(0 to ersteTeile, 1 to plan.teile.size, null to plan.teile.size), plan.tafeln.map { it.satz to it.nach })
         assertTrue(plan.teile.zipWithNext().all { (x, y) -> x.endInclusive < y.start })
         assertEquals(plan.szenen.size, plan.gruppen.sumOf { it.size })
-        assertEquals(plan.teile.sumOf { it.endInclusive - it.start + Kurzvideo.TITEL } + 6 + 6 + 8, plan.dauer, 1e-9)
-        assertTrue(v.planeMatch(statistik = false).tafeln.isEmpty())
+        assertEquals(plan.teile.sumOf { it.endInclusive - it.start + TITEL } + 10 + 10 + 12, plan.dauer, 1e-9)
+        assertTrue(v.planeMatch(zeiten = Tafelzeiten(titel = TITEL)).tafeln.isEmpty())
 
         // Abwählen und dazunehmen; ohne Szene aus einem Satz fehlt auch seine Statistik
-        val anders = v.planeMatch(mapOf(10 to false, 15 to true))
+        val anders = v.planeMatch(mapOf(10 to false, 15 to true), TAFELN)
         assertEquals(listOf(false, true), listOf(10, 15).map { i -> anders.szenen.any { it.zeile == i } })
-        assertEquals(listOf(1, null), v.planeMatch(saetze.indices.filter { saetze[it] == 0 }.associateWith { false }).tafeln.map { it.satz })
-        assertTrue(v.planeMatch(saetze.indices.associateWith { false }).run { teile.isEmpty() && tafeln.isEmpty() && dauer == 0.0 })
+        assertEquals(listOf(1, null), v.planeMatch(saetze.indices.filter { saetze[it] == 0 }.associateWith { false }, TAFELN).tafeln.map { it.satz })
+        assertTrue(v.planeMatch(saetze.indices.associateWith { false }, TAFELN).run { teile.isEmpty() && tafeln.isEmpty() && dauer == 0.0 })
 
         // Nur ein Satz: eine Statistik genügt. Dicht aufeinander folgende Punkte sind ein Teil, auch dann bleiben die Sätze getrennt
         val (_, eins) = video(p.take(53))
-        assertEquals(listOf<Int?>(null), eins.planeMatch().tafeln.map { it.satz })
+        assertEquals(listOf<Int?>(null), eins.planeMatch(zeiten = TAFELN).tafeln.map { it.satz })
         val eng = p.mapIndexed { i, x -> Punktvorschlag(listOf(6.0 * i + 5), x.seite, x.haelfte, Punktende(x.ende.vorn, 6.0 * i + 8, "Test", lang[i] ?: 3), x.hemdHinten, x.hemdVorn) }
         val (_, dicht) = video(eng, eng[53].run { Angabe(t, seite, haelfte, favorit = true) })
-        dicht.planeMatch(titel = true).let { q ->
+        dicht.planeMatch(zeiten = TAFELN).let { q ->
             assertTrue(q.teile.zipWithNext().all { (x, y) -> x.endInclusive < y.start } && q.teile.size < q.szenen.size)
             assertEquals(q.szenen.size, q.gruppen.sumOf { it.size })
             assertTrue(q.gruppen.all { g -> g.map { saetze[it.zeile] }.distinct().size == 1 })
@@ -1780,7 +1807,7 @@ class KernTest {
         // Die Tafel im Video zeigt genau diese Zeilen
         val zweiter = p.mapIndexed { i, x -> if (i in listOf(1, 6)) Punktvorschlag(listOf(x.t - 5, x.t), x.seite, x.haelfte, x.ende, x.hemdHinten, x.hemdVorn) else x }
         assertEquals(Statistik.KURZ, Statistik.aus(video(zweiter).first, emptyList()).kurz.map { it.titel })
-        assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).planeMatch().run { teile.isEmpty() && auswahl.isEmpty() && tafeln.isEmpty() })
+        assertTrue(Kurzvideo(emptyList(), emptyList(), 100.0).planeMatch(zeiten = TAFELN).run { teile.isEmpty() && auswahl.isEmpty() && tafeln.isEmpty() })
     }
 
     @Test
@@ -2869,6 +2896,8 @@ class KernTest {
     private companion object {
         const val W = 1280
         const val H = 720
+        const val TITEL = 2.0 // s
+        val TAFELN = Tafelzeiten(TITEL, 10.0, 12.0)
         val VERRUTSCHT = doubleArrayOf(0.035, -0.008, 0.03)
         const val ABENDLICHT = 0.27 // so viel bleibt von den Schatten und Lichtern übrig
         val PUNKTE = listOf("near_left_singles", "near_right_singles", "near_service_left", "near_service_right", "near_service_T")

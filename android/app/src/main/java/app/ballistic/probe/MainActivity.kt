@@ -38,6 +38,7 @@ import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.symbol
 import app.ballistic.probe.Bausteine.text
+import app.ballistic.probe.Bausteine.zeichenknopf
 import java.util.concurrent.Executors
 
 /**
@@ -179,11 +180,16 @@ class MainActivity : Activity() {
             addView(text(15f, GRAU, u.name).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(12); marginEnd = px(8) })
         addView(knopf("Fortsetzen", R.drawable.sym_start, Art.LINIE) { if (!busy) oeffneVideo(u.uri, fortsetzen = true) }.apply { contentDescription = "Auswertung fortsetzen (${u.prozent} %)" }, LinearLayout.LayoutParams(WRAP_CONTENT, px(KNOPF)))
+        addView(zeichenknopf("Unterbrochene Auswertung von ${u.name} verwerfen", R.drawable.sym_eimer, Art.NACKT) {
+            Blatt.frage(context, "Unterbrochene Auswertung verwerfen?", "„${u.name}“ ist zu ${u.prozent} % ausgewertet. Danach geht es nur wieder von vorn. Das Video selbst bleibt auf dem Handy.", "Verwerfen") {
+                entferne { Unterbrochen.stand(this@MainActivity, u.uri).loesche(); true }
+            }
+        }, LinearLayout.LayoutParams(px(KNOPF), px(KNOPF)).apply { marginStart = px(4) })
     }.let { v -> FrameLayout(this).apply { setPadding(px(8), px(1), px(8), px(5)); addView(v) } }
 
     private fun videozeile(e: Videoeintrag, b: Bitmap?) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(px(14), px(6), px(12), px(6))
+        setPadding(px(14), px(6), px(8), px(6))
         minimumHeight = px(64)
         background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x40FFFFFF), null, android.graphics.drawable.ColorDrawable(Color.WHITE))
         contentDescription = e.name
@@ -200,7 +206,35 @@ class MainActivity : Activity() {
             addView(text(16f, GRAU, e.text).apply { maxLines = 2 })
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(12); marginEnd = px(10) })
         if (e.dauer > 0) addView(text(16f, GRAU, e.laenge))
-        addView(ImageView(context).apply { setImageDrawable(symbol(R.drawable.sym_vor, HELL)) }, LinearLayout.LayoutParams(px(22), px(22)).apply { marginStart = px(6) })
+        addView(zeichenknopf("${e.name} aus der Liste entfernen", R.drawable.sym_eimer, Art.NACKT) { frageEntfernen(e) }, LinearLayout.LayoutParams(px(KNOPF), px(KNOPF)).apply { marginStart = px(6) })
+    }
+
+    private fun frageEntfernen(e: Videoeintrag) {
+        if (Arbeitsdienst.laufend?.uri == e.uri) {
+            Blatt.frage(this, "Wird gerade ausgewertet", "„${e.name}“ lässt sich entfernen, sobald die Auswertung fertig oder abgebrochen ist.", "OK", nein = null)
+            return
+        }
+        Blatt.frage(this, "Aus der Liste entfernen?", "„${e.name}“\n\nDie Auswertung wird gelöscht, auch deine Angaben, Namen und Highlights dazu. Das lässt sich nicht rückgängig machen.\n\nDas Video selbst bleibt auf dem Handy, du kannst es jederzeit neu auswerten.", "Entfernen") {
+            entferne {
+                Ergebnis.entferne(this, e.uri).also { weg ->
+                    // Den Zugriff braucht nur noch, wer das Video noch einmal auswählt, und der bekommt ihn dann wieder
+                    if (weg) runCatching { contentResolver.releasePersistableUriPermission(e.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                }
+            }
+        }
+    }
+
+    /** Nacheinander mit dem Lesen der Liste, damit nichts wieder entsteht, was eben gelöscht wurde. loesche: Hat es geklappt? */
+    private fun entferne(loesche: () -> Boolean) {
+        durchgang++ // Wer gerade liest, hört auf
+        leser.execute {
+            val weg = loesche()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (!weg) Blatt.frage(this, "Nicht entfernt", "Die Auswertung ließ sich nicht löschen. Starte die App neu und versuche es noch einmal.", "OK", nein = null)
+                zeigeVideos()
+            }
+        }
     }
 
     // ------------------------------------------------------------ Aufnehmen

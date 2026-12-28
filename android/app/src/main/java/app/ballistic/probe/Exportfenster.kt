@@ -24,11 +24,13 @@ import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Schnittfolge
 import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Szenenwahl
+import app.ballistic.kern.Tafelzeiten
 import app.ballistic.kern.Tempowahl
 import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
 import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.KNOPF_ENG
 import app.ballistic.probe.Bausteine.auswahl
 import app.ballistic.probe.Bausteine.haken
 import app.ballistic.probe.Bausteine.karte
@@ -55,7 +57,7 @@ object Exportfenster {
 
     /** Wie lang ein Kurzvideo höchstens wird [s]; [MATCH]: Match-Highlights, so lang sie werden. */
     private const val MATCH = 0
-    private val LAENGEN = listOf(60, 90, MATCH)
+    private val LAENGEN = listOf(60, 90, 120, MATCH)
 
     /** Ballspur im Kurzvideo; die Zahlen sind gespeichert. */
     private val SPUREN = listOf("Aus", "In der Zeitlupe", "Immer")
@@ -75,6 +77,31 @@ object Exportfenster {
     private fun name(w: Wertung, f: Punktfilter) = Filterwahl.worte(w, f).joinToString(" ").ifEmpty { "Auswahl" }.take(80)
 
     private fun merker(ctx: Context) = ctx.getSharedPreferences("export", Context.MODE_PRIVATE)
+
+    /** Was sich in den Einstellungen wählen lässt [s]; die Vorgabe aus [Tafelzeiten] ist jeweils dabei. */
+    private val TITELZEITEN = listOf(1.5, 2.0, 2.5, 3.0, 4.0)
+    private val STATISTIKZEITEN = listOf(6.0, 10.0, 12.0, 15.0, 20.0)
+
+    private fun zeiten(ctx: Context) = merker(ctx).run {
+        fun zeit(name: String, wahl: List<Double>, sonst: Double) = getFloat(name, sonst.toFloat()).toDouble().takeIf { it in wahl } ?: sonst
+        Tafelzeiten.VORGABE.let { Tafelzeiten(zeit("titelzeit", TITELZEITEN, it.titel), zeit("satzzeit", STATISTIKZEITEN, it.satz), zeit("matchzeit", STATISTIKZEITEN, it.match)) }
+    }
+
+    private fun merke(ctx: Context, z: Tafelzeiten) = merker(ctx).edit().putFloat("titelzeit", z.titel.toFloat()).putFloat("satzzeit", z.satz.toFloat()).putFloat("matchzeit", z.match.toFloat()).apply()
+
+    /** Was selten jemand ändert, steht nicht auf der ersten Seite. */
+    private fun einstellungen(ctx: Context, jetzt: Tafelzeiten, geaendert: (Tafelzeiten) -> Unit) = Blatt(ctx, "Einstellungen: Zeiten in Sekunden").apply {
+        var z = jetzt
+        fun reihe(titel: String, wahl: List<Double>, an: Double, tu: (Double) -> Unit) = inhalt.addView(
+            ctx.karte(titel, ctx.auswahl(wahl.map { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it".replace('.', ',') }, wahl.indexOf(an)) { tu(wahl[it]); merke(ctx, z); geaendert(z) }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(4) },
+        )
+        reihe("So lange steht ein Titel", TITELZEITEN, z.titel) { z = z.copy(titel = it) }
+        reihe("Statistik nach einem Satz", STATISTIKZEITEN, z.satz) { z = z.copy(satz = it) }
+        reihe("Statistik am Ende", STATISTIKZEITEN, z.match) { z = z.copy(match = it) }
+        hinweis("Die Statistik gibt es in den Match-Highlights. Deine Szenen bleiben, nur die Länge des Videos ändert sich.")
+        antwort("Fertig", haupt = true)
+        show()
+    }
 
     /** So, wie zuletzt gewählt; gilt auch für „Clip“ in der Punkteliste. */
     fun regel(ctx: Context) = merker(ctx).run { Schnittregel(getInt("vorlauf", 2).toDouble(), getInt("nachlauf", 2).toDouble(), getBoolean("fehlaufschlaege", true)) }
@@ -126,6 +153,8 @@ object Exportfenster {
         var mitTitel = merker.getBoolean("kurztitel", true)
         var mitLupe = merker.getBoolean("kurzlupe", true)
         var mitStatistik = merker.getBoolean("matchstatistik", true)
+        var zeiten = zeiten(ctx)
+        fun titel() = if (mitTitel) zeiten.titel else 0.0
         var spur = anzeige.spur
         var kurzspur = merker.getInt("kurzspur", 1).coerceIn(SPUREN.indices)
         var szenenwahl: List<Szenenwahl>? = null // null: Ein neuer Vorschlag ist fällig. Was der Nutzer ändert, ändert sonst nichts
@@ -148,17 +177,17 @@ object Exportfenster {
         fun wahl(): List<Szenenwahl> {
             val v = kurzvideo()
             if (wahllaenge != kurzlaenge) {
-                szenenwahl = v.plane(kurzlaenge.toDouble(), szenenwahl.orEmpty().filter { it.szene.anlass in angefasst }, mitTitel, mitLupe).auswahl
+                szenenwahl = v.plane(kurzlaenge.toDouble(), szenenwahl.orEmpty().filter { it.szene.anlass in angefasst }, titel(), mitLupe).auswahl
                 wahllaenge = kurzlaenge
             }
             return szenenwahl!!
         }
         fun aendere(a: Anlass, tu: (Szenenwahl) -> Szenenwahl) { szenenwahl = wahl().map { if (it.szene.anlass == a) tu(it) else it }; angefasst += a }
-        fun matchplan(punkte: Map<Int, Boolean>, statistik: Boolean) = kurzvideo().planeMatch(punkte, mitTitel, mitLupe, statistik,
+        fun matchplan(punkte: Map<Int, Boolean>, statistik: Boolean) = kurzvideo().planeMatch(punkte, if (statistik) zeiten.copy(titel = titel()) else Tafelzeiten(titel()), mitLupe,
             if (animationen == Einlage.KEINE) emptyList() else w.baelle(nurMarkierte = animationen == Einlage.MARKIERTE).map { e.marken.indexOf(it) }, langsamePunkte)
-        fun plan(): Kurzplan = if (match()) matchplan(gewuenschtePunkte, mitStatistik) else kurzvideo().stelleZusammen(wahl(), mitTitel)
+        fun plan(): Kurzplan = if (match()) matchplan(gewuenschtePunkte, mitStatistik) else kurzvideo().stelleZusammen(wahl(), titel())
         /** Nur diese Szene, auch wenn sie nicht dabei ist. */
-        fun planEinzeln(s: Kurzszene) = if (match()) matchplan(kurzvideo().match.associate { it.zeile to (it.zeile == s.zeile) }, false) else kurzvideo().stelleZusammen(wahl().filter { it.szene.anlass == s.anlass }.map { it.copy(dabei = true) }, mitTitel)
+        fun planEinzeln(s: Kurzszene) = if (match()) matchplan(kurzvideo().match.associate { it.zeile to (it.zeile == s.zeile) }, false) else kurzvideo().stelleZusammen(wahl().filter { it.szene.anlass == s.anlass }.map { it.copy(dabei = true) }, titel())
         fun einlagen(p: Kurzplan) = p.zeitlupen.map { (l, nach) -> w.einlage(l, nach) } + p.animationen.map { (stelle, nach) -> w.einlage(e.marken[stelle], nach) }
         fun einlagen() = if (art == KURZ) einlagen(plan()) else w.einlagen(animationen)
 
@@ -262,7 +291,16 @@ object Exportfenster {
         val inhalt = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(6), 0, px(4), px(8))
-            addView(karte("Wie lang höchstens?", auswahl(LAENGEN.map { if (it == MATCH) "Match-Highlights" else uhr(it.toDouble()) + " min" }, LAENGEN.indexOf(kurzlaenge)) { kurzlaenge = LAENGEN[it]; nichtsEinzeln(); zeichne() }).also { nurKurz += it })
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(6), 0, px(6), px(2))
+                addView(LinearLayout(ctx).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(text(15f, GRAU, "Wie lang höchstens?").apply { typeface = Schrift.mittel(ctx) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(knopf("Einstellungen", R.drawable.sym_regler, Art.NACKT) { einstellungen(ctx, zeiten) { zeiten = it; zeichne(weiter = true) } }.apply { contentDescription = "Einstellungen: Zeiten für Titel und Statistik" }, LinearLayout.LayoutParams(WRAP_CONTENT, px(KNOPF_ENG)))
+                })
+                addView(auswahl(LAENGEN.map { if (it == MATCH) "Match-Highlights" else uhr(it.toDouble()) + " min" }, LAENGEN.indexOf(kurzlaenge)) { kurzlaenge = LAENGEN[it]; nichtsEinzeln(); zeichne() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF_ENG)))
+            }.also { nurKurz += it })
             kurzliste = Kurzliste(ctx, w, spiele = { einzelneSzene = it; zeichne(); vorschau.spieleAb() }, dabei = { a, an -> aendere(a) { it.copy(dabei = an) }; zeichne(weiter = true) },
                 langsam = { a, an -> aendere(a) { it.copy(langsam = an) }; zeichne(weiter = true) },
                 tausche = { a ->

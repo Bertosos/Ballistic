@@ -1,4 +1,4 @@
-# Übergabe – Stand 27.12.2026
+# Übergabe – Stand 28.12.2026
 
 Diese Datei fasst alles zusammen, was ein neuer Chat wissen muss, um nahtlos weiterzumachen.
 Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: Kamera-App mit Videoauswertung
@@ -50,13 +50,19 @@ Werkzeuge: `python/tools/` (`setup_check.py`, `calibrate.py`, `analyze.py`, `dem
 In/Out, Aufschläge (`Aufschlaege.kt`), Gewinner (`Gewinner.kt`, `Spielstand.kt`), Animation zu knappen Bällen (`KnapperBall.kt`), Spieler (`Kleidung.kt`), Punkteliste mit Angaben des Nutzers und Tiebreak (`Punktetafel.kt`), Filter (`Punktfilter.kt`), schnellste Schläge (`Schnellste.kt`), `Auswerter` (Bild für Bild → Ergebnis), `Zwischenstand` (sichern und fortsetzen). Port von `python/ballistic` und `prototyp/detectors.py`. Neues zuerst in
 Python ändern, dann übertragen und mit `python/tools/kern_referenz.py` die Vergleichswerte neu erzeugen.
 
-**Kamera-App** (`android/app/`, v0.41.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
+**Kamera-App** (`android/app/`, v0.42.0, APK per GitHub Actions „Android-Apps“, Artefakt `ballistic-kamera-test-apk`, fester
 Debug-Schlüssel). Die Videoauswertung lief mit v0.4.1 auf dem S23, aber nur mit 3 Bildern je Sekunde:
 - `VideoActivity`: vorhandenes Video wählen → Platz einpassen (`KalibrierAnsicht`) → auswerten (`Modell` = WASB auf dem KI-Chip,
   sonst Prozessor) → Player (`Abspieler`, `Einblendung`) mit 0,05×–2×, Einzelbild, Aufsprung-Sprung, Platzkarte, Knöpfe „Anzeige“ und „Export“.
   Ergebnisse liegen als JSON in `filesDir/auswertungen`. Seit v0.11.0 läuft die Auswertung als Dienst weiter, wenn die App nicht vorn ist.
 - Aufnahme mit Ton (`Tonaufnahme`) in nummerierten Teilen (`Teilschreiber`): alle 5 min oder per Lauter-Taste. Auf dem S23
   5 s lang geprüft: Datei mit Ton entsteht (kein ungefiltertes Mikrofon, daher Quelle CAMCORDER). Teilwechsel dort noch offen.
+- **v0.42.0** (auf `claude/relaxed-brown-79lf9d`; am S23 noch nicht gelaufen): **Auswertungen aus der Liste entfernen, im Kurzvideo jeder Punkt nur einmal und mit ganzem Ballwechsel, Zeiten einstellbar.**
+  - **Liste der Videos:** Der Eimer hinter jedem Video löscht nach einer Rückfrage Auswertung, Angaben, Messdaten und Bilder (`Ergebnis.entferne`), nie das Video selbst. Läuft dort gerade eine Auswertung, geht es nicht. Auch eine unterbrochene Auswertung lässt sich so verwerfen
+  - **Jeder Punkt nur einmal** (`Kurzvideo.jePunkt`): Alle Szenen aus demselben Punkt sind ein Teil, der sie alle umfasst, mit einem Titel („Längster Ballwechsel + Schnellste Vorhand“) und einer Zeitlupe. Bis 0.41.0 konnten vom selben Punkt zwei Stücke kommen, wenn vom längsten Ballwechsel nur das Ende dabei war. Highlight und Break weichen lieber auf einen anderen Punkt aus; der härteste Aufschlag bleibt der härteste. Beim Tauschen kommen nur Punkte, die noch nicht dabei sind, außer dem besten Schlag seiner Art
+  - **Ganze Ballwechsel** auch um den schnellsten Schlag. Nur der längste (25 s), ein langes Break (12 s) und der knappe Ball dürfen gekürzt sein, wenn der Platz fehlt. Weil das mehr Zeit braucht, kommt der zweitlängste Ballwechsel jetzt zuletzt an die Reihe, und es gibt 2:00 min. An den sieben Videos passt bei 1:30 min die schnellste Vorhand in fünf hinein, bei 2:00 min in sechs
+  - **„Einstellungen“** neben „Wie lang höchstens?“ (`Tafelzeiten`): Titel 1,5 bis 4 s (Vorgabe 2,5 statt 1,4), Statistik nach einem Satz und am Ende 6 bis 20 s (Vorgabe 10 und 12 statt 6 und 8). Gleich gemerkt; die Auswahl der Szenen bleibt. Die Wischer dauern 0,45 und 0,5 s statt 0,35 und 0,4 s
+  - **Warten auf den Nutzer:** Vorschläge für mehr Einzelheiten in der Animation (A Netz mit Maschen, Mittelgurt und Pfosten, B dazu Wände, C dazu Schiedsrichterstuhl und Bänke), am 28.12.2026 als Bild gezeigt. Er wollte sie sehen, bevor etwas eingebaut wird
 - **v0.41.0** (auf `claude/relaxed-brown-79lf9d`; am S23 noch nicht gelaufen): **Tennisball mit Naht in der Animation, schnelle Aufschläge bei 30 Bildern/s gehen nicht mehr verloren.**
   - **Ball** (`Tennisball.kt`): neongelb mit weißer Naht, vom Nutzer am 27.12.2026 aus drei Varianten gewählt (B; ein erster Entwurf mit Flecken und Fransen war ihm zu dreckig). Maßstäblich, dreht sich vorwärts; die 1800 Umdrehungen je Minute sind angenommen, nicht gemessen. Vor größeren Änderungen an der Animation will er erst ein Beispiel sehen.
   - **Verkettung** (`link_track`, `Verknuepfung.spur`): Drei Bilder mussten auf 9 px genau (30 fps) auf einer Geraden mit gleichen Schritten liegen, sonst begann keine Spur. Ein Aufschlag von vorn wird im Bild aber von Bild zu Bild um bis zu 30 % langsamer; fehlte er in einem Bild, ging er ganz verloren (gerechnet schon ab 170 km/h). Jetzt darf er in Flugrichtung bremsen, wenn das Netz ihn in allen drei Bildern sah und er seitlich höchstens 3 px abweicht. An den sieben Testvideos: Punkte und Aufschläge gleich, Gewinner mit Spielstand 393 statt 395 von 494 (nur im geschnittenen Sandvideo, dessen Spielstand bei jeder kleinen Änderung um einige Punkte schwankt), als sicher gemeldet und falsch 18 statt 19. Ohne die Bedingung mit dem Netz oder mit pauschal mehr Toleranz war es schlechter.
