@@ -608,6 +608,7 @@ Telemetrie und Internet-Berechtigung mit; der CI-Build prüft das.
 
 **Zähl-App „Ballistic“** (`android/ballistic/`, v0.1.0, Jetpack Compose, `applicationId` `app.ballistic`) – zählt
 von Hand, noch ohne Kamera. APK per GitHub Actions („Android-Apps“, Artefakt `ballistic-apk`):
+  - **Abbruch mitten im Lauf** (28.12.2026): Zweimal (Läufe 52092673293 und 52274127669) endete der Test ohne Fehlermeldung, während die App weiterlief; beide Male riss die Ausgabe beim Übertragen eines Fotos ab. Der Auslöser im Emulator ist nicht belegt. Seitdem läuft der Test auf dem Gerät unabhängig von der Verbindung, legt die Fotos dort ab, und `geraetetest.sh` holt sie am Ende. Bei einem roten Lauf steht im Protokoll jetzt auch, ob Android einen Prozess beendet hat (`ActivityManager:I`, `lmkd:I`)
 - Start (laufende/gespielte Matches), neues Match (Namen, 5 Formate, No-Ad, Aufschläger und Seite), Anzeigetafel
   mit zwei großen Punktflächen, Platz in Kameraperspektive (wer steht wo, Zielfeld), Break-/Satz-/Matchball,
   Seitenwechsel, Statistik (Zahlen je Satz, Punktevorsprung, Verlauf je Spiel), Teilen als Text, hell/dunkel,

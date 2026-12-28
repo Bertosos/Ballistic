@@ -26,7 +26,6 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.util.Base64
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -3086,12 +3085,12 @@ class Geraetetest : Instrumentation() {
         }
     }
 
-    /** Bildschirmfoto verkleinert als Base64 ins Protokoll. */
+    /** Bildschirmfoto verkleinert auf dem Gerät ablegen; `geraetetest.sh` holt alle am Ende ab. */
     private fun foto(name: String, b: Bitmap? = uiAutomation.takeScreenshot()) {
         if (b == null) return
         val aus = ByteArrayOutputStream()
         Bitmap.createScaledBitmap(b, 960, 960 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 70, aus)
-        sendStatus(0, Bundle().apply { putString("stream", "FOTO foto_$name.jpg " + Base64.encodeToString(aus.toByteArray(), Base64.NO_WRAP) + "\n") })
+        File(targetContext.filesDir, "fotos").apply { mkdirs() }.resolve("foto_$name.jpg").writeBytes(aus.toByteArray())
     }
 
     private companion object {
