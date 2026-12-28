@@ -1756,30 +1756,43 @@ class Geraetetest : Instrumentation() {
             val soll = "Dazu eine Animation" + if (n == 0) " nach" else if (n == 1) " und eine Zeitlupe nach" else " und $n Zeitlupen nach"
             warte(soll) { alles().filterIsInstance<TextView>().firstOrNull { soll in it.text } }
         }
+        /** Solange sich etwas bewegt, ruht die Oberfläche nicht, und tippe() kehrt oft erst danach zurück: deshalb schon vor dem Antippen durchgehend mitlesen. */
+        fun nebenher(vararg liest: () -> Unit, tu: () -> Unit) {
+            val fertig = AtomicBoolean(false)
+            val faeden = liest.map { Thread { while (!fertig.get()) { it(); Thread.sleep(2) } }.apply { start() } }
+            try { tu() } finally { fertig.set(true); faeden.forEach { it.join() } }
+        }
         if (aufschlag.langsam) lupe(false)
         lupe(true)
-        druecke("Szene Härtester Aufschlag")
-        gewaehlt(listOf(plan.szenen[1].teil), 1)
-        warte("Zeitlupe in der Vorschau", 60_000) { if (s.spielt && sicht.ablauf!!.strecken[s.ort.strecke].let { it.tempo < 1 && s.ort.bild > (it.bilder.first + it.bilder.last) / 2 }) true else null }
-        foto("kurzvideo_vorschau_zeitlupe")
-        gespielt(listOf(plan.szenen[1].teil), 1)
+        val langsam = java.util.Collections.synchronizedList(ArrayList<Int>()) // diese Bilder liefen in Zeitlupe
+        val strecke = java.util.concurrent.atomic.AtomicReference<IntRange>()
+        val langsames = java.util.concurrent.atomic.AtomicReference<Bitmap>()
+        nebenher(
+            {
+                val o = s.ort
+                sicht.ablauf?.strecken?.getOrNull(o.strecke)?.takeIf { s.spielt && it.tempo < 1 && o.bild in it.bilder }?.let { strecke.set(it.bilder); if (langsam.lastOrNull() != o.bild) langsam += o.bild }
+            },
+            { strecke.get()?.let { if (langsames.get() == null && s.spielt && (langsam.lastOrNull() ?: 0) > (it.first + it.last) / 2) langsames.set(uiAutomation.takeScreenshot()) } },
+        ) {
+            druecke("Szene Härtester Aufschlag")
+            gespielt(listOf(plan.szenen[1].teil), 1)
+        }
+        strecke.get().let { b ->
+            melde("  Zeitlupe in der Vorschau: ${langsam.size} Bilder aus $b, von ${langsam.firstOrNull()} bis ${langsam.lastOrNull()}")
+            check(b != null && langsam == langsam.sorted() && langsam.first() < b.first + (b.last - b.first) / 4 && langsam.last() > b.last - (b.last - b.first) / 4 && langsam.size > (b.last - b.first) / 3) { "Zeitlupe in der Vorschau: $langsam aus $b" }
+        }
+        langsames.get()?.let { foto("kurzvideo_vorschau_zeitlupe", it) }
         if (!aufschlag.langsam) lupe(false)
-        // Solange sich der Titel bewegt, ruht die Oberfläche nicht, und tippe() kehrt oft erst danach zurück: deshalb ab dem Antippen durchgehend mitlesen
         val filmBis = java.util.concurrent.atomic.AtomicReference(-1.0)
         val titelAb = java.util.concurrent.atomic.AtomicLong(); val bildAb = java.util.concurrent.atomic.AtomicLong(); val aufnahme = java.util.concurrent.atomic.AtomicReference<Bitmap>()
-        val fertig = AtomicBoolean(false)
         fun steht() = titelAb.get() != 0L && bildAb.get() == 0L
-        val faeden = listOf<() -> Unit>(
+        nebenher(
             { if (titelAb.get() == 0L) titelAb.set(s.halt.ab) else if (steht() && s.halt.ab == 0L) bildAb.set(System.nanoTime()) },
             { sicht.filmstand.let { if (it > filmBis.get()) filmBis.set(it) } },
             { if (aufnahme.get() == null && steht() && System.nanoTime() - titelAb.get() > 500_000_000) aufnahme.set(uiAutomation.takeScreenshot()) },
-        ).map { tu -> Thread { while (!fertig.get()) { tu(); Thread.sleep(2) } }.apply { start() } }
-        try {
+        ) {
             druecke("Ganzes Kurzvideo abspielen")
             gespielt(plan.teile, plan.animationen.size + plan.zeitlupen.size)
-        } finally {
-            fertig.set(true)
-            faeden.forEach { it.join() }
         }
         check(titelAb.get() != 0L && bildAb.get() != 0L) { "In der Vorschau kam kein Titel" }
         val stand = (bildAb.get() - titelAb.get()) / 1e9
