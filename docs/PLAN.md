@@ -146,6 +146,8 @@ Vorhand/Rückhand daran, auf welcher Körperseite der Ball beim Treffen ist (kei
 Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller, später Live-In/Out.
 
 ### Idee für später – Garmin-Uhr (Ziel: fēnix 7S Pro, Connect IQ API 5.2)
+Ausführlich mit Stufen und offenen Fragen: [GARMIN.md](GARMIN.md).
+
 Spielstand am Handgelenk zählen und die Aufnahme steuern. Ein Datenfeld in der normalen Tennis-Aktivität reicht
 voraussichtlich nicht: Es darf nicht frei mit dem Handy sprechen. Gangbar scheint eine eigene Connect-IQ-Uhr-App, die die
 Tennis-Aktivität selbst aufzeichnet und über das Connect IQ Mobile SDK mit der Handy-App spricht. In Garmins Forum wird
