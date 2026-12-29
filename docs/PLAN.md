@@ -145,7 +145,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 Vorhand/Rückhand daran, auf welcher Körperseite der Ball beim Treffen ist (kein Pose-Modell nötig, siehe Übergabe), Slice, automatische
 Highlights, Doppel (vier Spieler, andere Aufschlagfolge), Netzroller, später Live-In/Out.
 
-### Idee für später – Garmin-Uhr (Ziel: fēnix 7S Pro, Connect IQ API 5.2)
+### Idee für später – Garmin-Uhr (Ziel: fēnix 7S, Connect IQ API 5.2)
 Ausführlich mit Stufen und offenen Fragen: [GARMIN.md](GARMIN.md).
 
 Spielstand am Handgelenk zählen und die Aufnahme steuern. Ein Datenfeld in der normalen Tennis-Aktivität reicht

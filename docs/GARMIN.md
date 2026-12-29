@@ -1,18 +1,18 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 29.12.2026. **Nur Ideen und Recherche, nichts umgesetzt.** Der Nutzer will das Thema in einem eigenen Chat durcharbeiten.
+Stand 29.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, noch nichts umgesetzt.** Als Nächstes braucht es das Ja des Nutzers zum Ablauf.
 
 ## Für den neuen Chat
 
 1. Mit dem Nutzer Deutsch sprechen, kurz und ohne Fachsprache. Zuerst diese Datei lesen, dann den Anfang von [UEBERGABE.md](UEBERGABE.md) (Ziel, Entscheidungen, „Was es gibt“).
 2. **Zweig:** Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. Von dort einen eigenen Zweig beginnen. In den Hauptbranch erst nach dem Ja des Nutzers.
-3. Zuerst die offenen Fragen unten klären und einen Ablauf vorschlagen, dann der kleine Versuch (Stufe 0). Erst danach eine richtige Uhr-App.
+3. Die Fragen sind beantwortet (unten). Erst nach dem Ja des Nutzers der kleine Versuch (Stufe 0), danach eine richtige Uhr-App.
 4. Das Repo ist öffentlich: keinen Garmin-Entwicklerschlüssel, keine Zugangsdaten, keine echten Namen einchecken.
 
 ## Was der Nutzer möchte
 
-- Die Uhr (**Garmin fēnix 7S**) zum Steuern verwenden, den **Spielstand anzeigen** und **eingeben**.
-- Vorbild SwingVision mit der Apple Watch: Bei einem knappen Ball meldet die Uhr live, ob er **in oder out** war.
+- Die Uhr (**Garmin fēnix 7S Sapphire Solar**) zum Steuern verwenden, den **Spielstand anzeigen** und **eingeben**.
+- Vorbild SwingVision mit der Apple Watch: Bei einem knappen Ball meldet die Uhr live, ob er **in oder out** war. **Für später**, nicht am Anfang.
 
 ## Kurzfassung
 
@@ -27,18 +27,22 @@ Stand 29.12.2026. **Nur Ideen und Recherche, nichts umgesetzt.** Der Nutzer will
 
 ## Was über die Uhr bekannt ist
 
-Garmins Entwicklerseiten sind in der Cloud-Umgebung gesperrt (`developer.garmin.com`, `forums.garmin.com`). Was unten mit „Suche“ steht, stammt aus Suchergebnissen und ist nicht an der Originalseite geprüft.
+Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „Standard“ freigegeben. „Garmin“ heißt: dort im Original gelesen. „Forum“ heißt: Berichte von Nutzern, an unserer Uhr nicht geprüft.
 
 | Punkt | Stand | Quelle |
 |---|---|---|
-| Bildschirm fēnix 7S | rund, 240 × 240, Connect IQ API 5.2 | Suche: Garmin „Compatible Devices“ |
-| Speicher je App | Uhr-App 768 KB, Datenfeld 256 KB | Suche: Garmin-Forum, für die fēnix-7-Reihe, nicht eigens für die 7S |
-| Tennis-Aktivität aufzeichnen | `ActivityRecording` mit `Activity.SPORT_TENNIS` (Wert 8) | Suche: API-Doku; ab welcher API, ist dort widersprüchlich |
-| Vibration | `Attention.vibrate`, bis zu 8 Abschnitte je Muster. **Einstellungen der Uhr gehen vor:** Sind Vibration oder Töne dort aus, bleibt die App stumm | Suche: API-Doku, Forum |
-| Datenfeld in der normalen Tennis-Aktivität | eher nicht: Laut Forum darf es nur im Hintergrund funken, höchstens alle 5 Minuten. Die Doku nennt Datenfelder bei `Communications` trotzdem | Suche, widersprüchlich |
-| Übertragungszeit | alte Berichte: 1 bis 2 s, auf einer Vivoactive 6 s. Mehr als eine Nachricht je Sekunde ging teils verloren. Für die fēnix 7S nichts gefunden | Suche: Forum |
-| Zuverlässigkeit | Berichte über Uhren, die nach gekreuzten Nachrichten nichts mehr empfangen, während das Handy „gesendet“ meldet (Instinct 2) | Suche: Forum |
-| Knöpfe | fünf Knöpfe und Touch; welche davon eine App belegen darf, ist zu prüfen | allgemeines Wissen |
+| Gerät | Kennung `fenix7s`, rund, 240 × 240, 64 Farben, Touch, Connect IQ API 5.2. Die 7S Pro heißt `fenix7spro` und hat dieselben Eckdaten; für beide zu bauen kostet fast nichts. Erkennbar ist die Pro an der eingebauten LED-Leuchte | Garmin; Leuchte: Testberichte |
+| Speicher je App | Uhr-App 768 KB, Datenfeld 256 KB; gespeicherte Werte je 32 KB | Garmin |
+| Knöpfe | `up`, `down`, `enter` (Start), `esc` (zurück), dazu `menu`. Der Lichtknopf ist nicht dabei. `menu` ist vermutlich „oben lang“, am Gerät prüfen | Garmin |
+| Tennis aufzeichnen | `ActivityRecording.createSession` mit `Activity.SPORT_TENNIS` (8, ab API 3.2). Nur Uhr-Apps dürfen aufzeichnen; landet in Garmin Connect | Garmin |
+| Neben Garmins Tennis-Aktivität laufen | **Als normale App nach den Berichten nicht.** Garmin beschreibt nur den Start aus der Übersichtsliste („Glance“) während einer Aktivität, dann beendet die Uhr die App nach einer Weile | Garmin, Forum |
+| Datenfeld in Garmins Aktivität | Darf ab API 5.0 auch im Vordergrund funken. Bekommt aber keine Knöpfe, höchstens Antippen, und das ging in einem Bericht auf der fēnix 7X nicht (Forerunner 955: ja) | Garmin, Forum |
+| **App verlassen** | Geht man auf der fēnix 7 aus einer Uhr-App zum Zifferblatt, wird sie beendet und die Aufzeichnung gespeichert. Garmin führt den Fehler als „Acknowledged“ (Epix 2, fēnix 7) | Forum |
+| Uhr ablegen | Auf Forerunner 265 und 970 beendet das eine aufzeichnende App; ohne Aufräumen in `onStop` hing die 265 bis zum Neustart. Für die fēnix 7S nichts gefunden | Forum |
+| Trainingswerte (Trainingseffekt, Belastung) | widersprüchlich, ob sie bei fremden Apps erscheinen. In Stufe 0 mit einer normalen Aufzeichnung vergleichen | Forum |
+| Vibration | `Attention.vibrate`. Einstellungen der Uhr gehen wohl vor | Forum |
+| Nachrichten | Briefkasten: Was für die App ankommt, wartet, bis sie es abholt. In Gegenrichtung muss die Uhr selbst merken, was noch nicht bestätigt ist | Garmin |
+| Übertragungszeit | 2 bis 3 s in einem alten Bericht (fēnix 6X Pro). Für die fēnix 7S nichts gefunden | Forum |
 
 **Am Handy** (Paket `com.garmin.connectiq:ciq-companion-app-sdk:2.4.0` von Maven Central, am 29.12.2026 selbst angesehen):
 - Das Manifest verlangt **keine Internet-Berechtigung**. Unsere Regel „kein Internet“ bliebe also erhalten; der CI-Build prüft das ohnehin (`android.yml`).
@@ -60,19 +64,24 @@ Garmins Entwicklerseiten sind in der Cloud-Umgebung gesperrt (`developer.garmin.
 
 ## Vorschlag: Stufen
 
+**Grundsatz:** Die Uhr zählt und merkt sich alles selbst. Die Verbindung zum Handy muss nur irgendwann einmal klappen, spätestens nach dem Match. Damit hängt der größte Nutzen (Stufe 3) nicht an einer stabilen Funkverbindung.
+
 **Stufe 0 – kleiner Versuch auf der echten Uhr. Entscheidet, ob es weitergeht.**
-Winzige Uhr-App und eine Testseite in der Kamera-App: Knopf an der Uhr → Handy bestätigt → Uhr vibriert und zeigt die Laufzeit. Gemessen wird 60 min lang auf dem Platz, während die Uhr eine Tennis-Aktivität aufzeichnet und das Handy mit 120 Bildern/s filmt: Laufzeit, verlorene Nachrichten, Abbrüche, Akku der Uhr, Bildlücken am Handy. Entfernung mitmessen, das Handy hängt bis zu 30 m weit weg.
+Winzige Uhr-App und eine Testseite in der Kamera-App. Zu Hause prüfen: Kommen alle vier Knöpfe an, auch schnell hintereinander? Vibriert sie? Landet die Aufzeichnung als Tennis in Garmin Connect, und fehlt etwas gegenüber sonst? Was passiert beim Wechsel zum Zifferblatt und beim Ablegen? Kommen die Eingaben am Handy an, auch nach einer Unterbrechung, und wie weit gehen die Uhrzeiten auseinander?
+Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern/s) beim nächsten Spielen nebenbei mitschreiben. Das zählt erst für Stufe 2.
 
 **Stufe 1 – Zählen an der Uhr, auch ohne Handy.**
-Die Uhr zählt selbst und merkt sich jeden Punkt mit Uhrzeit. Reißt die Verbindung ab, geht nichts verloren; übertragen wird, sobald sie wieder da ist, spätestens nach dem Match. Dazu zeichnet die App die Tennis-Aktivität auf, denn zwei Aktivitäten gleichzeitig gehen vermutlich nicht.
+Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf.
 
 **Stufe 2 – Aufnahme steuern.**
 Start, Stopp, neuer Teil, „Highlight merken“. Die Uhr zeigt: läuft, Dauer, Warnung bei Hitze oder wenig Speicher.
 
 **Stufe 3 – Punkte der Uhr in der Auswertung verwenden.** Größter Nutzen.
-Jeden Punkt der Uhr über die Zeit dem erkannten Ballwechsel zuordnen und als Angabe des Nutzers eintragen. Vorher prüfen: Uhrzeit von Uhr und Handy abgleichen, vergessene und doppelte Eingaben, Eingaben erst beim nächsten Aufschlag.
+Übertragen wird, sobald die Verbindung da ist: Jede Eingabe hat eine Nummer, die Uhr schickt sie, bis das Handy sie bestätigt. So fehlt nichts und nichts zählt doppelt.
+Zuordnen über die Zeit: Gedrückt wird nach dem Punkt, also gehört die Eingabe zum Ballwechsel davor. Bei der Übertragung vergleichen beide ihre Uhrzeit, damit ein Unterschied herausgerechnet wird. Zusätzlich die Reihenfolge abgleichen, auch die Aufschlagfehler helfen dabei. Passt etwas nicht zusammen, in der Punkteliste zeigen statt raten. Eintragen als Angabe des Nutzers.
+Vorher prüfen: vergessene Eingaben, Eingaben erst beim nächsten Aufschlag, spätes „Zurück“.
 
-**Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.**
+**Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.** Vom Nutzer auf später gelegt.
 Erst nach Stufe 0, nach einer Messung „auswerten während der Aufnahme“ und nach „Linien selbst finden“. Antwort: IN, OUT oder zu knapp, mit Abstand und Vibration.
 
 **Automatisch bei jedem Aus vibrieren:** erst neu überlegen, wenn Stufe 4 schnell und verlässlich genug ist.
@@ -85,12 +94,15 @@ Im Spiel Knöpfe statt Touch (Schweiß, Bewegung). Die Bedeutung gibt es schon i
 
 | Knopf | Kurz | Lang |
 |---|---|---|
-| oben | Punkt für mich | – |
-| unten | Punkt für den Gegner | – |
-| Start | Aufschlagfehler | Menü: Aufnahme, Match beenden |
-| zurück | rückgängig | – |
+| links Mitte (oben) | Punkt für mich | Menü: Highlight, Aufnahme, Match beenden |
+| links unten (unten) | Punkt für den Gegner | – |
+| rechts oben (Start) | Aufschlagfehler; der zweite zählt von selbst als Doppelfehler | – |
+| rechts unten (zurück) | letzte Eingabe zurücknehmen | – |
 
-Offen ist, wohin „Highlight“ und „Ball prüfen“ kommen. Jede Eingabe mit kurzer Vibration bestätigen, damit man nicht hinsehen muss.
+Links oben ist das Licht, das kann eine App nicht belegen. „Zurück“ darf die App nie schließen. Der Weg zum Zifferblatt beendet sie, daher möglichst abfangen; ob das bei allen Tasten geht, zeigt Stufe 0.
+Anzeige: Punkte groß, darunter Spiele und Sätze, wer aufschlägt, 1. oder 2. Aufschlag. Vor dem Match nur eine Frage: Wer schlägt zuerst auf?
+
+Jede Eingabe mit kurzer Vibration bestätigen, damit man nicht hinsehen muss.
 
 ## Wo es im Code andockt
 
@@ -107,23 +119,27 @@ Die Uhr-App bekäme einen eigenen Ordner, etwa `garmin/`.
 
 ## Bauen und aufspielen
 
-- Uhr-Apps schreibt man in **Monkey C** mit Garmins kostenlosem Connect IQ SDK. Die Gerätedateien lädt der SDK Manager, dafür braucht es ein Garmin-Konto (Suche).
-- Aufspielen ohne Store: `.prg` per USB in den Ordner `GARMIN/APPS` der Uhr kopieren (Suche: Garmins Anleitung).
-- **In der Cloud geht das heute nicht:** `developer.garmin.com` ist gesperrt, und die Gerätedateien brauchen eine Anmeldung. Zwei Wege: am PC des Nutzers bauen (Visual Studio Code mit Garmins Erweiterung), oder die Adresse in der Umgebung freigeben und klären, ob der Bau ohne Anmeldung geht.
+- Uhr-Apps schreibt man in **Monkey C** mit Garmins kostenlosem Connect IQ SDK. Die Gerätedateien lädt der SDK Manager, dafür braucht es ein Garmin-Konto (Garmin).
+- Aufspielen ohne Store: `.prg` per USB in den Ordner `GARMIN/APPS` der Uhr kopieren (Garmin).
+- **Gebaut wird am PC des Nutzers** (Ja vom 29.12.2026; Visual Studio Code mit Garmins Erweiterung). Der SDK Manager verlangt die Anmeldung mit dem Garmin-Konto, darum nicht in der Cloud.
 - Den Entwicklerschlüssel einmal erzeugen, sicher aufheben und nie einchecken. Passwörter gehören nicht in den Chat.
 
-## Offene Fragen an den Nutzer
+## Antworten des Nutzers (29.12.2026)
 
-1. Ist es die **fēnix 7S oder die 7S Pro**? Hier schrieb der Nutzer 7S, in [PLAN.md](PLAN.md) steht 7S Pro. Es sind verschiedene Geräte im SDK.
-2. Zeichnest du Tennis heute mit der Uhr auf, und soll das weiter in Garmin Connect erscheinen?
-3. Was ist wichtiger: mitzählen oder „Ball prüfen“? Vorschlag: mitzählen.
-4. Zählst du auch für den Gegner, und würdest du nach **jedem** Punkt drücken?
-5. Hast du einen PC, an dem du die Uhr per USB anschließen und Garmins Programm installieren kannst?
-6. Trägst du die Uhr am Schlagarm? (Bedienung und Erschütterung)
-7. Spielst du Turniere oder Mannschaft? Dann vorher prüfen, ob Uhr und Hinweise dort erlaubt sind.
+1. **Uhr:** fēnix 7S Sapphire Solar.
+2. **Aufzeichnung:** Tennis wird heute mit der Uhr aufgezeichnet und soll weiter in Garmin Connect landen. Unsere App übernimmt das.
+3. **Bauen am PC und Aufspielen per USB:** ja.
+4. **Wichtigstes Ziel:** mitzählen, damit die Videoauswertung davon profitiert. „Letzten Ball prüfen“ kommt später.
+5. **Eingaben:** nach jedem Punkt der Gewinner und dazu jeder Aufschlagfehler. Der Spielstand soll sichtbar sein, und es braucht ein „Zurück“ bei Vertippern.
+6. **Arm:** nicht der Schlagarm.
+7. **Zählweise:** zwei Gewinnsätze, mit Vorteil, Tiebreak bei 6:6. Das ist die Voreinstellung in `MatchConfig`.
+8. **Ohne Handy zählen:** ja, nach einem Abbruch wird nachgereicht und über die Uhrzeit zugeordnet.
+9. **Turniere:** nein, nur Hobby.
+10. **Garmins Seiten freigeben:** ja, erledigt.
 
-## Quellen (über Suche gefunden, vor dem Bauen im Original lesen)
+## Quellen
 
 - Garmin: [Compatible Devices](https://developer.garmin.com/connect-iq/compatible-devices/), [Communications](https://developer.garmin.com/connect-iq/api-docs/Toybox/Communications.html), [ActivityRecording](https://developer.garmin.com/connect-iq/api-docs/Toybox/ActivityRecording.html), [Attention](https://developer.garmin.com/connect-iq/api-docs/Toybox/Attention.html), [App Types](https://developer.garmin.com/connect-iq/articles/connect-iq-basics/App_Types.html), [Mobile SDK für Android](https://developer.garmin.com/connect-iq/core-topics/mobile-sdk-for-android/), [erste App](https://developer.garmin.com/connect-iq/connect-iq-basics/your-first-app/)
 - Forum: [Übertragung zu langsam](https://forums.garmin.com/developer/connect-iq/f/discussion/316906/sending-data-from-android-to-watch-is-too-slow), [BLE echt und simuliert](https://forums.garmin.com/developer/connect-iq/f/discussion/2449/ble-simulation-vs-actual-ble), [Nachrichten je Sekunde](https://forums.garmin.com/developer/connect-iq/f/discussion/162925/maximum-amount-of-messages-per-second-over-ble-connection), [gekreuzte Nachrichten, Instinct 2](https://forums.garmin.com/developer/connect-iq/i/bug-reports/instinct-2-watch-app-stops-drawing-and-stops-receiving-phone-messages-iq-when-phone-and-watch-messages-cross)
+- Am 29.12.2026 gelesen: [Gerätedaten fēnix 7S](https://developer.garmin.com/connect-iq/device-reference/fenix7s/), [App-Ablauf und Start aus der Übersichtsliste](https://developer.garmin.com/connect-iq/core-topics/application-and-system-modules/), [Eingaben](https://developer.garmin.com/connect-iq/core-topics/input-handling/), [App neben einer Aktivität](https://forums.garmin.com/developer/connect-iq/f/discussion/283299/is-the-fenix-7-able-to-run-apps-while-recording-an-activity), [App endet beim Zifferblatt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/bug-if-user-goes-to-watch-face-glance-carousel-from-activity-app-the-app-exits-session-is-saved-etc), [Uhr ablegen](https://forums.garmin.com/developer/connect-iq/i/bug-reports/app-terminated-on-wrist-off-during-an-activityrecording-session-leaves-the-session-orphaned-activity-list-blocked-watch-needs-a-reboot), [Antippen im Datenfeld](https://forums.garmin.com/developer/connect-iq/f/discussion/415427/ontap-support-for-recent-watches-works-in-simulator-not-on-real-devices)
 - SwingVision: [App Store](https://apps.apple.com/us/app/swingvision-tennis-pickleball/id989461317), [Podcast mit dem Gründer](https://secondservepodcast.com/2025/10/16/ep-292-disputed-line-calls/); zum Vergleich [Line Umpire](https://apps.apple.com/sz/app/line-umpire/id1592978649)
