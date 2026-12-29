@@ -1,0 +1,53 @@
+# Versuchs-App auf die Uhr bringen
+
+Für die fēnix 7S. Dauert beim ersten Mal am längsten, weil Garmins Programme dazukommen; danach sind es nur noch Bauen und Kopieren.
+
+An der Uhr wird nichts verstellt. Es kommt nur eine Datei dazu, die sich jederzeit wieder löschen lässt. **In den Ordnern der Uhr nichts anderes löschen oder verschieben.**
+
+## 1. Einmal am PC einrichten
+
+1. **SDK Manager:** Auf <https://developer.garmin.com/connect-iq/sdk/> „Accept & Download for Windows“ wählen. Damit nimmst du Garmins Bedingungen an. ZIP entpacken, Programm starten, mit deinem Garmin-Konto anmelden.
+2. Im Reiter **SDK** das neueste laden und als aktives SDK wählen. Im Reiter **Devices** die **fēnix 7S** laden. Hat deine Uhr oben im Gehäuse eine LED-Leuchte, ist es die **fēnix 7S Pro**; dann diese.
+3. **Java** ab Version 11, falls noch nicht da, zum Beispiel von <https://adoptium.net>.
+4. **Visual Studio Code** von <https://code.visualstudio.com>, darin unter „Extensions“ die Erweiterung **Monkey C** von Garmin. Danach neu starten.
+5. In Visual Studio Code `Strg+Umschalt+P`, „**Monkey C: Generate a Developer Key**“. Die Schlüsseldatei **außerhalb** des Projektordners speichern und aufheben. Nie weitergeben und nie einchecken.
+
+## 2. Bauen
+
+1. In Visual Studio Code „Ordner öffnen“ und **`garmin/versuch`** wählen, nicht den ganzen Projektordner.
+2. `Strg+Umschalt+P`, „**Monkey C: Build for Device**“, die Uhr und einen Zielordner wählen. Dort liegt danach eine Datei mit der Endung `.prg`.
+3. Kommt eine Fehlermeldung: den ganzen Text kopieren und in den Chat geben. Die App ist bisher nur mit einer nachgemachten Uhr geprüft, nicht mit Garmins eigenem Übersetzer.
+
+**Bequemer:** Ist Schritt 1 erledigt, kann Claude am PC (Desktop-App, Projektordner) das Bauen übernehmen: „Bau garmin/versuch für die fenix7s“.
+
+## 3. Auf die Uhr kopieren
+
+1. Uhr mit dem Ladekabel an den PC stecken. Sie erscheint im Explorer.
+2. Die `.prg` in den Ordner **`GARMIN/APPS`** der Uhr kopieren, abstecken.
+3. An der Uhr rechts oben drücken. „Ballistic Versuch“ steht in der Liste der Aktivitäten, vermutlich weit unten.
+
+Wieder loswerden: dieselbe Datei in `GARMIN/APPS` löschen.
+
+## Knöpfe
+
+| Knopf | Kurz | Lang |
+|---|---|---|
+| rechts oben | Start; im Spiel: Aufschlagfehler; in der Pause: weiter | |
+| links Mitte | Punkt für dich | **Menü:** Pause, Speichern, Verwerfen, Protokoll |
+| links unten | Punkt für den Gegner | |
+| rechts unten | letzte Eingabe zurück | |
+
+Der Touchscreen ist in der App aus. Punkte und Fehler werden im Versuch nur zusammengezählt; 15, 30, 40 kommt mit der richtigen App.
+
+## Was wir herausfinden wollen
+
+Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter **Menü → Protokoll** (neueste Zeile oben, links unten blättert), ein Foto davon genügt.
+
+1. **Knöpfe:** 10-mal schnell hintereinander links Mitte. Zählt sie genau 10? Zählt langes Drücken nur als Menü und nicht zusätzlich als Punkt?
+2. **Vibration:** Spürst du einmal, zweimal, dreimal und lang auseinander?
+3. **Lang drücken:** Was macht die Uhr, wenn du rechts oben, rechts unten und links unten lang drückst? Läuft die App danach weiter?
+4. **Aufzeichnung:** 10 Minuten laufen lassen, dabei bewegen, dann Menü → Pause → Speichern. Kommt es als **Tennis** in Garmin Connect an? Mit einer früheren Einheit vergleichen: Puls, Pulsbereiche, Kalorien, Trainingseffekt, Strecke, Schweißverlust. **Was fehlt?**
+5. **GPS:** Haben deine bisherigen Tennis-Einheiten in Garmin Connect eine Karte? Wenn ja, vor dem Start Menü → GPS auf „an“.
+6. **Abbruch:** Mitten im Spiel versuchen, zum Zifferblatt zu kommen. Danach die App neu öffnen: Steht der Stand noch da, und geht es rechts oben weiter?
+7. **Uhr ablegen:** Im Spiel eine Minute vom Arm nehmen. Läuft die App weiter? Hängt danach die Liste der Aktivitäten, die Uhr neu starten (Licht-Knopf lange halten) und mir sagen.
+8. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.

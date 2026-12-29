@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "description": "Prüft die Uhr-App ohne Garmins Baukasten",
+  "scripts": { "test": "node versuch.test.js" },
+  "dependencies": { "@markw65/prettier-plugin-monkeyc": "1.0.71" }
+}

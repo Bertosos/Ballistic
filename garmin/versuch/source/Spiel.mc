@@ -1,0 +1,176 @@
+import Toybox.Application;
+import Toybox.Attention;
+import Toybox.Lang;
+import Toybox.System;
+import Toybox.Timer;
+import Toybox.WatchUi;
+
+module Zustand {
+    const BEREIT = 0;
+    const LAEUFT = 1;
+    const PAUSE = 2;
+    // Die Uhr hat die App mitten im Spiel beendet.
+    const UNTERBROCHEN = 3;
+}
+
+// Hält alles zusammen: was ein Knopf gerade bedeutet und was dabei geschieht.
+class Spiel {
+    var zustand = Zustand.BEREIT;
+    var protokoll;
+    var eingaben;
+    var aufzeichnung;
+    var handy;
+    private var takt;
+
+    function initialize() {
+        protokoll = new Protokoll();
+        eingaben = new Eingaben();
+        aufzeichnung = new Aufzeichnung();
+        handy = new Handy(eingaben, protokoll);
+        takt = new Timer.Timer();
+    }
+
+    function beginne() {
+        if (Application.Storage.getValue("laeuft") == true) {
+            zustand = Zustand.UNTERBROCHEN;
+        }
+        protokoll.schreibe("App gestartet");
+        // Im Spiel nur Knöpfe: Schweiß und Ärmel sollen nichts auslösen.
+        if (WatchUi has :configureTouchEvents) {
+            WatchUi.configureTouchEvents({ :enabled => false });
+        }
+        handy.beginne();
+        takt.start(method(:jedeSekunde), 1000, true);
+    }
+
+    function jedeSekunde() as Void {
+        handy.schaueNach();
+        WatchUi.requestUpdate();
+    }
+
+    // Ohne das hier bliebe eine Aufzeichnung ohne App zurück und die Uhr könnte hängen.
+    function hoereAuf() {
+        takt.stop();
+        if (aufzeichnung.gibtEs()) {
+            schreibeWerte();
+            var gut = aufzeichnung.speichere();
+            protokoll.schreibe(gut ? "beendet, gespeichert" : "beendet, NICHT gespeichert");
+        } else {
+            protokoll.schreibe("beendet");
+        }
+        protokoll.sichere();
+    }
+
+    // false: Die Uhr soll den Knopf selbst behandeln, also die App schließen.
+    function druecke(taste) {
+        if (zustand == Zustand.LAEUFT) {
+            if (taste == WatchUi.KEY_UP) {
+                notiere(Art.PUNKT_ICH);
+            } else if (taste == WatchUi.KEY_DOWN) {
+                notiere(Art.PUNKT_GEGNER);
+            } else if (taste == WatchUi.KEY_ENTER) {
+                notiere(Art.FEHLER);
+            } else if (taste == WatchUi.KEY_ESC && eingaben.laesstSichZuruecknehmen()) {
+                notiere(Art.ZURUECK);
+            }
+            return true;
+        }
+        if (taste == WatchUi.KEY_ENTER) {
+            if (zustand == Zustand.BEREIT) {
+                starte();
+            } else {
+                weiter();
+            }
+            return true;
+        }
+        return !(zustand == Zustand.BEREIT && taste == WatchUi.KEY_ESC);
+    }
+
+    function starte() {
+        nimmAuf(Art.START);
+    }
+
+    function weiter() {
+        nimmAuf(Art.WEITER);
+    }
+
+    private function nimmAuf(art) {
+        if (!aufzeichnung.beginne()) {
+            protokoll.schreibe("Aufzeichnung startet nicht");
+        }
+        wechsle(Zustand.LAEUFT, art);
+    }
+
+    function pausiere() {
+        aufzeichnung.pausiere();
+        wechsle(Zustand.PAUSE, Art.PAUSE);
+    }
+
+    function speichere() {
+        // Nach einer Unterbrechung ist schon gespeichert.
+        if (aufzeichnung.gibtEs()) {
+            schreibeWerte();
+            protokoll.schreibe(aufzeichnung.speichere() ? "gespeichert" : "NICHT gespeichert");
+        }
+        wechsle(Zustand.BEREIT, Art.ENDE);
+    }
+
+    // Zum Vergleich mit dem, was Garmin Connect danach zeigt.
+    private function schreibeWerte() {
+        var w = aufzeichnung.werte();
+        if (w == null) {
+            return;
+        }
+        protokoll.schreibe("Puls Mittel " + oder(w.averageHeartRate) + ", max " + oder(w.maxHeartRate));
+        protokoll.schreibe(oder(w.calories) + " kcal, Effekt " + (w.trainingEffect == null ? "-" : w.trainingEffect.format("%.1f")));
+        protokoll.schreibe("Strecke " + (w.elapsedDistance == null ? "-" : w.elapsedDistance.toNumber().toString()) + " m");
+    }
+
+    private function oder(wert) {
+        return wert == null ? "-" : wert.toString();
+    }
+
+    function verwirf() {
+        aufzeichnung.verwirf();
+        wechsle(Zustand.BEREIT, Art.VERWORFEN);
+    }
+
+    function loescheAlles() {
+        eingaben.loesche();
+        protokoll.loesche();
+        WatchUi.requestUpdate();
+    }
+
+    private function wechsle(neu, art) {
+        zustand = neu;
+        Application.Storage.setValue("laeuft", neu != Zustand.BEREIT);
+        notiere(art);
+    }
+
+    private function notiere(art) {
+        eingaben.notiere(art);
+        vibriere(art);
+        protokoll.schreibe(Art.name(art) + ", " + eingaben.dauerMs + " ms");
+        protokoll.sichere();
+        handy.schaueNach();
+        WatchUi.requestUpdate();
+    }
+
+    // Jede Eingabe fühlt sich anders an, damit man nicht hinsehen muss.
+    private function vibriere(art) {
+        if (!(Attention has :vibrate)) {
+            return;
+        }
+        var an = new Attention.VibeProfile(75, 120);
+        var aus = new Attention.VibeProfile(0, 100);
+        var muster = [new Attention.VibeProfile(75, 500)];
+        if (art == Art.PUNKT_ICH) {
+            muster = [an];
+        } else if (art == Art.PUNKT_GEGNER) {
+            muster = [an, aus, an];
+        } else if (art == Art.ZURUECK) {
+            muster = [an, aus, an, aus, an];
+        }
+        Attention.vibrate(muster);
+    }
+}

@@ -1,12 +1,12 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 29.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, noch nichts umgesetzt.** Als Nächstes braucht es das Ja des Nutzers zum Ablauf.
+Stand 29.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Auf der echten Uhr ist sie noch nicht gelaufen, mit Garmins Übersetzer noch nicht gebaut. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
 
 ## Für den neuen Chat
 
 1. Mit dem Nutzer Deutsch sprechen, kurz und ohne Fachsprache. Zuerst diese Datei lesen, dann den Anfang von [UEBERGABE.md](UEBERGABE.md) (Ziel, Entscheidungen, „Was es gibt“).
 2. **Zweig:** Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. Von dort einen eigenen Zweig beginnen. In den Hauptbranch erst nach dem Ja des Nutzers.
-3. Die Fragen sind beantwortet (unten). Erst nach dem Ja des Nutzers der kleine Versuch (Stufe 0), danach eine richtige Uhr-App.
+3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Erst wenn sie auf der Uhr taugt, die richtige Uhr-App (Stufe 1).
 4. Das Repo ist öffentlich: keinen Garmin-Entwicklerschlüssel, keine Zugangsdaten, keine echten Namen einchecken.
 
 ## Was der Nutzer möchte
@@ -40,6 +40,7 @@ Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „S
 | **App verlassen** | Geht man auf der fēnix 7 aus einer Uhr-App zum Zifferblatt, wird sie beendet und die Aufzeichnung gespeichert. Garmin führt den Fehler als „Acknowledged“ (Epix 2, fēnix 7) | Forum |
 | Uhr ablegen | Auf Forerunner 265 und 970 beendet das eine aufzeichnende App; ohne Aufräumen in `onStop` hing die 265 bis zum Neustart. Für die fēnix 7S nichts gefunden | Forum |
 | Trainingswerte (Trainingseffekt, Belastung) | widersprüchlich, ob sie bei fremden Apps erscheinen. In Stufe 0 mit einer normalen Aufzeichnung vergleichen | Forum |
+| Touchscreen | lässt sich für die App abschalten (`WatchUi.configureTouchEvents`), gegen Schweiß und Ärmel | Garmin |
 | Vibration | `Attention.vibrate`. Einstellungen der Uhr gehen wohl vor | Forum |
 | Nachrichten | Briefkasten: Was für die App ankommt, wartet, bis sie es abholt. In Gegenrichtung muss die Uhr selbst merken, was noch nicht bestätigt ist | Garmin |
 | Übertragungszeit | 2 bis 3 s in einem alten Bericht (fēnix 6X Pro). Für die fēnix 7S nichts gefunden | Forum |
@@ -70,8 +71,11 @@ Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „S
 Winzige Uhr-App und eine Testseite in der Kamera-App. Zu Hause prüfen: Kommen alle vier Knöpfe an, auch schnell hintereinander? Vibriert sie? Landet die Aufzeichnung als Tennis in Garmin Connect, und fehlt etwas gegenüber sonst? Was passiert beim Wechsel zum Zifferblatt und beim Ablegen? Kommen die Eingaben am Handy an, auch nach einer Unterbrechung, und wie weit gehen die Uhrzeiten auseinander?
 Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern/s) beim nächsten Spielen nebenbei mitschreiben. Das zählt erst für Stufe 2.
 
+**Stand:** Uhr-App fertig zum Ausprobieren (`garmin/versuch`): vier Knöpfe, Menü, Vibration, Aufzeichnung, Weiterzählen nach einem Abbruch, Übertragung mit Bestätigung. Das Nachrichtenformat steht oben in `Handy.mc`. **Die Testseite in der Kamera-App fehlt noch.**
+Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach JavaScript und spielt ihn auf einer nachgemachten Uhr durch (`npm install && npm test`); `node api.js` vergleicht alle benutzten Namen mit Garmins Seiten. Den Baukasten selbst nicht in die Cloud laden: Wer ihn lädt, nimmt Garmins Vertrag an, das macht der Nutzer an seinem PC.
+
 **Stufe 1 – Zählen an der Uhr, auch ohne Handy.**
-Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf.
+Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf, **im selben Umfang wie Garmins eigene** (Wunsch des Nutzers): Puls messen und anzeigen, Kalorien, Trainingseffekt, auf Wunsch GPS. `Activity.Info` gibt all das auf der fēnix 7S her; was in Garmin Connect fehlt, zeigt Stufe 0.
 
 **Stufe 2 – Aufnahme steuern.**
 Start, Stopp, neuer Teil, „Highlight merken“. Die Uhr zeigt: läuft, Dauer, Warnung bei Hitze oder wenig Speicher.
@@ -115,7 +119,7 @@ Jede Eingabe mit kurzer Vibration bestätigen, damit man nicht hinsehen muss.
 | Angaben des Nutzers je Punkt | `Wertung.kt`: `setze` (Gewinner), `setzeAufschlag`, `setzeEnde`, `setzeFavorit` (Highlight). Die Punkte der Uhr sollten denselben Weg nehmen |
 | Wann eine Aufnahme begann | bisher nur im Dateinamen, sekundengenau (`ballistic_JJJJMMTT_HHMMSS_001.mp4`). Für Stufe 3 genauer festhalten |
 
-Die Uhr-App bekäme einen eigenen Ordner, etwa `garmin/`.
+Die Uhr-App hat einen eigenen Ordner: `garmin/`.
 
 ## Bauen und aufspielen
 

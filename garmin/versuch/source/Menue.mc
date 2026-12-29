@@ -1,0 +1,93 @@
+import Toybox.Lang;
+import Toybox.System;
+import Toybox.WatchUi;
+
+function oeffneMenue(spiel) {
+    var menue = new WatchUi.Menu2({ :title => "Versuch" });
+    if (spiel.zustand == Zustand.LAEUFT) {
+        menue.addItem(new WatchUi.MenuItem("Pause", null, :pause, null));
+    } else if (spiel.zustand == Zustand.BEREIT) {
+        menue.addItem(new WatchUi.MenuItem("Start", "Tennis aufzeichnen", :start, null));
+    } else {
+        menue.addItem(new WatchUi.MenuItem("Weiter", null, :weiter, null));
+    }
+    if (spiel.zustand != Zustand.BEREIT) {
+        menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+    }
+    // Nach einer Unterbrechung ist die Aufzeichnung schon gespeichert, da gibt es nichts zu verwerfen.
+    if (spiel.aufzeichnung.gibtEs()) {
+        menue.addItem(new WatchUi.MenuItem("Verwerfen", null, :verwerfen, null));
+    }
+    if (spiel.zustand == Zustand.BEREIT) {
+        menue.addItem(new WatchUi.MenuItem("GPS", gpsText(spiel), :gps, null));
+    }
+    menue.addItem(new WatchUi.MenuItem("Protokoll", null, :protokoll, null));
+    if (spiel.zustand == Zustand.BEREIT) {
+        menue.addItem(new WatchUi.MenuItem("Alles löschen", "Eingaben und Protokoll", :loeschen, null));
+        menue.addItem(new WatchUi.MenuItem("App schließen", null, :schliessen, null));
+    }
+    WatchUi.pushView(menue, new MenueTasten(spiel), WatchUi.SLIDE_UP);
+}
+
+function gpsText(spiel) {
+    return spiel.aufzeichnung.gps ? "an" : "aus";
+}
+
+class MenueTasten extends WatchUi.Menu2InputDelegate {
+    private var spiel;
+
+    function initialize(spiel) {
+        Menu2InputDelegate.initialize();
+        self.spiel = spiel;
+    }
+
+    function onSelect(eintrag) {
+        var was = eintrag.getId();
+        if (was == :gps) {
+            spiel.aufzeichnung.schalteGps();
+            eintrag.setSubLabel(gpsText(spiel));
+            return;
+        }
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        if (was == :pause) {
+            spiel.pausiere();
+            // Gleich weiter ins Pausenmenü: Dort steht das Speichern.
+            oeffneMenue(spiel);
+        } else if (was == :start) {
+            spiel.starte();
+        } else if (was == :weiter) {
+            spiel.weiter();
+        } else if (was == :speichern) {
+            spiel.speichere();
+        } else if (was == :verwerfen) {
+            frage("Aufzeichnung verwerfen?", :verwirf);
+        } else if (was == :loeschen) {
+            frage("Alles löschen?", :loescheAlles);
+        } else if (was == :protokoll) {
+            var seite = new Protokollseite(spiel.protokoll);
+            WatchUi.pushView(seite, new Protokolltasten(seite), WatchUi.SLIDE_UP);
+        } else if (was == :schliessen) {
+            System.exit();
+        }
+    }
+
+    private function frage(text, tu) {
+        WatchUi.pushView(new WatchUi.Confirmation(text), new Antwort(spiel.method(tu)), WatchUi.SLIDE_IMMEDIATE);
+    }
+}
+
+class Antwort extends WatchUi.ConfirmationDelegate {
+    private var beiJa;
+
+    function initialize(beiJa) {
+        ConfirmationDelegate.initialize();
+        self.beiJa = beiJa;
+    }
+
+    function onResponse(antwort) {
+        if (antwort == WatchUi.CONFIRM_YES) {
+            beiJa.invoke();
+        }
+        return true;
+    }
+}
