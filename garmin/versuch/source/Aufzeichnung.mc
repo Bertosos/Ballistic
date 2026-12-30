@@ -4,6 +4,7 @@ import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Position;
 import Toybox.Sensor;
+import Toybox.System;
 
 // Zeichnet Tennis auf, damit es wie gewohnt in Garmin Connect erscheint, möglichst mit
 // demselben Umfang wie Garmins eigene Tennis-Aktivität. Kalorien, Herzfrequenzbereiche und
@@ -66,8 +67,14 @@ class Aufzeichnung {
         pausiere();
         var gut = behalten ? sitzung.save() : sitzung.discard();
         sitzung = null;
-        Sensor.setEnabledSensors([]);
-        Position.enableLocationEvents(Position.LOCATION_DISABLE, method(:ort));
+        // Beendet die Uhr die App, ist sie nicht mehr vorn und darf das vielleicht nicht. Dann schaltet
+        // die Uhr selbst ab.
+        try {
+            Sensor.setEnabledSensors([]);
+            Position.enableLocationEvents(Position.LOCATION_DISABLE, method(:ort));
+        } catch (e) {
+            System.println("Sensoren nicht abgeschaltet");
+        }
         return gut;
     }
 

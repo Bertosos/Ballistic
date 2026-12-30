@@ -37,10 +37,8 @@ class Spiel {
             zustand = Zustand.UNTERBROCHEN;
         }
         protokoll.schreibe("App gestartet");
-        // Wischen blättert nur. Punkte gibt es allein mit den Knöpfen, damit Schweiß und Ärmel nichts zählen.
-        if (WatchUi has :configureTouchEvents) {
-            WatchUi.configureTouchEvents({ :enabled => true });
-        }
+        // Hier keinen Touchscreen einstellen: Das geht erst im Vordergrund, vorher stürzt die App ab
+        // (so geschehen auf der 7S am 30.12.2026). Er ist auch ohne das an.
         handy.beginne();
         takt.start(method(:jedeSekunde), 1000, true);
     }

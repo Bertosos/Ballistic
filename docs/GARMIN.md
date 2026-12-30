@@ -1,6 +1,6 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Auf der echten Uhr ist sie noch nicht gelaufen, mit Garmins Übersetzer (SDK 9.3.1, am PC des Nutzers eingerichtet) noch nicht fertig gebaut: Der erste Versuch am 30.12. scheiterte an einer fehlenden Typangabe in `Handy.mc`, sie ist ergänzt. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. Der erste Start stürzte ab (Touchscreen-Einstellung in `onStart`), das ist behoben, aber noch nicht wieder auf der Uhr. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
 
 ## Für den neuen Chat
 
@@ -40,7 +40,7 @@ Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „S
 | **App verlassen** | Geht man auf der fēnix 7 aus einer Uhr-App zum Zifferblatt, wird sie beendet und die Aufzeichnung gespeichert. Garmin führt den Fehler als „Acknowledged“ (Epix 2, fēnix 7) | Forum |
 | Uhr ablegen | Auf Forerunner 265 und 970 beendet das eine aufzeichnende App; ohne Aufräumen in `onStop` hing die 265 bis zum Neustart. Für die fēnix 7S nichts gefunden | Forum |
 | Trainingswerte (Trainingseffekt, Belastung) | widersprüchlich, ob sie bei fremden Apps erscheinen. In Stufe 0 mit einer normalen Aufzeichnung vergleichen | Forum |
-| Touchscreen | lässt sich für die App abschalten (`WatchUi.configureTouchEvents`), gegen Schweiß und Ärmel. Wir lassen ihn an, aber nur Wischen nach oben und unten blättert zur Seite mit den Werten; Punkte gibt es allein mit den Knöpfen. Nach rechts wischen melden manche Uhren als „zurück“, das fängt `Tasten.onKey` ab | Garmin |
+| Touchscreen | lässt sich für die App abschalten (`WatchUi.configureTouchEvents`), gegen Schweiß und Ärmel. Wir lassen ihn an, aber nur Wischen nach oben und unten blättert zur Seite mit den Werten; Punkte gibt es allein mit den Knöpfen. Die Einstellung geht **erst im Vordergrund**: in `onStart` stürzt die App ab (7S des Nutzers, 30.12.2026), deshalb rufen wir sie nicht auf. Nach rechts wischen melden manche Uhren als „zurück“, das fängt `Tasten.onKey` ab | Garmin |
 | Vibration | `Attention.vibrate`. Einstellungen der Uhr gehen wohl vor | Forum |
 | Nachrichten | Briefkasten: Was für die App ankommt, wartet, bis sie es abholt. In Gegenrichtung muss die Uhr selbst merken, was noch nicht bestätigt ist | Garmin |
 | Übertragungszeit | 2 bis 3 s in einem alten Bericht (fēnix 6X Pro). Für die fēnix 7S nichts gefunden | Forum |

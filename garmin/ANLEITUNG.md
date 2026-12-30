@@ -26,6 +26,8 @@ An der Uhr wird nichts verstellt. Es kommt nur eine App dazu, die sich wieder en
 2. Die `.prg` in den Ordner **`GARMIN/APPS`** der Uhr kopieren, abstecken.
 3. An der Uhr rechts oben drücken. „Ballistic Versuch“ steht in der Liste der Aktivitäten, vermutlich weit unten.
 
+**Kommt beim Öffnen das IQ-Zeichen mit Rufzeichen**, ist die App abgestürzt. Der Uhr schadet das nicht. Dann vom Ordner `GARMIN/APPS/LOGS` der Uhr die Datei `CIQ_LOG` (`.yml` und `.bak`) auf den PC kopieren und den Text in den Chat geben.
+
 Nach dem Abstecken **verschwindet die Datei aus dem Ordner**. Das ist bei der fēnix 7 normal: Die Uhr verschiebt sie an einen verborgenen Ort.
 
 **Wieder entfernen**, laut Garmins Forum einer dieser zwei Wege (von uns noch nicht ausprobiert):

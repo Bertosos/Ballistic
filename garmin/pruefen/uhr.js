@@ -87,6 +87,8 @@ function neueUhr() {
   sprache.nurUhrfehler = (e) => { if (!(e instanceof Uhrfehler)) throw e; };
   sprache.falscheZahl = (n, soll, ist) => { throw new Uhrfehler(`${n}: ${ist} statt ${soll} Parameter`); };
 
+  // Manches erlaubt die Uhr nur, solange die App vorn ist: nicht in onStart und nicht in onStop.
+  const nurVorn = (n) => { if (!uhr.vorn) throw new Uhrfehler(n + ": App ist nicht im Vordergrund"); };
   const oben = () => uhr.ansichten[uhr.ansichten.length - 1];
   const namen = (...n) => Object.fromEntries(n.map((x, i) => [x, i]));
   const wert = (o, n) => o.paare.get(Symbol.for(n));
@@ -130,7 +132,7 @@ function neueUhr() {
     },
     Attention: {
       VibeProfile: class { constructor(staerke, dauer) { Object.assign(this, { staerke, dauer }); } },
-      vibrate: (m) => { if (m.length > 8) throw new Uhrfehler("zu viele Abschnitte"); uhr.vibriert.push(m.filter((x) => x.staerke > 0).map((x) => x.dauer)); },
+      vibrate: (m) => { nurVorn("vibrate"); if (m.length > 8) throw new Uhrfehler("zu viele Abschnitte"); uhr.vibriert.push(m.filter((x) => x.staerke > 0).map((x) => x.dauer)); },
     },
     Communications: {
       ConnectionListener: class extends Objekt {},
@@ -143,7 +145,7 @@ function neueUhr() {
     },
     Lang: { format: (f, w) => f.replace(/\$(\d+)\$/g, (_, i) => text(w[i - 1])) },
     Position: { LOCATION_CONTINUOUS: 1, LOCATION_DISABLE: 2, enableLocationEvents: (art) => { uhr.gps = art === 1; } },
-    Sensor: { SENSOR_HEARTRATE: 0, setEnabledSensors: (s) => { uhr.pulsmesser = s.length > 0; return s; } },
+    Sensor: { SENSOR_HEARTRATE: 0, setEnabledSensors: (s) => { nurVorn("setEnabledSensors"); uhr.pulsmesser = s.length > 0; return s; } },
     System: {
       getTimer: () => uhr.ms, println: (t) => uhr.ausgabe.push(t), exit: () => { uhr.beendet = true; },
       getDeviceSettings: () => ({ phoneConnected: uhr.telefon }), getClockTime: () => ({ hour: 9, min: 5, sec: 7 }),
@@ -159,14 +161,14 @@ function neueUhr() {
       View: class extends Objekt {}, BehaviorDelegate: Tastenempfaenger, Menu2InputDelegate: class extends Objekt {},
       ConfirmationDelegate: class extends Objekt {}, Confirmation: class { constructor(t) { this.t = t; } }, Menu2, MenuItem,
       pushView: (v, d) => { uhr.ansichten.push([v, d]); }, popView: () => { uhr.ansichten.pop(); },
-      requestUpdate: () => {}, configureTouchEvents: (o) => { uhr.touch = wert(o, "enabled"); return true; },
+      requestUpdate: () => {}, configureTouchEvents: (o) => { nurVorn("configureTouchEvents"); uhr.touch = wert(o, "enabled"); return true; },
     },
   };
   uhr.sprache = sprache;
 
   // --- Bedienung von außen ---
-  uhr.starte = (App) => { uhr.ansichten = []; uhr.beendet = false; uhr.app = new App(); uhr.app.onStart(null); uhr.ansichten.push(uhr.app.getInitialView()); };
-  uhr.beende = () => { uhr.app.onStop(null); uhr.beendet = true; };
+  uhr.starte = (App) => { uhr.ansichten = []; uhr.beendet = false; uhr.vorn = false; uhr.app = new App(); uhr.app.onStart(null); uhr.ansichten.push(uhr.app.getInitialView()); uhr.vorn = true; uhr.app.onActive(null); };
+  uhr.beende = () => { uhr.vorn = false; uhr.app.onInactive(null); uhr.app.onStop(null); uhr.beendet = true; };
   uhr.warte = (s) => { for (let i = 0; i < s; i++) { uhr.ms += 1000; uhr.sekunden += 1; if (uhr.takt) uhr.takt.invoke(); } };
   uhr.druecke = (taste, dauer = 80) => {
     const k = sprache.module.WatchUi["KEY_" + taste];
