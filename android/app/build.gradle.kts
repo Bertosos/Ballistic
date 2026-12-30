@@ -98,7 +98,7 @@ android {
     sourceSets["test"].java.srcDir("src/uhr/test")
     sourceSets["test"].resources.srcDir("src/uhr/test-daten")
     // Nur der Name ändert sich: Bei gleicher Nummer lässt sich die Fassung ohne Uhr jederzeit darüber installieren
-    defaultConfig.versionNameSuffix = "-uhr1"
+    defaultConfig.versionNameSuffix = "-uhr2"
 }
 dependencies {
     // Spricht über die App Garmin Connect mit der Uhr; geprüft: keine Rechte, kein Internet. Garmins eigene Lizenz, nichts davon ins Repo

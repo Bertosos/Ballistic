@@ -19,18 +19,33 @@ data class Satzbeginn(val art: Art, val davor: List<Int>? = null) {
 }
 
 /**
+ * Garmin-Uhr. sicher: Von ihr kommt, wer gewann und ob der Punkt zählt; false: bitte ansehen, null: Das sagt der Nutzer. Ebenso wechsel und
+ * zweiter. seite, haelfte: Von dort wurde nach ihrer Zählung aufgeschlagen, und das Video sah es anders.
+ */
+data class Uhrteil(val sicher: Boolean? = null, val wechsel: Boolean = false, val zweiter: Boolean = false, val seite: Seite? = null, val haelfte: Haelfte? = null) {
+    /** Kurzform zum Speichern */
+    val text get() = listOfNotNull(sicher?.let { if (it) "1" else "0" }, if (wechsel) "w" else null, if (zweiter) "z" else null, seite?.let { if (it == Seite.VORN) "v" else "h" }, haelfte?.let { if (it == Haelfte.EINSTAND) "e" else "a" }).joinToString("")
+
+    companion object {
+        fun aus(s: String) = Uhrteil(if ('1' in s) true else if ('0' in s) false else null, 'w' in s, 'z' in s, if ('v' in s) Seite.VORN else if ('h' in s) Seite.HINTEN else null,
+            if ('e' in s) Haelfte.EINSTAND else if ('a' in s) Haelfte.VORTEIL else null)
+    }
+}
+
+/**
  * Was der Nutzer zu einem Punkt sagt. t: Zeit des 1. Aufschlags; danach findet sich der Punkt auch nach einer neuen Auswertung
  * wieder. eigen: von ihm hinzugefügt, weil der Aufschlag nicht erkannt wurde. wechsel: Haben die Spieler vor diesem Punkt die
  * Seiten gewechselt? zweiter: Lief der Punkt mit dem 2. Aufschlag? null: wie erkannt. favorit: als Highlight markiert. winner:
  * Endete der Punkt mit einem unerreichbaren Ball des Gewinners und nicht mit einem Fehler des anderen? null: wie erkannt. aVorn:
  * Auf einem Bild von diesem Punkt hat er gezeigt, ob der erste der beiden Namen vorn steht. beginn: Mit diesem Punkt beginnt ein
  * Satz oder ein Tiebreak; null: wie gezählt. gesehen: Stand der erste der beiden Namen vorn, als der Nutzer einen Gewinner antippte?
- * Dabei bleibt es, auch wenn sich der Spielstand nun anders liest (siehe [Punktetafel.ohneTausch]).
+ * Dabei bleibt es, auch wenn sich der Spielstand nun anders liest (siehe [Punktetafel.ohneTausch]). uhr: was davon nicht
+ * der Nutzer sagt, sondern seine Garmin-Uhr.
  */
 data class Angabe(
     val t: Double, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite? = null, val zaehlt: Boolean = true, val eigen: Boolean = false,
     val wechsel: Boolean? = null, val zweiter: Boolean? = null, val favorit: Boolean = false,
-    val winner: Boolean? = null, val aVorn: Boolean? = null, val beginn: Satzbeginn? = null, val gesehen: Boolean? = null,
+    val winner: Boolean? = null, val aVorn: Boolean? = null, val beginn: Satzbeginn? = null, val gesehen: Boolean? = null, val uhr: Uhrteil? = null,
 ) {
     /** Steht der erste der beiden Namen vorn? Das Bild geht vor. */
     val vornIstA get() = aVorn ?: gesehen
@@ -127,7 +142,7 @@ class Punktzeile(
      * Über alle möglichen Spielstände deutlich der wahrscheinlichste Gewinner, oder der Nutzer hat es gesagt. Muss der Spielstand
      * irgendeinen Punkt eines Spiels umdrehen, werden damit alle unsicher, die es gewesen sein können.
      */
-    val sicher get() = when {
+    val sicher get() = if (angabe?.uhr?.sicher == false) false else when {
         gewertet == null -> !verworfen || fehlalarm >= SICHER
         else -> bestaetigt || (1 - fehlalarm) * gewertet.wahrscheinlich >= SICHER
     }
@@ -294,11 +309,15 @@ object Punktetafel {
             val i = punkte.indices.filter { gehoert(a, punkte[it]) }.minByOrNull { q -> punkte[q].aufschlaege.minOf { abs(it - a.t) } } ?: continue
             sagt[i] = a
         }
+        // Wo die Uhr mitzählte, weiß sie besser, von wo aufgeschlagen wurde
+        for (i in punkte.indices) sagt[i]?.uhr?.let { u -> if (u.seite != null || u.haelfte != null) punkte[i] = punkte[i].run { Punktvorschlag(aufschlaege, u.seite ?: seite, u.haelfte ?: haelfte, ende, hemdHinten, hemdVorn) } }
         val zaehlen = punkte.indices.filter { sagt[it]?.zaehlt != false }
         val beginnt = zaehlen.indices.map { k -> punkte[zaehlen[k]].haelfte == Haelfte.EINSTAND && (k == 0 || punkte[zaehlen[k]].seite == punkte[zaehlen[k - 1]].seite) }
         val bilder = zaehlen.map { sagt[it]?.aVorn }
         val kleidung = kleidung(bilder, zaehlen.map { sagt[it]?.gesehen }) { gezeigt -> kleidung(zaehlen.map { punkte[it].hemdHinten }, zaehlen.map { punkte[it].hemdVorn }, beginnt, gezeigt) }
-        val gesagt = zaehlen.map { sagt[it]?.wechsel }
+        val gesagt = zaehlen.map { sagt[it]?.wechsel }.toMutableList()
+        // Zählt der erste Punkt nach dem Seitenwechsel doch nicht, wurde vor dem nächsten gewechselt
+        for (i in punkte.indices) if (i !in zaehlen && sagt[i]?.uhr?.wechsel == true && sagt[i]?.wechsel == true) zaehlen.indexOfFirst { it > i }.let { k -> if (k >= 0) gesagt[k] = gesagt[k] != true }
         val bild = zaehlen.map { sagt[it]?.vornIstA?.let { a -> if (a) 0 else 1 } }
         val beginn = arrayOfNulls<Satzbeginn>(zaehlen.size)
         for (i in punkte.indices) sagt[i]?.beginn?.let { b -> val k = zaehlen.indexOfFirst { it >= i }; if (k >= 0) beginn[k] = b }
@@ -623,7 +642,8 @@ object Punktetafel {
      */
     fun datei(zeilen: List<Punktzeile>): String = buildString {
         fun s(x: Seite?) = when (x) { Seite.VORN -> "vorn"; Seite.HINTEN -> "hinten"; null -> "" }
-        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe;beginn_angabe;satz_davor_angabe;gesehen_angabe\n")
+        val uhr = zeilen.any { it.angabe?.uhr != null } // die Spalte gibt es nur, wenn etwas von der Garmin-Uhr kam
+        append("punkt;zeit_s;aufschlag;haelfte;ball_vorn;ende_s;grund;vorher;gewertet;stand;angabe;eigen;spieler_vorn;wechsel_angabe;schlaege;zweiter_angabe;favorit;abschluss;winner_angabe;fehlalarm;fehlt_davor;bild_angabe;beginn_angabe;satz_davor_angabe;gesehen_angabe${if (uhr) ";uhr" else ""}\n")
         for ((i, z) in zeilen.withIndex()) {
             val p = z.punkt
             append(listOf(i + 1, "%.2f".format(java.util.Locale.US, p.t), s(p.seite), if (p.haelfte == Haelfte.EINSTAND) "einstand" else "vorteil",
@@ -633,7 +653,8 @@ object Punktetafel {
                 p.ende.schlaege, z.angabe?.zweiter?.let { if (it) 1 else 0 } ?: "", if (z.favorit) 1 else 0,
                 z.abschluss?.text?.lowercase() ?: "", z.angabe?.winner?.let { if (it) 1 else 0 } ?: "",
                 "%.2f".format(java.util.Locale.US, z.fehlalarm), z.fehltDavor, z.angabe?.aVorn?.let { if (it) 1 else 0 } ?: "",
-                z.angabe?.beginn?.art?.name?.lowercase() ?: "", z.angabe?.beginn?.davor?.joinToString(":") ?: "", z.angabe?.gesehen?.let { if (it) 1 else 0 } ?: "").joinToString(";")).append('\n')
+                z.angabe?.beginn?.art?.name?.lowercase() ?: "", z.angabe?.beginn?.davor?.joinToString(":") ?: "", z.angabe?.gesehen?.let { if (it) 1 else 0 } ?: "").joinToString(";"))
+            append(if (uhr) ";" + (z.angabe?.uhr?.text ?: "") else "").append('\n')
         }
     }
 

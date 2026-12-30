@@ -6,7 +6,7 @@ Seit dem 23.12.2026 sind die beiden früheren Arbeitsstränge zusammengeführt: 
 Neues immer auf dem Hauptbranch aufbauen. Kommunikation mit dem Nutzer auf Deutsch.
 **Arbeitsstränge** (Stand 26.12.2026): Schlagarten und Oberfläche sind mit v0.32.0 bis v0.33.1 im Hauptbranch, Tempo ist beendet und nicht übernommen, „Punkte und Gewinner“ ist seit dem 27.12.2026 mit v0.36.0 im Hauptbranch. Alle vier sind beendet. Aufteilung, Zweige und Regeln in [PARALLEL.md](PARALLEL.md).
 **Nächstes Thema** (nur Ideen, wartet auf den Nutzer): Kamera hoch aufhängen, Linien selbst finden, „Ding“ wenn es passt: [EINRICHTEN.md](EINRICHTEN.md).
-**Eigener Chat geplant** (nur Ideen): Garmin-Uhr zum Zählen, Steuern und für knappe Bälle: [GARMIN.md](GARMIN.md).
+**Garmin-Uhr** (Versuch, Zweig `claude/exciting-shannon-l4uwa6`): zählt an der echten Uhr, überträgt ans Handy, und die Punkteliste kann die Punkte übernehmen. Es fehlt ein echtes Spiel mit Video und Uhr zugleich. Stand, Messungen und Ausbau: [GARMIN.md](GARMIN.md).
 
 ## Ziel
 

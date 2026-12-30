@@ -1,6 +1,6 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). Als Nächstes: Stufe 3 (Punkte in die Auswertung).
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). **Stufe 3 ist eingebaut** (0.44.1-uhr2): Punkte der Uhr in die Punkteliste übernehmen. Als Nächstes: ein echtes Spiel mit Video und Uhr zugleich.
 
 ## Für den neuen Chat
 
@@ -86,7 +86,7 @@ Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern
 
 - Vorher war das unklar. Im Forum gibt es [Berichte, dass nichts ankommt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/phone-app-messages-communication-with-android-sdk-doesn-t-work), und andere, dass es geht.
 
-**Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` den Knopf „Garmin-Uhr“ samt Kommentar darüber löschen. Probiert: Danach ist `android/` genau wie vorher. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
+**Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` den Knopf „Garmin-Uhr“ samt Kommentar darüber löschen, dazu in `Punkteliste.menue` den Eintrag „Punkte von der Garmin-Uhr“. Damit ist nichts mehr davon zu sehen, und alles übersetzt. Ganz weg ist es, wenn auch die wenigen Zeilen zu `Angabe.uhr` verschwinden (`Uhrteil` in `Punktetafel.kt`; `uhr`, `alleAngaben` und `ersetze` in `Wertung.kt`; `uhr` in `Punkteliste.kt`): Dafür den Commit zu Stufe 3 zurücknehmen. Schon Übernommenes gilt danach als Angabe des Nutzers. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
 
 **Ergebnis vom 30.12.2026 auf der Uhr des Nutzers:**
 - Gut: schnelles Drücken (8-mal, nichts verloren), langer Druck links Mitte nur Menü, Zählen, Vibration, Wischen, Uhr eine Minute ablegen.
@@ -102,10 +102,26 @@ Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit
 **Stufe 2 – Aufnahme steuern.**
 Start, Stopp, neuer Teil, „Highlight merken“. Die Uhr zeigt: läuft, Dauer, Warnung bei Hitze oder wenig Speicher.
 
-**Stufe 3 – Punkte der Uhr in der Auswertung verwenden.** Größter Nutzen.
-Übertragen wird, sobald die Verbindung da ist: Jede Eingabe hat eine Nummer, die Uhr schickt sie, bis das Handy sie bestätigt. So fehlt nichts und nichts zählt doppelt.
-Zuordnen über die Zeit: Gedrückt wird nach dem Punkt, also gehört die Eingabe zum Ballwechsel davor. Bei der Übertragung vergleichen beide ihre Uhrzeit, damit ein Unterschied herausgerechnet wird. Zusätzlich die Reihenfolge abgleichen, auch die Aufschlagfehler helfen dabei. Passt etwas nicht zusammen, in der Punkteliste zeigen statt raten. Eintragen als Angabe des Nutzers.
-Vorher prüfen: vergessene Eingaben, Eingaben erst beim nächsten Aufschlag, spätes „Zurück“.
+**Stufe 3 – Punkte der Uhr in der Auswertung verwenden.** Größter Nutzen. **Eingebaut in 0.44.1-uhr2**, bisher nur an nachgespielten Matches gemessen.
+Punkteliste → drei Punkte → „Punkte von der Garmin-Uhr“. Das Blatt zeigt vorher, was dabei herauskommt; „Entfernen“ macht alles rückgängig.
+- **Übernommen werden** Gewinner, 2. Aufschlag (wenn der Fehler gedrückt wurde), von wo aufgeschlagen und wann die Seite gewechselt wurde, dazu der Stand am Anfang des Videoteils. Was das Video zu viel erkannt hat, zählt nicht mehr; was es übersehen hat, kommt mit geschätzter Zeit und „?“ dazu.
+- **Was der Nutzer in der Liste selbst angibt, geht immer vor** und bleibt auch beim Entfernen. Unsicheres hat ein „?“ und kommt mit „Prüfen“ an die Reihe; den Gewinner antippen bestätigt es.
+- **Vergessen und nachgetragen** (Frage des Nutzers): Jeder Punkt wird dort eingeordnet, wo er mit allen anderen zusammen am besten passt (`Abgleich`: Zeit, Reihenfolge, Aufschlaghälfte, Aufschläger, Gewinner laut Ball). „Zurück“ und neu eingegeben: Was schon da war, behält seine Zeit (`Uhrpunkt.aus`).
+- **Wann das Video begann** (`Videobeginn`): Dateiname (bei unseren Aufnahmen nur Teil 001), sonst der Eintrag in der Galerie, sonst die Zeit im Video. Mehrere Möglichkeiten werden probiert. Sind weniger als 70 % der Zuordnungen sicher, gilt das Match als unpassend. Schon 15 s daneben stören deutlich.
+
+Gemessen (`AbgleichTest`, `UhrangabenTest`; Gewinner, Dauer und Pausen aus vier echten Matches, Vertippen, Vergessen und Fehler des Videos erfunden, je 32 Matches):
+
+| Der Nutzer | Gewinner richtig | falsch ohne „?“ | vergessene Punkte richtig |
+|---|---|---|---|
+| vergisst nichts | 99,7 % | 0,03 % | – |
+| trägt gleich nach, **älteren zuerst** | 98,8 % | 0,4 % | 92 % |
+| geht zurück und gibt alles neu ein | 98,6 % | 0,3 % | 88 % |
+| trägt gleich nach, neueren zuerst | 97,7 % | 0,5 % | 76 % |
+| trägt erst Punkte später nach | 97,7 % | 0,4 % | 75 % |
+| trägt nie nach | 97,4 % | 0,6 % | 77 % |
+
+Ohne Uhr sind es in denselben Matches rund 75 % und 80 „?“ je Match statt 15. Diese Matches haben keine Farben der Kleidung, echte Videos sind ohne Uhr also besser. Empfehlung an den Nutzer: beim Nachtragen in der gespielten Reihenfolge drücken. „Neuerer zuerst“ stärker auszuschließen, half kaum (92 → 94 %) und schadete den anderen Gewohnheiten.
+**Noch offen:** ein echtes Spiel mit Video und Uhr zugleich. Danach die geschätzten Häufigkeiten in `Abgleich` anpassen.
 
 **Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.** Vom Nutzer auf später gelegt.
 Erst nach Stufe 0, nach einer Messung „auswerten während der Aufnahme“ und nach „Linien selbst finden“. Antwort: IN, OUT oder zu knapp, mit Abstand und Vibration.
@@ -139,7 +155,7 @@ Jede Eingabe mit kurzer Vibration bestätigen, damit man nicht hinsehen muss.
 | Zwei getrennte Apps | Zähl-App `app.ballistic` (`android/ballistic/`) und Kamera-App `app.ballistic.probe` (`android/app/`). Vorschlag: Die Uhr spricht mit der Kamera-App, denn dort laufen Aufnahme und Auswertung |
 | Aufnahme | `MainActivity.kt` (Knöpfe, Lauter-Taste beginnt einen neuen Teil), `FpsTest.kt`, `Teilschreiber.kt` |
 | Angaben des Nutzers je Punkt | `Wertung.kt`: `setze` (Gewinner), `setzeAufschlag`, `setzeEnde`, `setzeFavorit` (Highlight). Die Punkte der Uhr sollten denselben Weg nehmen |
-| Wann eine Aufnahme begann | bisher nur im Dateinamen, sekundengenau (`ballistic_JJJJMMTT_HHMMSS_001.mp4`). Für Stufe 3 genauer festhalten |
+| Wann eine Aufnahme begann | im Dateinamen, sekundengenau (`ballistic_JJJJMMTT_HHMMSS_001.mp4`), für die weiteren Teile im Eintrag der Galerie; siehe `Videobeginn` |
 
 Die Uhr-App hat einen eigenen Ordner: `garmin/`. Alles zur Uhr in der Kamera-App liegt in `android/app/src/uhr`; dabei soll es bleiben, solange es ein Versuch ist.
 

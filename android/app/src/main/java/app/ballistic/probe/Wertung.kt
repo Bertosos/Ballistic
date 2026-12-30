@@ -16,6 +16,7 @@ import app.ballistic.kern.Schnitt
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Statistik
 import app.ballistic.kern.Tafelstand
+import app.ballistic.kern.Uhrteil
 import app.ballistic.kern.Zeitlupe
 import app.ballistic.kern.rundeGanz
 import org.json.JSONArray
@@ -116,12 +117,12 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
      * steht ein Name: Wer dort als Gewinner angetippt wird, bleibt es, auch wenn sich der Spielstand damit ganz anders liest.
      */
     fun setze(z: Punktzeile, gewinner: Seite?, zaehlt: Boolean = true) = sage(z, bleibt = true) {
-        copy(gewinner = gewinner, zaehlt = zaehlt, winner = winner.takeIf { gewinner != null && gewinner == z.gewertet?.gewinner }, gesehen = if (gewinner == null) null else istA(z, Seite.VORN))
+        copy(gewinner = gewinner, zaehlt = zaehlt, uhr = uhr?.copy(sicher = null), winner = winner.takeIf { gewinner != null && gewinner == z.gewertet?.gewinner }, gesehen = if (gewinner == null) null else istA(z, Seite.VORN))
     }
 
     /** Endete der Punkt mit einem Winner oder mit einem Fehler des anderen? Damit steht auch der Gewinner fest. null: wie erkannt. */
     fun setzeEnde(z: Punktzeile, winner: Boolean?) = sage(z, bleibt = true) {
-        if (winner == null) copy(winner = null) else copy(gewinner = z.gewertet?.gewinner, winner = winner, gesehen = istA(z, Seite.VORN))
+        if (winner == null) copy(winner = null) else copy(gewinner = z.gewertet?.gewinner, uhr = uhr?.copy(sicher = null), winner = winner, gesehen = istA(z, Seite.VORN))
     }
 
     /** istA: Schlägt der erste der beiden Namen auf? null, solange sie nicht zugeordnet sind. */
@@ -131,7 +132,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     fun loesche(z: Punktzeile) = aendere(angaben.filter { it !== z.angabe })
 
     /** Haben die Spieler vor diesem Punkt die Seiten gewechselt? */
-    fun setzeWechsel(z: Punktzeile, ja: Boolean) = abHier(z) { copy(wechsel = ja) }
+    fun setzeWechsel(z: Punktzeile, ja: Boolean) = abHier(z) { copy(wechsel = ja, uhr = uhr?.copy(wechsel = false)) }
 
     /** Von diesem Punkt an sagt der Nutzer selbst, wie es mit den Seiten weitergeht. Was er dort vorher gesehen hat, gilt nicht mehr. */
     private fun abHier(z: Punktzeile, neu: Angabe.() -> Angabe) {
@@ -143,7 +144,13 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     }
 
     /** Lief der Punkt mit dem 2. Aufschlag? Etwa nach einem Netzroller stimmt die Zahl der Versuche nicht. */
-    fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) = sage(z, bleibt = true) { copy(zweiter = zweiter) }
+    fun setzeAufschlag(z: Punktzeile, zweiter: Boolean) = sage(z, bleibt = true) { copy(zweiter = zweiter, uhr = uhr?.copy(zweiter = false)) }
+
+    /** Garmin-Uhr: was der Nutzer bisher sagt, mitsamt dem, was von der Uhr kam (siehe app.ballistic.probe.uhr.Uhrangaben). */
+    val alleAngaben: List<Angabe> get() = angaben
+
+    /** Garmin-Uhr: neu gilt statt aller Angaben bisher. anfang: Stand am Anfang wie bei [anfang]; null: bleibt. */
+    fun ersetze(neu: List<Angabe>, anfang: Anfangsstand?) { aendere(neu); if (anfang != null) beginneMit(anfang) }
 
     /** Beginnt mit diesem Punkt ein Satz oder ein Tiebreak? null: wie gezählt. */
     fun setzeBeginn(z: Punktzeile, beginn: Satzbeginn?) = abHier(z) { copy(beginn = beginn) }
@@ -346,7 +353,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         val j = JSONObject().put("angaben", JSONArray(angaben.map {
             JSONObject().put("t", it.t).put("aufschlag", it.seite.name).put("haelfte", it.haelfte.name).put("gewinner", it.gewinner?.name ?: "")
                 .put("zaehlt", it.zaehlt).put("eigen", it.eigen).putOpt("wechsel", it.wechsel).putOpt("zweiter", it.zweiter).putOpt("winner", it.winner).put("favorit", it.favorit).putOpt("aVorn", it.aVorn)
-                .putOpt("beginn", it.beginn?.art?.name).putOpt("satzDavor", it.beginn?.davor?.joinToString(",")).putOpt("gesehen", it.gesehen)
+                .putOpt("beginn", it.beginn?.art?.name).putOpt("satzDavor", it.beginn?.davor?.joinToString(",")).putOpt("gesehen", it.gesehen).putOpt("uhr", it.uhr?.text)
         }))
         j.put("beginn", beginn.run { JSONObject().putOpt("punkte", punkte?.joinToString(",")).put("spiele", spiele.joinToString(",")).putOpt("vorsprung", vorsprung?.joinToString(",")).put("angegeben", angegeben) })
         j.putOpt("gefragt", gefragtNach)
@@ -371,7 +378,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
                     getString("gewinner").takeIf { it.isNotEmpty() }?.let { Seite.valueOf(it) }, getBoolean("zaehlt"), getBoolean("eigen"),
                     if (has("wechsel")) getBoolean("wechsel") else null, if (has("zweiter")) getBoolean("zweiter") else null, optBoolean("favorit"), if (has("winner")) getBoolean("winner") else null, if (has("aVorn")) getBoolean("aVorn") else null,
                     Satzbeginn.Art.entries.firstOrNull { it.name == optString("beginn") }?.let { Satzbeginn(it, paar(optString("satzDavor"))) },
-                    if (has("gesehen")) getBoolean("gesehen") else null)
+                    if (has("gesehen")) getBoolean("gesehen") else null, if (has("uhr")) Uhrteil.aus(getString("uhr")) else null)
             }
         }
         eingegeben = j.optJSONObject("vorspann")?.run { Vorspann(getString("a"), getString("b"), getString("datum"), getString("ort")) }
@@ -395,7 +402,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
         val punkte = zeilen.withIndex().joinToString("") { (i, z) ->
             (if (z.fehltDavor > 0) "\n       ${fehlt(z)}" else "") + (if (z.wechsel) "\n       Seitenwechsel" else "") + (z.beginn?.let { "\n       ${it.art.text}, von dir angegeben" } ?: "") + "\n%4d.  %s  %-14s  %s".format(i + 1, uhr(z.punkt.t), z.stand { name(z, it) }, when {
                 z.gewertet == null -> if (z.verworfen) "Aufschlag passt nicht zum Spielstand" + (if (z.sicher) "" else " ?") else ""
-                z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, von dir angegeben" + (z.angabe?.winner?.let { if (it) ": Winner" else ": Fehler ${name(z, z.gewertet!!.gewinner.andere)}" } ?: "")
+                z.bestaetigt -> "Punkt ${name(z, z.gewertet!!.gewinner)}, ${when (z.angabe?.uhr?.sicher) { null -> "von dir angegeben"; true -> "von der Uhr"; false -> "von der Uhr ?" }}" + (z.angabe?.winner?.let { if (it) ": Winner" else ": Fehler ${name(z, z.gewertet!!.gewinner.andere)}" } ?: "")
                 else -> "Punkt ${name(z, z.gewertet!!.gewinner)}${if (z.sicher) "" else " ?"}, ${if (mitNamen) grund(z) else z.ausgang.grund}"
             })
         }

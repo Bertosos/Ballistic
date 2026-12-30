@@ -42,6 +42,8 @@ internal class Uhrpost(private val ordner: File) {
 
     private val hefte = LinkedHashMap<Long, Heft>()
 
+    val alle: Collection<Heft> get() = hefte.values
+
     /** Das Heft, in das zuletzt geschrieben wurde. */
     var heft: Heft? = null
         private set
@@ -126,7 +128,7 @@ internal class Uhrpost(private val ordner: File) {
         private inline fun Match.wenn(tu: Match.() -> Match) = if (isOver) this else tu()
 
         /** Wie der Nutzer spielt: zwei Gewinnsätze, mit Vorteil, Tiebreak bei 6:6. Ich bin Spieler 0. */
-        private val REGELN = MatchConfig(player1 = "Ich", player2 = "Gegner")
+        internal val REGELN = MatchConfig(player1 = "Ich", player2 = "Gegner")
     }
 }
 

@@ -215,7 +215,10 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         addView(text(15f, HELL).apply {
             text = when {
                 z.verworfen -> "Dieser Aufschlag passt nicht zum Spielstand, wohl ein Fehlalarm. War es doch ein Punkt, tippe an, wer ihn gewonnen hat."
+                g == null && z.angabe?.uhr?.sicher == false -> "Im Video erkannt, an deiner Uhr aber nicht gezählt. Stimmt das, tippe auf „zählt nicht“. War es doch ein Punkt, tippe an, wer ihn gewonnen hat."
                 g == null -> "Zählt nicht mit."
+                z.bestaetigt && z.angabe?.uhr?.sicher == true -> "Punkt ${wertung.wer(z, g.gewinner)}, von deiner Uhr."
+                z.bestaetigt && z.angabe?.uhr?.sicher == false -> "Punkt ${wertung.wer(z, g.gewinner)} nach deiner Uhr" + (if (z.eigen) ", im Video nicht erkannt. Die Zeit ist geschätzt." else ", aber nicht sicher zugeordnet.") + " Stimmt es, tippe den Gewinner an."
                 z.bestaetigt -> "Punkt ${wertung.wer(z, g.gewinner)}, von dir angegeben."
                 z.punkt.ende.gewinner != g.gewinner -> "Der Ball sprach eher für ${wertung.wer(z, g.gewinner.andere)}, der Spielstand für ${wertung.wer(z, g.gewinner)}."
                 else -> "Punkt ${wertung.wer(z, g.gewinner)}: ${wertung.grund(z)}" + if (z.abschluss == null && !z.punkt.offen) ". Winner oder Fehler?" else ""
@@ -223,8 +226,8 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             setPadding(0, px(3), 0, px(4))
         })
         val unten = ArrayList<View>()
-        fun gewinner(s: Seite) = wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s) {
-            aendere { wertung.setze(z, if (z.angabe?.gewinner == s) null else s) }
+        fun gewinner(s: Seite) = wahl(if (wertung.istA(z, s) == null) "Punkt ${Punktzeile.wer(s)}" else "${wertung.wer(z, s)} (${Punktzeile.wer(s)})", z.angabe?.gewinner == s && z.angabe?.uhr?.sicher != false) {
+            aendere { wertung.setze(z, if (z.angabe?.gewinner == s && z.angabe?.uhr?.sicher == null) null else s) }
         } to 1f
         unten += if (wertung.istA(z, Seite.HINTEN) == null) reihe(gewinner(Seite.HINTEN), gewinner(Seite.VORN))
         else reihe(gewinner(Seite.HINTEN), context.zeichenknopf("Vorn steht der andere", R.drawable.sym_tausch, Art.LINIE) { vertausche(z) } to 0f, gewinner(Seite.VORN))
@@ -239,7 +242,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
             wahl("Ende", bild = R.drawable.sym_start) { zeigeEnde(z) }.apply { contentDescription = "Ende des Ballwechsels abspielen" } to 1f,
             wahl("Clip", bild = R.drawable.sym_clip) { clip(i) }.apply { contentDescription = "Diesen Punkt als Clip speichern" } to 1f,
         )
-        val raus = z.angabe?.zaehlt == false
+        val raus = z.angabe?.zaehlt == false && z.angabe?.uhr?.sicher != false
         unten += reihe(
             wahl("Highlight", z.favorit, if (z.favorit) R.drawable.sym_sternvoll else R.drawable.sym_stern) { markiere(i) }.apply { contentDescription = if (z.favorit) "Kein Highlight mehr" else "Als Highlight markieren" } to 1f,
             wahl(if (z.eigen) "löschen" else "zählt nicht", raus, R.drawable.sym_weg) { aendere { if (z.eigen) wertung.loesche(z) else wertung.setze(z, null, zaehlt = raus) } } to 1f,
@@ -247,15 +250,15 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         for ((k, r) in unten.withIndex()) addView(r, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { if (k > 0) topMargin = px(4) })
     }
 
-    /** Haken: von dir angegeben. Pfeil: von der App erkannt. Fragezeichen: unsicher. */
+    /** Haken: von dir oder deiner Uhr. Pfeil: von der App erkannt. Fragezeichen: unsicher. */
     private fun zeichen(z: Punktzeile): View =
-        if (!z.bestaetigt && !z.sicher) text(20f, GELB, fett = true).apply { text = "?"; gravity = Gravity.CENTER }
+        if (!z.sicher) text(20f, GELB, fett = true).apply { text = "?"; gravity = Gravity.CENTER }
         else ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(context.symbol(if (z.bestaetigt) R.drawable.sym_haken else R.drawable.sym_sieger, if (z.bestaetigt) GRUEN else HELL))
             scaleType = ImageView.ScaleType.FIT_CENTER
             px(3).let { setPadding(it, it, it, it) }
-            contentDescription = if (z.bestaetigt) "von dir angegeben" else "erkannt"
+            contentDescription = if (z.angabe?.uhr?.sicher != null) "von deiner Uhr" else if (z.bestaetigt) "von dir angegeben" else "erkannt"
         }
 
     fun waehle(i: Int) {
@@ -351,6 +354,7 @@ class Punkteliste(ctx: Context, val wertung: Wertung, private val spieleAb: (Dou
         blatt.eintrag("Stand am Anfang oder Vorsprung", R.drawable.sym_uhr) { waehleAnfang() }
         if (wertung.namen != null) blatt.eintrag("Bilder neu zuordnen: Wer ist wer?", R.drawable.sym_anzeige) { frageWerIstWer() }
         blatt.eintrag("Spielernamen und Linkshänder", R.drawable.sym_stift) { nenne() }
+        blatt.eintrag("Punkte von der Garmin-Uhr", R.drawable.sym_uhr) { app.ballistic.probe.uhr.Uhrblatt.zeige(context, wertung) { frischeAuf() } } // Garmin-Uhr, Versuch
         blatt.eintrag("Alle meine Angaben verwerfen", R.drawable.sym_weg) {
             Blatt.frage(context, "Alle Angaben verwerfen?", "Alle Gewinner, Seitenwechsel und Satzanfänge, die du angegeben hast, und selbst hinzugefügte Punkte entfernen? Highlights bleiben.", "Verwerfen") { aendere { wertung.verwirf() } }
         }
