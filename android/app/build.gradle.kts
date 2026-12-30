@@ -92,7 +92,7 @@ dependencies {
 }
 
 // ---- Garmin-Uhr, Versuch -----------------------------------------------------------------------------------------------------
-// Wieder ausbauen: diesen Block, den Ordner src/uhr und den Knopf „Garmin-Uhr“ in MainActivity löschen, fertig (docs/GARMIN.md).
+// Wieder ausbauen: diesen Block, den Ordner src/uhr und die Zeilen mit „Garmin-Uhr“ in MainActivity und Punkteliste.menue löschen, fertig (docs/GARMIN.md).
 android {
     sourceSets["main"].java.srcDir("src/uhr/main")
     sourceSets["test"].java.srcDir("src/uhr/test")
