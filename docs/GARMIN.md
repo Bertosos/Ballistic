@@ -124,7 +124,7 @@ Die Uhr-App hat einen eigenen Ordner: `garmin/`.
 ## Bauen und aufspielen
 
 - Uhr-Apps schreibt man in **Monkey C** mit Garmins kostenlosem Connect IQ SDK. Die Gerätedateien lädt der SDK Manager, dafür braucht es ein Garmin-Konto (Garmin).
-- Aufspielen ohne Store: `.prg` per USB in den Ordner `GARMIN/APPS` der Uhr kopieren (Garmin).
+- Aufspielen ohne Store: `.prg` per USB in den Ordner `GARMIN/APPS` der Uhr kopieren (Garmin). Die fēnix 7 verbirgt die Datei danach. Entfernen geht deshalb nicht über den Ordner, sondern an der Uhr im Connect IQ Store unter „Installiert“ oder mit Garmin Express ([Forum](https://forums.garmin.com/developer/connect-iq/f/discussion/391547/where-do-the-app-prg-files-go-now-on-the-devices)).
 - **Gebaut wird am PC des Nutzers** (Ja vom 29.12.2026; Visual Studio Code mit Garmins Erweiterung). Der SDK Manager verlangt die Anmeldung mit dem Garmin-Konto, darum nicht in der Cloud.
 - Den Entwicklerschlüssel einmal erzeugen, sicher aufheben und nie einchecken. Passwörter gehören nicht in den Chat.
 

@@ -2,7 +2,7 @@
 
 Für die fēnix 7S. Dauert beim ersten Mal am längsten, weil Garmins Programme dazukommen; danach sind es nur noch Bauen und Kopieren.
 
-An der Uhr wird nichts verstellt. Es kommt nur eine Datei dazu, die sich jederzeit wieder löschen lässt. **In den Ordnern der Uhr nichts anderes löschen oder verschieben.**
+An der Uhr wird nichts verstellt. Es kommt nur eine App dazu, die sich wieder entfernen lässt (siehe unten). **In den Ordnern der Uhr nichts anderes löschen oder verschieben.**
 
 ## 1. Einmal am PC einrichten
 
@@ -26,7 +26,14 @@ An der Uhr wird nichts verstellt. Es kommt nur eine Datei dazu, die sich jederze
 2. Die `.prg` in den Ordner **`GARMIN/APPS`** der Uhr kopieren, abstecken.
 3. An der Uhr rechts oben drücken. „Ballistic Versuch“ steht in der Liste der Aktivitäten, vermutlich weit unten.
 
-Wieder loswerden: dieselbe Datei in `GARMIN/APPS` löschen.
+Nach dem Abstecken **verschwindet die Datei aus dem Ordner**. Das ist bei der fēnix 7 normal: Die Uhr verschiebt sie an einen verborgenen Ort.
+
+**Wieder entfernen**, laut Garmins Forum einer dieser zwei Wege (von uns noch nicht ausprobiert):
+
+- **An der Uhr:** die App **Connect IQ Store** öffnen, „Installiert“, „Ballistic Versuch“ wählen, deinstallieren.
+- **Am PC:** mit **Garmin Express**, dort bei den Apps der Uhr.
+
+Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit der App gehen auch die Punkte verloren, die noch in ihr stehen. Gespeicherte Einheiten bleiben in Garmin Connect.
 
 ## Knöpfe
 
