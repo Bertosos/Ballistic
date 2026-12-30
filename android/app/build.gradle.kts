@@ -91,6 +91,22 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
+// ---- Garmin-Uhr, Versuch -----------------------------------------------------------------------------------------------------
+// Wieder ausbauen: diesen Block, den Ordner src/uhr und den Knopf „Garmin-Uhr“ in MainActivity löschen, fertig (docs/GARMIN.md).
+android {
+    sourceSets["main"].java.srcDir("src/uhr/main")
+    sourceSets["test"].java.srcDir("src/uhr/test")
+    sourceSets["test"].resources.srcDir("src/uhr/test-daten")
+    // Nur der Name ändert sich: Bei gleicher Nummer lässt sich die Fassung ohne Uhr jederzeit darüber installieren
+    defaultConfig.versionNameSuffix = "-uhr1"
+}
+dependencies {
+    // Spricht über die App Garmin Connect mit der Uhr; geprüft: keine Rechte, kein Internet. Garmins eigene Lizenz, nichts davon ins Repo
+    implementation("com.garmin.connectiq:ciq-companion-app-sdk:2.4.0@aar")
+    implementation(project(":core")) // zählt wie in der Zähl-App
+}
+// ---- Ende Garmin-Uhr ---------------------------------------------------------------------------------------------------------
+
 /**
  * Gelenknetz aus MediaPipe Pose Landmarker „full“ (Google, Apache-Lizenz 2.0) beim Bauen in die App legen, statt Gewichte im Repo zu
  * haben. Das zweite Netz im Paket sucht den Menschen im Bild; das braucht die App nicht. Die Prüfsumme gilt für das Netz selbst, denn

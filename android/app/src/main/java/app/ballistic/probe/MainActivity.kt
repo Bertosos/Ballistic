@@ -340,6 +340,8 @@ class MainActivity : Activity() {
                     if (Modell.vorhanden(this@MainActivity)) background(needsCamera = false) { bench.run() }
                     else log("Bitte zuerst „Ballmodell laden (ZIP)“ antippen und ${Modell.ZIP} auswählen.")
                 })
+                // Versuch, lässt sich wieder ausbauen: siehe „Garmin-Uhr“ in build.gradle.kts
+                addView(taste("Garmin-Uhr (Versuch)", Art.LINIE) { app.ballistic.probe.uhr.Uhrfenster(this@MainActivity).show() }, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(5) })
                 addView(text(16f, GRAU, "Kamera-Tests, je 10 s"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = px(8) })
                 paar(taste("Fähigkeiten auslesen") { background { log(CameraReport.build(this@MainActivity)) } }, taste("Alle nacheinander") {
                     background {

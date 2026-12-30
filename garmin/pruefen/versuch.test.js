@@ -387,3 +387,8 @@ test("Rückrufe nennen ihre Typen", () => {
   }
   assert.ok(gefunden >= 4);
 });
+
+test("Die Nachrichten für den Test am Handy sind auf dem Stand der App", () => {
+  const { DATEI, text } = require("./nachrichten");
+  assert.equal(require("fs").readFileSync(DATEI, "utf8"), text(), "node nachrichten.js schreibt sie neu");
+});

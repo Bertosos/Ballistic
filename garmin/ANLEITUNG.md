@@ -63,4 +63,7 @@ Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter 
 7. **Uhr ablegen:** Im Spiel eine Minute vom Arm nehmen. Läuft die App weiter? Hängt danach die Liste der Aktivitäten, die Uhr neu starten (Licht-Knopf lange halten) und mir sagen.
 8. **Wischen:** Blättert es zuverlässig, auch mit feuchten Fingern? Nimmt Wischen nach rechts wirklich nie einen Punkt zurück?
 9. **Zählen:** Ein paar Spiele durchdrücken, auch über Einstand und Vorteil, mit Doppelfehlern und „zurück“. Stimmt der Stand immer, und ist er im Sonnenlicht gut zu lesen?
-10. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.
+10. **Handy:** Dafür braucht es die Kamera-App ab 0.44.1-uhr1 und die App Garmin Connect. In der Kamera-App „Technik“ → „Garmin-Uhr (Versuch)“ öffnen, dann an der Uhr ein paar Punkte drücken.
+    - Kommen sie an, und stimmt der Stand mit der Uhr überein? An der Uhr steht unten dann „Handy hat alles“.
+    - Bluetooth am Handy aus, fünf Punkte drücken, wieder an: Kommen sie nach, und fehlt keine?
+    - Am Ende „Bericht teilen“. An der Uhr steht im Protokoll hinter „bestätigt“ die Zeit für hin und zurück.

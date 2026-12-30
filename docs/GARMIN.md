@@ -1,12 +1,12 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. Als Nächstes: die Testseite in der Kamera-App, Gegenstück zu `garmin/versuch/source/Handy.mc`.
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), mit der echten Uhr ist sie noch nicht gelaufen. Als Nächstes: Ergebnis vom Nutzer, dann Stufe 3 (Punkte in die Auswertung).
 
 ## Für den neuen Chat
 
 1. Mit dem Nutzer Deutsch sprechen, kurz und ohne Fachsprache. Zuerst diese Datei lesen, dann den Anfang von [UEBERGABE.md](UEBERGABE.md) (Ziel, Entscheidungen, „Was es gibt“).
 2. **Zweig:** Alles zur Uhr liegt auf `claude/exciting-shannon-l4uwa6` (Stand 30.12.2026), dort weitermachen. Zum Rest der App: Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. In den Hauptbranch erst nach dem Ja des Nutzers.
-3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Sie läuft auf der Uhr. Der nächste Schritt ist die Testseite in der Kamera-App.
+3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Sie läuft auf der Uhr. Die Testseite in der Kamera-App ist geschrieben, es fehlt der Versuch mit beiden zusammen.
 4. Das Repo ist öffentlich: keinen Garmin-Entwicklerschlüssel, keine Zugangsdaten, keine echten Namen einchecken.
 
 ## Was der Nutzer möchte
@@ -71,7 +71,15 @@ Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „S
 Winzige Uhr-App und eine Testseite in der Kamera-App. Zu Hause prüfen: Kommen alle vier Knöpfe an, auch schnell hintereinander? Vibriert sie? Landet die Aufzeichnung als Tennis in Garmin Connect, und fehlt etwas gegenüber sonst? Was passiert beim Wechsel zum Zifferblatt und beim Ablegen? Kommen die Eingaben am Handy an, auch nach einer Unterbrechung, und wie weit gehen die Uhrzeiten auseinander?
 Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern/s) beim nächsten Spielen nebenbei mitschreiben. Das zählt erst für Stufe 2.
 
-**Stand:** Uhr-App fertig zum Ausprobieren (`garmin/versuch`): **echter Tennis-Spielstand** (Wunsch des Nutzers vom 30.12.2026, `Zaehler.mc`; Aufschläger wird vor dem Start gefragt, links steht immer der Nutzer), vier Knöpfe, Menü, Vibration, Aufzeichnung, Weiterzählen nach einem Abbruch, Übertragung mit Bestätigung. Das Nachrichtenformat steht oben in `Handy.mc`. **Die Testseite in der Kamera-App fehlt noch.**
+**Stand:** Uhr-App fertig zum Ausprobieren (`garmin/versuch`): **echter Tennis-Spielstand** (Wunsch des Nutzers vom 30.12.2026, `Zaehler.mc`; Aufschläger wird vor dem Start gefragt, links steht immer der Nutzer), vier Knöpfe, Menü, Vibration, Aufzeichnung, Weiterzählen nach einem Abbruch, Übertragung mit Bestätigung. Das Nachrichtenformat steht oben in `Handy.mc`. 
+
+**Testseite in der Kamera-App** (30.12.2026): Technik → „Garmin-Uhr (Versuch)“. Zeigt, ob Garmin Connect und die Uhr da sind, den Stand und jede Eingabe mit Uhrzeit und Verzögerung; „Bericht teilen“ gibt alles als Text. Die Verbindung beginnt erst mit dem Öffnen des Fensters und bleibt dann auch während der Aufnahme.
+- `Uhrpost.kt` nimmt an, speichert (`filesDir/uhr`) und bestätigt erst danach; `Uhrdienst.kt` hält die Verbindung und schreibt mit; `Garminfunk.kt` ist die einzige Datei, die Garmins Paket kennt; `Uhrfenster.kt` zeigt es an. Gezählt wird mit `:core`.
+- Geprüft mit den Nachrichten der nachgemachten Uhr (`garmin/pruefen/nachrichten.js`: zwei Matches mit Funklöchern, Neustart und verlorenen Antworten): Jede Eingabe kommt genau einmal an, der Stand stimmt nach jeder. Garmins echtes Paket lief nur ohne Garmin Connect, dort kommt ein Hinweis.
+- Unbekannt bis zum Versuch: ob Garmin Connect Nachrichten einer **selbst aufgespielten** App weitergibt. Im Forum gibt es [Berichte, dass nichts ankommt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/phone-app-messages-communication-with-android-sdk-doesn-t-work), und andere, dass es geht.
+
+**Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` den Knopf „Garmin-Uhr“ samt Kommentar darüber löschen. Probiert: Danach ist `android/` genau wie vorher. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
+
 **Ergebnis vom 30.12.2026 auf der Uhr des Nutzers:**
 - Gut: schnelles Drücken (8-mal, nichts verloren), langer Druck links Mitte nur Menü, Zählen, Vibration, Wischen, Uhr eine Minute ablegen.
 - Langer Druck: rechts oben zählt nichts und beendet nichts. Links unten öffnet die Uhr ihren **Musikplayer**; geht man dort in die Bibliothek, will sie unsere App schließen. Den Nutzer stört das nicht, er hört beim Tennis keine Musik. Links oben das übliche Menü der Uhr.
@@ -125,7 +133,7 @@ Jede Eingabe mit kurzer Vibration bestätigen, damit man nicht hinsehen muss.
 | Angaben des Nutzers je Punkt | `Wertung.kt`: `setze` (Gewinner), `setzeAufschlag`, `setzeEnde`, `setzeFavorit` (Highlight). Die Punkte der Uhr sollten denselben Weg nehmen |
 | Wann eine Aufnahme begann | bisher nur im Dateinamen, sekundengenau (`ballistic_JJJJMMTT_HHMMSS_001.mp4`). Für Stufe 3 genauer festhalten |
 
-Die Uhr-App hat einen eigenen Ordner: `garmin/`.
+Die Uhr-App hat einen eigenen Ordner: `garmin/`. Alles zur Uhr in der Kamera-App liegt in `android/app/src/uhr`; dabei soll es bleiben, solange es ein Versuch ist.
 
 ## Bauen und aufspielen
 
