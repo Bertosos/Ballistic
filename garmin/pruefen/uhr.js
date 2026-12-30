@@ -100,6 +100,7 @@ function neueUhr() {
   class Tastenempfaenger extends Objekt {
     onMenu() { return false; } onBack() { return false; } onNextPage() { return false; } onPreviousPage() { return false; }
     onSelect() { return false; } onKey() { return false; } onKeyPressed() { return false; } onKeyReleased() { return false; }
+    onSwipe() { return false; } onTap() { return false; } onHold() { return false; }
   }
 
   sprache.module = {
@@ -150,7 +151,7 @@ function neueUhr() {
     Timer: { Timer: class { start(m, ms, immer) { uhr.takt = m; } stop() { uhr.takt = null; } } },
     WatchUi: {
       KEY_LIGHT: 1, KEY_ENTER: 4, KEY_ESC: 5, KEY_MENU: 7, KEY_DOWN: 8, KEY_UP: 13,
-      SLIDE_IMMEDIATE: 0, SLIDE_UP: 3, CONFIRM_NO: 0, CONFIRM_YES: 1,
+      SWIPE_UP: 0, SWIPE_RIGHT: 1, SWIPE_DOWN: 2, SWIPE_LEFT: 3, SLIDE_IMMEDIATE: 0, SLIDE_UP: 3, CONFIRM_NO: 0, CONFIRM_YES: 1,
       View: class extends Objekt {}, BehaviorDelegate: Tastenempfaenger, Menu2InputDelegate: class extends Objekt {},
       ConfirmationDelegate: class extends Objekt {}, Confirmation: class { constructor(t) { this.t = t; } }, Menu2, MenuItem,
       pushView: (v, d) => { uhr.ansichten.push([v, d]); }, popView: () => { uhr.ansichten.pop(); },
@@ -175,6 +176,12 @@ function neueUhr() {
     else gut = (taste === "DOWN" && d.onNextPage()) || (taste === "UP" && d.onPreviousPage()) || (taste === "ESC" && d.onBack()) || d.onKey(e);
     d.onKeyReleased(e);
     if (!gut && taste === "ESC") { uhr.ansichten.pop(); if (uhr.ansichten.length === 0) uhr.beende(); }
+  };
+  // Nach rechts wischen meldet manche Uhr als „zurück“, ohne dass ein Knopf hinunterging.
+  uhr.wische = (richtung) => {
+    const d = oben()[1];
+    if (richtung === "RIGHT") return d.onBack() || d.onKey({ getKey: () => 5 });
+    return (richtung === "UP" && d.onNextPage()) || (richtung === "DOWN" && d.onPreviousPage()) || d.onSwipe({ getDirection: () => sprache.module.WatchUi["SWIPE_" + richtung] });
   };
   uhr.waehle = (titel) => {
     const [m, d] = oben();

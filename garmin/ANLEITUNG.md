@@ -37,7 +37,9 @@ Wieder loswerden: dieselbe Datei in `GARMIN/APPS` löschen.
 | links unten | Punkt für den Gegner | |
 | rechts unten | letzte Eingabe zurück | |
 
-Der Touchscreen ist in der App aus. Punkte und Fehler werden im Versuch nur zusammengezählt; 15, 30, 40 kommt mit der richtigen App.
+**Blättern:** im Spiel nach oben oder unten **wischen**. Zweite Seite: Puls mit Mittel und Höchstwert, Kalorien, Strecke, Trainingseffekt. Punkte zählen nur die Knöpfe, sie gehen auf beiden Seiten; nach jeder Eingabe steht wieder der Spielstand da. Ohne Wischen: Menü → „Werte zeigen“.
+
+Punkte und Fehler werden im Versuch nur zusammengezählt; 15, 30, 40 kommt mit der richtigen App.
 
 ## Was wir herausfinden wollen
 
@@ -47,7 +49,8 @@ Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter 
 2. **Vibration:** Spürst du einmal, zweimal, dreimal und lang auseinander?
 3. **Lang drücken:** Was macht die Uhr, wenn du rechts oben, rechts unten und links unten lang drückst? Läuft die App danach weiter?
 4. **Aufzeichnung:** 10 Minuten laufen lassen, dabei bewegen, dann Menü → Pause → Speichern. Kommt es als **Tennis** in Garmin Connect an? Mit einer früheren Einheit vergleichen: Puls, Pulsbereiche, Kalorien, Trainingseffekt, Strecke, Schweißverlust. **Was fehlt?**
-5. **GPS:** Haben deine bisherigen Tennis-Einheiten in Garmin Connect eine Karte? Wenn ja, vor dem Start Menü → GPS auf „an“.
+5. **GPS:** Vor dem ersten Start einmal Menü → GPS auf „an“, die Uhr merkt es sich. Hat die Einheit danach eine Karte wie sonst?
 6. **Abbruch:** Mitten im Spiel versuchen, zum Zifferblatt zu kommen. Danach die App neu öffnen: Steht der Stand noch da, und geht es rechts oben weiter?
 7. **Uhr ablegen:** Im Spiel eine Minute vom Arm nehmen. Läuft die App weiter? Hängt danach die Liste der Aktivitäten, die Uhr neu starten (Licht-Knopf lange halten) und mir sagen.
-8. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.
+8. **Wischen:** Blättert es zuverlässig, auch mit feuchten Fingern? Nimmt Wischen nach rechts wirklich nie einen Punkt zurück?
+9. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.

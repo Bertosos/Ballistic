@@ -19,6 +19,9 @@ class Ansicht extends WatchUi.View {
         dc.clear();
         if (spiel.zustand == Zustand.BEREIT) {
             zeichneBereit(dc);
+        } else if (spiel.zeigtWerte) {
+            zeichneWerte(dc, spiel.aufzeichnung.werte());
+            return;
         } else {
             zeichneSpiel(dc);
         }
@@ -45,8 +48,7 @@ class Ansicht extends WatchUi.View {
             var kopf = spiel.zustand == Zustand.PAUSE ? "Pause" : "Unterbrochen";
             schreibe(dc, 40, Graphics.FONT_TINY, Graphics.COLOR_YELLOW, kopf);
         }
-        var jetzt = System.getClockTime();
-        schreibe(dc, 16, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, zeit(jetzt.hour, jetzt.min));
+        schreibeUhrzeit(dc);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(70, 64, Graphics.FONT_XTINY, "Ich", MITTIG);
         dc.drawText(170, 64, Graphics.FONT_XTINY, "Gegner", MITTIG);
@@ -62,16 +64,45 @@ class Ansicht extends WatchUi.View {
         }
     }
 
+    // Zweite Seite: was Garmins Tennis-Aktivität auch zeigt.
+    private function zeichneWerte(dc, w) {
+        schreibeUhrzeit(dc);
+        if (w == null) {
+            return;
+        }
+        schreibe(dc, 42, Graphics.FONT_TINY, Graphics.COLOR_GREEN, dauer(w));
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(120, 86, Graphics.FONT_NUMBER_MEDIUM, oder(w.currentHeartRate), MITTIG);
+        schreibe(dc, 126, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY,
+            "Puls   Mittel " + oder(w.averageHeartRate) + "   max " + oder(w.maxHeartRate));
+        schreibe(dc, 154, Graphics.FONT_TINY, Graphics.COLOR_WHITE,
+            oder(w.calories) + " kcal   " + (w.elapsedDistance == null ? "--" : (w.elapsedDistance / 1000.0).format("%.2f")) + " km");
+        schreibe(dc, 184, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY,
+            "Trainingseffekt " + (w.trainingEffect == null ? "--" : w.trainingEffect.format("%.1f")));
+    }
+
+    private function schreibeUhrzeit(dc) {
+        var jetzt = System.getClockTime();
+        schreibe(dc, 16, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, zeit(jetzt.hour, jetzt.min));
+    }
+
+    private function oder(wert) {
+        return wert == null ? "--" : wert.toString();
+    }
+
+    private function dauer(w) {
+        var s = w.timerTime == null ? 0 : w.timerTime / 1000;
+        if (s >= 3600) {
+            return (s / 3600) + ":" + (s / 60 % 60).format("%02d") + ":" + (s % 60).format("%02d");
+        }
+        return zeit(s / 60, s % 60);
+    }
+
     private function dauerUndPuls(w) {
         if (w == null) {
             return "";
         }
-        var s = w.timerTime == null ? 0 : w.timerTime / 1000;
-        var dauer = zeit(s / 60 % 60, s % 60);
-        if (s >= 3600) {
-            dauer = (s / 3600) + ":" + (s / 60 % 60).format("%02d") + ":" + (s % 60).format("%02d");
-        }
-        return dauer + "  " + (w.currentHeartRate == null ? "--" : w.currentHeartRate.toString()) + " bpm";
+        return dauer(w) + "  " + oder(w.currentHeartRate) + " bpm";
     }
 
     private function kalorien(w) {

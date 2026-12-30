@@ -20,6 +20,8 @@ class Spiel {
     var eingaben;
     var aufzeichnung;
     var handy;
+    // Zeigt die Hauptseite gerade die Werte (Puls, Kalorien, ...) statt der Punkte?
+    var zeigtWerte = false;
     private var takt;
 
     function initialize() {
@@ -35,9 +37,9 @@ class Spiel {
             zustand = Zustand.UNTERBROCHEN;
         }
         protokoll.schreibe("App gestartet");
-        // Im Spiel nur Knöpfe: Schweiß und Ärmel sollen nichts auslösen.
+        // Wischen blättert nur. Punkte gibt es allein mit den Knöpfen, damit Schweiß und Ärmel nichts zählen.
         if (WatchUi has :configureTouchEvents) {
-            WatchUi.configureTouchEvents({ :enabled => false });
+            WatchUi.configureTouchEvents({ :enabled => true });
         }
         handy.beginne();
         takt.start(method(:jedeSekunde), 1000, true);
@@ -59,6 +61,11 @@ class Spiel {
             protokoll.schreibe("beendet");
         }
         protokoll.sichere();
+    }
+
+    function blaettere() {
+        zeigtWerte = !zeigtWerte && zustand != Zustand.BEREIT;
+        WatchUi.requestUpdate();
     }
 
     // false: Die Uhr soll den Knopf selbst behandeln, also die App schließen.
@@ -149,6 +156,8 @@ class Spiel {
 
     private function notiere(art) {
         eingaben.notiere(art);
+        // Nach jeder Eingabe den neuen Stand zeigen.
+        zeigtWerte = false;
         vibriere(art);
         protokoll.schreibe(Art.name(art) + ", " + eingaben.dauerMs + " ms");
         protokoll.sichere();

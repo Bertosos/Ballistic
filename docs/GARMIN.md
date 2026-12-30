@@ -40,7 +40,7 @@ Garmins Entwicklerseiten und Forum sind seit dem 29.12.2026 in der Umgebung „S
 | **App verlassen** | Geht man auf der fēnix 7 aus einer Uhr-App zum Zifferblatt, wird sie beendet und die Aufzeichnung gespeichert. Garmin führt den Fehler als „Acknowledged“ (Epix 2, fēnix 7) | Forum |
 | Uhr ablegen | Auf Forerunner 265 und 970 beendet das eine aufzeichnende App; ohne Aufräumen in `onStop` hing die 265 bis zum Neustart. Für die fēnix 7S nichts gefunden | Forum |
 | Trainingswerte (Trainingseffekt, Belastung) | widersprüchlich, ob sie bei fremden Apps erscheinen. In Stufe 0 mit einer normalen Aufzeichnung vergleichen | Forum |
-| Touchscreen | lässt sich für die App abschalten (`WatchUi.configureTouchEvents`), gegen Schweiß und Ärmel | Garmin |
+| Touchscreen | lässt sich für die App abschalten (`WatchUi.configureTouchEvents`), gegen Schweiß und Ärmel. Wir lassen ihn an, aber nur Wischen nach oben und unten blättert zur Seite mit den Werten; Punkte gibt es allein mit den Knöpfen. Nach rechts wischen melden manche Uhren als „zurück“, das fängt `Tasten.onKey` ab | Garmin |
 | Vibration | `Attention.vibrate`. Einstellungen der Uhr gehen wohl vor | Forum |
 | Nachrichten | Briefkasten: Was für die App ankommt, wartet, bis sie es abholt. In Gegenrichtung muss die Uhr selbst merken, was noch nicht bestätigt ist | Garmin |
 | Übertragungszeit | 2 bis 3 s in einem alten Bericht (fēnix 6X Pro). Für die fēnix 7S nichts gefunden | Forum |
@@ -75,7 +75,7 @@ Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern
 Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach JavaScript und spielt ihn auf einer nachgemachten Uhr durch (`npm install && npm test`); `node api.js` vergleicht alle benutzten Namen mit Garmins Seiten. Den Baukasten selbst nicht in die Cloud laden: Wer ihn lädt, nimmt Garmins Vertrag an, das macht der Nutzer an seinem PC.
 
 **Stufe 1 – Zählen an der Uhr, auch ohne Handy.**
-Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf, **im selben Umfang wie Garmins eigene** (Wunsch des Nutzers): Puls messen und anzeigen, Kalorien, Trainingseffekt, auf Wunsch GPS. `Activity.Info` gibt all das auf der fēnix 7S her; was in Garmin Connect fehlt, zeigt Stufe 0.
+Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf, **im selben Umfang wie Garmins eigene** (Wunsch des Nutzers): Puls messen und anzeigen, Kalorien, Trainingseffekt und GPS (seine bisherigen Tennis-Einheiten haben eine Karte). `Activity.Info` gibt all das auf der fēnix 7S her; was in Garmin Connect fehlt, zeigt Stufe 0.
 
 **Stufe 2 – Aufnahme steuern.**
 Start, Stopp, neuer Teil, „Highlight merken“. Die Uhr zeigt: läuft, Dauer, Warnung bei Hitze oder wenig Speicher.

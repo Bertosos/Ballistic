@@ -17,7 +17,6 @@ const arten = (uhr) => uhr.app.spiel.eingaben.liste.map((e) => e[1]);
 
 test("Knöpfe zählen, zurück nimmt nur die letzte Eingabe zurück", () => {
   const uhr = uhrMitApp();
-  assert.equal(uhr.touch, false);
   uhr.druecke("ENTER");
   for (const t of ["UP", "UP", "DOWN", "ENTER"]) uhr.druecke(t);
   assert.deepEqual(stand(uhr), [2, 1, 1]);
@@ -28,6 +27,32 @@ test("Knöpfe zählen, zurück nimmt nur die letzte Eingabe zurück", () => {
   assert.deepEqual(stand(uhr), [0, 0, 0]);
   assert.equal(uhr.beendet, false, "zurück darf die App im Spiel nie schließen");
   assert.equal(arten(uhr).filter((a) => a === 5).length, 4, "ohne Eingabe gibt es nichts zurückzunehmen");
+});
+
+test("Wischen blättert und verstellt keine Punkte", () => {
+  const uhr = uhrMitApp();
+  uhr.wische("UP");
+  assert.ok(uhr.texte().includes("Ballistic Versuch"), "ohne Spiel gibt es nur eine Seite");
+  uhr.druecke("ENTER");
+  uhr.druecke("UP");
+  uhr.wische("UP");
+  assert.ok(uhr.texte().includes("312 kcal   1.23 km"), String(uhr.texte()));
+  uhr.werte.elapsedDistance = 1234;
+  assert.ok(uhr.texte().includes("312 kcal   1.23 km"), String(uhr.texte()));
+  uhr.wische("DOWN");
+  assert.ok(uhr.texte().includes("Gegner"));
+  for (const r of ["RIGHT", "LEFT", "RIGHT"]) uhr.wische(r);
+  assert.equal(uhr.ansichten[0][1].onTap({}), true);
+  assert.deepEqual(stand(uhr), [1, 0, 0], "nach rechts wischen nimmt nichts zurück");
+  uhr.wische("UP");
+  uhr.druecke("DOWN");
+  assert.deepEqual(stand(uhr), [1, 1, 0], "die Knöpfe zählen auch auf der zweiten Seite");
+  assert.ok(uhr.texte().includes("Gegner"), "und zeigen danach den Stand");
+  uhr.druecke("ESC");
+  assert.deepEqual(stand(uhr), [1, 0, 0]);
+  uhr.druecke("UP", 1000);
+  uhr.waehle("Werte zeigen");
+  assert.ok(uhr.texte().includes("Trainingseffekt 2.4"));
 });
 
 test("Jede Eingabe vibriert anders", () => {
@@ -202,9 +227,13 @@ test("Fehlende Messwerte und viele Eingaben", () => {
   const uhr = uhrMitApp();
   uhr.werte = { timerTime: null, currentHeartRate: null, averageHeartRate: null, maxHeartRate: null, calories: null, trainingEffect: null, elapsedDistance: null };
   uhr.druecke("ENTER");
-  uhr.zeichne();
-  uhr.werte = null;
-  uhr.zeichne();
+  for (const w of [uhr.werte, null]) {
+    uhr.werte = w;
+    uhr.zeichne();
+    uhr.wische("UP");
+    uhr.zeichne();
+    uhr.wische("UP");
+  }
   for (let i = 0; i < 700; i++) uhr.druecke("UP");
   assert.equal(uhr.app.spiel.eingaben.liste.length, 600);
   uhr.druecke("UP", 1000);

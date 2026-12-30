@@ -167,6 +167,10 @@ function lade(ordner, toybox) {
         if (n.operator.trim() === "as") return a(n.left, u);
         if (n.operator === "has") return `L.hat(${a(n.left, u)}, ${a(n.right, u)})`;
         if (n.operator === "instanceof") return `L.ist(${a(n.left, u)}, "${kette(n.right)}")`;
+        // JavaScript kennt keinen Unterschied zwischen 1000 und 1000.0, Monkey C teilt nur beim ersten ganzzahlig.
+        if (n.operator === "/" && [n.left, n.right].some((x) => x.type === "Literal" && /[.f]/.test(x.raw))) {
+          return `L.zahlen(${a(n.left, u)}, ${a(n.right, u)}, (x, y) => x / y)`;
+        }
         if (RECHNEN[n.operator]) return `L.${RECHNEN[n.operator]}(${a(n.left, u)}, ${a(n.right, u)})`;
         if (n.operator === "==" || n.operator === "!=") return `(${a(n.left, u)} ${n.operator}= ${a(n.right, u)})`;
         return `L.zahlen(${a(n.left, u)}, ${a(n.right, u)}, (x, y) => x ${n.operator} y)`;

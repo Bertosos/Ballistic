@@ -13,6 +13,7 @@ function oeffneMenue(spiel) {
     }
     if (spiel.zustand != Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+        menue.addItem(new WatchUi.MenuItem(spiel.zeigtWerte ? "Punkte zeigen" : "Werte zeigen", "oder wischen", :blaettern, null));
     }
     // Nach einer Unterbrechung ist die Aufzeichnung schon gespeichert, da gibt es nichts zu verwerfen.
     if (spiel.aufzeichnung.gibtEs()) {
@@ -57,6 +58,8 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
             spiel.starte();
         } else if (was == :weiter) {
             spiel.weiter();
+        } else if (was == :blaettern) {
+            spiel.blaettere();
         } else if (was == :speichern) {
             spiel.speichere();
         } else if (was == :verwerfen) {
