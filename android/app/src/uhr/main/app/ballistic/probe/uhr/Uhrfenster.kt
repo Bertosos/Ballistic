@@ -88,7 +88,12 @@ internal class Uhrfenster(ctx: Context, private val dienst: Uhrdienst = Uhrdiens
             else -> "Noch keine Uhr gefunden"
         }, da.isNotEmpty())
         val h = dienst.post.heft
-        hinweis.text = dienst.fehler ?: if (dienst.an && da.isNotEmpty() && dienst.nachrichten == 0) "Öffne jetzt „Ballistic Versuch“ auf der Uhr und drücke ein paar Punkte." else ""
+        val alt = h?.eingaben?.lastOrNull()?.takeIf { dienst.nachrichten > 0 && dienst.nachgeholt(it) }
+        hinweis.text = dienst.fehler ?: when {
+            alt != null -> "Nachgeholt: Das ist der Stand von ${Uhrdienst.zeit("HH:mm", 1000 * alt.zeit)} Uhr."
+            dienst.an && da.isNotEmpty() && dienst.nachrichten == 0 -> "Öffne jetzt „Ballistic Versuch“ auf der Uhr und drücke ein paar Punkte."
+            else -> ""
+        }
         hinweis.visibility = if (hinweis.text.isEmpty()) View.GONE else View.VISIBLE
         schalter.text = if (dienst.garmin) "Trennen" else if (dienst.an) "Neu verbinden" else "Verbinden"
 

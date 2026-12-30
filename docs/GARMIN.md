@@ -1,12 +1,12 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), mit der echten Uhr ist sie noch nicht gelaufen. Als Nächstes: Ergebnis vom Nutzer, dann Stufe 3 (Punkte in die Auswertung).
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). Als Nächstes: Stufe 3 (Punkte in die Auswertung).
 
 ## Für den neuen Chat
 
 1. Mit dem Nutzer Deutsch sprechen, kurz und ohne Fachsprache. Zuerst diese Datei lesen, dann den Anfang von [UEBERGABE.md](UEBERGABE.md) (Ziel, Entscheidungen, „Was es gibt“).
 2. **Zweig:** Alles zur Uhr liegt auf `claude/exciting-shannon-l4uwa6` (Stand 30.12.2026), dort weitermachen. Zum Rest der App: Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. In den Hauptbranch erst nach dem Ja des Nutzers.
-3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Sie läuft auf der Uhr. Die Testseite in der Kamera-App ist geschrieben, es fehlt der Versuch mit beiden zusammen.
+3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Sie läuft auf der Uhr. Die Testseite in der Kamera-App läuft mit ihr zusammen.
 4. Das Repo ist öffentlich: keinen Garmin-Entwicklerschlüssel, keine Zugangsdaten, keine echten Namen einchecken.
 
 ## Was der Nutzer möchte
@@ -76,7 +76,15 @@ Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern
 **Testseite in der Kamera-App** (30.12.2026): Technik → „Garmin-Uhr (Versuch)“. Zeigt, ob Garmin Connect und die Uhr da sind, den Stand und jede Eingabe mit Uhrzeit und Verzögerung; „Bericht teilen“ gibt alles als Text. Die Verbindung beginnt erst mit dem Öffnen des Fensters und bleibt dann auch während der Aufnahme.
 - `Uhrpost.kt` nimmt an, speichert (`filesDir/uhr`) und bestätigt erst danach; `Uhrdienst.kt` hält die Verbindung und schreibt mit; `Garminfunk.kt` ist die einzige Datei, die Garmins Paket kennt; `Uhrfenster.kt` zeigt es an. Gezählt wird mit `:core`.
 - Geprüft mit den Nachrichten der nachgemachten Uhr (`garmin/pruefen/nachrichten.js`: zwei Matches mit Funklöchern, Neustart und verlorenen Antworten): Jede Eingabe kommt genau einmal an, der Stand stimmt nach jeder. Garmins echtes Paket lief nur ohne Garmin Connect, dort kommt ein Hinweis.
-- Unbekannt bis zum Versuch: ob Garmin Connect Nachrichten einer **selbst aufgespielten** App weitergibt. Im Forum gibt es [Berichte, dass nichts ankommt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/phone-app-messages-communication-with-android-sdk-doesn-t-work), und andere, dass es geht.
+
+**Ergebnis der Übertragung** (30.12.2026, S23 und fēnix 7S, zu Hause, Bericht des Nutzers):
+- Garmin Connect gibt die Nachrichten der **selbst aufgespielten** App weiter. 118 Eingaben, keine fehlt, keine doppelt. Der Stand im Bericht stimmt mit den Eingaben überein (mit Zurück, Doppelfehlern, Einstand und Vorteil von Hand nachgezählt).
+- **Nachholen:** Die 79 Eingaben der früheren Versuche kamen beim ersten Verbinden von selbst nach, 10 alle 2 s. Dabei liefen auf der Testseite alte Stände durch, während das neue Match schon begonnen hatte. Seitdem steht dort „Nachgeholt: Das ist der Stand von … Uhr“ (noch nicht am Handy des Nutzers).
+- **Dauer:** einzelne Eingaben in höchstens 1 s, bei schnellem Drücken 2 bis 4 s, weil immer nur eine Nachricht unterwegs ist. Für die Auswertung zählt die Uhrzeit der Uhr, nicht die Ankunft.
+- **Uhrzeiten:** Handy 1,6 s voraus, Übertragung und das Abschneiden auf ganze Sekunden eingerechnet.
+- Noch offen: Bluetooth mitten im Match weg und wieder da, Reichweite auf dem Platz, Verhalten während einer Aufnahme.
+
+- Vorher war das unklar. Im Forum gibt es [Berichte, dass nichts ankommt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/phone-app-messages-communication-with-android-sdk-doesn-t-work), und andere, dass es geht.
 
 **Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` den Knopf „Garmin-Uhr“ samt Kommentar darüber löschen. Probiert: Danach ist `android/` genau wie vorher. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
 
@@ -84,7 +92,7 @@ Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern
 - Gut: schnelles Drücken (8-mal, nichts verloren), langer Druck links Mitte nur Menü, Zählen, Vibration, Wischen, Uhr eine Minute ablegen.
 - Langer Druck: rechts oben zählt nichts und beendet nichts. Links unten öffnet die Uhr ihren **Musikplayer**; geht man dort in die Bibliothek, will sie unsere App schließen. Den Nutzer stört das nicht, er hört beim Tennis keine Musik. Links oben das übliche Menü der Uhr.
 - Unterbrechung: Die Einheit war sofort in Garmin Connect, der Stand blieb, rechts oben ging es weiter. Die **Zeit begann neu**; seitdem zählt `Aufzeichnung.dauerMs` sie zusammen (noch nicht wieder aufgespielt). In Garmin Connect bleiben es zwei Einheiten, Puls und Kalorien zählen je Einheit.
-- Noch offen: 10 Minuten draußen aufzeichnen (auf den ersten Blick gut), Vergleich mit einer früheren Einheit, Ablesen in der Sonne, und was im Protokoll zur Übertragung steht („gesendet“ oder „Sendefehler“).
+- Noch offen: 10 Minuten draußen aufzeichnen (auf den ersten Blick gut), Vergleich mit einer früheren Einheit, Ablesen in der Sonne.
 
 Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach JavaScript und spielt ihn auf einer nachgemachten Uhr durch (`npm install && npm test`), auch die Testspiele der Zähl-App (`golden_matches.json`); `node api.js` vergleicht alle benutzten Namen mit Garmins Seiten. Den Baukasten selbst nicht in die Cloud laden: Wer ihn lädt, nimmt Garmins Vertrag an, das macht der Nutzer an seinem PC.
 

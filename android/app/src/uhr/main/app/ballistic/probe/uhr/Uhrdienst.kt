@@ -79,15 +79,17 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
         }
     }
 
-    /** Wie lange die Eingabe unterwegs war. Die Uhr nennt nur ganze Sekunden, genauer geht es nicht. */
-    fun dauer(e: Eingabe): String {
-        val ms = e.angekommen - 1000 * e.zeit - (post.heft?.versatz ?: 0)
-        return when (val s = Math.round(ms / 1000.0)) {
-            in Long.MIN_VALUE..1 -> "sofort"
-            in 2..119 -> "nach $s s"
-            else -> "nach ${s / 60} min"
-        }
+    /** So viele Sekunden war die Eingabe unterwegs. Die Uhr nennt nur ganze, genauer geht es nicht. */
+    private fun unterwegs(e: Eingabe) = Math.round((e.angekommen - 1000 * e.zeit - (post.heft?.versatz ?: 0)) / 1000.0)
+
+    fun dauer(e: Eingabe) = when (val s = unterwegs(e)) {
+        in Long.MIN_VALUE..1 -> "sofort"
+        in 2..119 -> "nach $s s"
+        else -> "nach ${s / 60} min"
     }
+
+    /** Hatte die Uhr länger keine Verbindung, schickt sie erst alles Alte der Reihe nach, auch frühere Matches. */
+    fun nachgeholt(e: Eingabe) = unterwegs(e) >= 60
 
     private fun melde(s: String) {
         val z = "${zeit("dd.MM. HH:mm:ss", jetzt())}  $s"
@@ -110,7 +112,7 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
         appendLine("Garmin Connect: ${if (garmin) "bereit" else "nicht da"}, Uhr: ${uhren.entries.joinToString { "${it.key} ${if (it.value) "verbunden" else "nicht verbunden"}" }.ifEmpty { "keine" }}")
         fehler?.let { appendLine("Problem: $it") }
         if (h != null) {
-            appendLine("Eingaben: ${h.eingaben.size}, davon fehlen ${h.fehlen}. Uhrzeit: ${h.versatz?.let { "Handy ${it / 1000.0} s voraus, Übertragung eingerechnet" } ?: "noch nicht verglichen"}")
+            appendLine("Eingaben: ${h.eingaben.size}, davon fehlen ${h.fehlen}. Uhrzeit: ${h.versatz?.let { "Handy ${String.format(Locale.GERMANY, "%.1f", it / 1000.0)} s voraus, Übertragung eingerechnet" } ?: "noch nicht verglichen"}")
             val e = Uhrpost.match(h.eingaben)
             appendLine("\nLetztes Match")
             for ((x, m) in e.zip(Uhrpost.staende(e))) appendLine("${x.nr}  ${zeit("HH:mm:ss", 1000 * x.zeit)}  ${Art.von(x.art)?.text ?: "Art ${x.art}"}  ${m?.kurz ?: "–"}  (${dauer(x)})")

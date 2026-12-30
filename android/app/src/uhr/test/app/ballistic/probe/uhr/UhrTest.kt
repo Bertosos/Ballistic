@@ -164,6 +164,26 @@ class UhrTest {
 
     private companion object { const val MITTEN = 40 }
 
+    /** Beim ersten Versuch liefen am Anfang alte Spielstände durch, während das neue Match schon begonnen hatte. */
+    @Test fun `Nachgeholtes ist als alt zu erkennen`() {
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val funk = Testfunk()
+        var jetzt = 10_000_600L
+        val d = Uhrdienst(ctx, funk) { jetzt }
+        val f = Uhrfenster(a, d); f.show(); ruhe()
+        val v = f.window!!.decorView
+        fun schicke(vararg e: List<Int>) { funk.hoerer!!.nachricht(mapOf("v" to 1, "id" to 7, "e" to e.toList(), "s" to (jetzt / 1000 - 1).toInt(), "ms" to 1)) {}; ruhe() }
+        funk.hoerer!!.garmin(true); funk.hoerer!!.uhr("fēnix 7S", true)
+        schicke(listOf(1, 1, 7600), listOf(2, 2, 7660))
+        val alt = "Nachgeholt: Das ist der Stand von ${Uhrdienst.zeit("HH:mm", 7_660_000)} Uhr."
+        assertTrue("${texte(v)}", alt in texte(v) && "15 : 0" in texte(v))
+        bild("nachgeholt_1.15", v)
+        schicke(listOf(3, 10, 9998), listOf(4, 3, 9999))
+        assertTrue("${texte(v)}", texte(v).none { it.startsWith("Nachgeholt") } && "0 : 15" in texte(v))
+        assertTrue(d.bericht(), "Handy 1,6 s voraus" in d.bericht())
+        f.dismiss(); ruhe(); a.finish()
+    }
+
     /** Garmins echtes Paket auf einem Handy ohne Garmin Connect: Hinweis statt Absturz. */
     @Test fun `Ohne Garmin Connect`() {
         val d = Uhrdienst(ctx, Garminfunk(ctx))
