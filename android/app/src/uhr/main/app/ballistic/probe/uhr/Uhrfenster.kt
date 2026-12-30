@@ -1,8 +1,12 @@
 package app.ballistic.probe.uhr
 
+import android.Manifest
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -36,7 +40,8 @@ internal class Uhrfenster(ctx: Context, private val dienst: Uhrdienst = Uhrdiens
     private val stand = ctx.text(16f, GRAU, "").apply { gravity = Gravity.CENTER }
     private val hinweis = ctx.text(16f, GELB, "")
     private val liste = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-    private val schalter = ctx.knopf("", art = Knopfart.LINIE) { if (dienst.garmin) dienst.trenne() else dienst.verbinde() }
+    private val schalter = ctx.knopf("", art = Knopfart.LINIE) { if (dienst.garmin) dienst.schalteAb() else dienst.verbinde() }
+    private val neu = ::zeige
 
     init {
         fun LinearLayout.breit(v: View, oben: Int = 0) = addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(oben) })
@@ -70,9 +75,14 @@ internal class Uhrfenster(ctx: Context, private val dienst: Uhrdienst = Uhrdiens
             addView(View(ctx).apply { setBackgroundColor(FEIN) }, LinearLayout.LayoutParams(maxOf(1, ctx.px(1)), MATCH_PARENT))
             addView(ScrollView(ctx).apply { addView(liste) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.1f))
         })
-        setOnShowListener { if (!dienst.garmin) dienst.verbinde() }
-        setOnDismissListener { dienst.geaendert = null }
-        dienst.geaendert = ::zeige
+        setOnShowListener {
+            if (!dienst.garmin) dienst.verbinde()
+            // Das Kamerabild kommt als Benachrichtigung auf die Uhr
+            if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                (ctx as? Activity)?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
+        setOnDismissListener { dienst.geaendert -= neu }
+        dienst.geaendert += neu
         zeige()
     }
 
@@ -130,6 +140,6 @@ internal class Uhrfenster(ctx: Context, private val dienst: Uhrdienst = Uhrdiens
 
     private companion object {
         const val ZEILEN = 60
-        const val LEER = "Noch keine Eingaben.\n\nDie Verbindung bleibt, auch wenn du dieses Fenster schließt oder aufnimmst. Sie endet, wenn du „Trennen“ tippst oder die App beendest.\n\nHat die Uhr gerade keine Verbindung, zählt sie allein weiter und schickt alles nach."
+        const val LEER = "Noch keine Eingaben.\n\nDie Verbindung bleibt, auch wenn du dieses Fenster schließt oder aufnimmst. Beim nächsten Start der App kommt sie von selbst wieder, bis du „Trennen“ tippst.\n\nHat die Uhr gerade keine Verbindung, zählt sie allein weiter und schickt alles nach."
     }
 }

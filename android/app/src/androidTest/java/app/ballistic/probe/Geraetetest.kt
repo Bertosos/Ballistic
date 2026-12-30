@@ -20,6 +20,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
@@ -126,6 +127,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Bericht", ::bericht)
         pruefe("Wechsel zwischen den Bereichen ohne Flackern", ::bereichswechsel)
         pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
+        pruefe("Kamerabild für die Garmin-Uhr", ::kamerabild)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
@@ -1475,6 +1477,36 @@ class Geraetetest : Instrumentation() {
         } finally {
             runOnMainSync { a.finish() }
         }
+    }
+
+    /** Derselbe Weg wie in FpsTest.standbild, nur kommen die Bilder aus dem Testvideo: Eine Kamera mit 120 Bildern je Sekunde hat der Emulator nicht. */
+    private fun kamerabild() {
+        val datei = File(ctx.cacheDir, "kamerabild.mp4").apply { delete() }
+        val aus = Teilschreiber(ctx, "kamerabild", mitTon = false, Long.MAX_VALUE, ::melde, datei)
+        val x = MediaExtractor().apply { setDataSource(ctx, video, null) }
+        val spur = (0 until x.trackCount).first { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/") }
+        x.selectTrack(spur)
+        aus.bildFormat(x.getTrackFormat(spur))
+        val puffer = ByteBuffer.allocateDirect(4_000_000)
+        val zeiten = ArrayList<Long>()
+        while (zeiten.size < 2 * FPS) {
+            val n = x.readSampleData(puffer, 0)
+            if (n < 0) break
+            aus.bild(puffer, MediaCodec.BufferInfo().apply { set(0, n, x.sampleTime, if (x.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0) })
+            zeiten += x.sampleTime
+            x.advance()
+        }
+        x.release(); aus.ende()
+        val b = FpsTest.letztesBild(datei)
+        check(b.width == W / 4 && b.height == H / 4) { "${b.width} x ${b.height}" }
+        val soll = MediaMetadataRetriever().use { r -> r.setDataSource(ctx, video); r.getFrameAtTime(zeiten.last() - 200_000, MediaMetadataRetriever.OPTION_CLOSEST)!! }
+        val klein = android.graphics.Bitmap.createScaledBitmap(soll, b.width, b.height, true)
+        var summe = 0L; val hell = ArrayList<Int>()
+        for (y in 0 until b.height step 3) for (z in 0 until b.width step 3) { val p = b.getPixel(z, y); hell += p shr 8 and 255; summe += kotlin.math.abs((p shr 8 and 255) - (klein.getPixel(z, y) shr 8 and 255)) }
+        val abweichung = summe.toDouble() / hell.size
+        melde("  Kamerabild ${b.width} x ${b.height}, Abweichung %.1f, Helligkeit ${hell.min()} bis ${hell.max()}".format(abweichung))
+        check(abweichung < 10 && hell.max() - hell.min() > 60) { "Das Bild zeigt etwas anderes" }
+        datei.delete()
     }
 
     /** Die Seite „Aufnehmen“ mit nachgemachter Kamera, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. */

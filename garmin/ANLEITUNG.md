@@ -20,6 +20,8 @@ An der Uhr wird nichts verstellt. Es kommt nur eine App dazu, die sich wieder en
 
 **Bequemer:** Ist Schritt 1 erledigt, kann Claude am PC (Desktop-App, Projektordner) das Bauen übernehmen: „Bau garmin/versuch für die fenix7s“.
 
+**Neue Fassung bauen:** die [ZIP-Datei](https://github.com/Bertosos/Ballistic/archive/refs/heads/claude/exciting-shannon-l4uwa6.zip) neu laden und entpacken, in Visual Studio Code den neuen Ordner `garmin/versuch` öffnen, dann wie oben. Der Schlüssel bleibt eingestellt.
+
 ## 3. Auf die Uhr kopieren
 
 1. Uhr mit dem Ladekabel an den PC stecken. Sie erscheint im Explorer.
@@ -42,13 +44,19 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 | Knopf | Kurz | Lang |
 |---|---|---|
 | rechts oben | Start; im Spiel: Aufschlagfehler, der zweite zählt als Doppelfehler; in der Pause: weiter | |
-| links Mitte | Punkt für dich | **Menü:** Pause, Speichern, Verwerfen, Protokoll |
+| links Mitte | Punkt für dich | **Menü:** Video, Kamerabild, Pause, Speichern, Verwerfen, Protokoll |
 | links unten | Punkt für den Gegner | |
 | rechts unten | letzte Eingabe zurück | |
 
 **Blättern:** im Spiel nach oben oder unten **wischen**. Zweite Seite: Puls mit Mittel und Höchstwert, Kalorien, Strecke, Trainingseffekt. Punkte zählen nur die Knöpfe, sie gehen auf beiden Seiten; nach jeder Eingabe steht wieder der Spielstand da. Ohne Wischen: Menü → „Werte zeigen“.
 
 **Spielstand:** Vor dem Start fragt die App, wer zuerst aufschlägt. Dann zählt sie wie im Tennis: 15, 30, 40, Vorteil, Spiele und Sätze, Tiebreak bei 6:6, zwei Gewinnsätze. **Links stehst immer du**, rechts der Gegner, auch wenn der Gegner aufschlägt. Der gelbe Ball zeigt, wer aufschlägt. Nach dem Matchball zählt nichts mehr; „zurück“ geht weiterhin, zum Speichern ins Menü.
+
+**Video am Handy:** links Mitte lang, dann „Video starten“. Läuft es, stehen dort „Neuer Teil“ und „Video stoppen“. Die Kamera-App (ab 0.44.1-uhr3) muss offen und der Bildschirm an sein.
+
+- „Video läuft“ und **lang-kurz** vibrieren: Das Handy nimmt wirklich auf. Danach steht unten „Video, Teil 1“.
+- **Dreimal lang** vibrieren: Etwas stimmt nicht, unten steht was. Bei „Keine Antwort“ ist der Befehl verfallen, es geht später nichts von selbst los.
+- „Kamerabild“ schickt ein Bild als Benachrichtigung auf die Uhr, solange kein Video läuft. Dafür in Garmin Connect bei den Benachrichtigungen der Uhr „Ballistic Kamera-Test“ erlauben, und an der Uhr Benachrichtigungen auch während einer Aktivität.
 
 ## Was wir herausfinden wollen
 
@@ -67,3 +75,7 @@ Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter 
     - Kommen sie an, und stimmt der Stand mit der Uhr überein? An der Uhr steht unten dann „Handy hat alles“.
     - Bluetooth am Handy aus, fünf Punkte drücken, wieder an: Kommen sie nach, und fehlt keine?
     - Am Ende „Bericht teilen“. An der Uhr steht im Protokoll hinter „bestätigt“ die Zeit für hin und zurück.
+11. **Video und Kamerabild** (ab 0.44.1-uhr3): Kamera-App öffnen, auf „Aufnehmen“ gehen. Steht dort „Garmin-Uhr verbunden“?
+    - Kamerabild: Kommt es an der Uhr an, wie lange dauert es, und erkennt man die Linien? Einmal vor dem Start und einmal in der Pause eines Spiels probieren.
+    - Video starten, neuer Teil, stoppen: Stimmt es mit dem Handy überein? Stimmt der Ausschnitt des Videos mit dem Kamerabild überein?
+    - Auf dem Platz: Wie weit weg geht es noch? Bleibt die Verbindung, während das Handy filmt?

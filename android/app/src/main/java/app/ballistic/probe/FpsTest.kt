@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -19,8 +20,10 @@ import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.os.StatFs
 import android.os.Environment
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -425,9 +428,37 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         log("  Temperatur danach: ${thermal()}")
     }
 
+    /**
+     * Für die Garmin-Uhr: ein Bild der Kamera. Es zeigt genau, was im Video zu sehen sein wird, denn es stammt aus einer kurzen Aufnahme mit
+     * derselben Einstellung. Im normalen Modus kann der Ausschnitt ein anderer sein.
+     */
+    fun standbild(id: String, evStops: Double): Bitmap {
+        val datei = File(ctx.cacheDir, "standbild.mp4").apply { delete() }
+        val schreiber = Teilschreiber(ctx, "standbild", mitTon = false, Long.MAX_VALUE, log = {}, datei)
+        try {
+            try { highSpeed(id, 1, evStops, maxFps = false, ziel = schreiber) } finally { seit = 0; takt = null; schreiber.ende() }
+            check(datei.length() > 0) { "Die Kamera hat nichts geliefert" }
+            return letztesBild(datei)
+        } finally {
+            datei.delete()
+        }
+    }
+
     fun shutdown() {
         thread.quitSafely()
     }
 
-    private companion object { const val TEIL_MINUTEN = 5 }
+    internal companion object {
+        private const val TEIL_MINUTEN = 5
+
+        /** Für die Garmin-Uhr: das Bild kurz vor dem Ende, auf ein Viertel verkleinert. */
+        fun letztesBild(video: File): Bitmap = MediaMetadataRetriever().use { r ->
+            r.setDataSource(video.path)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0
+            val ganz = r.getFrameAtTime(1000 * maxOf(0, ms - 200), MediaMetadataRetriever.OPTION_CLOSEST) ?: error("kein Bild im Video")
+            // In zwei Schritten halbiert bleiben die dünnen Linien ganz. Die Uhr ist 240 Punkte breit
+            val halb = Bitmap.createScaledBitmap(ganz, ganz.width / 2, ganz.height / 2, true)
+            Bitmap.createScaledBitmap(halb, ganz.width / 4, ganz.height / 4, true)
+        }
+    }
 }

@@ -4,6 +4,14 @@ import Toybox.WatchUi;
 
 function oeffneMenue(spiel) {
     var menue = new WatchUi.Menu2({ :title => "Versuch" });
+    if (spiel.fern.stand == Video.AUS) {
+        menue.addItem(new WatchUi.MenuItem("Video starten", "am Handy", :videoStart, null));
+        menue.addItem(new WatchUi.MenuItem("Kamerabild", "als Benachrichtigung", :bild, null));
+    } else {
+        // Der erste Punkt ist schnell aus Versehen gedrückt, da schadet er am wenigsten.
+        menue.addItem(new WatchUi.MenuItem("Neuer Teil", "Video läuft", :teil, null));
+        menue.addItem(new WatchUi.MenuItem("Video stoppen", null, :videoStopp, null));
+    }
     if (spiel.zustand == Zustand.LAEUFT) {
         menue.addItem(new WatchUi.MenuItem("Pause", null, :pause, null));
     } else if (spiel.zustand == Zustand.BEREIT) {
@@ -72,7 +80,15 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
             return;
         }
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        if (was == :pause) {
+        if (was == :videoStart) {
+            spiel.handy.befiehl(Befehl.START);
+        } else if (was == :videoStopp) {
+            frage("Video stoppen?", :stoppeVideo);
+        } else if (was == :teil) {
+            spiel.handy.befiehl(Befehl.TEIL);
+        } else if (was == :bild) {
+            spiel.handy.befiehl(Befehl.BILD);
+        } else if (was == :pause) {
             spiel.pausiere();
             // Gleich weiter ins Pausenmenü: Dort steht das Speichern.
             oeffneMenue(spiel);

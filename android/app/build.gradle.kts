@@ -92,13 +92,13 @@ dependencies {
 }
 
 // ---- Garmin-Uhr, Versuch -----------------------------------------------------------------------------------------------------
-// Wieder ausbauen: diesen Block, den Ordner src/uhr und die Zeilen mit „Garmin-Uhr“ in MainActivity und Punkteliste.menue löschen, fertig (docs/GARMIN.md).
+// Wieder ausbauen: diesen Block, den Ordner src/uhr und die Stellen mit „Garmin-Uhr“ in MainActivity und Punkteliste.menue löschen, fertig (docs/GARMIN.md).
 android {
     sourceSets["main"].java.srcDir("src/uhr/main")
     sourceSets["test"].java.srcDir("src/uhr/test")
     sourceSets["test"].resources.srcDir("src/uhr/test-daten")
     // Nur der Name ändert sich: Bei gleicher Nummer lässt sich die Fassung ohne Uhr jederzeit darüber installieren
-    defaultConfig.versionNameSuffix = "-uhr2"
+    defaultConfig.versionNameSuffix = "-uhr3"
 }
 dependencies {
     // Spricht über die App Garmin Connect mit der Uhr; geprüft: keine Rechte, kein Internet. Garmins eigene Lizenz, nichts davon ins Repo

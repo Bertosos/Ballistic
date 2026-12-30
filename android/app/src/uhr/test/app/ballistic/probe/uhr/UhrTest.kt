@@ -136,9 +136,9 @@ class UhrTest {
         alt.garmin(true); alt.uhr("fēnix 7S", true)
         bild("bereit_$schrift", v)
         val p = post()
-        val zeichne = d.geaendert!!
+        val zeichne = d.geaendert.single()
         for ((i, x) in p.withIndex()) {
-            d.geaendert = zeichne.takeIf { i < 5 || i == p.lastIndex } // jedes Mal neu zu zeichnen dauert am PC zu lang
+            if (i < 5 || i == p.lastIndex) d.geaendert += zeichne else d.geaendert -= zeichne // jedes Mal neu zu zeichnen dauert am PC zu lang
             jetzt = x.getValue("jetzt").jsonPrimitive.long
             alt.nachricht(nachricht(x)) { funk.gesendet += it }
             if (i == MITTEN) { zeichne(); bild("mitten_$schrift", v) }

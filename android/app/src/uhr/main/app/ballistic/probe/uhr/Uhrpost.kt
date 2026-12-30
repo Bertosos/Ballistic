@@ -20,6 +20,7 @@ internal data class Eingabe(val nr: Int, val art: Int, val zeit: Long, val angek
  * Nimmt die Eingaben der Uhr an und hebt sie auf. Das Format steht oben in garmin/versuch/source/Handy.mc:
  *  - Uhr → Handy: v = 1, id = Kennung, e = Liste aus [Nummer, Art, Sekunden], s = Uhrzeit, ms = Laufzeit der Uhr
  *  - Handy → Uhr: ok = letzte Nummer, die es hat, ms = derselbe Wert zurück, s = Uhrzeit des Handys
+ *  - Was sonst noch dabei steht, gehört zur [Fernbedienung].
  * Die Uhr schickt eine Eingabe so lange, bis sie bestätigt ist. Bestätigt wird deshalb erst, was auf dem Speicher liegt, und was schon da
  * war, zählt nicht doppelt.
  */

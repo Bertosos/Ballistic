@@ -22,10 +22,12 @@ class VersuchApp extends Application.AppBase {
     }
 
     function onActive(state) {
+        spiel.vorn = true;
         spiel.protokoll.schreibe("App vorn");
     }
 
     function onInactive(state) {
+        spiel.vorn = false;
         spiel.protokoll.schreibe("App im Hintergrund");
         spiel.protokoll.sichere();
     }

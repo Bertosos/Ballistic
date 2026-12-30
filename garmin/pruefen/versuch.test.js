@@ -279,6 +279,205 @@ test("Übertragung: nichts fehlt, nichts doppelt, auch nach Unterbrechung", () =
   assert.equal(uhr.gesendet.length, 5, "danach Ruhe");
 });
 
+// ---- Video am Handy -------------------------------------------------------------------------------
+// Ein Handy mit Kamera. Es antwortet nur, wenn man es lässt, und führt jeden Befehl höchstens einmal aus.
+function kamerahandy(uhr) {
+  const h = { video: 0, teil: 0, warnung: 0, folge: 1, letzter: 0, letzteFolge: 0, befehle: [], gelesen: uhr.gesendet.length, nr: 0, bilder: 0, startet: 1 };
+  h.antworte = () => {
+    assert.ok(uhr.gesendet.length - h.gelesen <= 1, "immer nur eine Nachricht unterwegs");
+    for (; h.gelesen < uhr.gesendet.length; h.gelesen++) {
+      const n = uhr.gesendet[h.gelesen].n.paare;
+      for (const e of n.get("e")) h.nr = Math.max(h.nr, e[0]);
+      const b = n.get("b");
+      const a = { ok: h.nr, ms: n.get("ms"), s: uhr.sekunden };
+      if (h.video === 1 && --h.startet < 0) { h.video = 2; h.teil = 1; }
+      if (b && b[0] > h.letzter) {
+        h.letzter = b[0];
+        h.letzteFolge = h.folge;
+        h.befehle.push(b[1]);
+        if (h.folge === 1) [() => { if (!h.video) h.video = 1; }, () => { h.video = 0; }, () => { h.teil++; }, () => { h.bilder++; }][b[1] - 1]();
+      }
+      if (b) Object.assign(a, { b: b[0], r: h.letzteFolge });
+      uhr.vomHandy({ ...a, a: h.video, t: h.teil, w: h.warnung });
+    }
+  };
+  h.ruhe = (s) => { for (let i = 0; i < s; i++) { uhr.warte(1); h.antworte(); } };
+  return h;
+}
+const menue = (uhr, ...was) => { uhr.druecke("UP", 1000); for (const w of was) uhr.waehle(w); };
+const eintraege = (uhr) => { uhr.druecke("UP", 1000); const e = uhr.ansichten[uhr.ansichten.length - 1][0].eintraege.map((x) => x.t); uhr.druecke("ESC"); return e; };
+const zeigt = (uhr, t) => assert.ok(uhr.texte().includes(t), `„${t}“ fehlt: ${uhr.texte()}`);
+const GUT = [500, 120], SCHLECHT = [500, 500, 500];
+
+test("Video starten, neuer Teil und stoppen, erst nach der Bestätigung", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  assert.deepEqual(eintraege(uhr).slice(0, 2), ["Video starten", "Kamerabild"]);
+  menue(uhr, "Video starten");
+  zeigt(uhr, "Video startet");
+  h.antworte();
+  zeigt(uhr, "Video startet");
+  uhr.warte(1);
+  assert.deepEqual(uhr.vibriert, [], "bestätigt ist noch nichts");
+  h.ruhe(4);
+  zeigt(uhr, "Video läuft");
+  assert.deepEqual(uhr.vibriert, [GUT]);
+  h.ruhe(12);
+  zeigt(uhr, "Video, Teil 1");
+  // Im Spiel geht es genauso, und die Punkte kommen weiter an
+  starte(uhr); h.antworte();
+  spiele(uhr, "ig"); h.antworte(); h.antworte();
+  assert.equal(h.nr, 3);
+  uhr.wische("UP");
+  zeigt(uhr, "Video, Teil 1");
+  uhr.vibriert.length = 0;
+  menue(uhr, "Neuer Teil"); h.ruhe(1);
+  zeigt(uhr, "Neuer Teil");
+  h.ruhe(12);
+  zeigt(uhr, "Video, Teil 2");
+  menue(uhr, "Pause");
+  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.map((x) => x.t).slice(0, 3), ["Neuer Teil", "Video stoppen", "Weiter"]);
+  uhr.waehle("Video stoppen"); uhr.antworte(false); h.ruhe(3);
+  assert.equal(h.video, 2, "erst nach der Rückfrage");
+  menue(uhr, "Video stoppen"); uhr.antworte(true); h.ruhe(5);
+  zeigt(uhr, "Video ist aus");
+  assert.deepEqual(h.befehle, [1, 3, 2]);
+  assert.deepEqual(uhr.vibriert, [GUT, [500], GUT], "neuer Teil, Pause, gestoppt");
+  const n = uhr.gesendet.length;
+  h.ruhe(300);
+  assert.equal(uhr.gesendet.length, n + (h.nr < uhr.app.spiel.eingaben.letzteNummer() ? 1 : 0), "ohne Video wird nicht nachgefragt");
+  assert.equal(eintraege(uhr)[0], "Video starten");
+});
+
+test("Kommt keine Antwort, verfällt der Befehl", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  menue(uhr, "Video starten");
+  uhr.warte(15);
+  zeigt(uhr, "Video startet");
+  uhr.warte(2);
+  zeigt(uhr, "Keine Antwort");
+  assert.deepEqual(uhr.vibriert, [SCHLECHT]);
+  const b = uhr.gesendet.map((x) => x.n.paare.get("b"));
+  assert.ok(b.length >= 3 && b.length <= 4, `${b.length} Versuche`);
+  assert.equal(new Set(b.map(String)).size, 1, "immer derselbe Befehl mit derselben Nummer und Zeit");
+  uhr.warte(600);
+  assert.equal(uhr.gesendet.length, b.length, "danach Ruhe");
+  // Später noch einmal: neue Nummer
+  h.gelesen = uhr.gesendet.length;
+  menue(uhr, "Video starten"); h.ruhe(6);
+  zeigt(uhr, "Video läuft");
+  assert.ok(uhr.gesendet.at(-1).n.paare.get("b") === undefined && h.letzter > b[0][0]);
+});
+
+test("Die Antwort kommt erst nach dem Verfall: Gezeigt wird, was wirklich ist", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  menue(uhr, "Video starten");
+  uhr.warte(20);
+  h.gelesen = uhr.gesendet.length - 1;
+  h.antworte();
+  h.ruhe(35);
+  zeigt(uhr, "Video, Teil 1");
+  assert.equal(eintraege(uhr)[1], "Video stoppen");
+});
+
+test("Hört die Aufnahme von selbst auf, merkt man es", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  starte(uhr); h.antworte();
+  menue(uhr, "Video starten"); h.ruhe(20);
+  uhr.vibriert.length = 0;
+  h.warnung = 1; h.ruhe(31);
+  zeigt(uhr, "Handy zu heiß!");
+  h.warnung = 2; h.ruhe(31);
+  zeigt(uhr, "Speicher knapp!");
+  h.ruhe(120);
+  assert.deepEqual(uhr.vibriert, [SCHLECHT, SCHLECHT], "jede Warnung einmal");
+  h.video = 0; h.warnung = 0; h.ruhe(31);
+  zeigt(uhr, "Video ist aus!");
+  assert.equal(uhr.vibriert.length, 3);
+  h.ruhe(200);
+  zeigt(uhr, "Video ist aus!");
+  h.ruhe(120);
+  zeigt(uhr, "Handy hat alles");
+});
+
+test("Zu weit weg: Die Aufnahme gilt als unbekannt, nicht als beendet", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  menue(uhr, "Video starten"); h.ruhe(20);
+  uhr.vibriert.length = 0;
+  uhr.telefon = false; uhr.warte(200);
+  zeigt(uhr, "Handy fehlt");
+  uhr.telefon = true; uhr.warte(20);
+  zeigt(uhr, "Keine Antwort");
+  h.gelesen = uhr.gesendet.length - 1;
+  h.ruhe(70);
+  zeigt(uhr, "Video, Teil 1");
+  assert.deepEqual(uhr.vibriert, []);
+  const vorher = uhr.gesendet.length;
+  uhr.telefon = false;
+  menue(uhr, "Neuer Teil"); uhr.warte(1);
+  zeigt(uhr, "Handy fehlt");
+  assert.deepEqual(uhr.vibriert, [SCHLECHT]);
+  uhr.telefon = true; h.ruhe(40);
+  assert.ok(uhr.gesendet.slice(vorher).every((x) => !x.n.paare.has("b")), "der Befehl kommt nicht nach");
+});
+
+test("Das Handy lehnt ab, ist zu alt oder kann die Kamera nicht öffnen", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  const texte = { 2: "Kam zu spät an", 3: "Handy-App öffnen", 4: "Handy ist belegt", 5: "Kamera verboten", 6: "Mitteilungen aus", 7: "Kein Video läuft" };
+  for (const [f, t] of Object.entries(texte)) {
+    h.folge = Number(f);
+    menue(uhr, "Kamerabild"); h.ruhe(1);
+    zeigt(uhr, t);
+    assert.ok(t.length <= 17);
+  }
+  h.folge = 1;
+  menue(uhr, "Kamerabild"); h.ruhe(1);
+  zeigt(uhr, "Bild kommt gleich");
+  assert.equal(h.bilder, 1);
+  menue(uhr, "Video starten"); h.antworte(); h.video = 0; h.ruhe(3);
+  zeigt(uhr, "Video geht nicht");
+  menue(uhr, "Video starten"); uhr.vomHandy({ ok: 0, ms: 1, s: 1 });
+  zeigt(uhr, "Handy-App zu alt");
+});
+
+test("Ein Befehl wartet, bis die Nachricht davor beantwortet ist", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  starte(uhr);
+  assert.equal(uhr.gesendet.length, 1);
+  menue(uhr, "Video starten");
+  assert.equal(uhr.gesendet.length, 1);
+  h.antworte();
+  assert.equal(uhr.gesendet.length, 2);
+  assert.equal(uhr.gesendet[1].n.paare.get("b")[1], 1);
+  // Bleibt die Antwort aus, dauert es trotzdem nicht lang
+  const zwei = uhrMitApp();
+  starte(zwei); menue(zwei, "Video starten"); zwei.warte(4);
+  assert.equal(zwei.gesendet.length, 2);
+  assert.deepEqual(zwei.gesendet[1].n.paare.get("e").length, 1, "die Eingabe geht mit");
+});
+
+test("Wartet beim Start schon eine Nachricht, stürzt nichts ab", () => {
+  const uhr = uhrMitApp();
+  uhr.beende();
+  uhr.wartend.push({ ok: 0, ms: 5, s: 5, a: 2, t: 3, w: 1 });
+  uhr.starte(uhr.code.VersuchApp);
+  uhr.zeichne();
+  uhr.warte(1);
+  zeigt(uhr, "Handy zu heiß!");
+  assert.deepEqual(uhr.vibriert, [SCHLECHT]);
+  uhr.app.onInactive(null);
+  uhr.vorn = false;
+  uhr.vomHandy({ ok: 0, ms: 5, s: 5, a: 0, t: 0, w: 0 });
+  uhr.warte(2);
+  assert.equal(uhr.vibriert.length, 1);
+});
+
 test("Ohne Ballistic am Handy wird immer seltener gesendet", () => {
   const uhr = uhrMitApp();
   starte(uhr);

@@ -25,7 +25,7 @@ function neueUhr() {
   // Der Speicher überlebt ein Ende der App, alles andere nicht.
   const uhr = {
     speicher: new Map(), ms: 1000, sekunden: 1798560000, telefon: true, speicherVoll: false,
-    gesendet: [], vibriert: [], ausgabe: [], ansichten: [], aktivitaeten: [], beendet: false,
+    gesendet: [], wartend: [], vibriert: [], ausgabe: [], ansichten: [], aktivitaeten: [], beendet: false,
   };
   const sprache = { Objekt, Woerterbuch, ROH, methode };
 
@@ -136,7 +136,8 @@ function neueUhr() {
     },
     Communications: {
       ConnectionListener: class extends Objekt {},
-      registerForPhoneAppMessages: (m) => { uhr.empfaenger = m; },
+      // Was schon wartet, kommt sofort an, also noch in onStart.
+      registerForPhoneAppMessages: (m) => { uhr.empfaenger = m; for (const o of uhr.wartend.splice(0)) uhr.vomHandy(o); },
       transmit: (n, o, hoerer) => { uhr.gesendet.push({ n, hoerer }); },
     },
     Graphics: {

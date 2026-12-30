@@ -1,6 +1,6 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). **Stufe 3 ist eingebaut** (0.44.1-uhr2): Punkte der Uhr in die Punkteliste übernehmen. Als Nächstes: ein echtes Spiel mit Video und Uhr zugleich.
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). **Stufe 3 ist eingebaut** (0.44.1-uhr2): Punkte der Uhr in die Punkteliste übernehmen. **Stufe 2 ist eingebaut** (0.44.1-uhr3, dazu die Uhr-App neu aufspielen): Aufnahme von der Uhr aus steuern und ein Kamerabild holen, bisher nur nachgemacht geprüft. Als Nächstes: beides an der echten Uhr, dann ein echtes Spiel mit Video und Uhr zugleich.
 
 ## Für den neuen Chat
 
@@ -86,7 +86,7 @@ Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern
 
 - Vorher war das unklar. Im Forum gibt es [Berichte, dass nichts ankommt](https://forums.garmin.com/developer/connect-iq/i/bug-reports/phone-app-messages-communication-with-android-sdk-doesn-t-work), und andere, dass es geht.
 
-**Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` den Knopf „Garmin-Uhr“ samt Kommentar darüber löschen, dazu in `Punkteliste.menue` den Eintrag „Punkte von der Garmin-Uhr“. Damit ist nichts mehr davon zu sehen, und alles übersetzt. Ganz weg ist es, wenn auch die wenigen Zeilen zu `Angabe.uhr` verschwinden (`Uhrteil` in `Punktetafel.kt`; `uhr`, `alleAngaben` und `ersetze` in `Wertung.kt`; `uhr` in `Punkteliste.kt`): Dafür den Commit zu Stufe 3 zurücknehmen. Schon Übernommenes gilt danach als Angabe des Nutzers. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
+**Wieder ausbauen** (Wunsch des Nutzers: muss leicht gehen): in `android/app/build.gradle.kts` den Block „Garmin-Uhr“, den Ordner `android/app/src/uhr` und in `MainActivity.kt` alles mit „Garmin-Uhr“ löschen (`fuerDieUhr`, die Zeilen mit `bediene` und `uhrzeile`, den Knopf samt Kommentar darüber), dazu in `Punkteliste.menue` den Eintrag „Punkte von der Garmin-Uhr“. Damit ist nichts mehr davon zu sehen, und alles übersetzt (ausprobiert). `standbild` in `FpsTest.kt` und `Rekorder` und `datei` in `Teilschreiber.kt` bleiben dann unbenutzt stehen und stören nicht. Ganz weg ist es, wenn auch die wenigen Zeilen zu `Angabe.uhr` verschwinden (`Uhrteil` in `Punktetafel.kt`; `uhr`, `alleAngaben` und `ersetze` in `Wertung.kt`; `uhr` in `Punkteliste.kt`): Dafür den Commit zu Stufe 3 zurücknehmen. Schon Übernommenes gilt danach als Angabe des Nutzers. In `garmin/pruefen` fallen dann `nachrichten.js` und sein Test weg. Die `versionCode` ist absichtlich gleich geblieben, so lässt sich am Handy die Fassung ohne Uhr einfach darüber installieren.
 
 **Ergebnis vom 30.12.2026 auf der Uhr des Nutzers:**
 - Gut: schnelles Drücken (8-mal, nichts verloren), langer Druck links Mitte nur Menü, Zählen, Vibration, Wischen, Uhr eine Minute ablegen.
@@ -100,7 +100,15 @@ Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach 
 Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf, **im selben Umfang wie Garmins eigene** (Wunsch des Nutzers): Puls messen und anzeigen, Kalorien, Trainingseffekt und GPS (seine bisherigen Tennis-Einheiten haben eine Karte). `Activity.Info` gibt all das auf der fēnix 7S her; was in Garmin Connect fehlt, zeigt Stufe 0.
 
 **Stufe 2 – Aufnahme steuern.**
-Start, Stopp, neuer Teil, „Highlight merken“. Die Uhr zeigt: läuft, Dauer, Warnung bei Hitze oder wenig Speicher.
+**Eingebaut in 0.44.1-uhr3** (Wunsch des Nutzers: Das Handy hängt hoch). Offen: „Highlight merken“ und die Dauer.
+Links Mitte lang → ganz oben „Video starten“ und „Kamerabild“; läuft es, „Neuer Teil“ und „Video stoppen“ (mit Rückfrage). Unten in der Anzeige steht, was gerade ist.
+- **„Video läuft“ steht erst da, wenn am Handy eine Datei wächst.** Gut vibriert lang und kurz, schlecht dreimal lang. Endet die Aufnahme, ohne dass die Uhr es wollte, steht 5 min lang „Video ist aus!“ da. Hitze und wenig Speicher (unter 5 GB) meldet sie auch.
+- **Ein Befehl verfällt:** Das Handy führt ihn nur aus, solange er jünger als 12 s ist, und nur einmal. Nach 16 s sagt die Uhr „Keine Antwort“. So geht nie später von selbst etwas los.
+- **Nur die Uhr fragt, das Handy antwortet.** In Garmins Forum bleiben Uhren hängen, wenn sich Nachrichten [kreuzen](https://forums.garmin.com/developer/connect-iq/i/bug-reports/instinct-2-watch-app-stops-drawing-and-stops-receiving-phone-messages-iq-when-phone-and-watch-messages-cross); streng abwechselnd liefen dort 57 min fehlerfrei. Während der Aufnahme fragt sie alle 30 s nach, ohne Aufnahme gar nicht. Zahlen und Texte stehen in `Fernbedienung.mc` und gleich benannt in `Fernbedienung.kt`.
+- **Voraussetzung:** Die Kamera-App ist auf dem Bildschirm. Aus dem Hintergrund lässt Android keine Kamera öffnen; stoppen geht immer.
+- **Kamerabild als Benachrichtigung** (Idee des Nutzers): Das Handy nimmt kurz auf, holt daraus ein Bild (gleicher Ausschnitt wie das Video) und schickt es als Benachrichtigung mit Bild. Uhren der fēnix-7-Reihe zeigen solche Bilder [laut Forum](https://forums.garmin.com/outdoor-recreation/outdoor-recreation/f/fenix-7-series/353316/added-the-ability-to-display-images-within-smart-notifications-android-only) an, sobald auch das Handy sie zeigt. Der Weg über die Uhr-App scheidet aus: Sie kann [keine fertigen Bilder annehmen](https://forums.garmin.com/developer/connect-iq/f/discussion/382118/no-solution-to-transfer-jpg-png-image-from-companion-app-to-the-watch-app), man müsste Punkt für Punkt zeichnen. Geht nur, solange kein Video läuft.
+- **Verbindung:** Hat der Nutzer die Uhr einmal verbunden, verbindet sich die App bei jedem Start von selbst, bis er „Trennen“ tippt. Auf der Seite „Aufnehmen“ steht, ob die Uhr da ist.
+- **Noch offen, geht nur an der echten Uhr:** Kommt das Bild an, auch wenn unsere Uhr-App offen ist und aufzeichnet? Wie weit reicht die Verbindung, wenn das Handy hängt und filmt?
 
 **Stufe 3 – Punkte der Uhr in der Auswertung verwenden.** Größter Nutzen. **Eingebaut in 0.44.1-uhr2**, bisher nur an nachgespielten Matches gemessen.
 Punkteliste → drei Punkte → „Punkte von der Garmin-Uhr“. Das Blatt zeigt vorher, was dabei herauskommt; „Entfernen“ macht alles rückgängig.
@@ -136,7 +144,7 @@ Im Spiel Knöpfe statt Touch (Schweiß, Bewegung). Die Bedeutung gibt es schon i
 
 | Knopf | Kurz | Lang |
 |---|---|---|
-| links Mitte (oben) | Punkt für mich | Menü: Highlight, Aufnahme, Match beenden |
+| links Mitte (oben) | Punkt für mich | Menü: Video starten und stoppen, neuer Teil, Kamerabild, Pause, Speichern |
 | links unten (unten) | Punkt für den Gegner | – |
 | rechts oben (Start) | Aufschlagfehler; der zweite zählt von selbst als Doppelfehler | – |
 | rechts unten (zurück) | letzte Eingabe zurücknehmen | – |

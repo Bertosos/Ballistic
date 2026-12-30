@@ -20,6 +20,9 @@ class Spiel {
     var eingaben;
     var aufzeichnung;
     var handy;
+    var fern;
+    // Vibrieren darf die App nur vorn. Das weiß sie erst, wenn sie gezeichnet wird.
+    var vorn = false;
     // Zeigt die Hauptseite gerade die Werte (Puls, Kalorien, ...) statt der Punkte?
     var zeigtWerte = false;
     private var takt;
@@ -28,7 +31,8 @@ class Spiel {
         protokoll = new Protokoll();
         eingaben = new Eingaben();
         aufzeichnung = new Aufzeichnung();
-        handy = new Handy(eingaben, protokoll);
+        fern = new Fernbedienung(protokoll);
+        handy = new Handy(eingaben, protokoll, fern);
         takt = new Timer.Timer();
     }
 
@@ -44,8 +48,17 @@ class Spiel {
     }
 
     function jedeSekunde() as Void {
+        fern.pruefe();
         handy.schaueNach();
+        if (vorn && fern.vibration != 0) {
+            vibriereMeldung(fern.vibration == 1);
+            fern.vibration = 0;
+        }
         WatchUi.requestUpdate();
+    }
+
+    function stoppeVideo() {
+        handy.befiehl(Befehl.STOPP);
     }
 
     // Ohne das hier bliebe eine Aufzeichnung ohne App zurück und die Uhr könnte hängen.
@@ -186,6 +199,20 @@ class Spiel {
             muster = [an, aus, an];
         } else if (art == Art.ZURUECK) {
             muster = [an, aus, an, aus, an];
+        }
+        Attention.vibrate(muster);
+    }
+
+    // Meldungen vom Handy, anders als jede Eingabe: gut lang und kurz, schlecht dreimal lang.
+    private function vibriereMeldung(gut) {
+        if (!(Attention has :vibrate)) {
+            return;
+        }
+        var lang = new Attention.VibeProfile(75, 500);
+        var aus = new Attention.VibeProfile(0, 150);
+        var muster = [lang, aus, new Attention.VibeProfile(75, 120)];
+        if (!gut) {
+            muster = [lang, aus, lang, aus, lang];
         }
         Attention.vibrate(muster);
     }

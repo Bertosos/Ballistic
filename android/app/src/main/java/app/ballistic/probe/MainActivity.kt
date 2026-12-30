@@ -39,6 +39,7 @@ import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.symbol
 import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Bausteine.zeichenknopf
+import app.ballistic.probe.uhr.uhrzeile // Garmin-Uhr
 import java.util.concurrent.Executors
 
 /**
@@ -58,6 +59,7 @@ class MainActivity : Activity() {
         fun stand(): FpsTest.Stand?
         fun trenne()
         fun stoppe()
+        /** für die Garmin-Uhr */ fun standbild(kamera: String, korrektur: Double): Bitmap = error("gibt es hier nicht")
     }
 
     internal var rekorder: Rekorder = object : Rekorder {
@@ -65,6 +67,25 @@ class MainActivity : Activity() {
         override fun stand() = tester?.stand()
         override fun trenne() = tester().trenne()
         override fun stoppe() = tester().stopRecording.set(true)
+        override fun standbild(kamera: String, korrektur: Double) = tester().standbild(kamera, korrektur)
+    }
+
+    /** Was die Garmin-Uhr auslösen darf */
+    private val fuerDieUhr = object : app.ballistic.probe.uhr.Kamerazugriff {
+        override val erlaubt get() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        override val laeuft get() = recording
+        override val beschaeftigt get() = busy
+        override fun stand() = rekorder.stand()
+        override fun schalte() { zeigeSeite(Startseite.AUFNEHMEN); recordButton.performClick() }
+        override fun trenne() = neuerTeil()
+        override fun standbild(fertig: (Result<Bitmap>) -> Unit) {
+            val kamera = selectedCamera()
+            zeigeSeite(Startseite.AUFNEHMEN)
+            background {
+                val b = runCatching { rekorder.standbild(kamera, -stufe.toDouble()) }
+                runOnUiThread { fertig(b) }
+            }
+        }
     }
 
     private lateinit var out: TextView
@@ -85,6 +106,7 @@ class MainActivity : Activity() {
     private lateinit var messwerte: TextView
     private lateinit var warnfeld: TextView
     private lateinit var belichtung: LinearLayout
+    private var stufe = 0 // Belichtung um so viele Stufen dunkler
     private val meldungen = ArrayDeque<String>() // die letzten Zeilen aus dem Protokoll, für die Seite „Aufnehmen“
     private val leser = Executors.newSingleThreadExecutor()
     @Volatile private var durchgang = 0
@@ -92,6 +114,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Statusleiste.beobachte(this)
+        app.ballistic.probe.uhr.Uhrdienst.von(this).bediene(this, fuerDieUhr) // Garmin-Uhr
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         seiten = mapOf(Startseite.VIDEOS to videoseite(), Startseite.AUFNEHMEN to aufnahmeseite(), Startseite.TECHNIK to technikseite())
         leiste = Leiste(this, Startseite.entries, null, null, ::zeigeSeite)
@@ -243,7 +266,6 @@ class MainActivity : Activity() {
             background = LayerDrawable(arrayOf(flaeche(FLAECHE, RAND), symbol(R.drawable.sym_ab, HELL))).apply { setLayerSize(1, px(22), px(22)); setLayerGravity(1, Gravity.END or Gravity.CENTER_VERTICAL); setLayerInsetEnd(1, px(10)) }
             setPadding(px(8), 0, px(34), 0); minimumHeight = px(KNOPF); contentDescription = "Kamera"; tooltipText = "Kamera" }
         val ev = listOf("automatisch", "−1 EV", "−2 EV")
-        var stufe = 0
         belichtung = auswahl(ev) { stufe = it }
         recordButton = knopf("Aufnahme starten", R.drawable.sym_kamera, Art.HAUPT) {
             if (recording) {
@@ -276,6 +298,7 @@ class MainActivity : Activity() {
                 addView(belichtung, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(2) })
                 addView(text(16f, GRAU, "120 Bilder je Sekunde, mit Ton. Bei grellem Licht −1 EV: So verwischt der Ball weniger."), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) })
                 addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
+                addView(uhrzeile(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) }) // Garmin-Uhr
                 addView(text(16f, HELL, "Lauter-Taste, auch am Bluetooth-Auslöser: neuer Teil. Sonst alle 5 min.").apply {
                     setCompoundDrawables(symbol(R.drawable.sym_lauter, HELL, 24), null, null, null); compoundDrawablePadding = px(10); gravity = Gravity.CENTER_VERTICAL
                 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) })
@@ -418,11 +441,13 @@ class MainActivity : Activity() {
     /** Lauter-Taste (auch die eines Bluetooth-Auslösers) beginnt während der Aufnahme einen neuen Teil. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_VOLUME_UP || !recording) return super.onKeyDown(keyCode, event)
-        if (event.repeatCount == 0) {
-            rekorder.trenne()
-            log("  – neuer Teil –")
-        }
+        if (event.repeatCount == 0) neuerTeil()
         return true
+    }
+
+    private fun neuerTeil() {
+        rekorder.trenne()
+        log("  – neuer Teil –")
     }
 
     private fun background(needsCamera: Boolean = true, block: () -> Unit) {

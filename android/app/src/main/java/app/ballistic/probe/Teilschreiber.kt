@@ -21,6 +21,7 @@ import kotlin.math.abs
 class Teilschreiber(
     private val ctx: Context, private val basisname: String, private val mitTon: Boolean,
     private val teilUs: Long, private val log: (String) -> Unit,
+    /** hierhin statt in die Galerie */ private val datei: java.io.File? = null,
 ) {
     private class Teil(val uri: Uri, val fd: ParcelFileDescriptor, val muxer: MediaMuxer, val name: String, val startUs: Long) {
         var bild = -1
@@ -118,7 +119,7 @@ class Teilschreiber(
 
     private fun oeffne(startUs: Long): Teil {
         val name = "%s_%03d.mp4".format(basisname, ++teile)
-        val uri = Galerie.neu(ctx, name)
+        val uri = datei?.let(Uri::fromFile) ?: Galerie.neu(ctx, name)
         val fd = ctx.contentResolver.openFileDescriptor(uri, "rw") ?: error("Datei nicht beschreibbar")
         val m = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         return Teil(uri, fd, m, name, startUs).apply {
@@ -137,7 +138,7 @@ class Teilschreiber(
                 t.muxer.stop()
                 t.muxer.release()
                 t.fd.close()
-                Galerie.fertig(ctx, t.uri)
+                if (datei == null) Galerie.fertig(ctx, t.uri)
                 synchronized(fertigeTeile) { fertigeTeile += t.uri }
                 log("  ✓ ${t.name}: ${t.bilder} Bilder, ${t.bytes / 1_000_000} MB$stumm")
             } catch (e: Throwable) {

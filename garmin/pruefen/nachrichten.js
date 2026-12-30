@@ -49,9 +49,19 @@ function spiele(z = 20261237) {
   uhr.telefon = true;
   ruhe(300);
   if (uhr.app.spiel.eingaben.anzahlOffen()) throw new Error("nicht alles übertragen");
-  return { post, eingaben: liste().map((e, i) => [...e, staende[i]]) };
+  // Was die Uhr für jeden Befehl zur Kamera schickt
+  const befehle = ["Video starten", "Kamerabild", "Neuer Teil", "Video stoppen"].map((w) => {
+    uhr.app.spiel.fern.stand = w === "Video starten" || w === "Kamerabild" ? 0 : 2;
+    uhr.druecke("UP", 1000); uhr.waehle(w);
+    if (w === "Video stoppen") uhr.antworte(true);
+    const n = uhr.gesendet[uhr.gesendet.length - 1].n.paare;
+    uhr.vomHandy({ ok: letzte, ms: n.get("ms"), s: uhr.sekunden, b: n.get("b")[0], r: 7, a: 0, t: 0, w: 0 });
+    uhr.sekunden += 5;
+    return { was: w, ...Object.fromEntries(n) };
+  });
+  return { post, eingaben: liste().map((e, i) => [...e, staende[i]]), befehle };
 }
 
-const text = () => { const d = spiele(); return `{"post":[\n${d.post.map((x) => JSON.stringify(x)).join(",\n")}\n],"eingaben":[\n${d.eingaben.map((x) => JSON.stringify(x)).join(",\n")}\n]}\n`; };
+const text = () => { const d = spiele(); return `{"post":[\n${d.post.map((x) => JSON.stringify(x)).join(",\n")}\n],"eingaben":[\n${d.eingaben.map((x) => JSON.stringify(x)).join(",\n")}\n],"befehle":[\n${d.befehle.map((x) => JSON.stringify(x)).join(",\n")}\n]}\n`; };
 module.exports = { DATEI, text, spiele };
 if (require.main === module) { fs.writeFileSync(DATEI, text()); console.log(DATEI); }

@@ -10,13 +10,14 @@ import java.util.Locale
 
 /**
  * Hält die Verbindung zur Uhr, solange die App läuft, auch wenn das Fenster zu ist oder eine Aufnahme läuft. Beginnt erst, wenn der Nutzer
- * das Fenster „Garmin-Uhr“ öffnet. Schreibt mit, was wann geschah: Wie schnell und wie zuverlässig die Verbindung auf dem Platz ist, weiß
+ * das Fenster „Garmin-Uhr“ öffnet, danach bei jedem Start der App von selbst, bis er auf „Trennen“ tippt. Schreibt mit, was wann geschah: Wie schnell und wie zuverlässig die Verbindung auf dem Platz ist, weiß
  * noch niemand. Alles nur auf dem Hauptfaden benutzen; was Garmins Paket meldet, kommt von selbst dorthin.
  */
 internal class Uhrdienst(context: Context, private val funk: Funk, private val jetzt: () -> Long = System::currentTimeMillis) {
     private val ordner = File(context.filesDir, "uhr")
     private val haupt = Handler(Looper.getMainLooper())
     val post = Uhrpost(ordner)
+    val fern = Fernbedienung(context.applicationContext, ::melde)
 
     var an = false; private set
     var garmin = false; private set
@@ -27,15 +28,29 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
     /** Seit dem Start der App */
     var nachrichten = 0; private set
     val protokoll = ArrayDeque<String>()
-    /** Wird nach jeder Änderung gerufen. */
-    var geaendert: (() -> Unit)? = null
+    /** Werden nach jeder Änderung gerufen. */
+    val geaendert = LinkedHashSet<() -> Unit>()
+    /** Will der Nutzer die Verbindung? Hat er noch nichts gesagt: ja, wenn schon einmal etwas von der Uhr kam. */
+    private var gewollt: Boolean
+        get() = runCatching { File(ordner, "gewollt").readText() == "ja" }.getOrElse { post.alle.isNotEmpty() }
+        set(w) { runCatching { ordner.mkdirs(); File(ordner, "gewollt").writeText(if (w) "ja" else "nein") } }
 
     fun verbinde() {
         if (an) trenne()
         an = true
         fehler = null
+        gewollt = true
         melde("Verbinden")
         funk.verbinde(Ohr())
+    }
+
+    /** Die Seite „Aufnehmen“ gibt es: Ab jetzt darf die Uhr sie bedienen. */
+    fun bediene(a: android.app.Activity, k: Kamerazugriff) = fern.nimm(a, k) { if (!garmin && gewollt) verbinde() }
+
+    /** Der Nutzer will die Uhr nicht mehr, auch beim nächsten Start nicht. */
+    fun schalteAb() {
+        trenne()
+        gewollt = false
     }
 
     fun trenne() {
@@ -69,10 +84,10 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
                 return@tu
             }
             if (a == null) return@tu melde("Unbekannte Nachricht: ${inhalt.toString().take(80)}")
-            antworte(a.an)
+            antworte(a.an + fern.antworte(inhalt as Map<*, *>, jetzt()))
             fehler = null
             melde(when (a.neu.size) {
-                0 -> "Nichts Neues, noch einmal bestätigt bis ${a.an["ok"]}"
+                0 -> if ((inhalt["e"] as? List<*>).isNullOrEmpty()) return@tu else "Nichts Neues, noch einmal bestätigt bis ${a.an["ok"]}" // während der Aufnahme fragt die Uhr oft nach
                 1 -> "Eingabe ${a.neu[0].nr}, ${dauer(a.neu[0])}"
                 else -> "Eingaben ${a.neu.first().nr} bis ${a.neu.last().nr}, die neueste ${dauer(a.neu.last())}"
             })
@@ -102,7 +117,7 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
             if (f.length() > 500_000) f.delete()
             f.appendText(z + "\n")
         }
-        geaendert?.invoke()
+        for (g in geaendert.toList()) g()
     }
 
     /** Alles zum Teilen: Stand, Eingaben und die Verbindung über alle Tage. */

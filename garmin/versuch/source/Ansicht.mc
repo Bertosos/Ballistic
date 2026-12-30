@@ -15,17 +15,32 @@ class Ansicht extends WatchUi.View {
     }
 
     function onUpdate(dc) {
+        spiel.vorn = true;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         if (spiel.zustand == Zustand.BEREIT) {
             zeichneBereit(dc);
         } else if (spiel.zeigtWerte) {
             zeichneWerte(dc, spiel.aufzeichnung.werte());
-            return;
         } else {
             zeichneSpiel(dc);
         }
-        schreibe(dc, 210, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, handytext());
+        zeichneFuss(dc);
+    }
+
+    // Die unterste Zeile: erst, was mit dem Video ist, sonst die Übertragung der Eingaben.
+    private function zeichneFuss(dc) {
+        var text = spiel.fern.meldung();
+        var gut = spiel.fern.wartet() || !spiel.fern.schlecht;
+        if (text == null && spiel.handy.verbunden()) {
+            text = spiel.fern.zustand();
+            gut = spiel.fern.gesund();
+        }
+        if (text == null || spiel.eingaben.speicherVoll) {
+            schreibe(dc, 210, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, handytext());
+        } else {
+            schreibe(dc, 210, Graphics.FONT_XTINY, gut ? Graphics.COLOR_GREEN : Graphics.COLOR_YELLOW, text);
+        }
     }
 
     private function schreibe(dc, y, schrift, farbe, text) {
