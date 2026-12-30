@@ -1011,7 +1011,7 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
 
 14. **Mittlere Return-Position** (Idee des Nutzers, 30.12.2026, vorgemerkt als einer der nächsten Schritte, noch nicht umsetzen): je Spieler, wie weit hinter der Grundlinie er beim Return steht, **getrennt nach 1. und 2. Aufschlag**. Gedacht als Gegenstück zur mittleren Abschlaghöhe, in der Statistik in der Gruppe „Return“.
    - **Schon da:** 1. oder 2. Aufschlag je Punkt, und die Füße beider Spieler auf dem Platz (`Messdaten.spielerY`, längs; `standorte`, quer). Es braucht also wohl keine neue Auswertung alter Videos, nur die Messdaten.
-   - **Vorher mit dem Nutzer klären:** Zählt, wo er beim Aufschlag wartet, oder wo er den Ball trifft? Beides kann deutlich auseinanderliegen.
+   - **Entschieden vom Nutzer (30.12.2026):** Es zählt, wo er den Ball **trifft**, nicht, wo er beim Aufschlag wartet. Also die Füße im Moment des Returns; Aufschläge ohne Return (Ass, Fehler, nicht gesehener Return) zählen nicht mit.
    - **Vorher messen:** wie oft der Rückschläger zu sehen ist und wie genau. Vorn steht er beim Return oft außerhalb des Bildes (siehe Punkt 11), hinten macht wenig Kamerahöhe die Tiefe ungenau. Fehlen vorn eher die weit hinten stehenden Returns, wäre der Mittelwert dort zu klein; dann lieber „–“ zeigen.
 
 ## Umgebungshinweise für den nächsten Chat
