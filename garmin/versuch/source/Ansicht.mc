@@ -41,26 +41,56 @@ class Ansicht extends WatchUi.View {
     }
 
     private function zeichneSpiel(dc) {
-        var e = spiel.eingaben;
+        var z = spiel.eingaben.zaehler;
+        schreibeUhrzeit(dc);
         if (spiel.zustand == Zustand.LAEUFT) {
             schreibe(dc, 40, Graphics.FONT_TINY, Graphics.COLOR_GREEN, dauerUndPuls(spiel.aufzeichnung.werte()));
         } else {
             var kopf = spiel.zustand == Zustand.PAUSE ? "Pause" : "Unterbrochen";
             schreibe(dc, 40, Graphics.FONT_TINY, Graphics.COLOR_YELLOW, kopf);
         }
-        schreibeUhrzeit(dc);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(70, 64, Graphics.FONT_XTINY, "Ich", MITTIG);
-        dc.drawText(170, 64, Graphics.FONT_XTINY, "Gegner", MITTIG);
-        dc.drawLine(120, 60, 120, 142);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(70, 108, Graphics.FONT_NUMBER_MEDIUM, e.ich.toString(), MITTIG);
-        dc.drawText(170, 108, Graphics.FONT_NUMBER_MEDIUM, e.gegner.toString(), MITTIG);
-        schreibe(dc, 160, Graphics.FONT_TINY, Graphics.COLOR_WHITE, "Fehler " + e.fehler + kalorien(spiel.aufzeichnung.werte()));
-        if (spiel.zustand == Zustand.LAEUFT) {
-            schreibe(dc, 185, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, "zuletzt: " + Art.name(e.letzte));
+        dc.drawText(66, 62, Graphics.FONT_XTINY, "Ich", MITTIG);
+        dc.drawText(174, 62, Graphics.FONT_XTINY, "Gegner", MITTIG);
+        if (z.sieger() == -1) {
+            zeichneStand(dc, z);
         } else {
-            schreibe(dc, 185, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "rechts oben: weiter");
+            schreibe(dc, 104, Graphics.FONT_LARGE, Graphics.COLOR_GREEN, z.sieger() == 0 ? "Gewonnen" : "Verloren");
+            schreibe(dc, 146, Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE, z.saetze());
+        }
+        if (spiel.zustand != Zustand.LAEUFT) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "rechts oben: weiter");
+        } else if (z.sieger() != -1) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "Menü: Speichern");
+        } else if (z.zweiterAufschlag()) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "2. Aufschlag");
+        } else if (z.imTiebreak()) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "Tiebreak");
+        }
+    }
+
+    // Links ich, rechts der Gegner. Der Ball steht bei dem, der aufschlägt.
+    private function zeichneStand(dc, z) {
+        dc.setColor(Graphics.COLOR_YELLOW, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(z.aufschlaeger() == 0 ? 44 : 138, 62, 6);
+        zeichnePunkte(dc, z, 0, 66);
+        zeichnePunkte(dc, z, 1, 174);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(120, 94, 4);
+        dc.fillCircle(120, 114, 4);
+        schreibe(dc, 146, Graphics.FONT_LARGE, Graphics.COLOR_WHITE, z.spiele(0) + " : " + z.spiele(1));
+        var fertig = z.saetze();
+        schreibe(dc, 171, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, fertig.equals("") ? "1. Satz" : fertig);
+    }
+
+    // Die große Schrift der Uhr kennt nur Ziffern.
+    private function zeichnePunkte(dc, z, wer, x) {
+        if (z.hatVorteil(wer)) {
+            dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x, 104, Graphics.FONT_SMALL, "Vorteil", MITTIG);
+        } else {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x, 104, Graphics.FONT_NUMBER_MEDIUM, z.punkte(wer), MITTIG);
         }
     }
 
@@ -103,10 +133,6 @@ class Ansicht extends WatchUi.View {
             return "";
         }
         return dauer(w) + "  " + oder(w.currentHeartRate) + " bpm";
-    }
-
-    private function kalorien(w) {
-        return w == null || w.calories == null ? "" : "  " + w.calories + " kcal";
     }
 
     private function zeit(links, rechts) {

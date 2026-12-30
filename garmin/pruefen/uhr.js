@@ -54,6 +54,10 @@ function neueUhr() {
       }
       throw new Uhrfehler("Number." + n);
     }
+    if (typeof o === "string") {
+      if (n === "equals") return o === p[0];
+      throw new Uhrfehler("String." + n);
+    }
     return sprache.hol(o, n).apply(o, p);
   };
   sprache.stelle = (o, k) => {
@@ -135,7 +139,7 @@ function neueUhr() {
     },
     Graphics: {
       ...namen("COLOR_BLACK", "COLOR_WHITE", "COLOR_LT_GRAY", "COLOR_GREEN", "COLOR_YELLOW", "COLOR_TRANSPARENT"),
-      ...namen("FONT_XTINY", "FONT_TINY", "FONT_SMALL", "FONT_NUMBER_MEDIUM"), TEXT_JUSTIFY_CENTER: 1, TEXT_JUSTIFY_VCENTER: 4,
+      ...namen("FONT_XTINY", "FONT_TINY", "FONT_SMALL", "FONT_NUMBER_MEDIUM", "FONT_MEDIUM", "FONT_LARGE"), TEXT_JUSTIFY_CENTER: 1, TEXT_JUSTIFY_VCENTER: 4,
     },
     Lang: { format: (f, w) => f.replace(/\$(\d+)\$/g, (_, i) => text(w[i - 1])) },
     Position: { LOCATION_CONTINUOUS: 1, LOCATION_DISABLE: 2, enableLocationEvents: (art) => { uhr.gps = art === 1; } },
@@ -197,6 +201,7 @@ function neueUhr() {
     const dc = {
       setColor: (f) => { farbe = f; }, clear: () => { bild.length = 0; },
       drawText: (x, y, schrift, t, lage) => { if (typeof t !== "string") throw new Uhrfehler("drawText: " + t); bild.push({ x, y, schrift, t, farbe }); },
+      fillCircle: (x, y, r) => bild.push({ x, y, r, farbe }),
       drawLine: (x1, y1, x2, y2) => bild.push({ x1, y1, x2, y2, farbe }),
     };
     oben()[0].onUpdate(dc);

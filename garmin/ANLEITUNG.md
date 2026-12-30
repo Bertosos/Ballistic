@@ -32,20 +32,20 @@ Wieder loswerden: dieselbe Datei in `GARMIN/APPS` löschen.
 
 | Knopf | Kurz | Lang |
 |---|---|---|
-| rechts oben | Start; im Spiel: Aufschlagfehler; in der Pause: weiter | |
+| rechts oben | Start; im Spiel: Aufschlagfehler, der zweite zählt als Doppelfehler; in der Pause: weiter | |
 | links Mitte | Punkt für dich | **Menü:** Pause, Speichern, Verwerfen, Protokoll |
 | links unten | Punkt für den Gegner | |
 | rechts unten | letzte Eingabe zurück | |
 
 **Blättern:** im Spiel nach oben oder unten **wischen**. Zweite Seite: Puls mit Mittel und Höchstwert, Kalorien, Strecke, Trainingseffekt. Punkte zählen nur die Knöpfe, sie gehen auf beiden Seiten; nach jeder Eingabe steht wieder der Spielstand da. Ohne Wischen: Menü → „Werte zeigen“.
 
-Punkte und Fehler werden im Versuch nur zusammengezählt; 15, 30, 40 kommt mit der richtigen App.
+**Spielstand:** Vor dem Start fragt die App, wer zuerst aufschlägt. Dann zählt sie wie im Tennis: 15, 30, 40, Vorteil, Spiele und Sätze, Tiebreak bei 6:6, zwei Gewinnsätze. **Links stehst immer du**, rechts der Gegner, auch wenn der Gegner aufschlägt. Der gelbe Ball zeigt, wer aufschlägt. Nach dem Matchball zählt nichts mehr; „zurück“ geht weiterhin, zum Speichern ins Menü.
 
 ## Was wir herausfinden wollen
 
 Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter **Menü → Protokoll** (neueste Zeile oben, links unten blättert), ein Foto davon genügt.
 
-1. **Knöpfe:** 10-mal schnell hintereinander links Mitte. Zählt sie genau 10? Zählt langes Drücken nur als Menü und nicht zusätzlich als Punkt?
+1. **Knöpfe:** 8-mal schnell hintereinander links Mitte. Steht es danach genau 2:0 in den Spielen? Zählt langes Drücken nur als Menü und nicht zusätzlich als Punkt?
 2. **Vibration:** Spürst du einmal, zweimal, dreimal und lang auseinander?
 3. **Lang drücken:** Was macht die Uhr, wenn du rechts oben, rechts unten und links unten lang drückst? Läuft die App danach weiter?
 4. **Aufzeichnung:** 10 Minuten laufen lassen, dabei bewegen, dann Menü → Pause → Speichern. Kommt es als **Tennis** in Garmin Connect an? Mit einer früheren Einheit vergleichen: Puls, Pulsbereiche, Kalorien, Trainingseffekt, Strecke, Schweißverlust. **Was fehlt?**
@@ -53,4 +53,5 @@ Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter 
 6. **Abbruch:** Mitten im Spiel versuchen, zum Zifferblatt zu kommen. Danach die App neu öffnen: Steht der Stand noch da, und geht es rechts oben weiter?
 7. **Uhr ablegen:** Im Spiel eine Minute vom Arm nehmen. Läuft die App weiter? Hängt danach die Liste der Aktivitäten, die Uhr neu starten (Licht-Knopf lange halten) und mir sagen.
 8. **Wischen:** Blättert es zuverlässig, auch mit feuchten Fingern? Nimmt Wischen nach rechts wirklich nie einen Punkt zurück?
-9. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.
+9. **Zählen:** Ein paar Spiele durchdrücken, auch über Einstand und Vorteil, mit Doppelfehlern und „zurück“. Stimmt der Stand immer, und ist er im Sonnenlicht gut zu lesen?
+10. **Handy:** Unten steht vorerst „offen“, denn die Gegenstelle in der Kamera-App fehlt noch. Im Protokoll sollte trotzdem „gesendet“ mit einer Zeit stehen.

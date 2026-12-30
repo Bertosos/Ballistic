@@ -71,20 +71,24 @@ class Spiel {
     // false: Die Uhr soll den Knopf selbst behandeln, also die App schließen.
     function druecke(taste) {
         if (zustand == Zustand.LAEUFT) {
+            var art = null;
             if (taste == WatchUi.KEY_UP) {
-                notiere(Art.PUNKT_ICH);
+                art = Art.PUNKT_ICH;
             } else if (taste == WatchUi.KEY_DOWN) {
-                notiere(Art.PUNKT_GEGNER);
+                art = Art.PUNKT_GEGNER;
             } else if (taste == WatchUi.KEY_ENTER) {
-                notiere(Art.FEHLER);
-            } else if (taste == WatchUi.KEY_ESC && eingaben.laesstSichZuruecknehmen()) {
-                notiere(Art.ZURUECK);
+                art = Art.FEHLER;
+            } else if (taste == WatchUi.KEY_ESC) {
+                art = Art.ZURUECK;
+            }
+            if (art != null && eingaben.passt(art)) {
+                notiere(art);
             }
             return true;
         }
         if (taste == WatchUi.KEY_ENTER) {
             if (zustand == Zustand.BEREIT) {
-                starte();
+                frageAufschlag(self);
             } else {
                 weiter();
             }
@@ -93,8 +97,8 @@ class Spiel {
         return !(zustand == Zustand.BEREIT && taste == WatchUi.KEY_ESC);
     }
 
-    function starte() {
-        nimmAuf(Art.START);
+    function starte(ichSchlageAuf) {
+        nimmAuf(ichSchlageAuf ? Art.START_ICH : Art.START_GEGNER);
     }
 
     function weiter() {
@@ -159,7 +163,10 @@ class Spiel {
         // Nach jeder Eingabe den neuen Stand zeigen.
         zeigtWerte = false;
         vibriere(art);
-        protokoll.schreibe(Art.name(art) + ", " + eingaben.dauerMs + " ms");
+        protokoll.schreibe(Art.name(art));
+        if (art == Art.PUNKT_ICH || art == Art.PUNKT_GEGNER || art == Art.FEHLER || art == Art.ZURUECK) {
+            protokoll.schreibe(eingaben.zaehler.kurz() + "  (" + eingaben.dauerMs + " ms)");
+        }
         protokoll.sichere();
         handy.schaueNach();
         WatchUi.requestUpdate();

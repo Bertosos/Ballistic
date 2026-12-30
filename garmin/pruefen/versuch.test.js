@@ -12,29 +12,106 @@ function uhrMitApp() {
   uhr.starte(uhr.code.VersuchApp);
   return uhr;
 }
-const stand = (uhr) => { const e = uhr.app.spiel.eingaben; return [e.ich, e.gegner, e.fehler]; };
+const stand = (uhr) => uhr.app.spiel.eingaben.zaehler.kurz();
+const starte = (uhr, wer = "Ich") => { uhr.druecke("ENTER"); uhr.waehle(wer); };
+const spiele = (uhr, folge) => { for (const c of folge.replace(/ /g, "")) uhr.druecke({ i: "UP", g: "DOWN", f: "ENTER", z: "ESC" }[c]); };
 const arten = (uhr) => uhr.app.spiel.eingaben.liste.map((e) => e[1]);
 
-test("Knöpfe zählen, zurück nimmt nur die letzte Eingabe zurück", () => {
+test("Der Stand zählt wie im Tennis", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
-  for (const t of ["UP", "UP", "DOWN", "ENTER"]) uhr.druecke(t);
-  assert.deepEqual(stand(uhr), [2, 1, 1]);
-  uhr.druecke("ESC");
-  uhr.druecke("ESC");
-  assert.deepEqual(stand(uhr), [2, 0, 0]);
-  for (let i = 0; i < 5; i++) uhr.druecke("ESC");
-  assert.deepEqual(stand(uhr), [0, 0, 0]);
+  starte(uhr);
+  const schritte = [["i", "15:0, 0:0"], ["g", "15:15, 0:0"], ["gg", "15:40, 0:0"], ["i", "30:40, 0:0"], ["i", "40:40, 0:0"], ["i", "V:40, 0:0"], ["g", "40:40, 0:0"],
+    ["g", "40:V, 0:0"], ["g", "0:0, 0:1"], ["iiii", "0:0, 1:1"], ["gggg gggg", "0:0, 1:3"], ["i ggg", "15:40, 1:3"]];
+  for (const [folge, soll] of schritte) {
+    spiele(uhr, folge);
+    assert.equal(stand(uhr), soll, folge);
+  }
+  const t = uhr.texte();
+  for (const x of ["15", "40", "1 : 3", "1. Satz"]) assert.ok(t.includes(x), `${x} fehlt: ${t}`);
+});
+
+test("Vorteil, zweiter Aufschlag, Tiebreak und Matchende stehen in der Anzeige", () => {
+  const uhr = uhrMitApp();
+  starte(uhr, "Gegner");
+  spiele(uhr, "iii ggg i");
+  assert.ok(uhr.texte().includes("Vorteil"));
+  spiele(uhr, "f");
+  assert.ok(uhr.texte().includes("2. Aufschlag"));
+  spiele(uhr, "i"); // 1:0
+  const satz = (n) => (n === 0 ? "iiii" : "gggg");
+  spiele(uhr, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1].map(satz).join(""));
+  assert.equal(stand(uhr), "0:0, 6:6");
+  assert.ok(uhr.texte().includes("Tiebreak"));
+  spiele(uhr, "iiiiii gg");
+  assert.equal(stand(uhr), "6:2, 6:6");
+  spiele(uhr, "i");
+  assert.ok(uhr.texte().includes("7:6"));
+  spiele(uhr, "iiii".repeat(6));
+  const t = uhr.texte();
+  for (const x of ["Gewonnen", "7:6  6:0", "Menü: Speichern"]) assert.ok(t.includes(x), `${x} fehlt: ${t}`);
+  const n = arten(uhr).length;
+  spiele(uhr, "igf");
+  assert.equal(arten(uhr).length, n, "nach dem Matchball zählt nichts mehr");
+  spiele(uhr, "z");
+  assert.equal(stand(uhr), "40:0, 5:0");
+});
+
+test("Doppelfehler geht an den Rückschläger, zurück nimmt nur die letzte Eingabe zurück", () => {
+  const uhr = uhrMitApp();
+  starte(uhr, "Ich");
+  spiele(uhr, "ff");
+  assert.equal(stand(uhr), "0:15, 0:0");
+  spiele(uhr, "z");
+  assert.equal(stand(uhr), "0:0, 0:0");
+  assert.ok(uhr.texte().includes("2. Aufschlag"));
+  spiele(uhr, "f ggg"); // Spiel Gegner, jetzt schlägt der Gegner auf
+  spiele(uhr, "ff");
+  assert.equal(stand(uhr), "15:0, 0:1");
+  spiele(uhr, "zzz");
+  assert.equal(stand(uhr), "0:40, 0:0", "auch über das Spielende zurück");
+  spiele(uhr, "z".repeat(20));
+  assert.equal(stand(uhr), "0:0, 0:0");
   assert.equal(uhr.beendet, false, "zurück darf die App im Spiel nie schließen");
-  assert.equal(arten(uhr).filter((a) => a === 5).length, 4, "ohne Eingabe gibt es nichts zurückzunehmen");
+  assert.equal(arten(uhr).filter((a) => a === 5).length, 8, "ohne Eingabe gibt es nichts zurückzunehmen");
+});
+
+// Dieselben Testspiele wie in Python und am Handy. Die Uhr kennt nur die Regeln des Nutzers; Spiele
+// mit anderem letzten Satz werden deshalb bis dorthin verglichen.
+test("Testspiele der Zähl-App: jeder Zwischenstand stimmt", () => {
+  const spiele = require("../../android/core/src/test/resources/golden_matches.json");
+  const { Zaehler } = uhrMitApp().code;
+  let verglichen = 0;
+  let ganze = 0;
+  for (const { config: c, steps } of spiele) {
+    if (c.noAd || c.gamesPerSet !== 6) continue;
+    const z = new Zaehler(c.firstServer, (c.bestOf + 1) / 2);
+    const namen = [c.player1, c.player2];
+    for (const [k, s] of steps.entries()) {
+      const fertige = s.state.split(" # ")[0].split(" | ")[0].split(" ").length - 1;
+      if (c.finalSet !== "tiebreak" && fertige >= c.bestOf - 1) break;
+      if (s.do === "undo") z.zurueck();
+      else assert.equal(s.do === "fault" ? z.fehler() : z.punkt(s.winner), true);
+      let ist = z.saetze().replace(/ {2}/g, " ").replace(/:/g, "-");
+      if (z.sieger() === -1) {
+        const v = [0, 1].find((w) => z.hatVorteil(w));
+        const p = [z.punkte(0), z.punkte(1)].join("-");
+        const text = v !== undefined ? "Vorteil " + namen[v] : p === "40-40" ? "Einstand" : p;
+        ist += `${ist ? " " : ""}${z.spiele(0)}-${z.spiele(1)} | ${text} # ${z.aufschlaeger()}${z.zweiterAufschlag() ? 2 : 1}`;
+      } else ist += " # -";
+      assert.equal(ist, s.state.replace(/ # (-|\d\d).*/, " # $1"), `Eingabe ${k}`);
+      verglichen++;
+      if (k === steps.length - 1) ganze++;
+    }
+  }
+  assert.ok(verglichen > 1900 && ganze >= 4, `${verglichen} Stände, ${ganze} ganze Matches`);
 });
 
 test("Wischen blättert und verstellt keine Punkte", () => {
   const uhr = uhrMitApp();
   uhr.wische("UP");
   assert.ok(uhr.texte().includes("Ballistic Versuch"), "ohne Spiel gibt es nur eine Seite");
-  uhr.druecke("ENTER");
-  uhr.druecke("UP");
+  starte(uhr);
+  spiele(uhr, "i");
   uhr.wische("UP");
   assert.ok(uhr.texte().includes("312 kcal   1.23 km"), String(uhr.texte()));
   uhr.werte.elapsedDistance = 1234;
@@ -43,13 +120,13 @@ test("Wischen blättert und verstellt keine Punkte", () => {
   assert.ok(uhr.texte().includes("Gegner"));
   for (const r of ["RIGHT", "LEFT", "RIGHT"]) uhr.wische(r);
   assert.equal(uhr.ansichten[0][1].onTap({}), true);
-  assert.deepEqual(stand(uhr), [1, 0, 0], "nach rechts wischen nimmt nichts zurück");
+  assert.equal(stand(uhr), "15:0, 0:0", "nach rechts wischen nimmt nichts zurück");
   uhr.wische("UP");
-  uhr.druecke("DOWN");
-  assert.deepEqual(stand(uhr), [1, 1, 0], "die Knöpfe zählen auch auf der zweiten Seite");
+  spiele(uhr, "g");
+  assert.equal(stand(uhr), "15:15, 0:0", "die Knöpfe zählen auch auf der zweiten Seite");
   assert.ok(uhr.texte().includes("Gegner"), "und zeigen danach den Stand");
-  uhr.druecke("ESC");
-  assert.deepEqual(stand(uhr), [1, 0, 0]);
+  spiele(uhr, "z");
+  assert.equal(stand(uhr), "15:0, 0:0");
   uhr.druecke("UP", 1000);
   uhr.waehle("Werte zeigen");
   assert.ok(uhr.texte().includes("Trainingseffekt 2.4"));
@@ -57,26 +134,34 @@ test("Wischen blättert und verstellt keine Punkte", () => {
 
 test("Jede Eingabe vibriert anders", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   uhr.vibriert.length = 0;
-  for (const t of ["UP", "DOWN", "ENTER", "ESC"]) uhr.druecke(t);
+  spiele(uhr, "igfz");
   assert.equal(new Set(uhr.vibriert.map(String)).size, 4);
+});
+
+test("Ohne Antwort auf „Wer schlägt auf?“ beginnt nichts", () => {
+  const uhr = uhrMitApp();
+  uhr.druecke("ENTER");
+  uhr.druecke("ESC");
+  assert.equal(uhr.aktivitaeten.length, 0);
+  assert.equal(uhr.beendet, false);
 });
 
 test("Pause, weiter und speichern über das Menü", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
-  uhr.druecke("UP");
+  starte(uhr);
+  spiele(uhr, "i");
   uhr.druecke("UP", 1000);
-  assert.deepEqual(stand(uhr), [1, 0, 0], "lang drücken ist kein Punkt");
+  assert.equal(stand(uhr), "15:0, 0:0", "lang drücken ist kein Punkt");
   uhr.waehle("Pause");
   assert.equal(uhr.aktivitaeten[0].laeuft, false);
   uhr.druecke("ESC"); // Pausenmenü zu
-  uhr.druecke("UP");
-  assert.deepEqual(stand(uhr), [1, 0, 0], "in der Pause zählt nichts");
+  spiele(uhr, "i");
+  assert.equal(stand(uhr), "15:0, 0:0", "in der Pause zählt nichts");
   uhr.druecke("ENTER");
   assert.equal(uhr.aktivitaeten[0].laeuft, true);
-  uhr.druecke("DOWN");
+  spiele(uhr, "g");
   uhr.druecke("UP", 1000);
   uhr.waehle("Pause");
   uhr.waehle("Speichern");
@@ -90,7 +175,7 @@ test("Pause, weiter und speichern über das Menü", () => {
 
 test("Verwerfen fragt nach", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   uhr.druecke("UP", 1000);
   uhr.waehle("Verwerfen");
   uhr.antworte(false);
@@ -103,27 +188,31 @@ test("Verwerfen fragt nach", () => {
 
 test("Beendet die Uhr die App, geht es mit demselben Stand weiter", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
-  for (const t of ["UP", "DOWN", "DOWN"]) uhr.druecke(t);
+  starte(uhr, "Gegner");
+  spiele(uhr, "iiii gggg i z ff f");
+  const vorher = stand(uhr);
   uhr.beende();
   assert.equal(uhr.aktivitaeten[0].ende, "gespeichert");
   uhr.starte(uhr.code.VersuchApp);
   assert.ok(uhr.texte().includes("Unterbrochen"));
+  assert.equal(stand(uhr), vorher);
   uhr.druecke("ESC");
   assert.equal(uhr.beendet, false);
   uhr.druecke("ENTER");
-  uhr.druecke("UP");
-  assert.deepEqual(stand(uhr), [2, 2, 0]);
-  assert.deepEqual(uhr.app.spiel.eingaben.liste.map((e) => e[0]), [1, 2, 3, 4, 5, 6]);
+  assert.ok(uhr.texte().includes("2. Aufschlag"), "auch der erste Fehler ist noch da");
+  spiele(uhr, "zzz z");
+  assert.equal(stand(uhr), "0:40, 1:0", "zurück geht auch über den Neustart hinweg");
   assert.equal(uhr.aktivitaeten.length, 2);
+  const nummern = uhr.app.spiel.eingaben.liste.map((e) => e[0]);
+  assert.deepEqual(nummern, nummern.map((_, i) => i + 1));
 });
 
 test("Ohne Ende gestorben (Absturz): Eingaben sind trotzdem da", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
-  uhr.druecke("UP");
+  starte(uhr);
+  spiele(uhr, "i");
   uhr.starte(uhr.code.VersuchApp);
-  assert.deepEqual(stand(uhr), [1, 0, 0]);
+  assert.equal(stand(uhr), "15:0, 0:0");
   uhr.druecke("UP", 1000);
   uhr.waehle("Speichern");
   assert.equal(uhr.app.spiel.zustand, 0);
@@ -141,7 +230,7 @@ function handy(uhr, liste) {
 test("Übertragung: nichts fehlt, nichts doppelt, auch nach Unterbrechung", () => {
   const uhr = uhrMitApp();
   const da = [];
-  uhr.druecke("ENTER");
+  starte(uhr);
   assert.equal(uhr.gesendet.length, 1);
   handy(uhr, da);
   assert.equal(uhr.app.spiel.handy.laufzeitMs, 1500);
@@ -170,14 +259,14 @@ test("Übertragung: nichts fehlt, nichts doppelt, auch nach Unterbrechung", () =
 
 test("Ohne Ballistic am Handy wird immer seltener gesendet", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   uhr.warte(600);
   assert.ok(uhr.gesendet.length <= 13, String(uhr.gesendet.length));
 });
 
 test("Unsinn vom Handy schadet nicht", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   for (const n of ["hallo", null, {}, { ok: "3" }, { ok: 99 }, { ok: -1 }]) uhr.vomHandy(n);
   assert.equal(uhr.app.spiel.eingaben.anzahlOffen(), 1);
   assert.equal(uhr.gesendet.length, 1, "falsche Antworten lösen kein Dauersenden aus");
@@ -187,16 +276,16 @@ test("Unsinn vom Handy schadet nicht", () => {
 
 test("Voller Speicher wird gemeldet, gezählt wird weiter", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   uhr.speicherVoll = true;
   uhr.druecke("UP");
-  assert.deepEqual(stand(uhr), [1, 0, 0]);
+  assert.equal(stand(uhr), "15:0, 0:0");
   assert.ok(uhr.texte().includes("Speicher voll!"));
 });
 
 test("Alles löschen, Nummern laufen weiter", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   uhr.druecke("UP");
   uhr.druecke("UP", 1000);
   uhr.waehle("Speichern");
@@ -204,13 +293,13 @@ test("Alles löschen, Nummern laufen weiter", () => {
   uhr.waehle("Alles löschen");
   uhr.antworte(true);
   assert.equal(uhr.app.spiel.eingaben.liste.length, 0);
-  uhr.druecke("ENTER");
+  starte(uhr);
   assert.equal(uhr.app.spiel.eingaben.liste[0][0], 4);
 });
 
 test("GPS lässt sich einschalten und bleibt gemerkt", () => {
   const uhr = uhrMitApp();
-  uhr.druecke("ENTER");
+  starte(uhr);
   assert.ok(!uhr.gps && uhr.pulsmesser);
   uhr.druecke("UP", 1000);
   uhr.waehle("Speichern");
@@ -219,14 +308,14 @@ test("GPS lässt sich einschalten und bleibt gemerkt", () => {
   uhr.druecke("ESC");
   uhr.beende();
   uhr.starte(uhr.code.VersuchApp);
-  uhr.druecke("ENTER");
+  starte(uhr);
   assert.equal(uhr.gps, true);
 });
 
 test("Fehlende Messwerte und viele Eingaben", () => {
   const uhr = uhrMitApp();
   uhr.werte = { timerTime: null, currentHeartRate: null, averageHeartRate: null, maxHeartRate: null, calories: null, trainingEffect: null, elapsedDistance: null };
-  uhr.druecke("ENTER");
+  starte(uhr);
   for (const w of [uhr.werte, null]) {
     uhr.werte = w;
     uhr.zeichne();
@@ -234,8 +323,21 @@ test("Fehlende Messwerte und viele Eingaben", () => {
     uhr.zeichne();
     uhr.wische("UP");
   }
-  for (let i = 0; i < 700; i++) uhr.druecke("UP");
-  assert.equal(uhr.app.spiel.eingaben.liste.length, 600);
+  // Zwölf Matches hintereinander: Alte weichen, das laufende bleibt ganz.
+  for (let m = 0; m < 12; m++) {
+    spiele(uhr, "iiifgf".repeat(12));
+    const soll = stand(uhr);
+    if (m === 11) {
+      uhr.starte(uhr.code.VersuchApp);
+      assert.equal(stand(uhr), soll);
+      uhr.druecke("ENTER");
+      break;
+    }
+    uhr.druecke("UP", 1000);
+    uhr.waehle("Speichern");
+    starte(uhr);
+  }
+  assert.ok(uhr.app.spiel.eingaben.liste.length <= 600);
   uhr.druecke("UP", 1000);
   uhr.waehle("Protokoll");
   for (let i = 0; i < 12; i++) { uhr.zeichne(); uhr.druecke("DOWN"); }

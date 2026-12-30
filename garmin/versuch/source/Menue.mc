@@ -30,6 +30,28 @@ function oeffneMenue(spiel) {
     WatchUi.pushView(menue, new MenueTasten(spiel), WatchUi.SLIDE_UP);
 }
 
+// Ohne diese Antwort wüsste die Uhr nicht, wem ein Doppelfehler gehört.
+function frageAufschlag(spiel) {
+    var menue = new WatchUi.Menu2({ :title => "Wer schlägt auf?" });
+    menue.addItem(new WatchUi.MenuItem("Ich", null, :ich, null));
+    menue.addItem(new WatchUi.MenuItem("Gegner", null, :gegner, null));
+    WatchUi.pushView(menue, new AufschlagTasten(spiel), WatchUi.SLIDE_UP);
+}
+
+class AufschlagTasten extends WatchUi.Menu2InputDelegate {
+    private var spiel;
+
+    function initialize(spiel) {
+        Menu2InputDelegate.initialize();
+        self.spiel = spiel;
+    }
+
+    function onSelect(eintrag) {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        spiel.starte(eintrag.getId() == :ich);
+    }
+}
+
 function gpsText(spiel) {
     return spiel.aufzeichnung.gps ? "an" : "aus";
 }
@@ -55,7 +77,7 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
             // Gleich weiter ins Pausenmenü: Dort steht das Speichern.
             oeffneMenue(spiel);
         } else if (was == :start) {
-            spiel.starte();
+            frageAufschlag(spiel);
         } else if (was == :weiter) {
             spiel.weiter();
         } else if (was == :blaettern) {

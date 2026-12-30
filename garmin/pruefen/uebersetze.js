@@ -162,7 +162,10 @@ function lade(ordner, toybox) {
         if (n.operator.trim() === "as") return a(n.argument, u);
         return `(${n.operator}${a(n.argument, u)})`;
       case "UpdateExpression": return n.prefix ? n.operator + ziel(n.argument, u) : ziel(n.argument, u) + n.operator;
-      case "AssignmentExpression": return `${ziel(n.left, u)} ${n.operator} ${a(n.right, u)}`;
+      case "AssignmentExpression":
+        if (n.operator === "+=") return `${ziel(n.left, u)} = L.plus(${a(n.left, u)}, ${a(n.right, u)})`;
+        if (n.operator !== "=") return fehler(n, u, "unbekannt: " + n.operator);
+        return `${ziel(n.left, u)} ${n.operator} ${a(n.right, u)}`;
       case "BinaryExpression":
         if (n.operator.trim() === "as") return a(n.left, u);
         if (n.operator === "has") return `L.hat(${a(n.left, u)}, ${a(n.right, u)})`;
