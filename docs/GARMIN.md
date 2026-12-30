@@ -1,12 +1,12 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. Der erste Start stürzte ab (Touchscreen-Einstellung in `onStart`), das ist behoben, aber noch nicht wieder auf der Uhr. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. Als Nächstes: die Testseite in der Kamera-App, Gegenstück zu `garmin/versuch/source/Handy.mc`.
 
 ## Für den neuen Chat
 
 1. Mit dem Nutzer Deutsch sprechen, kurz und ohne Fachsprache. Zuerst diese Datei lesen, dann den Anfang von [UEBERGABE.md](UEBERGABE.md) (Ziel, Entscheidungen, „Was es gibt“).
-2. **Zweig:** Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. Von dort einen eigenen Zweig beginnen. In den Hauptbranch erst nach dem Ja des Nutzers.
-3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Erst wenn sie auf der Uhr taugt, die richtige Uhr-App (Stufe 1).
+2. **Zweig:** Alles zur Uhr liegt auf `claude/exciting-shannon-l4uwa6` (Stand 30.12.2026), dort weitermachen. Zum Rest der App: Solange 0.44.1 nicht im Hauptbranch `claude/clever-bell-tx5c81` ist, liegt der neueste Stand auf `claude/relaxed-brown-79lf9d`. In den Hauptbranch erst nach dem Ja des Nutzers.
+3. Die Fragen sind beantwortet (unten). Die Versuchs-App liegt in `garmin/versuch`, Anleitung und Testliste in [ANLEITUNG.md](../garmin/ANLEITUNG.md). Sie läuft auf der Uhr. Der nächste Schritt ist die Testseite in der Kamera-App.
 4. Das Repo ist öffentlich: keinen Garmin-Entwicklerschlüssel, keine Zugangsdaten, keine echten Namen einchecken.
 
 ## Was der Nutzer möchte
@@ -72,6 +72,12 @@ Winzige Uhr-App und eine Testseite in der Kamera-App. Zu Hause prüfen: Kommen a
 Laufzeit, Abbrüche und Reichweite (Handy bis zu 30 m weg, filmt mit 120 Bildern/s) beim nächsten Spielen nebenbei mitschreiben. Das zählt erst für Stufe 2.
 
 **Stand:** Uhr-App fertig zum Ausprobieren (`garmin/versuch`): **echter Tennis-Spielstand** (Wunsch des Nutzers vom 30.12.2026, `Zaehler.mc`; Aufschläger wird vor dem Start gefragt, links steht immer der Nutzer), vier Knöpfe, Menü, Vibration, Aufzeichnung, Weiterzählen nach einem Abbruch, Übertragung mit Bestätigung. Das Nachrichtenformat steht oben in `Handy.mc`. **Die Testseite in der Kamera-App fehlt noch.**
+**Ergebnis vom 30.12.2026 auf der Uhr des Nutzers:**
+- Gut: schnelles Drücken (8-mal, nichts verloren), langer Druck links Mitte nur Menü, Zählen, Vibration, Wischen, Uhr eine Minute ablegen.
+- Langer Druck: rechts oben zählt nichts und beendet nichts. Links unten öffnet die Uhr ihren **Musikplayer**; geht man dort in die Bibliothek, will sie unsere App schließen. Den Nutzer stört das nicht, er hört beim Tennis keine Musik. Links oben das übliche Menü der Uhr.
+- Unterbrechung: Die Einheit war sofort in Garmin Connect, der Stand blieb, rechts oben ging es weiter. Die **Zeit begann neu**; seitdem zählt `Aufzeichnung.dauerMs` sie zusammen (noch nicht wieder aufgespielt). In Garmin Connect bleiben es zwei Einheiten, Puls und Kalorien zählen je Einheit.
+- Noch offen: 10 Minuten draußen aufzeichnen (auf den ersten Blick gut), Vergleich mit einer früheren Einheit, Ablesen in der Sonne, und was im Protokoll zur Übertragung steht („gesendet“ oder „Sendefehler“).
+
 Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach JavaScript und spielt ihn auf einer nachgemachten Uhr durch (`npm install && npm test`), auch die Testspiele der Zähl-App (`golden_matches.json`); `node api.js` vergleicht alle benutzten Namen mit Garmins Seiten. Den Baukasten selbst nicht in die Cloud laden: Wer ihn lädt, nimmt Garmins Vertrag an, das macht der Nutzer an seinem PC.
 
 **Stufe 1 – Zählen an der Uhr, auch ohne Handy.** Steckt schon in der Versuchs-App; offen sind die Erfahrungen von der echten Uhr.

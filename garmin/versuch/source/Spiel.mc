@@ -53,6 +53,7 @@ class Spiel {
         takt.stop();
         if (aufzeichnung.gibtEs()) {
             schreibeWerte();
+            aufzeichnung.merkeZeit();
             var gut = aufzeichnung.speichere();
             protokoll.schreibe(gut ? "beendet, gespeichert" : "beendet, NICHT gespeichert");
         } else {
@@ -96,6 +97,7 @@ class Spiel {
     }
 
     function starte(ichSchlageAuf) {
+        aufzeichnung.vergissZeit();
         nimmAuf(ichSchlageAuf ? Art.START_ICH : Art.START_GEGNER);
     }
 

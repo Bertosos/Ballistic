@@ -207,6 +207,28 @@ test("Beendet die Uhr die App, geht es mit demselben Stand weiter", () => {
   assert.deepEqual(nummern, nummern.map((_, i) => i + 1));
 });
 
+test("Die Spielzeit läuft nach einer Unterbrechung weiter und beginnt beim nächsten Match neu", () => {
+  const uhr = uhrMitApp();
+  const zeigt = (t) => assert.ok(uhr.texte().some((x) => x.split(" ")[0] === t), `${t} fehlt: ${uhr.texte()}`);
+  starte(uhr);
+  zeigt("12:34");
+  for (const [neu, soll] of [[60000, "13:34"], [3000000, "1:03:34"]]) {
+    uhr.beende();
+    uhr.starte(uhr.code.VersuchApp);
+    uhr.wische("UP");
+    zeigt(neu === 60000 ? "12:34" : "13:34"); // noch unterbrochen: die neue Aufzeichnung zählt noch nicht
+    uhr.wische("UP");
+    uhr.werte.timerTime = neu;
+    uhr.druecke("ENTER");
+    zeigt(soll);
+  }
+  uhr.druecke("UP", 1000);
+  uhr.waehle("Speichern");
+  uhr.werte.timerTime = 5000;
+  starte(uhr);
+  zeigt("0:05");
+});
+
 test("Ohne Ende gestorben (Absturz): Eingaben sind trotzdem da", () => {
   const uhr = uhrMitApp();
   starte(uhr);

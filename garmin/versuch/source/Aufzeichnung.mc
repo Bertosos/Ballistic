@@ -13,9 +13,14 @@ class Aufzeichnung {
     // Weg und Strecke. Aus, bis der Nutzer es einschaltet: So verlangt es Garmin.
     var gps;
     private var sitzung = null;
+    // Spielzeit dieses Matches aus früheren Aufzeichnungen. Beendet die Uhr die App, beginnt danach eine
+    // neue, die wieder bei null zählt.
+    private var vorherMs = 0;
 
     function initialize() {
         gps = Application.Storage.getValue("gps") == true;
+        var alt = Application.Storage.getValue("vorherMs");
+        vorherMs = alt == null ? 0 : alt;
     }
 
     function schalteGps() {
@@ -40,6 +45,30 @@ class Aufzeichnung {
             });
         }
         return sitzung.start();
+    }
+
+    // So lange läuft das Match schon, Pausen nicht mitgezählt.
+    function dauerMs() {
+        var w = werte();
+        return vorherMs + (sitzung == null || w == null || w.timerTime == null ? 0 : w.timerTime);
+    }
+
+    // Vor dem Speichern aufrufen, danach ist die Zeit der Uhr weg.
+    function merkeZeit() {
+        setzeZeit(dauerMs());
+    }
+
+    function vergissZeit() {
+        setzeZeit(0);
+    }
+
+    private function setzeZeit(ms) {
+        vorherMs = ms;
+        try {
+            Application.Storage.setValue("vorherMs", ms);
+        } catch (e) {
+            System.println("Zeit nicht gespeichert");
+        }
     }
 
     // Die Uhr schreibt den Ort selbst mit, sie verlangt nur einen Empfänger.

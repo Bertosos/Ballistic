@@ -100,7 +100,7 @@ class Ansicht extends WatchUi.View {
         if (w == null) {
             return;
         }
-        schreibe(dc, 42, Graphics.FONT_TINY, Graphics.COLOR_GREEN, dauer(w));
+        schreibe(dc, 42, Graphics.FONT_TINY, Graphics.COLOR_GREEN, dauer());
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(120, 86, Graphics.FONT_NUMBER_MEDIUM, oder(w.currentHeartRate), MITTIG);
         schreibe(dc, 126, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY,
@@ -120,8 +120,8 @@ class Ansicht extends WatchUi.View {
         return wert == null ? "--" : wert.toString();
     }
 
-    private function dauer(w) {
-        var s = w.timerTime == null ? 0 : w.timerTime / 1000;
+    private function dauer() {
+        var s = spiel.aufzeichnung.dauerMs() / 1000;
         if (s >= 3600) {
             return (s / 3600) + ":" + (s / 60 % 60).format("%02d") + ":" + (s % 60).format("%02d");
         }
@@ -132,7 +132,7 @@ class Ansicht extends WatchUi.View {
         if (w == null) {
             return "";
         }
-        return dauer(w) + "  " + oder(w.currentHeartRate) + " bpm";
+        return dauer() + "  " + oder(w.currentHeartRate) + " bpm";
     }
 
     private function zeit(links, rechts) {
