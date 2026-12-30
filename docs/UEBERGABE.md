@@ -1009,6 +1009,11 @@ Reihenfolge und Ziele: [PLAN.md](PLAN.md).
    - **Bilder für einen beliebigen Ball am PC:** `python tools/prototyp/knapper_ball.py <Messdaten.zip> <Video> --t <s> --out <mp4>`.
    - Keine Physik-Engine und kein 3D-Paket: Die Bahn ist gemessen, und für eine Ebene mit Linien, Ball und Abdruck genügt ein eigener Shader. Eigenes Schild, keine fremden Marken nachbauen.
 
+14. **Mittlere Return-Position** (Idee des Nutzers, 30.12.2026, vorgemerkt als einer der nächsten Schritte, noch nicht umsetzen): je Spieler, wie weit hinter der Grundlinie er beim Return steht, **getrennt nach 1. und 2. Aufschlag**. Gedacht als Gegenstück zur mittleren Abschlaghöhe, in der Statistik in der Gruppe „Return“.
+   - **Schon da:** 1. oder 2. Aufschlag je Punkt, und die Füße beider Spieler auf dem Platz (`Messdaten.spielerY`, längs; `standorte`, quer). Es braucht also wohl keine neue Auswertung alter Videos, nur die Messdaten.
+   - **Vorher mit dem Nutzer klären:** Zählt, wo er beim Aufschlag wartet, oder wo er den Ball trifft? Beides kann deutlich auseinanderliegen.
+   - **Vorher messen:** wie oft der Rückschläger zu sehen ist und wie genau. Vorn steht er beim Return oft außerhalb des Bildes (siehe Punkt 11), hinten macht wenig Kamerahöhe die Tiefe ungenau. Fehlen vorn eher die weit hinten stehenden Returns, wäre der Mittelwert dort zu klein; dann lieber „–“ zeigen.
+
 ## Umgebungshinweise für den nächsten Chat
 
 - **CI „Android-Apps“:** Die Oberflächentests der Zähl-App laden ein ganzes Android (Robolectric, 350 MB) nach. Maven Central drosselte die GitHub-Rechner mehrmals (alle Tests rot mit

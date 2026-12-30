@@ -135,6 +135,7 @@ die geprüften Daten, an denen die späteren Phasen gemessen werden.
 
 ### Phase 6 – Statistik und Karten
 - Übersicht je Spieler, Aufschlag nach Einstand/Vorteil, Return, Grundschläge, Ballwechsellängen, Tempoverlauf.
+- **Mittlere Return-Position** hinter der Grundlinie, getrennt nach 1. und 2. Aufschlag (vorgemerkt, siehe Übergabe, Punkt 14).
 - **Karte der Aufschlag-Platzierung:** Punkte im Aufschlagfeld, getrennt nach 1./2. Aufschlag und Einstand/Vorteil, je Zone
   Anteil, Tempo und gewonnene Punkte. Antippen spielt den Aufschlag ab.
 - Filter nach Gewinner, Aufschläger, Länge, Schlagart, Spielstand (beim Speichern fertig, v0.13.0).
