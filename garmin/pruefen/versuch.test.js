@@ -347,3 +347,21 @@ test("Fehlende Messwerte und viele Eingaben", () => {
   uhr.druecke("UP", 1000);
   uhr.waehle("Speichern");
 });
+
+// Garmins Übersetzer lehnt sonst ab, was die Uhr selbst aufruft (so geschehen am 30.12.2026).
+test("Rückrufe nennen ihre Typen", () => {
+  const fs = require("fs");
+  const ordner = require("path").join(__dirname, "../versuch/source");
+  let gefunden = 0;
+  for (const datei of fs.readdirSync(ordner)) {
+    const text = fs.readFileSync(`${ordner}/${datei}`, "utf8");
+    for (const [, name] of text.matchAll(/method\(:(\w+)\)/g)) {
+      const kopf = text.match(new RegExp(`function ${name}\\(([^)]*)\\)(.*)\\{`));
+      assert.ok(kopf, `${datei}: ${name} fehlt`);
+      for (const p of kopf[1].split(",").filter((x) => x.trim())) assert.match(p, / as /, `${datei}: ${name}(${p})`);
+      assert.match(kopf[2], /as Void/, `${datei}: ${name}`);
+      gefunden++;
+    }
+  }
+  assert.ok(gefunden >= 4);
+});

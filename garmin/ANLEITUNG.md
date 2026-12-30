@@ -10,12 +10,12 @@ An der Uhr wird nichts verstellt. Es kommt nur eine Datei dazu, die sich jederze
 2. Im Reiter **SDK** das neueste laden und als aktives SDK wählen. Im Reiter **Devices** die **fēnix 7S** laden. Hat deine Uhr oben im Gehäuse eine LED-Leuchte, ist es die **fēnix 7S Pro**; dann diese.
 3. **Java** ab Version 11, falls noch nicht da, zum Beispiel von <https://adoptium.net>.
 4. **Visual Studio Code** von <https://code.visualstudio.com>, darin unter „Extensions“ die Erweiterung **Monkey C** von Garmin. Danach neu starten.
-5. In Visual Studio Code `Strg+Umschalt+P`, „**Monkey C: Generate a Developer Key**“. Die Schlüsseldatei **außerhalb** des Projektordners speichern und aufheben. Nie weitergeben und nie einchecken.
+5. In Visual Studio Code `Strg+Umschalt+P`, „**Monkey C: Generate a Developer Key**“. Die Schlüsseldatei **außerhalb** des Projektordners speichern und aufheben. Nie weitergeben und nie einchecken. Nach dem Verschieben unter **File → Preferences → Settings** bei „Monkey C: Developer Key Path“ den neuen Pfad eintragen: bis zur **Datei**, nicht nur zum Ordner, und ohne Anführungszeichen.
 
 ## 2. Bauen
 
-1. In Visual Studio Code „Ordner öffnen“ und **`garmin/versuch`** wählen, nicht den ganzen Projektordner.
-2. `Strg+Umschalt+P`, „**Monkey C: Build for Device**“, die Uhr und einen Zielordner wählen. Dort liegt danach eine Datei mit der Endung `.prg`.
+1. In Visual Studio Code „Ordner öffnen“ und **`garmin/versuch`** wählen, nicht den ganzen Projektordner. Steht oben „Restricted Mode“: „Manage“ → „Trust“, sonst fehlen die Befehle von Garmin.
+2. `Strg+Umschalt+P`, „**Monkey C: Build for Device**“, die Uhr, einen Zielordner und „Debug“ wählen. Dort liegt danach eine Datei mit der Endung `.prg`. Zeilen mit „WARNING“ stören nicht, nur „ERROR“.
 3. Kommt eine Fehlermeldung: den ganzen Text kopieren und in den Chat geben. Die App ist bisher nur mit einer nachgemachten Uhr geprüft, nicht mit Garmins eigenem Übersetzer.
 
 **Bequemer:** Ist Schritt 1 erledigt, kann Claude am PC (Desktop-App, Projektordner) das Bauen übernehmen: „Bau garmin/versuch für die fenix7s“.

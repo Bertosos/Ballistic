@@ -1,6 +1,6 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 29.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Auf der echten Uhr ist sie noch nicht gelaufen, mit Garmins Übersetzer noch nicht gebaut. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
+Stand 30.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Auf der echten Uhr ist sie noch nicht gelaufen, mit Garmins Übersetzer (SDK 9.3.1, am PC des Nutzers eingerichtet) noch nicht fertig gebaut: Der erste Versuch am 30.12. scheiterte an einer fehlenden Typangabe in `Handy.mc`, sie ist ergänzt. Als Nächstes: Ergebnis vom Nutzer, dann die Testseite in der Kamera-App.
 
 ## Für den neuen Chat
 

@@ -67,8 +67,12 @@ class Handy {
         protokoll.schreibe((gut ? "gesendet " : "Sendefehler ") + dauer + " ms");
     }
 
-    function empfange(nachricht) as Void {
-        var d = nachricht.data;
+    // Garmins Übersetzer verlangt hier genau diese Typen.
+    function empfange(nachricht as Communications.PhoneAppMessage) as Void {
+        verarbeite(nachricht.data);
+    }
+
+    private function verarbeite(d) {
         if (!(d instanceof Lang.Dictionary) || !(d["ok"] instanceof Lang.Number)) {
             protokoll.schreibe("unbekannte Nachricht");
             return;
