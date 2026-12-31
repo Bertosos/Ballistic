@@ -32,6 +32,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowDialog
@@ -81,11 +82,27 @@ class UhrblattTest {
         return dialog().window!!.decorView
     }
 
-    private fun starte(schrift: Float): Pair<View, Punkteliste> {
+    /** nein: Fragt die App von selbst, ist die Antwort Nein. */
+    private fun starte(schrift: Float, nein: Boolean = true): Pair<View, Punkteliste> {
         RuntimeEnvironment.setFontScale(schrift)
-        val v = Robolectric.buildActivity(VideoActivity::class.java, Intent().setData(uri)).setup().get().also { ruhe() }.window.decorView
+        val a = Robolectric.buildActivity(VideoActivity::class.java, Intent().setData(uri)).setup().also { ruhe() }
+        seite = a
+        val v = a.get().window.decorView
+        a.windowFocusChanged(vorn); ruhe()
+        if (nein) frage(v)?.let { f -> tippe(f, if (alle(f).any { it is Button && it.text.toString() == "Nein" }) "Nein" else "OK") }
         return v to alle(v).filterIsInstance<Punkteliste>().single()
     }
+
+    private lateinit var seite: ActivityController<VideoActivity>
+    /** Liegt nichts anderes über dem Player? Robolectric stellt das nicht selbst fest. */
+    private var vorn = true
+
+    /** Was die App von selbst fragt; null: nichts. */
+    private fun frage(v: View): View? {
+        repeat(30) { if (offen() == null) { Thread.sleep(50); ruhe() } }
+        return offen()?.window?.decorView
+    }
+    private fun offen() = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
 
     private fun durchgang(schrift: Float) {
         schreibe(s.eingaben)
@@ -123,6 +140,90 @@ class UhrblattTest {
 
     @Test fun `Uebernehmen und entfernen`() = durchgang(1.15f)
     @Test fun `Mit grosser Schrift`() = durchgang(1.3f)
+
+    @Test fun `Die App fragt nach dem Auswerten von selbst`() {
+        for (schrift in listOf(1.15f, 1.3f)) {
+            schreibe(s.eingaben)
+            Uhrblatt.neuAusgewertet(ctx, uri)
+            var (v, l) = starte(schrift, nein = false)
+            val b = frage(v)!!
+            bild("frage_$schrift", b)
+            val punkte = Uhrpunkt.aus(s.eingaben)
+            fun uhr(t: Long) = Uhrdienst.zeit("HH:mm", 1000 * t)
+            val gezaehlt = s.eingaben.filter { Art.von(it.art) in setOf(Art.PUNKT_ICH, Art.PUNKT_GEGNER, Art.FEHLER, Art.ZURUECK) }
+            assertTrue(text(b), text(b).startsWith("Punkte von der Uhr übernehmen?\nAn der Uhr gezählt: ${punkte.size} Punkte, ${uhr(gezaehlt.first().zeit)} bis ${uhr(gezaehlt.last().zeit)} Uhr\nIm Video zugeordnet: "))
+            assertTrue(text(b), "ein Vorschlag" in text(b))
+            // Nein: Es ändert sich nichts, und beim nächsten Öffnen fragt sie nicht wieder
+            tippe(b, "Nein")
+            assertTrue(l.wertung.alleAngaben.isEmpty())
+            starte(schrift, nein = false).let { v = it.first; l = it.second }
+            assertEquals(null, frage(v))
+            // Von der Uhr kommt noch etwas: Dann fragt sie wieder
+            Uhrdienst.von(ctx).post.heft!!.eingaben += Eingabe(9_999, Art.PUNKT_ICH.nr, s.eingaben.last().zeit + 30, 1000 * s.eingaben.last().zeit + 31_000)
+            starte(schrift, nein = false).let { v = it.first; l = it.second }
+            tippe(frage(v)!!, "Nein")
+            // Neu ausgewertet ebenso
+            Uhrblatt.neuAusgewertet(ctx, uri)
+            starte(schrift, nein = false).let { v = it.first; l = it.second }
+            val vorher = l.wertung.offen
+            tippe(frage(v)!!, "Übernehmen")
+            assertTrue("${l.wertung.offen} von $vorher", Uhrangaben.da(l.wertung.alleAngaben) && l.wertung.offen * 3 < vorher)
+            // Schon übernommen: nichts mehr zu fragen, auch nicht nach neuem Auswerten
+            Uhrblatt.neuAusgewertet(ctx, uri)
+            assertEquals(null, frage(starte(schrift, nein = false).first))
+            l.wertung.verwirf()
+            Uhrdienst::class.java.getDeclaredField("einer").apply { isAccessible = true }.set(null, null)
+        }
+    }
+
+    @Test fun `Erst die anderen Fragen, dann die Uhr`() {
+        schreibe(s.eingaben)
+        vorn = false // etwa „Wer spielt?“
+        val (v, l) = starte(1.15f, nein = false)
+        assertEquals(null, frage(v))
+        // Dabei hat sich etwas geändert, das muss der Vergleich schon wissen
+        val z = l.wertung.zeilen[30]; val meiner = z.gewertet?.gewinner?.andere ?: Seite.VORN
+        l.wertung.setze(z, meiner)
+        seite.windowFocusChanged(true)
+        tippe(frage(v)!!, "Übernehmen")
+        assertEquals(meiner, l.wertung.alleAngaben.single { it.t == z.punkt.t }.gewinner)
+        assertTrue(Uhrangaben.da(l.wertung.alleAngaben))
+    }
+
+    @Test fun `Der Player ist schon wieder zu`() {
+        schreibe(s.eingaben)
+        vorn = false
+        val v = starte(1.15f, nein = false).first
+        seite.pause().stop().destroy(); ruhe()
+        assertEquals(null, frage(v))
+    }
+
+    @Test fun `Zurueck ist keine Antwort`() {
+        schreibe(s.eingaben)
+        val v = starte(1.15f, nein = false).first
+        assertTrue(frage(v) != null)
+        dialog().cancel(); ruhe()
+        assertTrue("beim nächsten Mal wieder", frage(starte(1.15f, nein = false).first) != null)
+    }
+
+    @Test fun `Gezaehlt, aber es passt nicht zusammen`() {
+        // Gewinner und Zeiten durcheinander, das Match liegt aber in der Zeit des Videos
+        val t0 = s.eingaben.first().zeit
+        val wirr = listOf(s.eingaben.first()) + List(40) { i -> val t = t0 + 40 + 23L * i + (i * i * 7) % 19; Eingabe(i + 2, if (i * i % 7 < 3) Art.PUNKT_ICH.nr else Art.PUNKT_GEGNER.nr, t, 1000 * t + 500) }
+        schreibe(wirr)
+        val b = frage(starte(1.15f, nein = false).first)!!
+        bild("frage_passt_nicht", b)
+        assertTrue(text(b), "An der Uhr gezählt: 40 Punkte, " in text(b) && "Das passt aber nicht zu den ${s.video.size} Punkten" in text(b) && "Übernehmen" !in text(b))
+        tippe(b, "OK")
+        assertEquals("nur einmal", null, frage(starte(1.15f, nein = false).first))
+    }
+
+    @Test fun `Ohne passende Zeit keine Frage`() {
+        assertEquals("nichts von der Uhr", null, frage(starte(1.15f, nein = false).first))
+        Uhrdienst::class.java.getDeclaredField("einer").apply { isAccessible = true }.set(null, null)
+        schreibe(s.eingaben.map { it.copy(zeit = it.zeit - 90_000, angekommen = it.angekommen - 90_000_000) })
+        assertEquals("ein anderes Match", null, frage(starte(1.15f, nein = false).first))
+    }
 
     @Test fun `Noch nichts von der Uhr`() {
         val b = oeffne(starte(1.15f).first)

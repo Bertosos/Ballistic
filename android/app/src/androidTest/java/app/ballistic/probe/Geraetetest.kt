@@ -140,6 +140,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
         pruefe("Aufnahme mit 120 und 60 Bildern, HEVC und H.264", ::bildraten)
         pruefe("Kamerabild für die Garmin-Uhr", ::kamerabild)
+        pruefe("Garmin-Uhr: Frage nach dem Auswerten", ::uhrfrage) // Garmin-Uhr
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
         pruefe("Vorhand und Rückhand", ::schlagarten)
@@ -1589,6 +1590,60 @@ class Geraetetest : Instrumentation() {
                 vorher = n.last().id
             }
         } finally { da().forEach { melder.cancel(it.id) } }
+    }
+
+    /**
+     * Garmin-Uhr: An der Uhr wurde während des Videos gezählt. Dann fragt der Player von selbst, ob er das übernehmen soll, aber erst, wenn
+     * kein anderes Fenster mehr offen ist, und nach der Antwort nicht noch einmal.
+     */
+    private fun uhrfrage() {
+        val e = Ergebnis.lade(ctx, video) ?: error("keine Auswertung")
+        val beginn = app.ballistic.probe.uhr.Videobeginn.aus(ctx, video, e.name, e.dauer).first() / 1000
+        val nr = 77L
+        fun text(s: String) = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(s)?.firstOrNull()
+        val anwendung = ctx.applicationContext as android.app.Application
+        val andere = object : android.app.Application.ActivityLifecycleCallbacks {
+            var zeige = true
+            override fun onActivityResumed(a: Activity) { if (zeige && a is VideoActivity) { zeige = false; Blatt.frage(a, "Andere Frage", "Sie war zuerst da.", "Erledigt", nein = null) } }
+            override fun onActivityCreated(a: Activity, s: Bundle?) = Unit
+            override fun onActivityStarted(a: Activity) = Unit
+            override fun onActivityPaused(a: Activity) = Unit
+            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivitySaveInstanceState(a: Activity, s: Bundle) = Unit
+            override fun onActivityDestroyed(a: Activity) = Unit
+        }
+        try {
+            runOnMainSync {
+                val eingaben = listOf(listOf(1, 1, beginn - 10)) + e.punkte.mapIndexed { i, p -> listOf(i + 2, if (p.ende.gewinner == Seite.VORN) 2 else 3, beginn + p.ende.t.toLong() + 1) }
+                val jetzt = System.currentTimeMillis()
+                checkNotNull(app.ballistic.probe.uhr.Uhrdienst.von(ctx).post.empfange(mapOf("v" to 1, "id" to nr, "s" to jetzt / 1000, "e" to eingaben), jetzt)) { "Nachricht abgelehnt" }
+                anwendung.registerActivityLifecycleCallbacks(andere)
+            }
+            var a = oeffne(VideoActivity::class.java, video) as VideoActivity
+            try {
+                warte("Andere Frage") { text("Sie war zuerst da.") }
+                Thread.sleep(3000)
+                check(text("Sie war zuerst da.") != null && text("An der Uhr gezählt") == null) { "Die Frage zur Uhr drängelt sich vor" }
+                klicke("Erledigt")
+                melde("  " + warte("Frage zur Uhr") { text("An der Uhr gezählt") }.text)
+                Thread.sleep(300); foto("uhrfrage")
+                klicke(if (text("Nein") != null) "Nein" else "OK")
+                warte("Player") { if (a.hasWindowFocus()) true else null }
+            } finally { runOnMainSync { a.finish() } }
+            a = oeffne(VideoActivity::class.java, video) as VideoActivity
+            try {
+                warte("Player") { if (a.hasWindowFocus() && a.spieler != null) true else null }
+                Thread.sleep(3000)
+                check(a.hasWindowFocus() && text("An der Uhr gezählt") == null) { "Sie fragt noch einmal" }
+            } finally { runOnMainSync { a.finish() } }
+        } finally {
+            // Danach weiß niemand mehr etwas von einer Uhr
+            runOnMainSync {
+                anwendung.unregisterActivityLifecycleCallbacks(andere)
+                File(ctx.filesDir, "uhr/$nr.uhr").delete()
+                app.ballistic.probe.uhr.Uhrdienst::class.java.getDeclaredField("einer").apply { isAccessible = true }.set(null, null)
+            }
+        }
     }
 
     /** Malt in den Eingang eines Encoders, mit Zeitstempeln wie von einer Kamera. */

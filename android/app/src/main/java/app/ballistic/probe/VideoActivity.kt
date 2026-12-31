@@ -50,6 +50,7 @@ import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.symbol
 import app.ballistic.probe.Bausteine.text
 import app.ballistic.probe.Bausteine.zeichenknopf
+import app.ballistic.probe.uhr.Uhrblatt // Garmin-Uhr
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -365,6 +366,7 @@ class VideoActivity : Activity() {
             check(!a.abbruch.get()) { "abgebrochen" }
             e.speichere(app)
             Wertung(app, e).nenne(namen)
+            Uhrblatt.neuAusgewertet(app, uri) // Garmin-Uhr
             Unterbrochen.stand(app, uri).loesche() // erst jetzt ist die Auswertung sicher
             e
         }
@@ -653,6 +655,7 @@ class VideoActivity : Activity() {
         if (wertung.ungeklaert) liste.frageWerIstWer()
         else if (wertung.neueBilder) { wertung.frageErledigt(); liste.frageWerIstWer(nurNeue = true) }
         else if (frageNamen && wertung.namen == null && e.punkte.any { it.hemdHinten != null || it.hemdVorn != null }) liste.nenne()
+        if (hatPunkte) Uhrblatt.biete(liste, wertung) { liste.frischeAuf() } // Garmin-Uhr
     }
 
     private fun waehleAnzeige(a: Anzeige, einblendung: Einblendung) {

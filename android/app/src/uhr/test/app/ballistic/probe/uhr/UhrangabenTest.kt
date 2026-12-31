@@ -103,6 +103,20 @@ class UhrangabenTest {
         assertEquals(soll.paare.map { it.video to it.gewinner }, ist.paare.map { it.video to it.gewinner })
         assertTrue("Ohne das passt die zweite Hälfte nicht", (Uhrangaben.suche(listOf(spaeter), beginn, s.video, emptyList(), s.dauer)?.abgleich?.paare?.count { it.sicher } ?: 0) < 0.8 * soll.paare.size)
         assertEquals("Beginn unbekannt", spaeter, Uhrangaben.ohnePausen(spaeter, ::stelle, null))
+        // Für den Nutzer gilt die Uhrzeit, wie er sie erlebt hat, also mit der Pause
+        val g = Uhrangaben.gezaehlt(spaeter, eng, los / 1000.0, s.dauer)!!
+        assertEquals(listOf(Uhrpunkt.aus(s.eingaben).size.toLong(), spaeter[1].zeit), listOf(g.punkte.toLong(), g.von))
+        assertTrue("${g.bis}", g.bis > s.eingaben.last().zeit + pause - 60)
+    }
+
+    @Test fun `Gezaehlt wird nur, was in die Zeit des Videos faellt`() {
+        val e = listOf(1, 2, 3, 2, 4, 5, 2, 8).mapIndexed { i, art -> Eingabe(i + 1, art, 1000L + 100 * i, 0) } // Start 1000, dann alle 100 s
+        fun g(beginn: Double, dauer: Double) = Uhrangaben.gezaehlt(e, e, beginn, dauer)?.run { listOf(punkte.toLong(), von, bis) }
+        assertEquals(listOf(4L, 1100L, 1600L), g(990.0, 700.0))
+        assertEquals("Teil 2 des Spiels", listOf(2L, 1200L, 1300L), g(1150.0, 160.0))
+        assertEquals("kurz nach dem Ende gedrückt", listOf(1L, 1100L, 1100L), g(1050.0, 35.0))
+        assertEquals("vorher und nachher", listOf(null, null), listOf(g(100.0, 500.0), g(1650.0, 500.0)))
+        assertEquals("nur ein Fehler ist noch kein Punkt", null, g(1390.0, 5.0))
     }
 
     @Test fun `was der Nutzer selbst angibt, geht vor und bleibt nach dem Entfernen`() {

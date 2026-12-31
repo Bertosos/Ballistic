@@ -64,9 +64,13 @@ internal class Uhrangaben private constructor(
     /** null: Der Nutzer hat selbst einen angegeben, der bleibt. */
     fun anfang(jetzt: Anfangsstand, schonUebernommen: Boolean) = if (jetzt.angegeben && !schonUebernommen) null else abgleich.anfang.copy(vorsprung = jetzt.vorsprung)
 
+    /** Was an der Uhr in der Zeit des Videos gezählt wurde. von, bis: Uhrzeit der ersten und letzten Eingabe [s seit 1970]. stand: ändert sich, wenn von der Uhr noch etwas kommt. */
+    class Gezaehlt(val punkte: Int, val von: Long, val bis: Long, val stand: String)
+
     companion object {
         private val ZAEHLT = setOf(Art.PUNKT_ICH, Art.PUNKT_GEGNER, Art.FEHLER, Art.ZURUECK)
         private const val NACHLAUF = 60.0 // s
+        private const val SPAET = 20 // s; gedrückt wird erst nach dem Punkt
         private const val UHRZEIT = 30_000L // ms; weiter gehen Uhr und Handy nicht auseinander, beide stellen sich nach dem Netz oder GPS
         private const val VERLAESSLICH = 0.85 // an nachgespielten Matches: hilft dem, der jeden eingibt, und schadet kaum dem, der manchen vergisst; mit 0,75 schadete es schon bei jedem zehnten vergessenen
         private const val PASST = 0.7 // so viele Zuordnungen müssen sicher sein; an nachgespielten Matches waren es sonst mindestens 84 %, bei falscher Uhrzeit höchstens 67 %
@@ -75,6 +79,14 @@ internal class Uhrangaben private constructor(
         fun matches(eingaben: List<Eingabe>): List<List<Eingabe>> {
             val start = eingaben.indices.filter { Art.von(eingaben[it].art).let { a -> a == Art.START_ICH || a == Art.START_GEGNER } }
             return start.mapIndexed { k, i -> eingaben.subList(i, start.getOrElse(k + 1) { eingaben.size }) }.filter { m -> m.any { it.art == Art.PUNKT_ICH.nr || it.art == Art.PUNKT_GEGNER.nr } }
+        }
+
+        /** gerueckt: dasselbe Match nach [ohnePausen]. beginn: des Videos [s seit 1970, nach der Uhr]. null: Da wurde nichts gezählt. */
+        fun gezaehlt(match: List<Eingabe>, gerueckt: List<Eingabe>, beginn: Double, dauer: Double): Gezaehlt? {
+            fun drin(zeit: Double) = zeit - beginn in 0.0..dauer + SPAET
+            val e = match.indices.filter { Art.von(match[it].art) in ZAEHLT && drin(gerueckt[it].zeit.toDouble()) }.map { match[it] }
+            val n = Uhrpunkt.aus(gerueckt).count { drin(it.zeit) }
+            return if (n == 0 || e.isEmpty()) null else Gezaehlt(n, e.first().zeit, e.last().zeit, "${match.first().zeit};${match.size}")
         }
 
         /** So viele Millisekunden ist das Handy voraus. Kam alles erst später an, ist das unbekannt, und es gilt 0. */
