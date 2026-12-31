@@ -52,7 +52,7 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 
 **Spielstand:** Vor dem Start fragt die App, wer zuerst aufschlägt. Dann zählt sie wie im Tennis: 15, 30, 40, Vorteil, Spiele und Sätze, Tiebreak bei 6:6, zwei Gewinnsätze. **Links stehst immer du**, rechts der Gegner, auch wenn der Gegner aufschlägt. Der gelbe Ball zeigt, wer aufschlägt. Nach dem Matchball zählt nichts mehr; „zurück“ geht weiterhin, zum Speichern ins Menü.
 
-**Video am Handy:** links Mitte lang, dann „Video starten“. Läuft es, stehen dort „Neuer Teil“ und „Video stoppen“. Die Kamera-App (ab 0.44.1-uhr3) muss offen und der Bildschirm an sein.
+**Video am Handy:** links Mitte lang, dann „Video starten“. Läuft es, stehen dort „Neuer Teil“ und „Video stoppen“. Die Kamera-App muss offen sein und auf „Aufnehmen“ stehen. Ab 0.44.1-uhr4 darf der Bildschirm dabei ausgehen.
 
 - „Video läuft“ und **lang-kurz** vibrieren: Das Handy nimmt wirklich auf. Danach steht unten „Video, Teil 1“.
 - **Dreimal lang** vibrieren: Etwas stimmt nicht, unten steht was. Bei „Keine Antwort“ ist der Befehl verfallen, es geht später nichts von selbst los.

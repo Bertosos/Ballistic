@@ -24,8 +24,8 @@ Dekodieren und 3D-Rechnung kommen dazu. Folge: Zuerst mit wenig Aufwand die Ball
 
 **Speicher:** 1080p120 mit 60 MBit/s sind 33 GB für 74 min. Die Aufnahme besteht deshalb aus nummerierten Teilen (alle
 5 min oder per Lauter-Taste/Bluetooth-Auslöser, z. B. nach jedem Spiel). Automatisch nach jedem Spiel zu trennen, geht erst,
-wenn die App das Spielende erkennt (Phase 5); die Teile lassen sich dann nachträglich danach ordnen. Nach dem Schnitt die Pausen auf Wunsch löschen, HEVC mit
-etwa 30 MBit/s prüfen (17 GB).
+wenn die App das Spielende erkennt (Phase 5); die Teile lassen sich dann nachträglich danach ordnen. Nach dem Schnitt die Pausen auf Wunsch löschen. Ab 0.44.1-uhr4
+HEVC mit 30 MBit/s (17 GB) oder 60 Bilder mit noch weniger, siehe [AUFNAHME.md](AUFNAHME.md).
 
 ## Was wir aus dem Hallenvideo gelernt haben
 

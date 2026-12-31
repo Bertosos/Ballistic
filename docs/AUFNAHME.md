@@ -23,9 +23,9 @@ Linien sichtbar sind und wie genau welche Stelle wird.
 ## Kamera-Einstellungen
 
 Mit der **Ballistic-Test-App** aufnehmen (nicht mit der Samsung-Kamera-App):
-Auswahl **„Belichtung: −2 EV“**, dann **„● 120-fps-Video aufnehmen“**.
+Seite **„Aufnehmen“**, Belichtung **„−2 EV“**, dann **„Aufnahme starten“**.
 Das ergibt 1080p mit 120 fps und bei Tageslicht ~1/1100 s Belichtung – genau
-das Format, das die spätere App auswertet. Die Videos landen in der Galerie
+das Format, das die App auswertet. Die Videos landen in der Galerie
 unter *Movies/Ballistic*.
 
 - Wirkt das Bild zu dunkel (Wolken, Abend): „−1 EV“ verwenden.
@@ -34,7 +34,30 @@ unter *Movies/Ballistic*.
   **Lauter-Taste** (oder einem Bluetooth-Auslöser) geht das sofort, z. B. nach jedem Spiel. Nach einem Absturz fehlt
   höchstens der letzte Teil. Unter 2 GB freiem Speicher hört die Aufnahme von selbst auf.
 - Bildstabilisierung und Zoom sind in diesem Modus automatisch aus bzw. 1x.
-- Speicherbedarf: ~8 MB pro Sekunde (≈ 480 MB pro Minute).
+
+### Speicher (ab 0.44.1-uhr4)
+
+| Wahl | Bilder je Sekunde | Datenrate | je Stunde | Match von 2 Stunden |
+|---|---|---|---|---|
+| **120** | 118,5 | 30 MBit/s | 14 GB | 27 GB |
+| **60** | gut 59 | 18 MBit/s | 8 GB | 16 GB |
+| **60 klein** | gut 59 | 10 MBit/s | 5 GB | 9 GB |
+
+- Gespart wird mit **HEVC**: Es braucht für dasselbe Bild etwa halb so viel wie das frühere H.264 (60 MBit/s, 27 GB je Stunde). Kann ein Handy
+  HEVC nicht mit 120 Bildern, bleibt es bei H.264 mit der doppelten Datenrate; die Vorhersage auf der Seite rechnet das ein.
+- **60 Bilder:** Die Kamera läuft trotzdem mit 120, denn 60 bietet das S23 fremden Apps nicht an. Android lässt vor dem Encoder jedes zweite Bild
+  weg (`KEY_MAX_FPS_TO_ENCODER`). Der Ball fliegt dann zwischen zwei Bildern doppelt so weit.
+- **Noch nicht gemessen:** ob die kleineren Dateien die Ballerkennung verschlechtern. Dafür dieselbe Übungseinheit mit jeder Wahl ein paar Minuten
+  aufnehmen und auswerten.
+
+### Bildschirm aus (ab 0.44.1-uhr4)
+
+- 20 s nach dem letzten Tippen wird es schwarz, mit kleiner grauer Schrift (Zeit, Teil, Spielstand der Uhr), die jede Minute wandert. Danach geht der
+  Bildschirm nach der Zeit aus, die am Handy eingestellt ist. Die Seitentaste geht auch.
+- `Aufnahmedienst` (Vordergrunddienst mit Kamera und Mikrofon) hält beides verfügbar. Er muss beginnen, solange die App zu sehen ist.
+- Haken **„Bildschirm darf ausgehen“** weg: Er bleibt an und wird nur schwarz. Das braucht, wer die **Lauter-Taste** oder einen Bluetooth-Auslöser
+  verwendet, denn bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an.
+- Nimmt Android die Kamera weg oder kommt 5 s kein Bild, endet die Aufnahme mit einer Meldung im Protokoll; die Uhr zeigt dann „Video ist aus!“.
 
 ## Was aufnehmen
 
