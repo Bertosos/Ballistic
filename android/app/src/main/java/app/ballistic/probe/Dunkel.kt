@@ -14,10 +14,12 @@ import android.widget.FrameLayout
 import android.widget.TextView
 
 /**
- * Lässt die App beim Auswerten offen und macht den Bildschirm nur schwarz. Ist er ganz aus, zählt Android die App zum Hintergrund und
- * erlaubt ihr meist nur drei der acht Prozessorkerne. Der erste Tipper macht wieder hell und löst sonst nichts aus.
+ * Macht den Bildschirm schwarz, wenn eine Weile niemand tippt. Der erste Tipper macht wieder hell und löst sonst nichts aus.
+ * Beim Auswerten bleibt er so an: Ist er ganz aus, zählt Android die App zum Hintergrund und erlaubt ihr meist nur drei der acht
+ * Prozessorkerne. Beim Aufnehmen ist es der Übergang, bis er ausgeht.
+ * nach: so lange [ms], null: gerade nicht. gewechselt: Es wurde dunkel (true) oder wieder hell.
  */
-class Dunkel(private val a: Activity) {
+class Dunkel(private val a: Activity, private val nach: () -> Long? = { nachMs }, private val gewechselt: (Boolean) -> Unit = {}) {
     private val zeile = TextView(a).apply { setTextColor(Color.rgb(90, 90, 90)); textSize = 15f; typeface = Schrift.normal(a); gravity = Gravity.CENTER }
     /** Liegt schwarz über allem anderen. */
     val decke = FrameLayout(a).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE; addView(zeile, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) }
@@ -26,7 +28,8 @@ class Dunkel(private val a: Activity) {
     private var ort = 0
     private val verdunkle = object : Runnable {
         override fun run() {
-            if (!a.hasWindowFocus()) { decke.postDelayed(this, nachMs); return } // etwas anderes liegt davor, zum Beispiel eine Frage von Android
+            val ms = nach() ?: return
+            if (!a.hasWindowFocus()) { decke.postDelayed(this, ms); return } // etwas anderes liegt davor, zum Beispiel eine Frage von Android
             schalte(true)
             wandere.run()
         }
@@ -41,12 +44,12 @@ class Dunkel(private val a: Activity) {
         }
     }
 
-    fun melde(stand: String) { zeile.text = stand.lines().last() + "\nTippen macht wieder hell" }
+    fun melde(stand: String) { (stand + "\nTippen macht wieder hell").let { if (zeile.text.toString() != it) zeile.text = it } }
 
     /** Hell, und ohne weitere Berührung nach einer Weile wieder dunkel. */
     fun hell() {
         beende()
-        decke.postDelayed(verdunkle, nachMs)
+        nach()?.let { decke.postDelayed(verdunkle, it) }
     }
 
     /** Hell, und es bleibt hell. */
@@ -70,6 +73,7 @@ class Dunkel(private val a: Activity) {
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (dunkel) hide(WindowInsets.Type.navigationBars()) else show(WindowInsets.Type.navigationBars())
         }
+        gewechselt(dunkel)
     }
 
     companion object {

@@ -224,7 +224,7 @@ class Fensterbilder {
         schrift = s
         RuntimeEnvironment.setFontScale(s)
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
-        val m = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val m = Robolectric.buildActivity(MainActivity::class.java).setup().windowFocusChanged(true).get()
         repeat(40) { Thread.sleep(50); ruhe() }
         val v = m.window.decorView
         bild("start", v)
@@ -233,7 +233,7 @@ class Fensterbilder {
         // Mitten in der Aufnahme, mit erfundenen Werten
         val ende = java.util.concurrent.CountDownLatch(1)
         m.rekorder = object : MainActivity.Rekorder {
-            override fun nimmAuf(kamera: String, korrektur: Double) = ende.await()
+            override fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart) = ende.await()
             override fun stand() = FpsTest.Stand(3759, 14, 97.3, "HEISS (Drosselung)", 38, heiss = true)
             override fun trenne() = Unit
             override fun stoppe() = ende.countDown()
@@ -242,6 +242,8 @@ class Fensterbilder {
         repeat(10) { Thread.sleep(50); ruhe() }
         bild("aufnahme_heiss", v)
         for (t in alle(v).filterIsInstance<android.widget.TextView>().filter { it.isShown }) t.layout?.let { l -> if (l.height > t.height || (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } || l.lineCount > 0 && l.getLineEnd(minOf(l.lineCount, t.maxLines) - 1) < t.text.length) maengel += "Aufnahme, Schrift $schrift: abgeschnitten „${t.text}“" }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(25))
+        assertTrue(m.dunkel.an); bild("aufnahme_dunkel", v)
         ende.countDown()
         m.finish()
 

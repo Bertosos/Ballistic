@@ -31,9 +31,11 @@ import app.ballistic.probe.Bausteine.GRAU
 import app.ballistic.probe.Bausteine.HELL
 import app.ballistic.probe.Bausteine.HOCH
 import app.ballistic.probe.Bausteine.KNOPF
+import app.ballistic.probe.Bausteine.KNOPF_ENG
 import app.ballistic.probe.Bausteine.RAND
 import app.ballistic.probe.Bausteine.auswahl
 import app.ballistic.probe.Bausteine.flaeche
+import app.ballistic.probe.Bausteine.haken
 import app.ballistic.probe.Bausteine.knopf
 import app.ballistic.probe.Bausteine.px
 import app.ballistic.probe.Bausteine.symbol
@@ -55,7 +57,7 @@ class MainActivity : Activity() {
     /** Was die Seite „Aufnehmen“ von der Kamera braucht; der Gerätetest setzt eine nachgemachte ein. */
     internal interface Rekorder {
         /** Kehrt erst zurück, wenn die Aufnahme zu Ende ist. */
-        fun nimmAuf(kamera: String, korrektur: Double)
+        fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart)
         fun stand(): FpsTest.Stand?
         fun trenne()
         fun stoppe()
@@ -63,7 +65,7 @@ class MainActivity : Activity() {
     }
 
     internal var rekorder: Rekorder = object : Rekorder {
-        override fun nimmAuf(kamera: String, korrektur: Double) = tester().record(kamera, korrektur)
+        override fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart) = tester().record(kamera, korrektur, art)
         override fun stand() = tester?.stand()
         override fun trenne() = tester().trenne()
         override fun stoppe() = tester().stopRecording.set(true)
@@ -74,6 +76,7 @@ class MainActivity : Activity() {
     private val fuerDieUhr = object : app.ballistic.probe.uhr.Kamerazugriff {
         override val erlaubt get() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         override val laeuft get() = recording
+        override val wach get() = Aufnahmedienst.stand != null
         override val beschaeftigt get() = busy
         override fun stand() = rekorder.stand()
         override fun schalte() { zeigeSeite(Startseite.AUFNEHMEN); recordButton.performClick() }
@@ -107,6 +110,19 @@ class MainActivity : Activity() {
     private lateinit var warnfeld: TextView
     private lateinit var belichtung: LinearLayout
     private var stufe = 0 // Belichtung um so viele Stufen dunkler
+    private lateinit var platz: TextView
+    private val gemerkt by lazy { getSharedPreferences("aufnahme", MODE_PRIVATE) }
+    private var art: Aufnahmeart
+        get() = Aufnahmeart.entries.firstOrNull { it.name == gemerkt.getString("art", null) } ?: Aufnahmeart.VOLL
+        set(a) = gemerkt.edit().putString("art", a.name).apply()
+    /** Darf der Bildschirm bei der Aufnahme ganz ausgehen? Sonst wird er nur schwarz. */
+    private var darfAus: Boolean
+        get() = gemerkt.getBoolean("bildschirm_aus", true)
+        set(an) = gemerkt.edit().putBoolean("bildschirm_aus", an).apply()
+    internal lateinit var dunkel: Dunkel; private set
+    private var seite = Startseite.VIDEOS
+    private var sichtbar = false
+    private var verlassen = false // über Home oder in eine andere App, nicht bloß Bildschirm aus
     private val meldungen = ArrayDeque<String>() // die letzten Zeilen aus dem Protokoll, für die Seite „Aufnehmen“
     private val leser = Executors.newSingleThreadExecutor()
     @Volatile private var durchgang = 0
@@ -118,11 +134,16 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         seiten = mapOf(Startseite.VIDEOS to videoseite(), Startseite.AUFNEHMEN to aufnahmeseite(), Startseite.TECHNIK to technikseite())
         leiste = Leiste(this, Startseite.entries, null, null, ::zeigeSeite)
-        setContentView(LinearLayout(this).apply {
+        // Bis die Uhr das Video startet, bleibt er länger hell: So lange wird das Handy ausgerichtet
+        dunkel = Dunkel(this, { when (Aufnahmedienst.stand) { null -> null; Aufnahmedienst.Stand.BEREIT -> 3 * Dunkel.nachMs; Aufnahmedienst.Stand.LAEUFT -> Dunkel.nachMs } }) { an ->
+            if (an) sageImDunkeln(rekorder.stand())
+            halteAn()
+        }
+        setContentView(FrameLayout(this).apply { addView(LinearLayout(context).apply {
             addView(leiste, LinearLayout.LayoutParams(px(LEISTE_DP), MATCH_PARENT))
             addView(FrameLayout(context).apply { seiten.values.forEach { addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) } }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             haltAbstand()
-        })
+        }); addView(dunkel.decke, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) })
         zeigeSeite(Startseite.VIDEOS)
 
         val version = packageManager.getPackageInfo(packageName, 0).versionName
@@ -136,6 +157,57 @@ class MainActivity : Activity() {
     private fun zeigeSeite(s: Startseite) {
         for ((k, v) in seiten) v.visibility = if (k == s) View.VISIBLE else View.GONE
         leiste.zeige(s)
+        seite = s
+        richteDienst()
+    }
+
+    /** Wartet die Seite darauf, dass die Uhr das Video startet? */
+    private fun wartet(): Boolean {
+        var uhr = false
+        uhr = app.ballistic.probe.uhr.Uhrdienst.von(this).gewollt // Garmin-Uhr
+        return uhr && seite == Startseite.AUFNEHMEN && !verlassen && !isDestroyed && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Mit dem [Aufnahmedienst] bleibt die Kamera auch bei dunklem und ausgeschaltetem Bildschirm verfügbar. Nach jeder Änderung rufen. */
+    private fun richteDienst() {
+        val vorher = Aufnahmedienst.stand
+        Aufnahmedienst.stelle(this, if (recording) Aufnahmedienst.Stand.LAEUFT else if (wartet()) Aufnahmedienst.Stand.BEREIT else null)
+        if (Aufnahmedienst.stand == vorher) return
+        if (!dunkel.an) dunkel.hell() else { halteAn(); sageImDunkeln(null) }
+    }
+
+    /** Hängt das Handy hoch oben, sieht niemand hin: Dann darf der Bildschirm ausgehen, sobald er dunkel ist. Wann, steht in den Einstellungen des Handys. */
+    private fun halteAn() {
+        // Im Dunkeln und kein Dienst: Die Aufnahme ist zu Ende, und niemand hat seitdem getippt
+        val aus = dunkel.an && (darfAus || Aufnahmedienst.stand == null)
+        if (aus) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun sageImDunkeln(s: FpsTest.Stand?) = dunkel.melde(when {
+        !recording -> if (Aufnahmedienst.stand == null) "Aufnahme beendet" else "Bereit, die Uhr kann das Video starten"
+        s == null -> "Kamera wird geöffnet …"
+        else -> buildString {
+            append("Aufnahme läuft · ${dauer(s.sekunden)} · Teil ${maxOf(1, s.teil)}")
+            app.ballistic.probe.uhr.Uhrdienst.von(this@MainActivity).spielstand()?.let { append("\nSpielstand $it") } // Garmin-Uhr
+        }
+    })
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent) = dunkel.schluckt(e) || super.dispatchTouchEvent(e)
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (!dunkel.an) dunkel.hell()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        verlassen = true
+        richteDienst()
+    }
+
+    override fun onStop() {
+        sichtbar = false
+        super.onStop()
     }
 
     // ------------------------------------------------------------ Videos
@@ -153,7 +225,11 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        sichtbar = true; verlassen = false
         zeigeVideos()
+        richteDienst()
+        dunkel.hell()
+        verfolge()
     }
 
     /** Unterbrochene Auswertungen zuerst, dann alle fertigen. Gelesen wird nebenbei, Zeile für Zeile. */
@@ -272,36 +348,41 @@ class MainActivity : Activity() {
                 rekorder.stoppe()
             } else if (!busy) {
                 val korrektur = -stufe.toDouble()
-                val kamera = selectedCamera()
+                val kamera = selectedCamera(); val art = art
                 background {
                     recording = true
-                    runOnUiThread { setBusy(true); verfolge() } // jetzt lässt sie sich stoppen
+                    runOnUiThread { setBusy(true); richteDienst(); verfolge() } // jetzt lässt sie sich stoppen
                     try {
-                        rekorder.nimmAuf(kamera, korrektur)
+                        rekorder.nimmAuf(kamera, korrektur, art)
                     } finally {
                         recording = false
-                        runOnUiThread { zeigeAufnahme(null) }
+                        runOnUiThread { zeigeAufnahme(null); richteDienst(); if (isDestroyed) tester?.shutdown() }
                     }
                 }
             }
         }.apply { textSize = 21f; bildgroesse = 24 }
         buttons += recordButton; buttons += cams
         for (i in ev.indices) buttons += belichtung.getChildAt(i)
+        val arten = auswahl(Aufnahmeart.entries.map { "${it.text}\n${Math.round(it.gbJeStunde())} GB/h" }, art.ordinal) { art = Aufnahmeart.entries[it]; zeigePlatz() }
+        for (i in Aufnahmeart.entries.indices) buttons += (arten.getChildAt(i) as Knopf).zweizeilig().apply { contentDescription = "${Aufnahmeart.entries[i].text}, ${Math.round(Aufnahmeart.entries[i].gbJeStunde())} GB je Stunde" }
+        platz = text(16f, GRAU, "")
         addView(ScrollView(context).apply {
             isFillViewport = true
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(px(12), px(8), px(12), px(10))
-                addView(text(16f, GRAU, "Kamera"))
-                addView(cams, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(2) })
-                addView(text(16f, GRAU, "Belichtung"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = px(8) })
-                addView(belichtung, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF)).apply { topMargin = px(2) })
-                addView(text(16f, GRAU, "120 Bilder je Sekunde, mit Ton. Bei grellem Licht −1 EV: So verwischt der Ball weniger."), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) })
+                setPadding(px(12), px(8), px(12), px(8))
+                addView(cams, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF_ENG)))
+                addView(text(16f, GRAU, "Belichtung, bei grellem Licht −1\u00a0EV"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = px(6) })
+                addView(belichtung, LinearLayout.LayoutParams(MATCH_PARENT, px(KNOPF_ENG)).apply { topMargin = px(1) })
+                addView(text(16f, GRAU, "Bilder je Sekunde und Speicher"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = px(6) })
+                addView(arten, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(1) })
+                addView(platz, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(2) })
                 addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-                addView(uhrzeile(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) }) // Garmin-Uhr
-                addView(text(16f, HELL, "Lauter-Taste, auch am Bluetooth-Auslöser: neuer Teil. Sonst alle 5 min.").apply {
+                addView(haken("Bildschirm darf ausgehen", darfAus) { darfAus = it; halteAn() }.apply { textSize = 16f; minHeight = px(KNOPF_ENG); minimumHeight = px(KNOPF_ENG) })
+                addView(uhrzeile(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) // Garmin-Uhr
+                addView(text(16f, HELL, "Lauter-Taste: neuer Teil, solange der Bildschirm an ist").apply {
                     setCompoundDrawables(symbol(R.drawable.sym_lauter, HELL, 24), null, null, null); compoundDrawablePadding = px(10); gravity = Gravity.CENTER_VERTICAL
-                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(8) })
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4) })
             })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 0.7f))
         addView(View(context).apply { setBackgroundColor(FEIN) }, LinearLayout.LayoutParams(maxOf(1, px(1)), MATCH_PARENT))
@@ -325,7 +406,7 @@ class MainActivity : Activity() {
         val laeuft = recording
         aufnahmestand.text = if (!laeuft) "Bereit" else if (s == null) "Kamera wird geöffnet …" else "Aufnahme läuft · Teil ${maxOf(1, s.teil)}"
         aufnahmestand.setCompoundDrawables(if (laeuft) symbol(R.drawable.punkt, Bausteine.HELLROT, 14) else null, null, null, null)
-        uhr.text = (s?.sekunden ?: 0).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%02d:%02d".format(it / 60, it % 60) }
+        uhr.text = dauer(s?.sekunden ?: 0)
         uhr.alpha = if (laeuft) 1f else 0.45f
         val warnung = when {
             s == null -> null
@@ -340,12 +421,24 @@ class MainActivity : Activity() {
         recordButton.text = if (laeuft) "Aufnahme stoppen" else "Aufnahme starten"
         recordButton.bild = if (laeuft) R.drawable.sym_stopp else R.drawable.sym_kamera
         recordButton.art = if (laeuft) Art.STOPP else Art.HAUPT
+        if (!laeuft) zeigePlatz()
     }
 
+    private fun dauer(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+
+    private fun zeigePlatz() {
+        val frei = FpsTest.freiGb(); val h = art.stunden(frei)
+        platz.text = "$frei GB frei, reicht für ${if (h >= 10) "${h.toInt()}" else String.format(java.util.Locale.GERMANY, "%.1f", Math.floor(2 * h) / 2).removeSuffix(",0")} Stunden"
+    }
+
+    private val folge = Runnable { verfolge() }
+
     private fun verfolge() {
-        if (!recording || isDestroyed) return
-        zeigeAufnahme(rekorder.stand())
-        uhr.postDelayed(::verfolge, 500)
+        uhr.removeCallbacks(folge)
+        if (!recording || isDestroyed || !sichtbar) return // bei ausgeschaltetem Bildschirm sieht es niemand
+        val s = rekorder.stand()
+        if (dunkel.an) sageImDunkeln(s) else zeigeAufnahme(s)
+        uhr.postDelayed(folge, if (dunkel.an) 1000 else 500)
     }
 
     // ------------------------------------------------------------ Technik
@@ -497,7 +590,9 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         durchgang++
         leser.shutdown()
-        tester?.shutdown()
+        if (recording) rekorder.stoppe() else tester?.shutdown()
+        richteDienst()
+        dunkel.beende()
         super.onDestroy()
     }
 

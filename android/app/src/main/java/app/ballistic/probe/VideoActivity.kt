@@ -390,7 +390,7 @@ class VideoActivity : Activity() {
         })
         d.hell()
         a.beiAenderung = {
-            if (a.stand.isNotEmpty()) { stand.zeige(a.stand, a.prozent); d.melde(a.stand) }
+            if (a.stand.isNotEmpty()) { stand.zeige(a.stand, a.prozent); d.melde(a.stand.lines().last()) }
             a.ergebnis?.let { r ->
                 auftrag = null
                 // Niemand sieht zu: Der Player darf den Bildschirm nicht wach halten, erst nach der nächsten Berührung wieder

@@ -17,9 +17,6 @@ import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.StatFs
 import android.os.Environment
@@ -148,15 +145,19 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         }
     }
 
+    /** Warum die offene Kamera nicht mehr liefert */
+    @Volatile private var verloren: String? = null
+
     @SuppressLint("MissingPermission")
     private fun open(id: String): CameraDevice {
         val latch = CountDownLatch(1)
         var dev: CameraDevice? = null
         var err: String? = null
+        verloren = null
         mgr.openCamera(id, executor, object : CameraDevice.StateCallback() {
             override fun onOpened(c: CameraDevice) { dev = c; latch.countDown() }
-            override fun onDisconnected(c: CameraDevice) { c.close(); err = "getrennt"; latch.countDown() }
-            override fun onError(c: CameraDevice, e: Int) { c.close(); err = "Fehler $e"; latch.countDown() }
+            override fun onDisconnected(c: CameraDevice) { c.close(); err = "getrennt"; verloren = "Android hat der App die Kamera weggenommen"; latch.countDown() }
+            override fun onError(c: CameraDevice, e: Int) { c.close(); err = "Fehler $e"; verloren = "Die Kamera meldet Fehler $e"; latch.countDown() }
         })
         check(latch.await(5, TimeUnit.SECONDS)) { "Kamera $id öffnet nicht (Timeout)" }
         return dev ?: error("Kamera $id: $err")
@@ -173,55 +174,6 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         dev.createCaptureSession(SessionConfiguration(type, surfaces.map { OutputConfiguration(it) }, executor, cb))
         check(latch.await(5, TimeUnit.SECONDS)) { "Session-Timeout" }
         return ses ?: error("Diese Kombination wird von der Kamera abgelehnt (onConfigureFailed)")
-    }
-
-    /** H.264-Encoder; Ausgabe wird gezählt und optional in MP4-Dateien gespeichert. */
-    private inner class CountingEncoder(size: Size, fps: Int, private val ziel: Teilschreiber? = null) {
-        val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val surface: Surface
-        val stamps = Stamps()
-        private val running = AtomicBoolean(true)
-        private var bytes = 0L
-        private val drain: Thread
-
-        init {
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, if (fps > 60) 60_000_000 else 30_000_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // 1 s: Ringpuffer kann sekundengenau schneiden
-            }
-            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            surface = codec.createInputSurface()
-            codec.start()
-            drain = Thread {
-                val info = MediaCodec.BufferInfo()
-                while (running.get()) {
-                    val idx = codec.dequeueOutputBuffer(info, 10_000)
-                    if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        ziel?.bildFormat(codec.outputFormat)
-                    } else if (idx >= 0) {
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                            stamps.t.add(info.presentationTimeUs * 1000)
-                            bytes += info.size
-                            if (ziel != null) codec.getOutputBuffer(idx)?.let { ziel.bild(it, info) }
-                        }
-                        codec.releaseOutputBuffer(idx, false)
-                    }
-                }
-            }.apply { start() }
-        }
-
-        fun stop(): String {
-            running.set(false)
-            drain.join(1000)
-            runCatching { codec.stop() }
-            codec.release()
-            surface.release()
-            val s = synchronized(stamps.t) { stamps.t.toList() }
-            val span = if (s.size > 1) (s.last() - s.first()) / 1e9 else 1.0
-            return "Datenrate %.1f MBit/s".format(bytes * 8 / span / 1e6)
-        }
     }
 
     private fun pickFpsRange(id: String, fps: Int): Range<Int>? {
@@ -265,7 +217,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         reader.setOnImageAvailableListener({ r ->
             r.acquireNextImage()?.let { img -> readerStamps.t.add(img.timestamp); img.close() }
         }, handler)
-        val encoder = if (record) CountingEncoder(Size(1920, 1080), fps) else null
+        val encoder = if (record) Videoencoder.test(Size(1920, 1080), fps) else null
         val results = Results()
         val dev = open(id)
         try {
@@ -333,7 +285,9 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         evStops: Double,
         maxFps: Boolean,
         ziel: Teilschreiber? = null,
+        art: Aufnahmeart = Aufnahmeart.VOLL,
     ) {
+        stopRecording.set(false) // schon hier: Auch wer stoppt, während die Kamera noch aufgeht, wird gehört
         val ch = mgr.getCameraCharacteristics(id)
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("keine Stream-Konfiguration")
         val sizes = runCatching { map.highSpeedVideoSizes.toList() }.getOrDefault(emptyList())
@@ -352,11 +306,13 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         log("  High-Speed ${size.width}x${size.height} @ [${range.lower},${range.upper}]" +
             if (steps != 0) ", Belichtungskorrektur $evStops EV ($steps Schritte)" else "")
 
-        val encoder = CountingEncoder(size, range.upper, ziel)
+        val encoder = if (ziel == null) Videoencoder.test(size, range.upper) else Aufnahmeart.encoder(art, size, ziel)
+        var datenrate: String? = null
         val results = Results()
         val sensorStamps = Stamps()
-        val dev = open(id)
+        var dev: CameraDevice? = null
         try {
+            dev = open(id)
             val ses = session(dev, listOf(encoder.surface), highSpeed = true) as CameraConstrainedHighSpeedCaptureSession
             val req = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                 addTarget(encoder.surface)
@@ -374,14 +330,16 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             Thread.sleep(1000)
             encoder.stamps.t.clear()
             sensorStamps.t.clear(); results.exposure.clear(); results.frameDuration.clear(); results.iso.clear()
-            stopRecording.set(false)
-            val start = System.currentTimeMillis()
+            val start = System.currentTimeMillis(); val startNs = System.nanoTime()
             val messung = Aufnahmetakt(kamera = sensorStamps, video = encoder.stamps)
             if (ziel != null) { takt = messung; seit = start }
             var naechsterBericht = 60
             while (!stopRecording.get()) {
                 val s = ((System.currentTimeMillis() - start) / 1000).toInt()
                 if (s >= seconds) break
+                // Sonst liefe die Uhr weiter, und niemand merkte, dass nichts mehr in die Datei kommt
+                verloren?.let { error(it) }
+                check(System.nanoTime() - maxOf(startNs, encoder.zuletztNs) < 5_000_000_000) { "Seit 5 s kommt kein Bild mehr von der Kamera" }
                 if (ziel != null && s >= naechsterBericht) {
                     log(messung.bericht(s / 60) + " | Temperatur: ${thermal()}, frei: ${freiGb()} GB")
                     messung.leere()
@@ -394,20 +352,19 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
             ses.stopRepeating()
             ses.close()
         } finally {
-            dev.close()
+            dev?.close()
+            datenrate = encoder.stop()
         }
         log("  " + sensorStamps.summary("Kamera (Sensor)"))
-        log("  " + encoder.stamps.summary("Encoder (Video)") + ", " + encoder.stop())
+        log("  " + encoder.stamps.summary("Encoder (Video)") + ", " + datenrate)
         log("  " + results.summary() + "  (Belichtung hier nur automatisch + Korrektur steuerbar)")
     }
 
-    private fun freiGb() = StatFs(Environment.getExternalStorageDirectory().path).availableBytes / 1_000_000_000
-
-    /** 120-fps-Video mit Ton in nummerierten Teilen aufnehmen (bis stopRecording oder maxSeconds). */
-    fun record(id: String, evStops: Double, maxSeconds: Int = 3 * 3600) {
+    /** Video mit Ton in nummerierten Teilen aufnehmen (bis stopRecording oder maxSeconds). */
+    internal fun record(id: String, evStops: Double, art: Aufnahmeart, maxSeconds: Int = 3 * 3600) {
         val name = "ballistic_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.GERMANY).format(Date())
         val mitTon = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        log("\n● Aufnahme 120 fps ${if (mitTon) "mit Ton" else "OHNE Ton (Mikrofon nicht erlaubt)"}, " +
+        log("\n● Aufnahme „${art.text}“ (${art.bilder} Bilder/s, ${if (Aufnahmeart.hevc()) "HEVC" else "H.264"}, etwa ${art.gbJeStunde().roundToInt()} GB je Stunde) ${if (mitTon) "mit Ton" else "OHNE Ton (Mikrofon nicht erlaubt)"}, " +
             "${if (evStops == 0.0) "Auto-Belichtung" else "$evStops EV"} – Kamera $id, Temperatur: ${thermal()}, frei: ${freiGb()} GB")
         log("  Neuer Teil alle ${TEIL_MINUTEN} min oder mit der Lauter-Taste (z. B. nach jedem Game).")
         val schreiber = Teilschreiber(ctx, name, mitTon, TEIL_MINUTEN * 60_000_000L, log)
@@ -415,7 +372,7 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
         try {
             if (mitTon) ton = Tonaufnahme(ctx, schreiber)
             teile = schreiber
-            highSpeed(id, maxSeconds, evStops, maxFps = false, ziel = schreiber)
+            highSpeed(id, maxSeconds, evStops, maxFps = false, ziel = schreiber, art = art)
         } catch (t: Throwable) {
             log("✗ Fehlgeschlagen: ${t.message ?: t.javaClass.simpleName}")
         } finally {
@@ -450,6 +407,8 @@ class FpsTest(private val ctx: Context, private val log: (String) -> Unit) {
 
     internal companion object {
         private const val TEIL_MINUTEN = 5
+
+        fun freiGb() = StatFs(Environment.getExternalStorageDirectory().path).availableBytes / 1_000_000_000
 
         /** Für die Garmin-Uhr: das Bild kurz vor dem Ende, auf ein Viertel verkleinert. */
         fun letztesBild(video: File): Bitmap = MediaMetadataRetriever().use { r ->

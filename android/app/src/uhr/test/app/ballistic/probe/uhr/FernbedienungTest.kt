@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
+import app.ballistic.probe.Aufnahmedienst
 import app.ballistic.probe.FpsTest
 import app.ballistic.probe.MainActivity
 import java.io.File
@@ -48,6 +49,7 @@ class FernbedienungTest {
     private class Testkamera : Kamerazugriff {
         override var erlaubt = true
         override var laeuft = false
+        override var wach = false
         override var beschaeftigt = false
         var stand: FpsTest.Stand? = null
         val getan = ArrayList<String>()
@@ -116,6 +118,8 @@ class FernbedienungTest {
         k.beschaeftigt = false; k.erlaubt = false; assertEquals(Folge.KEINE_KAMERA.nr, f.befiehl(Befehl.START)["r"])
         k.erlaubt = true
         a.pause().stop(); assertEquals("Bildschirm aus", Folge.NICHT_OFFEN.nr, f.befiehl(Befehl.START)["r"])
+        k.wach = true; assertEquals("Bildschirm aus, aber der Dienst läuft", Folge.GUT.nr, f.befiehl(Befehl.START)["r"])
+        k.schalte(); k.getan.clear(); k.wach = false
         a.start(); assertEquals(Folge.GUT.nr, f.befiehl(Befehl.START)["r"])
         a.stop(); assertEquals("stoppen geht immer", Folge.GUT.nr, f.befiehl(Befehl.STOPP)["r"])
         assertEquals(listOf("schalte", "schalte"), k.getan)
@@ -168,13 +172,13 @@ class FernbedienungTest {
             var ende = CountDownLatch(1)
             @Volatile var laeuft = false
             val getan = java.util.Collections.synchronizedList(ArrayList<String>())
-            override fun nimmAuf(kamera: String, korrektur: Double) { getan += "auf $korrektur"; laeuft = true; ende.await(); laeuft = false }
+            override fun nimmAuf(kamera: String, korrektur: Double, art: app.ballistic.probe.Aufnahmeart) { getan += "auf $korrektur"; laeuft = true; ende.await(); laeuft = false }
             override fun stand() = if (laeuft) FpsTest.Stand(65, 3, 119.9, "normal", 80, heiss = false) else null
             override fun trenne() { getan += "teil" }
             override fun stoppe() = ende.countDown()
             override fun standbild(kamera: String, korrektur: Double): Bitmap { getan += "bild $korrektur"; return Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888) }
         }
-        val c = Robolectric.buildActivity(MainActivity::class.java).setup(); val m = c.get()
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().windowFocusChanged(true); val m = c.get()
         m.rekorder = r
         fun warte(bis: () -> Boolean) { repeat(100) { if (!bis()) { Thread.sleep(20); ruhe() } }; assertTrue(bis()) }
         assertTrue("verbindet sich von selbst", d.an)
@@ -208,18 +212,37 @@ class FernbedienungTest {
         assertEquals(3, frage()["t"])
         warte { "Aufnahme läuft · Teil 3" in texte(v) }
         bild("aufnahme_von_der_uhr_$schrift", v)
+        fun spielt(vararg art: Art) = funk.hoerer!!.nachricht(mapOf("v" to 1, "id" to 7, "e" to art.mapIndexed { i, x -> listOf(2 + i, x.nr, (jetzt / 1000).toInt() - 9 + i) }, "s" to (jetzt / 1000).toInt(), "ms" to 6)) {}
+        spielt(Art.PUNKT_ICH, Art.PUNKT_ICH, Art.PUNKT_GEGNER)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(25))
+        assertTrue("${texte(v)}", texte(v).any { it.startsWith("Aufnahme läuft · 01:05 · Teil 3\nSpielstand 30:15, 0:0\n") })
+        bild("aufnahme_dunkel_$schrift", v)
         assertEquals(1, schicke("Neuer Teil")["r"])
         c.pause().stop()
         assertEquals("auch wenn der Bildschirm ausging", 1, schicke("Video stoppen")["r"])
         warte { frage()["a"] == 0 }
-        c.start().resume()
-        assertEquals(listOf("bild -1.0", "auf -1.0", "teil"), r.getan)
+        // Noch einmal, ohne dass jemand das Handy anfasst
+        r.ende = CountDownLatch(1)
+        warte { Aufnahmedienst.stand == Aufnahmedienst.Stand.BEREIT }
+        assertEquals(1, schicke("Video starten")["r"])
+        warte { frage()["a"] == 2 }
+        assertEquals(Aufnahmedienst.Stand.LAEUFT, Aufnahmedienst.stand)
+        assertEquals(1, schicke("Video stoppen")["r"])
+        warte { frage()["a"] == 0 && Aufnahmedienst.stand == Aufnahmedienst.Stand.BEREIT }
+        c.restart().resume().windowFocusChanged(true)
+        assertEquals(listOf("bild -1.0", "auf -1.0", "teil", "auf -1.0"), r.getan)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(70))
+        assertTrue("${texte(v)}", texte(v).any { it.startsWith("Bereit, die Uhr kann das Video starten") })
+        // Wer die App verlässt, will nicht, dass sie weiter wartet
+        c.userLeaving().pause().stop(); assertNull(Aufnahmedienst.stand)
+        assertEquals(Folge.NICHT_OFFEN.nr, schicke("Video starten")["r"])
+        c.restart().resume(); assertEquals(Aufnahmedienst.Stand.BEREIT, Aufnahmedienst.stand)
         assertTrue(d.bericht(), listOf("Video starten: gemacht", "Kamerabild als Benachrichtigung geschickt").all { it in d.bericht() } && "Nichts Neues" !in d.bericht())
 
         // „Trennen“ gilt auch beim nächsten Start
         d.schalteAb(); ruhe()
         assertTrue(texte(v).none { it.startsWith("Garmin-Uhr") })
-        c.pause().stop().start().resume()
+        c.pause().stop().restart().resume()
         assertFalse(d.an)
         m.finish()
     }

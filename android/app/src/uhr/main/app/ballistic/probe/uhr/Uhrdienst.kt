@@ -31,9 +31,9 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
     /** Werden nach jeder Änderung gerufen. */
     val geaendert = LinkedHashSet<() -> Unit>()
     /** Will der Nutzer die Verbindung? Hat er noch nichts gesagt: ja, wenn schon einmal etwas von der Uhr kam. */
-    private var gewollt: Boolean
+    var gewollt: Boolean
         get() = runCatching { File(ordner, "gewollt").readText() == "ja" }.getOrElse { post.alle.isNotEmpty() }
-        set(w) { runCatching { ordner.mkdirs(); File(ordner, "gewollt").writeText(if (w) "ja" else "nein") } }
+        internal set(w) { runCatching { ordner.mkdirs(); File(ordner, "gewollt").writeText(if (w) "ja" else "nein") } }
 
     fun verbinde() {
         if (an) trenne()
@@ -118,6 +118,12 @@ internal class Uhrdienst(context: Context, private val funk: Funk, private val j
             f.appendText(z + "\n")
         }
         for (g in geaendert.toList()) g()
+    }
+
+    /** Was die Uhr gerade zeigt; null, wenn seit zwei Stunden nichts kam. */
+    fun spielstand(): String? {
+        val m = Uhrpost.match(post.heft?.eingaben ?: return null)
+        return m.lastOrNull()?.takeIf { jetzt() - it.angekommen < 2 * 3600_000L }?.let { Uhrpost.staende(m).last()?.kurz }
     }
 
     /** Alles zum Teilen: Stand, Eingaben und die Verbindung über alle Tage. */

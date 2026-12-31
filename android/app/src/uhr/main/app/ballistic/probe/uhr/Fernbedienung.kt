@@ -23,6 +23,8 @@ internal enum class Warnung(val nr: Int) { KEINE(0), HITZE(1), SPEICHER(2) }
 internal interface Kamerazugriff {
     val erlaubt: Boolean
     val laeuft: Boolean
+    /** Darf die Kamera auch bei dunklem Bildschirm auf? Siehe [app.ballistic.probe.Aufnahmedienst] */
+    val wach: Boolean
     /** auch durch etwas anderes, etwa einen Kamera-Test */
     val beschaeftigt: Boolean
     fun stand(): FpsTest.Stand?
@@ -39,7 +41,7 @@ internal interface Kamerazugriff {
  */
 internal class Fernbedienung(private val ctx: Context, private val melde: (String) -> Unit) {
     var kamera: Kamerazugriff? = null; private set
-    /** Android öffnet die Kamera nur für eine App, die auf dem Bildschirm ist. */
+    /** Android öffnet die Kamera nur für eine App, die auf dem Bildschirm ist oder dafür einen Dienst laufen hat. */
     private var vorn = false
     private var letzter = 0L
     private var folge = Folge.GUT
@@ -100,7 +102,7 @@ internal class Fernbedienung(private val ctx: Context, private val melde: (Strin
         return when {
             b == Befehl.STOPP -> Folge.GUT
             b == Befehl.TEIL -> Folge.KEIN_VIDEO
-            k == null || !vorn -> Folge.NICHT_OFFEN
+            k == null || !vorn && !k.wach -> Folge.NICHT_OFFEN
             !k.erlaubt -> Folge.KEINE_KAMERA
             k.beschaeftigt -> Folge.BESCHAEFTIGT
             b == Befehl.START -> { k.schalte(); Folge.GUT }

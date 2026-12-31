@@ -16,6 +16,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -23,6 +28,10 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLExt
+import android.opengl.GLES20
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -127,6 +136,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Bericht", ::bericht)
         pruefe("Wechsel zwischen den Bereichen ohne Flackern", ::bereichswechsel)
         pruefe("Seite Aufnehmen während einer Aufnahme", ::aufnahmeseite)
+        pruefe("Aufnahme mit 120 und 60 Bildern, HEVC und H.264", ::bildraten)
         pruefe("Kamerabild für die Garmin-Uhr", ::kamerabild)
         pruefe("Animation zu knappen Bällen", ::animation)
         pruefe("Statistik und Aufschlagkarte", ::statistik)
@@ -143,6 +153,7 @@ class Geraetetest : Instrumentation() {
         pruefe("Abgebrochene Auswertung geht dort weiter", ::fortsetzen)
         pruefe("Platz einpassen", ::einpassen)
         pruefe("Startbildschirm", ::start0)
+        pruefe("Aufnehmen bei ausgeschaltetem Bildschirm", ::bildschirmAus) // zuletzt: Danach ist der Bildschirm vielleicht gesperrt
         melde(if (fehler == 0) "ALLES OK" else "$fehler FEHLER")
         finish(if (fehler == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle())
     }
@@ -1509,19 +1520,165 @@ class Geraetetest : Instrumentation() {
         datei.delete()
     }
 
+    /** Malt in den Eingang eines Encoders, mit Zeitstempeln wie von einer Kamera. */
+    private class Leinwand(s: Surface) {
+        private val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY).also { EGL14.eglInitialize(it, IntArray(1), 0, IntArray(1), 0) }
+        private val c = arrayOfNulls<EGLConfig>(1).also {
+            EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, 0x3142, 1, EGL14.EGL_NONE), 0, it, 0, 1, IntArray(1), 0)
+        }[0]
+        private val k = EGL14.eglCreateContext(d, c, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        private val f = EGL14.eglCreateWindowSurface(d, c, s, intArrayOf(EGL14.EGL_NONE), 0).also { check(EGL14.eglMakeCurrent(d, it, it, k)) { "OpenGL ${EGL14.eglGetError()}" } }
+
+        fun male(i: Int, ns: Long) {
+            GLES20.glDisable(GLES20.GL_SCISSOR_TEST); GLES20.glClearColor(0.1f, 0.4f, 0.2f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glEnable(GLES20.GL_SCISSOR_TEST); GLES20.glScissor(i % 600, 100, 40, 40); GLES20.glClearColor(0.9f, 0.9f, 0.1f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            EGLExt.eglPresentationTimeANDROID(d, f, ns)
+            check(EGL14.eglSwapBuffers(d, f)) { "Bild $i kommt nicht an: ${EGL14.eglGetError()}" }
+        }
+
+        fun ende() {
+            EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            EGL14.eglDestroySurface(d, f); EGL14.eglDestroyContext(d, k)
+        }
+    }
+
+    /** Derselbe Encoder wie bei der Aufnahme, mit dem Takt des S23 (118,5): Bei „60“ muss jedes zweite Bild ankommen, und die Datei muss sich lesen lassen. */
+    private fun bildraten() {
+        val n = 474 // 4 s
+        for ((art, hevc) in listOf(Aufnahmeart.VOLL to true, Aufnahmeart.HALB to true, Aufnahmeart.KLEIN to false)) {
+            val datei = File(ctx.cacheDir, "bildraten.mp4").apply { delete() }
+            val aus = Teilschreiber(ctx, "bildraten", mitTon = false, Long.MAX_VALUE, {}, datei)
+            val f = art.format(android.util.Size(640, 360), hevc)
+            val e = Videoencoder(MediaCodec.createEncoderByType(f.getString(MediaFormat.KEY_MIME)!!), f, aus)
+            val l = Leinwand(e.surface); val ab = System.nanoTime()
+            for (i in 0 until n) l.male(i, ab + (i * 1e9 / 118.5).toLong())
+            warte("Encoder fertig") { if (System.nanoTime() - e.zuletztNs > 1_500_000_000) true else null }
+            val t = synchronized(e.stamps.t) { e.stamps.t.toList() }
+            l.ende(); e.stop(); aus.ende()
+            val abstand = t.zipWithNext { a, b -> (b - a) / 1e6 }
+            val rate = (t.size - 1) * 1e9 / (t.last() - t.first())
+            melde("  „${art.text}“ ${f.getString(MediaFormat.KEY_MIME)}: ${t.size} von $n Bildern, %.1f je Sekunde, Abstand %.1f bis %.1f ms".format(rate, abstand.min(), abstand.max()))
+            if (art == Aufnahmeart.VOLL) check(t.size >= n - 4 && abstand.max() < 10) { "Es fehlen Bilder" }
+            else check(rate in 58.5..60.5 && abstand.max() < 26 && abstand.count { it < 10 } <= 4) { "Nicht jedes zweite Bild: $abstand" }
+            Dekoder(ctx, Uri.fromFile(datei), null).use { d ->
+                check(d.zeiten().size == t.size) { "${d.zeiten().size} Bilder in der Datei" }
+                var gelesen = 0
+                while (true) { val b = d.naechstes(); if (b < 0) break; d.zeige(b, false); gelesen++ }
+                check(gelesen == t.size) { "$gelesen von ${t.size} Bildern lesbar" }
+            }
+            datei.delete()
+        }
+    }
+
+    /** Eine echte Kamera im normalen Modus, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. Gezählt wird, was ankommt. */
+    private inner class Zaehlkamera : MainActivity.Rekorder {
+        val bilder = AtomicInteger()
+        @Volatile var fehler: String? = null
+        @Volatile private var ende = java.util.concurrent.CountDownLatch(1)
+
+        @android.annotation.SuppressLint("MissingPermission")
+        override fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart) {
+            val ende = java.util.concurrent.CountDownLatch(1).also { this.ende = it }
+            bilder.set(0); fehler = null
+            val faden = android.os.HandlerThread("testkamera").apply { start() }; val h = android.os.Handler(faden.looper)
+            val leser = android.media.ImageReader.newInstance(640, 480, android.graphics.ImageFormat.YUV_420_888, 4)
+            leser.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.let { it.close(); bilder.incrementAndGet() } }, h)
+            var offen: CameraDevice? = null
+            try {
+                ctx.getSystemService(CameraManager::class.java).openCamera(kamera, object : CameraDevice.StateCallback() {
+                    override fun onOpened(c: CameraDevice) {
+                        offen = c
+                        c.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(leser.surface)), { h.post(it) }, object : CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(s: CameraCaptureSession) { s.setRepeatingRequest(c.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(leser.surface) }.build(), null, h) }
+                            override fun onConfigureFailed(s: CameraCaptureSession) { fehler = "abgelehnt" }
+                        }))
+                    }
+                    override fun onDisconnected(c: CameraDevice) { fehler = "weggenommen" }
+                    override fun onError(c: CameraDevice, e: Int) { fehler = "Fehler $e" }
+                }, h)
+                ende.await()
+            } catch (e: Exception) { fehler = "$e" } finally { offen?.close(); leser.close(); faden.quitSafely() }
+        }
+        override fun stand() = bilder.get().takeIf { it > 0 }?.let { FpsTest.Stand(it / 30, 1, null, "normal", 50) }
+        override fun trenne() = Unit
+        override fun stoppe() = ende.countDown()
+    }
+
+    /** Bildschirm aus wie mit der Seitentaste: Die Aufnahme läuft weiter, und die Uhr kann sie stoppen und nach mehr als einer Minute neu starten. */
+    private fun bildschirmAus() {
+        val strom = ctx.getSystemService(android.os.PowerManager::class.java)
+        val sonst = Dunkel.nachMs
+        Dunkel.nachMs = 1500
+        val uhr = app.ballistic.probe.uhr.Uhrdienst.von(ctx) // Garmin-Uhr
+        val k = Zaehlkamera()
+        val a = oeffne(MainActivity::class.java, null) as MainActivity
+        try {
+            a.rekorder = k
+            warte("Fenster") { if (a.hasWindowFocus()) true else null }
+            tippe(a, "Aufnehmen"); tippe(a, "Aufnahme starten")
+            fun kommtWas(was: String) = warte(was) { k.fehler?.let { error("$was: Kamera $it") }; if (k.bilder.get() > 10) true else null }
+            kommtWas("Bilder")
+            warte("dunkel") { if (a.dunkel.an && a.window.attributes.screenBrightness == 0f) true else null }
+            Thread.sleep(1500); foto("aufnahme_dunkel")
+            check(a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0) { "Der Bildschirm ginge nie aus" }
+            runOnMainSync { uhr.gewollt = true }
+
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            warte("Bildschirm aus") { if (!strom.isInteractive) true else null }
+            val aus = SystemClock.elapsedRealtime()
+            melde("  Ruhezustand: " + befehl("dumpsys deviceidle force-idle").trim())
+            fun miss(wann: String) {
+                val vorher = k.bilder.get()
+                Thread.sleep(10_000)
+                val je = (k.bilder.get() - vorher) / 10.0
+                melde("  $wann, Bildschirm seit ${(SystemClock.elapsedRealtime() - aus) / 1000} s aus: %.1f Bilder je Sekunde".format(je))
+                check(!strom.isInteractive) { "Der Bildschirm ist wieder an" }
+                check(k.fehler == null && je > 3) { "$wann: Kamera ${k.fehler}, $je Bilder je Sekunde" }
+            }
+            miss("Läuft weiter")
+            var nr = 1_000_000
+            fun befiehl(b: Int): Int { // so, wie es von der Uhr kommt
+                var r = 0
+                runOnMainSync { r = uhr.fern.antworte(mapOf("b" to listOf(++nr, b, System.currentTimeMillis() / 1000)), System.currentTimeMillis())["r"] as Int }
+                return r
+            }
+            check(befiehl(2) == 1) { "Stoppen geht nicht" }
+            warte("gestoppt") { if (Aufnahmedienst.stand == Aufnahmedienst.Stand.BEREIT) true else null }
+            Thread.sleep(maxOf(0, aus + 65_000 - SystemClock.elapsedRealtime())) // nach einer Minute im Hintergrund nimmt Android Apps die Rechte
+            check(befiehl(1) == 1) { "Starten geht nicht" }
+            k.bilder.set(0); kommtWas("Neu gestartet")
+            miss("Neu gestartet")
+            check(befiehl(2) == 1); warte("gestoppt") { if (Aufnahmedienst.stand == Aufnahmedienst.Stand.BEREIT) true else null }
+            // Gegenprobe: Liegt es wirklich am Dienst?
+            runOnMainSync { uhr.gewollt = false; a.finish() }
+            warte("Dienst weg") { if (Aufnahmedienst.stand == null) true else null }
+            Thread.sleep(2000)
+            val ohne = Zaehlkamera(); val faden = Thread { ohne.nimmAuf("0", 0.0, Aufnahmeart.VOLL) }.apply { start() }
+            Thread.sleep(6000)
+            melde("  Gegenprobe ohne Dienst: ${ohne.bilder.get()} Bilder in 6 s, ${ohne.fehler ?: "kein Fehler"}")
+            ohne.stoppe(); faden.join(5000)
+        } finally {
+            Dunkel.nachMs = sonst
+            k.stoppe()
+            runOnMainSync { uhr.gewollt = false; if (!a.isFinishing) a.finish() }
+            befehl("dumpsys deviceidle unforce"); befehl("input keyevent KEYCODE_WAKEUP"); befehl("wm dismiss-keyguard")
+        }
+    }
+
     /** Die Seite „Aufnehmen“ mit nachgemachter Kamera, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. */
     private fun aufnahmeseite() {
-        val vorher = ctx.resources.configuration.fontScale
+        val vorher = ctx.resources.configuration.fontScale; val sonst = Dunkel.nachMs
+        Dunkel.nachMs = 600_000 // hier soll es hell bleiben
         try {
             for (schrift in listOf(vorher, 1.3f)) {
                 val wie = if (schrift == vorher) "" else "_gross"
                 if (schrift != vorher) stelleSchrift(schrift)
                 val stand = java.util.concurrent.atomic.AtomicReference(FpsTest.Stand(0, 1, null, "normal", 84))
                 val teile = AtomicInteger(1); val schluss = java.util.concurrent.CountDownLatch(1)
-                var belichtung = Double.NaN
+                var belichtung = Double.NaN; var gewaehlt: Aufnahmeart? = null
                 val a = oeffne(MainActivity::class.java, null) as MainActivity
                 a.rekorder = object : MainActivity.Rekorder {
-                    override fun nimmAuf(kamera: String, korrektur: Double) { belichtung = korrektur; schluss.await() }
+                    override fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart) { belichtung = korrektur; gewaehlt = art; schluss.await() }
                     override fun stand() = stand.get()
                     override fun trenne() { teile.incrementAndGet() }
                     override fun stoppe() = schluss.countDown()
@@ -1533,11 +1690,15 @@ class Geraetetest : Instrumentation() {
                     tippe(a, "Aufnehmen")
                     steht("Bereit"); uhr("00:00")
                     tippe(a, "−1 EV")
+                    fun art(i: Aufnahmeart) = "${i.text}, ${i.gbJeStunde().roundToInt()} GB je Stunde"
+                    tippe(a, art(Aufnahmeart.HALB)); gilt(a, art(Aufnahmeart.HALB))
+                    warte("Vorhersage") { suche<TextView>(a) { it.isShown && Regex("\\d+ GB frei, reicht für \\d+(,5)? Stunden").matches(it.text) } }
+                    foto("aufnehmen$wie")
                     tippe(a, "Aufnahme starten")
                     steht("Aufnahme läuft · Teil 1")
-                    check(belichtung == -1.0) { "Belichtung $belichtung" }
+                    check(belichtung == -1.0 && gewaehlt == Aufnahmeart.HALB) { "Belichtung $belichtung, $gewaehlt" }
                     // Während der Aufnahme lässt sich nichts verstellen, nur stoppen
-                    for (k in listOf("automatisch", "−1 EV", "−2 EV", "Video auswerten")) check(!suche<Button>(a) { name(it) == k }!!.isEnabled) { "„$k“ geht während der Aufnahme" }
+                    for (k in listOf("automatisch", "−1 EV", "−2 EV", "Video auswerten") + Aufnahmeart.entries.map(::art)) check(!suche<Button>(a) { name(it) == k }!!.isEnabled) { "„$k“ geht während der Aufnahme" }
                     check(finde(a, "Aufnahme stoppen").isEnabled) { "Stoppen geht nicht" }
                     stand.set(FpsTest.Stand(768, 3, 119.94, "leicht warm", 71)); uhr("12:48")
                     steht("Aufnahme läuft · Teil 3"); steht("119,9 Bilder/s · Temperatur leicht warm · 71 GB frei")
@@ -1547,7 +1708,7 @@ class Geraetetest : Instrumentation() {
                     stand.set(FpsTest.Stand(3759, 14, 97.3, "HEISS (Drosselung)", 38, heiss = true)); uhr("1:02:39")
                     steht("97,3 Bilder/s · Temperatur zu hoch · 38 GB frei"); steht("Zu heiß, Android bremst. Handy in den Schatten!")
                     Thread.sleep(300); foto("aufnahme_heiss$wie")
-                    alleKnoepfe(a, "Aufnahme läuft, Schrift $schrift").let { check(it == 7) { "$it statt 7 Knöpfe" } } // Leiste 3, Belichtung 3, Stoppen
+                    alleKnoepfe(a, "Aufnahme läuft, Schrift $schrift").let { check(it == 11) { "$it statt 11 Knöpfe" } } // Leiste 3, Belichtung 3, Bilder 3, Bildschirm, Stoppen
                     for (t in alle(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown && it.width > 0 }) runOnMainSync {
                         t.layout?.let { l -> check(l.height <= t.height && (0 until l.lineCount).none { l.getEllipsisCount(it) > 0 } && (l.lineCount == 0 || l.getLineEnd(minOf(l.lineCount, t.maxLines) - 1) >= t.text.length)) { "Abgeschnitten: „${t.text}“" } }
                     }
@@ -1568,7 +1729,7 @@ class Geraetetest : Instrumentation() {
                     runOnMainSync { a.finish() }
                 }
             }
-        } finally { stelleSchrift(vorher) }
+        } finally { stelleSchrift(vorher); Dunkel.nachMs = sonst }
     }
 
     /** Zwei erfundene Aufschläge knapp an der Linie, dazu gerechnete Ballspuren: Animation im Player und im gespeicherten Video. */
