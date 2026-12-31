@@ -20,7 +20,9 @@ An der Uhr wird nichts verstellt. Es kommt nur eine App dazu, die sich wieder en
 
 **Bequemer:** Ist Schritt 1 erledigt, kann Claude am PC (Desktop-App, Projektordner) das Bauen übernehmen: „Bau garmin/versuch für die fenix7s“.
 
-**Neue Fassung bauen:** die [ZIP-Datei](https://github.com/Bertosos/Ballistic/archive/refs/heads/claude/exciting-shannon-l4uwa6.zip) neu laden und entpacken, in Visual Studio Code den neuen Ordner `garmin/versuch` öffnen, dann wie oben. Der Schlüssel bleibt eingestellt.
+**Neue Fassung bauen:** die [ZIP-Datei](https://github.com/Bertosos/Ballistic/archive/refs/heads/claude/exciting-shannon-l4uwa6.zip) neu laden und entpacken, in Visual Studio Code den neuen Ordner `garmin/versuch` öffnen, dann wie oben. Der Schlüssel bleibt eingestellt. Der Name der `.prg` kommt vom geöffneten Ordner. Liegt im Zielordner noch eine alte `versuch.prg`, sie vorher löschen, sonst kopiert man leicht die falsche.
+
+**Welche Fassung läuft?** Ab Fassung 5 steht es unten auf dem Startbildschirm der App und im Menü bei „Protokoll“. Davor gab es keine Nummer: Steht im laufenden Spiel „Pause“ im Menü ganz oben und „Video starten“ darunter, ist es Fassung 4, steht „Video starten“ ganz oben, ist sie älter.
 
 ## 3. Auf die Uhr kopieren
 

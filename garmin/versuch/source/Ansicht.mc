@@ -57,6 +57,7 @@ class Ansicht extends WatchUi.View {
         schreibe(dc, 95, Graphics.FONT_TINY, Graphics.COLOR_GREEN, "rechts oben: Start");
         schreibe(dc, 125, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, "links Mitte lang: Menü");
         schreibe(dc, 165, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, spiel.eingaben.liste.size() + " Eingaben gespeichert");
+        schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_WHITE, "Fassung " + FASSUNG);
     }
 
     private function zeichneSpiel(dc) {

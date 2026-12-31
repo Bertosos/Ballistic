@@ -36,7 +36,7 @@ function oeffneMenue(spiel) {
     if (spiel.zustand == Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("GPS", gpsText(spiel), :gps, null));
     }
-    menue.addItem(new WatchUi.MenuItem("Protokoll", null, :protokoll, null));
+    menue.addItem(new WatchUi.MenuItem("Protokoll", "Fassung " + FASSUNG, :protokoll, null));
     if (spiel.zustand == Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("Alles löschen", "Eingaben und Protokoll", :loeschen, null));
         menue.addItem(new WatchUi.MenuItem("App schließen", null, :schliessen, null));

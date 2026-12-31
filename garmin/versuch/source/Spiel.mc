@@ -45,7 +45,7 @@ class Spiel {
         if (Application.Storage.getValue("laeuft") == true) {
             zustand = Zustand.UNTERBROCHEN;
         }
-        protokoll.schreibe("App gestartet");
+        protokoll.schreibe("App gestartet, Fassung " + FASSUNG);
         // Hier keinen Touchscreen einstellen: Das geht erst im Vordergrund, vorher stürzt die App ab
         // (so geschehen auf der 7S am 30.12.2026). Er ist auch ohne das an.
         handy.beginne();

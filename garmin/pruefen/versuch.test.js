@@ -106,6 +106,16 @@ test("Testspiele der Zähl-App: jeder Zwischenstand stimmt", () => {
   assert.ok(verglichen > 1900 && ganze >= 4, `${verglichen} Stände, ${ganze} ganze Matches`);
 });
 
+test("Die Uhr zeigt, welche Fassung läuft", () => {
+  const uhr = uhrMitApp();
+  const f = uhr.texte().find((t) => /^Fassung \d+$/.test(t));
+  assert.ok(f, String(uhr.texte()));
+  uhr.druecke("UP", 1000);
+  assert.ok(uhr.ansichten.at(-1)[0].eintraege.some((x) => x.t === "Protokoll"));
+  uhr.druecke("ESC");
+  assert.ok(uhr.app.spiel.protokoll.zeilen.some((z) => z.endsWith(`App gestartet, ${f}`)));
+});
+
 test("Wischen blättert und verstellt keine Punkte", () => {
   const uhr = uhrMitApp();
   uhr.wische("UP");
