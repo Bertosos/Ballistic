@@ -74,6 +74,8 @@ unter *Movies/Ballistic*.
 - **Kopiert wird nichts:** `Mp4Verbund` baut ein gemeinsames Inhaltsverzeichnis, die Dateien bleiben, wie sie sind (`Spielvideo`, `Videoquelle`). Die
   Teile müssen deshalb in der Galerie bleiben und mit derselben Einstellung aufgenommen sein.
 - Geprüft an zerschnittenen Videos (H.264 mit und ohne B-Bilder, HEVC): alle 840 Bilder bitgleich mit der ungeschnittenen Aufnahme, gleiche Zeiten.
+  Im Emulator (Lauf 52984208417, ALLES OK): zwei Teile mit Ton gefunden, als ein Video gelesen und ausgewertet; Abstand der Bilder an der Naht
+  16,7 ms wie überall sonst.
 - Nach einer Neuinstallation gehören der App ihre alten Videos nicht mehr, dann muss man alle Teile selbst auswählen.
 - Die Punkte der Uhr passen auch über Pausen hinweg: Die Zeit dazwischen fehlt im Video und wird herausgerechnet (`Uhrangaben.ohnePausen`).
 - **Dauer:** Am S23 waren es 55 bis 102 Bilder/s. Zwei Stunden mit 60 Bildern sind 430 000 Bilder, also grob 1,5 Stunden; mit 120 doppelt so viel.
