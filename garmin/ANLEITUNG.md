@@ -44,13 +44,17 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 | Knopf | Kurz | Lang |
 |---|---|---|
 | rechts oben | Start; im Spiel: Aufschlagfehler, der zweite zählt als Doppelfehler; in der Pause: weiter | |
-| links Mitte | Punkt für dich | **Menü:** Video, Kamerabild, Pause, Speichern, Verwerfen, Protokoll |
+| links Mitte | Punkt für dich | **Menü:** Pause, Video, Kamerabild, Speichern, Verwerfen, Protokoll |
 | links unten | Punkt für den Gegner | |
 | rechts unten | letzte Eingabe zurück | |
 
 **Blättern:** im Spiel nach oben oder unten **wischen**. Zweite Seite: Puls mit Mittel und Höchstwert, Kalorien, Strecke, Trainingseffekt. Punkte zählen nur die Knöpfe, sie gehen auf beiden Seiten; nach jeder Eingabe steht wieder der Spielstand da. Ohne Wischen: Menü → „Werte zeigen“.
 
 **Spielstand:** Vor dem Start fragt die App, wer zuerst aufschlägt. Dann zählt sie wie im Tennis: 15, 30, 40, Vorteil, Spiele und Sätze, Tiebreak bei 6:6, zwei Gewinnsätze. **Links stehst immer du**, rechts der Gegner, auch wenn der Gegner aufschlägt. Der gelbe Ball zeigt, wer aufschlägt. Nach dem Matchball zählt nichts mehr; „zurück“ geht weiterhin, zum Speichern ins Menü.
+
+**Netzaufschlag, der wiederholt wird:** nichts drücken, es bleibt der 1. Aufschlag. Hast du schon „Fehler“ gedrückt, nimm ihn mit rechts unten zurück.
+
+**Pause:** links Mitte lang, dann rechts oben; „Pause“ steht im Spiel ganz oben. Gespeichert wird noch nichts, rechts oben geht es weiter. Läuft das Video, hält es mit an („Video wartet“) und startet beim Weitermachen wieder; warte dann auf „Video läuft“. **In der Pause die App nicht verlassen**, sonst speichert die Uhr die Einheit. Punkte und Stand bleiben auch dann erhalten.
 
 **Video am Handy:** links Mitte lang, dann „Video starten“. Läuft es, stehen dort „Neuer Teil“ und „Video stoppen“. Die Kamera-App muss offen sein und auf „Aufnehmen“ stehen. Ab 0.44.1-uhr4 darf der Bildschirm dabei ausgehen.
 
@@ -78,4 +82,5 @@ Bitte zu Hause durchgehen und kurz notieren. Vieles steht auch in der App unter 
 11. **Video und Kamerabild** (ab 0.44.1-uhr3): Kamera-App öffnen, auf „Aufnehmen“ gehen. Steht dort „Garmin-Uhr verbunden“?
     - Kamerabild: Kommt es an der Uhr an, wie lange dauert es, und erkennt man die Linien? Einmal vor dem Start und einmal in der Pause eines Spiels probieren.
     - Video starten, neuer Teil, stoppen: Stimmt es mit dem Handy überein? Stimmt der Ausschnitt des Videos mit dem Kamerabild überein?
+    - Pause bei laufendem Video (ab der Uhr-App vom 31.12.2026): Stoppt es, und läuft es nach „Weiter“ wieder? Auch, wenn du gleich weitermachst?
     - Auf dem Platz: Wie weit weg geht es noch? Bleibt die Verbindung, während das Handy filmt?

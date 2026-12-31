@@ -1,6 +1,6 @@
 # Garmin-Uhr zu Ballistic – Übergabe für einen eigenen Chat
 
-Stand 31.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). **Stufe 3 ist eingebaut** (0.44.1-uhr2): Punkte der Uhr in die Punkteliste übernehmen. **Stufe 2 ist eingebaut** (0.44.1-uhr3, dazu die Uhr-App neu aufspielen): Aufnahme von der Uhr aus steuern und ein Kamerabild holen; **läuft an der echten Uhr** (31.12.2026, siehe „Ergebnis der Stufe 2“). **Neu in 0.44.1-uhr4** (nur die Kamera-App, die Uhr-App bleibt): Aufnehmen bei ausgeschaltetem Bildschirm, kleinere Dateien, Wahl 120 oder 60 Bilder ([AUFNAHME.md](AUFNAHME.md)), am S23 noch nicht ausprobiert. Als Nächstes: das am S23, dann ein echtes Spiel mit Video und Uhr zugleich.
+Stand 31.12.2026. **Fragen beantwortet, Angaben zur Uhr bei Garmin nachgelesen, Versuchs-App für die Uhr geschrieben (Stufe 0).** Der Nutzer hat Ablauf und Knöpfen zugestimmt. Am 30.12. am PC des Nutzers gebaut (SDK 9.3.1) und aufgespielt. **Sie läuft auf der echten Uhr**, siehe „Ergebnis vom 30.12.“ bei Stufe 0. Die Uhr ist die 7S ohne „Pro“ (006-B3905-00), Firmware 28.08, Connect IQ 6.0.4. Absturzberichte: `GARMIN/APPS/LOGS/CIQ_LOG.yml` auf der Uhr, mit Datei und Zeile. **Die Testseite in der Kamera-App gibt es** (0.44.1-uhr1), und **die echte Uhr überträgt an sie** (30.12.2026, siehe „Ergebnis der Übertragung“). **Stufe 3 ist eingebaut** (0.44.1-uhr2): Punkte der Uhr in die Punkteliste übernehmen. **Stufe 2 ist eingebaut** (0.44.1-uhr3, dazu die Uhr-App neu aufspielen): Aufnahme von der Uhr aus steuern und ein Kamerabild holen; **läuft an der echten Uhr** (31.12.2026, siehe „Ergebnis der Stufe 2“). **Neu in 0.44.1-uhr4** (nur die Kamera-App, die Uhr-App bleibt): Aufnehmen bei ausgeschaltetem Bildschirm, kleinere Dateien, Wahl 120 oder 60 Bilder ([AUFNAHME.md](AUFNAHME.md)); nach dem Bericht des Nutzers geht das am S23 zu Hause. **Neu in 0.44.1-uhr5** (dazu die Uhr-App neu aufspielen): Die Pause hält auch das Video an, und Netzroller werden nicht mehr als 2. Aufschlag gezählt; an der echten Uhr noch nicht ausprobiert. Als Nächstes: das, dann ein echtes Spiel mit Video und Uhr zugleich.
 
 ## Für den neuen Chat
 
@@ -101,7 +101,7 @@ Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit
 
 **Stufe 2 – Aufnahme steuern.**
 **Eingebaut in 0.44.1-uhr3** (Wunsch des Nutzers: Das Handy hängt hoch). Offen: „Highlight merken“ und die Dauer.
-Links Mitte lang → ganz oben „Video starten“ und „Kamerabild“; läuft es, „Neuer Teil“ und „Video stoppen“ (mit Rückfrage). Unten in der Anzeige steht, was gerade ist.
+Links Mitte lang → „Video starten“ und „Kamerabild“ (im Spiel steht „Pause“ darüber); läuft es, „Neuer Teil“ und „Video stoppen“ (mit Rückfrage). Unten in der Anzeige steht, was gerade ist.
 - **„Video läuft“ steht erst da, wenn am Handy eine Datei wächst.** Gut vibriert lang und kurz, schlecht dreimal lang. Endet die Aufnahme, ohne dass die Uhr es wollte, steht 5 min lang „Video ist aus!“ da. Hitze und wenig Speicher (unter 5 GB) meldet sie auch.
 - **Ein Befehl verfällt:** Das Handy führt ihn nur aus, solange er jünger als 12 s ist, und nur einmal. Nach 16 s sagt die Uhr „Keine Antwort“. So geht nie später von selbst etwas los.
 - **Nur die Uhr fragt, das Handy antwortet.** In Garmins Forum bleiben Uhren hängen, wenn sich Nachrichten [kreuzen](https://forums.garmin.com/developer/connect-iq/i/bug-reports/instinct-2-watch-app-stops-drawing-and-stops-receiving-phone-messages-iq-when-phone-and-watch-messages-cross); streng abwechselnd liefen dort 57 min fehlerfrei. Während der Aufnahme fragt sie alle 30 s nach, ohne Aufnahme gar nicht. Zahlen und Texte stehen in `Fernbedienung.mc` und gleich benannt in `Fernbedienung.kt`.
@@ -109,12 +109,20 @@ Links Mitte lang → ganz oben „Video starten“ und „Kamerabild“; läuft 
 - **Kamerabild als Benachrichtigung** (Idee des Nutzers): Das Handy nimmt kurz auf, holt daraus ein Bild (gleicher Ausschnitt wie das Video) und schickt es als Benachrichtigung mit Bild. Uhren der fēnix-7-Reihe zeigen solche Bilder [laut Forum](https://forums.garmin.com/outdoor-recreation/outdoor-recreation/f/fenix-7-series/353316/added-the-ability-to-display-images-within-smart-notifications-android-only) an, sobald auch das Handy sie zeigt. Der Weg über die Uhr-App scheidet aus: Sie kann [keine fertigen Bilder annehmen](https://forums.garmin.com/developer/connect-iq/f/discussion/382118/no-solution-to-transfer-jpg-png-image-from-companion-app-to-the-watch-app), man müsste Punkt für Punkt zeichnen. Geht nur, solange kein Video läuft.
 - **Verbindung:** Hat der Nutzer die Uhr einmal verbunden, verbindet sich die App bei jedem Start von selbst, bis er „Trennen“ tippt. Auf der Seite „Aufnehmen“ steht, ob die Uhr da ist.
 
+**Pause mit Video** (Wunsch des Nutzers, Uhr-App vom 31.12.2026):
+- Menü → „Pause“ steht im Spiel ganz oben. Sie hält die Aufzeichnung an, ohne zu speichern, wie bei Garmins Aktivitäten. Lief das Video oder startete es gerade, stoppt es mit, und unten steht „Video wartet“. „Weiter“ (auch rechts oben) startet es wieder. Wer das Video selbst gestoppt hat, bei dem bleibt es aus.
+- Jede Pause ergibt eine neue Videodatei. Nach „Weiter“ dauert es ein paar Sekunden; „Video läuft“ abwarten.
+- Geht es weiter, bevor das Handy die alte Datei abgeschlossen hat, wartet der Start (`Spiel.startFolgt`). Sonst hielte das Handy das alte Video für das neue.
+- Dass das Video wartet, ist gespeichert (`videoWartet`) und übersteht ein Ende der App. **Grenze von Garmin:** Verlässt man die App in der Pause, ist sie beendet und die Einheit gespeichert. „Später fortsetzen“ gibt es für eigene Apps nicht.
+- „Speichern“ mitten im Spiel, ohne Pause davor, stoppt das Video nicht.
+
 **Ergebnis der Stufe 2 an der echten Uhr (31.12.2026, zu Hause):**
 - Video starten, „Video läuft“, „Neuer Teil“ (danach „Teil 2“) und die Anzeige „Garmin-Uhr verbunden“ gehen.
 - **Kamerabild kommt an**, es dauert etwas, reicht aber zum groben Ausrichten. Der Ausschnitt ist quasi derselbe wie im Video.
 - Bluetooth am Handy aus: „Handy fehlt“. Wieder an, nach etwas Warten: „Handy hat alles“, und die Punkte sind nachgeholt.
 - „Video starten“, während die Kamera-App nicht lief: nach einiger Zeit dreimal Vibrieren und die Meldung, dass es nicht ging.
-- **Noch offen:** das Kamerabild mitten in einer Aufzeichnung, Reichweite auf dem Platz, ein ganzes Spiel mit Video und Uhr, ab uhr4 alles bei ausgeschaltetem Bildschirm.
+- **Noch offen:** das Kamerabild mitten in einer Aufzeichnung, Reichweite auf dem Platz, ein ganzes Spiel mit Video und Uhr, die Pause mit Video.
+- Aufnahme bei ausgeschaltetem Bildschirm (uhr4), mit Stoppen und Neustart von der Uhr: ging nach dem Bericht des Nutzers.
 
 **Stufe 3 – Punkte der Uhr in der Auswertung verwenden.** Größter Nutzen. **Eingebaut in 0.44.1-uhr2**, bisher nur an nachgespielten Matches gemessen.
 Punkteliste → drei Punkte → „Punkte von der Garmin-Uhr“. Das Blatt zeigt vorher, was dabei herauskommt; „Entfernen“ macht alles rückgängig.
@@ -135,6 +143,13 @@ Gemessen (`AbgleichTest`, `UhrangabenTest`; Gewinner, Dauer und Pausen aus vier 
 | trägt nie nach | 97,4 % | 0,6 % | 77 % |
 
 Ohne Uhr sind es in denselben Matches rund 75 % und 80 „?“ je Match statt 15. Diese Matches haben keine Farben der Kleidung, echte Videos sind ohne Uhr also besser. Empfehlung an den Nutzer: beim Nachtragen in der gespielten Reihenfolge drücken. „Neuerer zuerst“ stärker auszuschließen, half kaum (92 → 94 %) und schadete den anderen Gewohnheiten.
+
+**Netzroller** (Frage des Nutzers, ab 0.44.1-uhr5): Das Video sieht zwei Aufschläge und hält den Punkt für einen 2. Aufschlag. An der Uhr drückt man **nichts**, denn es bleibt der 1. Zwei Hinweise verwendet die App:
+- „Fehler“ gedrückt und gleich zurückgenommen: sicher ein 1. Aufschlag (`Uhrpunkt.versuch`).
+- Nichts gedrückt: Das heißt Netzroller oder vergessener Fehler. Hat der Nutzer in diesem Match bei mindestens 75 % der Punkte mit zwei Aufschlägen einen Fehler eingegeben, gilt der 1. (`Uhrangaben.glaubtFehlern`). Falsches lässt sich in der Punkteliste ändern.
+
+Gemessen mit 6 % Netzrollern (Annahme), 1. oder 2. Aufschlag richtig, vorher → jetzt: drückt der Nutzer jeden Fehler 95,1 → 98,3 %, 95 % davon 94,8 → 96,6 %, 90 % davon 94,6 → 95,2 %, 60 % davon unverändert 93,2 %.
+
 **Noch offen:** ein echtes Spiel mit Video und Uhr zugleich. Danach die geschätzten Häufigkeiten in `Abgleich` anpassen.
 
 **Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.** Vom Nutzer auf später gelegt.
@@ -150,7 +165,7 @@ Im Spiel Knöpfe statt Touch (Schweiß, Bewegung). Die Bedeutung gibt es schon i
 
 | Knopf | Kurz | Lang |
 |---|---|---|
-| links Mitte (oben) | Punkt für mich | Menü: Video starten und stoppen, neuer Teil, Kamerabild, Pause, Speichern |
+| links Mitte (oben) | Punkt für mich | Menü: Pause (mit Video), Video starten und stoppen, neuer Teil, Kamerabild, Speichern |
 | links unten (unten) | Punkt für den Gegner | – |
 | rechts oben (Start) | Aufschlagfehler; der zweite zählt von selbst als Doppelfehler | – |
 | rechts unten (zurück) | letzte Eingabe zurücknehmen | – |

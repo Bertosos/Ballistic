@@ -35,6 +35,10 @@ class Ansicht extends WatchUi.View {
         if (text == null && spiel.handy.verbunden()) {
             text = spiel.fern.zustand();
             gut = spiel.fern.gesund();
+            if (text == null && spiel.videoWartet) {
+                text = "Video wartet";
+                gut = true;
+            }
         }
         if (text == null || spiel.eingaben.speicherVoll) {
             schreibe(dc, 210, Graphics.FONT_XTINY, Graphics.COLOR_LT_GRAY, handytext());

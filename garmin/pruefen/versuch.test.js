@@ -282,7 +282,7 @@ test("Übertragung: nichts fehlt, nichts doppelt, auch nach Unterbrechung", () =
 // ---- Video am Handy -------------------------------------------------------------------------------
 // Ein Handy mit Kamera. Es antwortet nur, wenn man es lässt, und führt jeden Befehl höchstens einmal aus.
 function kamerahandy(uhr) {
-  const h = { video: 0, teil: 0, warnung: 0, folge: 1, letzter: 0, letzteFolge: 0, befehle: [], gelesen: uhr.gesendet.length, nr: 0, bilder: 0, startet: 1 };
+  const h = { video: 0, teil: 0, warnung: 0, folge: 1, letzter: 0, letzteFolge: 0, befehle: [], gelesen: uhr.gesendet.length, nr: 0, bilder: 0, startet: 1, schliesst: 0, zu: -1 };
   h.antworte = () => {
     assert.ok(uhr.gesendet.length - h.gelesen <= 1, "immer nur eine Nachricht unterwegs");
     for (; h.gelesen < uhr.gesendet.length; h.gelesen++) {
@@ -291,11 +291,12 @@ function kamerahandy(uhr) {
       const b = n.get("b");
       const a = { ok: h.nr, ms: n.get("ms"), s: uhr.sekunden };
       if (h.video === 1 && --h.startet < 0) { h.video = 2; h.teil = 1; }
+      if (h.zu >= 0 && --h.zu < 0) { h.video = 0; h.startet = 1; } // die Datei ist abgeschlossen
       if (b && b[0] > h.letzter) {
         h.letzter = b[0];
         h.letzteFolge = h.folge;
         h.befehle.push(b[1]);
-        if (h.folge === 1) [() => { if (!h.video) h.video = 1; }, () => { h.video = 0; }, () => { h.teil++; }, () => { h.bilder++; }][b[1] - 1]();
+        if (h.folge === 1) [() => { if (!h.video) h.video = 1; }, () => { if (h.schliesst && h.video) h.zu = h.schliesst; else { h.video = 0; h.startet = 1; } }, () => { h.teil++; }, () => { h.bilder++; }][b[1] - 1]();
       }
       if (b) Object.assign(a, { b: b[0], r: h.letzteFolge });
       uhr.vomHandy({ ...a, a: h.video, t: h.teil, w: h.warnung });
@@ -335,18 +336,124 @@ test("Video starten, neuer Teil und stoppen, erst nach der Bestätigung", () => 
   zeigt(uhr, "Neuer Teil");
   h.ruhe(12);
   zeigt(uhr, "Video, Teil 2");
-  menue(uhr, "Pause");
-  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.map((x) => x.t).slice(0, 3), ["Neuer Teil", "Video stoppen", "Weiter"]);
-  uhr.waehle("Video stoppen"); uhr.antworte(false); h.ruhe(3);
+  assert.deepEqual(eintraege(uhr).slice(0, 4), ["Pause", "Neuer Teil", "Video stoppen", "Speichern"]);
+  menue(uhr, "Video stoppen"); uhr.antworte(false); h.ruhe(3);
   assert.equal(h.video, 2, "erst nach der Rückfrage");
   menue(uhr, "Video stoppen"); uhr.antworte(true); h.ruhe(5);
   zeigt(uhr, "Video ist aus");
   assert.deepEqual(h.befehle, [1, 3, 2]);
-  assert.deepEqual(uhr.vibriert, [GUT, [500], GUT], "neuer Teil, Pause, gestoppt");
+  assert.deepEqual(uhr.vibriert, [GUT, GUT], "neuer Teil, gestoppt");
   const n = uhr.gesendet.length;
   h.ruhe(300);
   assert.equal(uhr.gesendet.length, n + (h.nr < uhr.app.spiel.eingaben.letzteNummer() ? 1 : 0), "ohne Video wird nicht nachgefragt");
-  assert.equal(eintraege(uhr)[0], "Video starten");
+  assert.deepEqual(eintraege(uhr).slice(0, 2), ["Pause", "Video starten"]);
+});
+
+// ---- Pause mit Video ------------------------------------------------------------------------------
+function imSpielMitVideo() {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  menue(uhr, "Video starten"); h.ruhe(6);
+  starte(uhr); spiele(uhr, "i"); h.ruhe(15);
+  zeigt(uhr, "Video, Teil 1");
+  uhr.vibriert.length = 0;
+  return { uhr, h };
+}
+
+test("Pause hält Aufzeichnung und Video an, weiter setzt beide fort", () => {
+  const { uhr, h } = imSpielMitVideo();
+  menue(uhr, "Pause");
+  assert.equal(uhr.aktivitaeten[0].laeuft, false);
+  assert.equal(uhr.aktivitaeten[0].ende, null, "nichts gespeichert");
+  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.map((x) => x.t), ["Weiter", "Speichern", "Video starten", "Werte zeigen", "Verwerfen", "Protokoll"], "kein Befehl, der den Stopp verdrängt");
+  uhr.druecke("ESC"); h.ruhe(3);
+  zeigt(uhr, "Video ist aus");
+  h.ruhe(600);
+  zeigt(uhr, "Pause"); zeigt(uhr, "Video wartet");
+  assert.deepEqual(h.befehle, [1, 2]);
+  uhr.druecke("ENTER");
+  assert.equal(uhr.aktivitaeten[0].laeuft, true);
+  h.ruhe(6);
+  zeigt(uhr, "Video läuft");
+  assert.deepEqual(h.befehle, [1, 2, 1]);
+  assert.equal(uhr.aktivitaeten.length, 1, "dieselbe Einheit");
+  assert.deepEqual(uhr.vibriert, [[500], GUT, [500], GUT], "Pause, gestoppt, weiter, läuft");
+  spiele(uhr, "g"); assert.equal(stand(uhr), "15:15, 0:0");
+});
+
+test("Gleich wieder weiter: Der Start wartet, bis das alte Video zu ist", () => {
+  for (const warte of [0, 1, 2, 3, 5]) {
+    const { uhr, h } = imSpielMitVideo();
+    h.schliesst = 3; // so viele Antworten lang ist die Datei noch offen
+    menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(warte);
+    uhr.druecke("ENTER"); h.ruhe(30);
+    assert.deepEqual([h.befehle, h.video], [[1, 2, 1], 2], `nach ${warte} s`);
+    zeigt(uhr, "Video, Teil 1");
+    assert.ok(!uhr.vibriert.some((v) => String(v) === String(SCHLECHT)), `falscher Alarm nach ${warte} s`);
+  }
+  // Weiter und sofort noch einmal Pause: Danach ist es aus und wartet
+  const { uhr, h } = imSpielMitVideo();
+  h.schliesst = 3;
+  menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(1);
+  uhr.druecke("ENTER"); menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(30);
+  assert.deepEqual([h.befehle, h.video], [[1, 2], 0]);
+  zeigt(uhr, "Video wartet");
+  uhr.druecke("ENTER"); h.ruhe(20);
+  assert.equal(h.video, 2);
+});
+
+test("Pause ohne Video lässt das Handy in Ruhe, selbst gestopptes bleibt aus", () => {
+  const { uhr, h } = imSpielMitVideo();
+  menue(uhr, "Video stoppen"); uhr.antworte(true); h.ruhe(15);
+  menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(15);
+  uhr.druecke("ENTER"); h.ruhe(15);
+  assert.deepEqual(h.befehle, [1, 2]);
+  assert.ok(!uhr.texte().includes("Video wartet"));
+});
+
+test("Beendet die Uhr die App in der Pause, startet das Video trotzdem mit", () => {
+  const { uhr, h } = imSpielMitVideo();
+  menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(15);
+  uhr.beende(); uhr.starte(uhr.code.VersuchApp);
+  zeigt(uhr, "Unterbrochen"); zeigt(uhr, "Video wartet");
+  h.gelesen = uhr.gesendet.length;
+  uhr.druecke("ENTER"); h.ruhe(12);
+  assert.equal(h.video, 2);
+});
+
+test("Nach dem Speichern oder Verwerfen wartet kein Video mehr", () => {
+  for (const wie of ["Speichern", "Verwerfen"]) {
+    const { uhr, h } = imSpielMitVideo();
+    menue(uhr, "Pause"); uhr.waehle(wie);
+    if (wie === "Verwerfen") uhr.antworte(true);
+    h.ruhe(15);
+    assert.equal(h.video, 0);
+    starte(uhr); h.ruhe(15);
+    assert.deepEqual(h.befehle, [1, 2], wie);
+  }
+});
+
+test("Pause ohne Verbindung sagt, dass das Video weiterläuft", () => {
+  const { uhr, h } = imSpielMitVideo();
+  uhr.telefon = false;
+  menue(uhr, "Pause"); uhr.druecke("ESC"); uhr.warte(2);
+  zeigt(uhr, "Handy fehlt");
+  assert.deepEqual(uhr.vibriert, [[500], SCHLECHT]);
+  uhr.telefon = true;
+  uhr.druecke("ENTER"); h.gelesen = uhr.gesendet.length - 1; h.ruhe(15);
+  assert.equal(h.video, 2);
+  zeigt(uhr, "Video, Teil 1");
+});
+
+test("Pause, während das Video erst startet", () => {
+  const uhr = uhrMitApp();
+  const h = kamerahandy(uhr);
+  starte(uhr); h.ruhe(2);
+  menue(uhr, "Video starten"); menue(uhr, "Pause"); uhr.druecke("ESC"); h.ruhe(20);
+  assert.equal(h.video, 0);
+  zeigt(uhr, "Video wartet");
+  uhr.druecke("ENTER"); h.ruhe(20);
+  assert.equal(h.video, 2);
 });
 
 test("Kommt keine Antwort, verfällt der Befehl", () => {

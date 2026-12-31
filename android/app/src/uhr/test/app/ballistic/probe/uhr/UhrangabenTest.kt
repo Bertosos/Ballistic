@@ -64,6 +64,28 @@ class UhrangabenTest {
         assertTrue("$richtig von $laeufe", richtig >= 0.9 * laeufe)
     }
 
+    @Test fun `Netzroller an der Uhr nichts gedrueckt`() {
+        for ((knopf, mindestens) in listOf(1.0 to 97.5, 0.95 to 95.5, 0.9 to 94.0, 0.6 to 92.0)) {
+            var n = 0; var richtig = 0; var vorher = 0; var netz = 0; var netzRichtig = 0; var geglaubt = 0; var laeufe = 0
+            for (match in Nachspiel.MATCHES.keys) for (saat in 1L..8) {
+                val s = Nachspiel.von(match, saat, Nachspiel.Fehler(vergisst = 0.02, vertippt = 0.03, art = Nachspiel.Nachtrag.GLEICH_DER_REIHE_NACH, knopf = knopf, netz = 0.06))
+                val u = suche(s); laeufe++
+                if (u.glaubtFehlern) geglaubt++
+                val nurFehler = Punktetafel.zeilen(s.video, u.auf(emptyList()).map { a -> a.copy(zweiter = a.zweiter.takeIf { it == true }) }, u.abgleich.anfang).associateBy { it.punkt.t }
+                for (x in Punktetafel.zeilen(s.video, u.auf(emptyList()), u.abgleich.anfang)) {
+                    val w = x.von(s) ?: continue
+                    val soll = w.zweiter != null
+                    n++
+                    if (x.zweiter == soll) richtig++
+                    if (nurFehler[x.punkt.t]?.zweiter == soll) vorher++
+                    if (w.netz != null) { netz++; if (x.zweiter == false) netzRichtig++ }
+                }
+            }
+            println("MESS Netzroller, Fehler zu %.0f %% gedrückt: 1. oder 2. richtig %.1f %% statt %.1f %%, Netzroller $netzRichtig von $netz, der Uhr geglaubt $geglaubt von $laeufe".format(100 * knopf, 100.0 * richtig / n, 100.0 * vorher / n))
+            assertTrue(100.0 * richtig / n >= mindestens); assertTrue("Schlechter als ohne", richtig >= vorher)
+        }
+    }
+
     private val s = Nachspiel.von("halle_21min", 3)
 
     @Test fun `was der Nutzer selbst angibt, geht vor und bleibt nach dem Entfernen`() {

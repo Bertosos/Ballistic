@@ -91,6 +91,15 @@ class AbgleichTest {
         assertEquals(listOf(true, false, true), u.map { it.ich })
     }
 
+    @Test fun `wiederholter erster Aufschlag, Fehler zurueckgenommen`() {
+        fun versuche(vararg t: Pair<Double, Art>) = Uhrpunkt.aus(match(*t)).map { it.versuch }
+        assertEquals(listOf(null, false, null), versuche(40.0 to Art.PUNKT_ICH, 65.0 to Art.FEHLER, 66.0 to Art.ZURUECK, 75.0 to Art.PUNKT_ICH, 100.0 to Art.PUNKT_GEGNER))
+        assertEquals("Danach doch ein Fehler", listOf(true), versuche(35.0 to Art.FEHLER, 36.0 to Art.ZURUECK, 45.0 to Art.FEHLER, 60.0 to Art.PUNKT_ICH))
+        assertEquals("Punkt zurück und neu", listOf(null), versuche(40.0 to Art.PUNKT_ICH, 41.0 to Art.ZURUECK, 42.0 to Art.PUNKT_GEGNER))
+        assertEquals("Doppelfehler zurück: Es bleibt der 2.", listOf(true), versuche(35.0 to Art.FEHLER, 45.0 to Art.FEHLER, 46.0 to Art.ZURUECK, 60.0 to Art.PUNKT_ICH))
+        assertEquals("Bis vor den Punkt davor", listOf(null, null), versuche(40.0 to Art.PUNKT_ICH, 65.0 to Art.FEHLER, 66.0 to Art.ZURUECK, 67.0 to Art.ZURUECK, 68.0 to Art.PUNKT_GEGNER, 100.0 to Art.PUNKT_ICH))
+    }
+
     @Test fun `im Video uebersehen`() {
         val ganz = video("xoxxo")
         val v = ganz.filterIndexed { i, _ -> i != 2 }

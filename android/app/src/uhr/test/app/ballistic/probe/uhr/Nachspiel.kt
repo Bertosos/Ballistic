@@ -23,11 +23,12 @@ import kotlinx.serialization.json.jsonPrimitive
  * und Video zugleich gibt es noch nicht; die Häufigkeiten sind Annahmen.
  */
 internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List<Double>, saat: Long, val fehler: Fehler = Fehler(), erster: Int = 0) {
-    /** vergisst: so oft vergisst der Nutzer einen Punkt; vertippt: so oft drückt er falsch; versatz: So viele Sekunden geht die Uhr falsch. */
-    class Fehler(val vergisst: Double = 0.04, val vertippt: Double = 0.03, val video: Boolean = true, val versatz: Double = 1.5, /** null: gemischt */ val art: Nachtrag? = null)
+    /** vergisst: so oft vergisst der Nutzer einen Punkt; vertippt: so oft drückt er falsch; versatz: So viele Sekunden geht die Uhr falsch;
+     * knopf: so oft drückt er bei einem Aufschlagfehler; netz: So viele 1. Aufschläge werden wiederholt, dafür drückt er nichts. */
+    class Fehler(val vergisst: Double = 0.04, val vertippt: Double = 0.03, val video: Boolean = true, val versatz: Double = 1.5, /** null: gemischt */ val art: Nachtrag? = null, val knopf: Double = 0.6, val netz: Double = 0.0)
     enum class Nachtrag { GLEICH_DER_REIHE_NACH, GLEICH_NEUER_ZUERST, SPAETER, ZURUECK_UND_NEU, NIE }
 
-    class Punkt(val t: Double, val zweiter: Double?, val ende: Double, val ich: Boolean, val ichAuf: Boolean, val vorn: Seite /* Aufschlagseite */, val haelfte: Haelfte, val ichVorn: Boolean) {
+    class Punkt(val t: Double, val zweiter: Double?, val ende: Double, val ich: Boolean, val ichAuf: Boolean, val vorn: Seite /* Aufschlagseite */, val haelfte: Haelfte, val ichVorn: Boolean, /** Wann der 1. wiederholt wurde */ val netz: Double? = null) {
         val gewinner get() = if (ich == ichVorn) Seite.VORN else Seite.HINTEN
         var vergessen: Nachtrag? = null
     }
@@ -50,9 +51,10 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
             if (letzteSeite != null && letzterAuf >= 0 && m.nearPlayer != letzterAuf && ja(0.04)) verdreht = !verdreht // vergisst zu wechseln
             letzterAuf = m.nearPlayer; letzteSeite = m.sideOf(m.server)
             val zweiter = if (ja(0.35)) 8 + 4 * r.nextDouble() else null
+            val netz = if (zweiter == null && fehler.netz > 0 && ja(fehler.netz)) 8 + 4 * r.nextDouble() else null
             val ichVorn = (m.nearPlayer == 0) != verdreht
-            val ende = t + (zweiter ?: 0.0) + max(1.5, dauern[k])
-            l += Punkt(t, zweiter?.let { t + it }, ende, g == 0, m.server == 0, if ((m.server == 0) == ichVorn) Seite.VORN else Seite.HINTEN, if (m.serveSide == CourtHalf.DEUCE) Haelfte.EINSTAND else Haelfte.VORTEIL, ichVorn)
+            val ende = t + (zweiter ?: netz ?: 0.0) + max(1.5, dauern[k])
+            l += Punkt(t, zweiter?.let { t + it }, ende, g == 0, m.server == 0, if ((m.server == 0) == ichVorn) Seite.VORN else Seite.HINTEN, if (m.serveSide == CourtHalf.DEUCE) Haelfte.EINSTAND else Haelfte.VORTEIL, ichVorn, netz?.let { t + it })
             m = m.point(g)
             t = ende + max(9.0, pausen[k])
         }
@@ -78,7 +80,7 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
             val bis = punkte.getOrNull(k + 1)?.t ?: (x.ende + 30)
             var t = x.ende + minOf(1.0 + exp(1.0 + 0.7 * r.nextGaussian()), bis - x.ende - 1.0) // meist 2 bis 8 s danach
             fun naechste(a: Art) { taste(t, a); t += 0.6 + 1.2 * r.nextDouble() }
-            if (x.zweiter != null && ja(0.6)) taste(x.zweiter - 5, Art.FEHLER)
+            if (x.zweiter != null && ja(fehler.knopf)) taste(x.zweiter - 5, Art.FEHLER)
             if (zuletztFalsch != null) { // Vertippt, erst jetzt gemerkt: zurück und beide neu
                 naechste(Art.ZURUECK); naechste(p(zuletztFalsch)); naechste(p(x)); zuletztFalsch = null
                 continue
@@ -127,7 +129,7 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
                 val h = if (fehler.video && ja(0.03)) (if (x.haelfte == Haelfte.EINSTAND) Haelfte.VORTEIL else Haelfte.EINSTAND) else x.haelfte
                 val s = if (fehler.video && ja(0.01)) x.vorn.andere else x.vorn
                 val ende = if (fehler.video && ja(0.2)) minOf(x.ende + 8 * r.nextDouble(), bis - 1) else x.ende + 0.6 * r.nextGaussian()
-                dazu(listOfNotNull(x.t.takeIf { x.zweiter == null || !ja(0.15) }, x.zweiter), s, h, vorn(x), ende, 3, x)
+                dazu(listOfNotNull(x.t.takeIf { x.zweiter == null || !ja(0.15) }, x.netz, x.zweiter), s, h, vorn(x), ende, 3, x)
             }
             if (fehler.video && ja(0.07) && bis - x.ende > 12) { // aufgetippt oder zurückgespielt
                 val t = x.ende + 3 + r.nextDouble() * (bis - x.ende - 8)

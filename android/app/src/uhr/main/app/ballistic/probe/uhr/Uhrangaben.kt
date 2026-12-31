@@ -32,18 +32,29 @@ internal class Uhrangaben private constructor(
     val ungezaehlt = abgleich.nurVideo.filter { it !in vorher && punkt(it).t < zuletzt + NACHLAUF }
     val ergaenzt = abgleich.nurUhr.filter { it.t != null }
 
+    /**
+     * Zwei Aufschläge im Video, aber an der Uhr kein Fehler: Er wurde vergessen, oder es war ein Netzroller und der 1. wurde wiederholt.
+     * Gibt der Nutzer Fehler sonst fast immer ein, ist das Zweite wahrscheinlicher.
+     */
+    val glaubtFehlern = abgleich.paare.filter { punkt(it.video).aufschlaege.size == 2 }.let { zwei -> zwei.count { it.zweiter == true }.let { it >= 5 && it >= VERLAESSLICH * zwei.size } }
+
+    private fun zweiter(p: Abgleich.Paar): Boolean? {
+        val n = punkt(p.video).aufschlaege.size
+        return p.zweiter.takeIf { it != false || n > 1 } ?: if (glaubtFehlern && n == 2) false else null
+    }
+
     fun auf(alt: List<Angabe>): List<Angabe> {
         val neu = LinkedHashMap<Int, Angabe>()
         fun angabe(j: Int) = zeilen[j].angabe ?: punkt(j).run { Angabe(t, seite, haelfte) }
-        fun Angabe.mit(gewinner: Seite, zweiter: Boolean, wechsel: Boolean?, sicher: Boolean): Angabe {
-            val g = this.gewinner == null; val z = zweiter && this.zweiter == null; val w = wechsel != null && this.wechsel == null
-            return copy(gewinner = this.gewinner ?: gewinner, zweiter = this.zweiter ?: if (z) true else null, wechsel = this.wechsel ?: wechsel, uhr = Uhrteil(if (g) sicher else null, w, z))
+        fun Angabe.mit(gewinner: Seite, zweiter: Boolean?, wechsel: Boolean?, sicher: Boolean): Angabe {
+            val g = this.gewinner == null; val z = zweiter != null && this.zweiter == null; val w = wechsel != null && this.wechsel == null
+            return copy(gewinner = this.gewinner ?: gewinner, zweiter = this.zweiter ?: zweiter, wechsel = this.wechsel ?: wechsel, uhr = Uhrteil(if (g) sicher else null, w, z))
         }
         // Stand der Nutzer beim Punkt davor auf der anderen Seite?
         val alle = (abgleich.paare.map { punkt(it.video).t to it.ichVorn } + ergaenzt.map { it.t!! to it.ichVorn }).sortedBy { it.first }
         val wechsel = alle.zipWithNext().associate { (a, b) -> b.first to (a.second != b.second) }
         for (p in abgleich.paare) angabe(p.video).let { a -> val v = punkt(p.video)
-            neu[p.video] = a.mit(p.gewinner, p.zweiter, wechsel[v.t], p.sicher || a.eigen).run { copy(uhr = uhr!!.copy(seite = p.seite.takeIf { it != v.seite }, haelfte = p.haelfte.takeIf { it != v.haelfte })) }
+            neu[p.video] = a.mit(p.gewinner, zweiter(p), wechsel[v.t], p.sicher || a.eigen).run { copy(uhr = uhr!!.copy(seite = p.seite.takeIf { it != v.seite }, haelfte = p.haelfte.takeIf { it != v.haelfte })) }
         }
         for (j in vorher + ungezaehlt) angabe(j).let { a -> if (!a.istPunkt) neu[j] = a.copy(zaehlt = false, uhr = Uhrteil(j in vorher || Spielstand.verdacht(punkt(j)) >= 0.5)) }
         val ersetzt = neu.keys.mapNotNull { zeilen[it].angabe }
@@ -57,6 +68,7 @@ internal class Uhrangaben private constructor(
         private val ZAEHLT = setOf(Art.PUNKT_ICH, Art.PUNKT_GEGNER, Art.FEHLER, Art.ZURUECK)
         private const val NACHLAUF = 60.0 // s
         private const val UHRZEIT = 30_000L // ms; weiter gehen Uhr und Handy nicht auseinander, beide stellen sich nach dem Netz oder GPS
+        private const val VERLAESSLICH = 0.75 // an nachgespielten Matches der beste Kompromiss; auch wer nie einen vergisst, hat bei 6 % Netzrollern nur etwa 85 %
         private const val PASST = 0.7 // so viele Zuordnungen müssen sicher sein; an nachgespielten Matches waren es sonst mindestens 84 %, bei falscher Uhrzeit höchstens 67 %
 
         /** Jedes Match, das an der Uhr begonnen wurde. */

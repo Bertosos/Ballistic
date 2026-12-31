@@ -15,7 +15,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Ein Punkt, wie ihn die Uhr am Ende zählt; Zurückgenommenes ist schon weg. zeit: wann der Knopf gedrückt wurde [s seit 1970, Uhr]. */
-internal class Uhrpunkt(val zeit: Double, val ich: Boolean, /** mit dem 2. Aufschlag */ val zweiter: Boolean, val doppelfehler: Boolean) {
+internal class Uhrpunkt(
+    val zeit: Double, val ich: Boolean, /** mit dem 2. Aufschlag */ val zweiter: Boolean, val doppelfehler: Boolean,
+    /** „Fehler“ gedrückt und gleich zurückgenommen, weil der Aufschlag wiederholt wurde: Es blieb der 1., auch wenn das Video zwei sieht. */ val wiederholt: Boolean = false,
+) {
+    /** null: An der Uhr stand der 1., aber vielleicht wurde der Fehler davor nur nicht eingegeben. */
+    val versuch get() = if (zweiter) true else if (wiederholt) false else null
+
     companion object {
         /** Wer so schnell wieder drückt, berichtigt noch: Zwischen zwei Aufschlägen lagen in echten Matches mindestens 11 s. */
         private const val KETTE = 12
@@ -53,9 +59,11 @@ internal class Uhrpunkt(val zeit: Double, val ich: Boolean, /** mit dem 2. Aufsc
                 vorher = null
             }
             var m: Match? = null
+            val wiederholt = HashSet<Int>() // Nummern der Punkte
             for ((e, danach) in match.zip(Uhrpost.staende(match))) {
                 if (vorher != null && e.zeit - zuletzt > KETTE) kette()
                 val n = danach?.points?.size ?: 0
+                if (n < zeiten.size) wiederholt.removeAll { it >= n } else if (e.art == Art.ZURUECK.nr) wiederholt += n // Der Stand blieb, also ging ein Aufschlagfehler zurück
                 if (n < zeiten.size) {
                     if (vorher == null) { vorher = zeiten.zip(wer); kleinste = zeiten.size; begann = e.zeit }
                     while (zeiten.size > n) { zeiten.removeAt(zeiten.size - 1); wer.removeAt(wer.size - 1) }
@@ -65,7 +73,7 @@ internal class Uhrpunkt(val zeit: Double, val ich: Boolean, /** mit dem 2. Aufsc
                 m = danach
             }
             kette()
-            return m?.points.orEmpty().mapIndexed { i, p -> Uhrpunkt(zeiten[i] + 0.5, p.winner == 0, p.serveNumber == 2, p.end == PointEnd.DOUBLE_FAULT) }
+            return m?.points.orEmpty().mapIndexed { i, p -> Uhrpunkt(zeiten[i] + 0.5, p.winner == 0, p.serveNumber == 2, p.end == PointEnd.DOUBLE_FAULT, i in wiederholt) }
         }
     }
 }
@@ -87,11 +95,11 @@ internal class Abgleich private constructor(
     val ichVornAmAnfang: Boolean, /** An der Uhr war beim Start der falsche Aufschläger gewählt */ val andersrum: Boolean,
 ) {
     /** video: Nummer in der Liste der erkannten Punkte. nachgetragen: erst gedrückt, als schon ein weiterer Punkt gespielt war. */
-    class Paar(val video: Int, val uhr: Int, val gewinner: Seite, val zweiter: Boolean, val doppelfehler: Boolean, val sicher: Boolean, val nachgetragen: Boolean, val ichVorn: Boolean,
+    class Paar(val video: Int, val uhr: Int, val gewinner: Seite, /** siehe [Uhrpunkt.versuch] */ val zweiter: Boolean?, val doppelfehler: Boolean, val sicher: Boolean, val nachgetragen: Boolean, val ichVorn: Boolean,
         /** Von dort wurde nach der Uhr aufgeschlagen */ val seite: Seite, val haelfte: Haelfte)
 
     /** t: ungefähr, aus der Zeit des Drucks geschätzt [s im Video]; null: Dafür ist zwischen den erkannten Punkten kein Platz. */
-    class Uebersehen(val uhr: Int, val t: Double?, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite, val zweiter: Boolean, val ichVorn: Boolean)
+    class Uebersehen(val uhr: Int, val t: Double?, val seite: Seite, val haelfte: Haelfte, val gewinner: Seite, val zweiter: Boolean?, val ichVorn: Boolean)
 
     /** Wie es nach den Tennisregeln beim n-ten Punkt steht. teil: Darin wechselt niemand die Seite, also ein Spiel oder sechs Punkte im Tiebreak. */
     private class Lage(val ichAuf: Boolean, val haelfte: Haelfte, val teil: Int, val regelVorn: Boolean)
@@ -322,7 +330,7 @@ internal class Abgleich private constructor(
             val paare = r.video.indices.filter { zu[it] >= 0 }.map { j ->
                 val i = zu[j]; val l = e.beim[j]
                 val p = e.lauf.anteil[j].entries.sumOf { (k, x) -> if (r.uhr[k].ich == r.uhr[i].ich) x else 0.0 }
-                Paar(j, i, gewinner(i, l), r.uhr[i].zweiter, r.uhr[i].doppelfehler, p >= SICHER && max(e.ichVorn[l.teil], 1 - e.ichVorn[l.teil]) >= SICHER && auf(l) == r.video[j].seite,
+                Paar(j, i, gewinner(i, l), r.uhr[i].versuch, r.uhr[i].doppelfehler, p >= SICHER && max(e.ichVorn[l.teil], 1 - e.ichVorn[l.teil]) >= SICHER && auf(l) == r.video[j].seite,
                     (j + 1 until r.video.size).any { r.ende(it) < r.zeit[i] && zu[it] >= 0 }, vorn(l), auf(l), l.haelfte)
             }
             val rechtzeitig = paare.filter { !it.nachgetragen }.map { r.zeit[it.uhr] - r.video[it.video].t }.sorted()
@@ -331,7 +339,7 @@ internal class Abgleich private constructor(
                 val n = e.lauf.rangUhr[i]; val l = r.lage[n.coerceAtMost(r.lage.size - 1)]
                 val von = r.video.indices.lastOrNull { zu[it] >= 0 && e.lauf.rang[it] < n }?.let { r.ende(it) + 1 } ?: 0.0
                 val bis = min(r.video.indices.firstOrNull { zu[it] >= 0 && e.lauf.rang[it] > n }?.let { r.video[it].t - 3 } ?: r.dauer, r.zeit[i] - 1)
-                Uebersehen(i, if (bis > von) (r.zeit[i] - ueblich).coerceIn(von, bis) else null, auf(l), l.haelfte, gewinner(i, l), r.uhr[i].zweiter, vorn(l))
+                Uebersehen(i, if (bis > von) (r.zeit[i] - ueblich).coerceIn(von, bis) else null, auf(l), l.haelfte, gewinner(i, l), r.uhr[i].versuch, vorn(l))
             }
             // Wie stand es vor dem ersten Punkt, den das Video zeigt oder zeigen müsste?
             val erster = (paare.map { e.lauf.rang[it.video] } + nurUhr.filter { it.t != null }.map { e.lauf.rangUhr[it.uhr] }).min()

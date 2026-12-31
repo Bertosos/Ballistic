@@ -56,7 +56,8 @@ unter *Movies/Ballistic*.
   Bildschirm nach der Zeit aus, die am Handy eingestellt ist. Die Seitentaste geht auch.
 - Geprüft im Emulator mit einer normalen Kamera (30 Bilder): Sie lief bei ausgeschaltetem Bildschirm und erzwungenem Ruhezustand weiter und ließ
   sich nach 65 s neu starten. **Das beweist den Dienst nicht:** In der Gegenprobe lieferte die Kamera auch ohne ihn Bilder (178 in 6 s), vermutlich
-  weil Android eine App unter Test wie eine offene behandelt. Ob es wirklich geht, auch mit 120 Bildern, zeigt erst das S23.
+  weil Android eine App unter Test wie eine offene behandelt. Am S23 ging es zu Hause nach dem Bericht des Nutzers
+  (31.12.2026); ein ganzes Spiel steht noch aus.
 - `Aufnahmedienst` (Vordergrunddienst mit Kamera und Mikrofon) hält beides verfügbar. Er muss beginnen, solange die App zu sehen ist.
 - Haken **„Bildschirm darf ausgehen“** weg: Er bleibt an und wird nur schwarz. Das braucht, wer die **Lauter-Taste** oder einen Bluetooth-Auslöser
   verwendet, denn bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an. Der Hinweis auf die Taste steht deshalb nur dann da.

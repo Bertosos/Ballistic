@@ -25,6 +25,10 @@ class Spiel {
     var vorn = false;
     // Zeigt die Hauptseite gerade die Werte (Puls, Kalorien, ...) statt der Punkte?
     var zeigtWerte = false;
+    // Das Video lief, als die Pause begann: Mit „Weiter“ geht es wieder los. Gespeichert, denn die Uhr
+    // kann die App in der Pause beenden.
+    var videoWartet = false;
+    private var startFolgt = false;
     private var takt;
 
     function initialize() {
@@ -34,6 +38,7 @@ class Spiel {
         fern = new Fernbedienung(protokoll);
         handy = new Handy(eingaben, protokoll, fern);
         takt = new Timer.Timer();
+        videoWartet = Application.Storage.getValue("videoWartet") == true;
     }
 
     function beginne() {
@@ -49,12 +54,33 @@ class Spiel {
 
     function jedeSekunde() as Void {
         fern.pruefe();
+        if (startFolgt && !fern.stoppt()) {
+            startFolgt = false;
+            handy.befiehl(Befehl.START);
+        }
         handy.schaueNach();
         if (vorn && fern.vibration != 0) {
             vibriereMeldung(fern.vibration == 1);
             fern.vibration = 0;
         }
         WatchUi.requestUpdate();
+    }
+
+    function starteVideo() {
+        merkeVideo(false);
+        if (fern.stoppt()) {
+            // Ein Start ginge jetzt unter: Das Handy hielte das alte Video noch für das neue.
+            startFolgt = true;
+        } else {
+            handy.befiehl(Befehl.START);
+        }
+    }
+
+    private function merkeVideo(wartet) {
+        if (videoWartet != wartet) {
+            videoWartet = wartet;
+            Application.Storage.setValue("videoWartet", wartet);
+        }
     }
 
     function stoppeVideo() {
@@ -116,6 +142,9 @@ class Spiel {
 
     function weiter() {
         nimmAuf(Art.WEITER);
+        if (videoWartet) {
+            starteVideo();
+        }
     }
 
     private function nimmAuf(art) {
@@ -125,9 +154,18 @@ class Spiel {
         wechsle(Zustand.LAEUFT, art);
     }
 
+    // Wie bei Garmins Aktivitäten: Die Aufzeichnung hält an, gespeichert wird noch nichts. Das Video
+    // hält mit an.
     function pausiere() {
         aufzeichnung.pausiere();
         wechsle(Zustand.PAUSE, Art.PAUSE);
+        if (startFolgt) {
+            startFolgt = false;
+            merkeVideo(true);
+        } else if (fern.sollLaufen()) {
+            merkeVideo(true);
+            stoppeVideo();
+        }
     }
 
     function speichere() {
@@ -136,6 +174,7 @@ class Spiel {
             schreibeWerte();
             protokoll.schreibe(aufzeichnung.speichere() ? "gespeichert" : "NICHT gespeichert");
         }
+        merkeVideo(false);
         wechsle(Zustand.BEREIT, Art.ENDE);
     }
 
@@ -156,6 +195,7 @@ class Spiel {
 
     function verwirf() {
         aufzeichnung.verwirf();
+        merkeVideo(false);
         wechsle(Zustand.BEREIT, Art.VERWORFEN);
     }
 

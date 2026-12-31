@@ -4,23 +4,29 @@ import Toybox.WatchUi;
 
 function oeffneMenue(spiel) {
     var menue = new WatchUi.Menu2({ :title => "Versuch" });
-    if (spiel.fern.stand == Video.AUS) {
+    // Ganz oben, was man im Spiel am häufigsten braucht: links Mitte lang, dann rechts oben.
+    if (spiel.zustand == Zustand.LAEUFT) {
+        menue.addItem(new WatchUi.MenuItem("Pause", spiel.fern.sollLaufen() ? "Video auch" : null, :pause, null));
+    } else if (spiel.zustand != Zustand.BEREIT) {
+        menue.addItem(new WatchUi.MenuItem("Weiter", spiel.videoWartet ? "Video auch" : null, :weiter, null));
+        menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+    }
+    if (spiel.fern.stand == Video.AUS || spiel.fern.stoppt()) {
         menue.addItem(new WatchUi.MenuItem("Video starten", "am Handy", :videoStart, null));
-        menue.addItem(new WatchUi.MenuItem("Kamerabild", "als Benachrichtigung", :bild, null));
+        // Ein anderer Befehl würde einen Stopp verdrängen, der noch unterwegs ist.
+        if (!spiel.fern.stoppt()) {
+            menue.addItem(new WatchUi.MenuItem("Kamerabild", "als Benachrichtigung", :bild, null));
+        }
     } else {
-        // Der erste Punkt ist schnell aus Versehen gedrückt, da schadet er am wenigsten.
         menue.addItem(new WatchUi.MenuItem("Neuer Teil", "Video läuft", :teil, null));
         menue.addItem(new WatchUi.MenuItem("Video stoppen", null, :videoStopp, null));
     }
-    if (spiel.zustand == Zustand.LAEUFT) {
-        menue.addItem(new WatchUi.MenuItem("Pause", null, :pause, null));
-    } else if (spiel.zustand == Zustand.BEREIT) {
+    if (spiel.zustand == Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("Start", "Tennis aufzeichnen", :start, null));
     } else {
-        menue.addItem(new WatchUi.MenuItem("Weiter", null, :weiter, null));
-    }
-    if (spiel.zustand != Zustand.BEREIT) {
-        menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+        if (spiel.zustand == Zustand.LAEUFT) {
+            menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+        }
         menue.addItem(new WatchUi.MenuItem(spiel.zeigtWerte ? "Punkte zeigen" : "Werte zeigen", "oder wischen", :blaettern, null));
     }
     // Nach einer Unterbrechung ist die Aufzeichnung schon gespeichert, da gibt es nichts zu verwerfen.
@@ -81,7 +87,7 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
         }
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         if (was == :videoStart) {
-            spiel.handy.befiehl(Befehl.START);
+            spiel.starteVideo();
         } else if (was == :videoStopp) {
             frage("Video stoppen?", :stoppeVideo);
         } else if (was == :teil) {

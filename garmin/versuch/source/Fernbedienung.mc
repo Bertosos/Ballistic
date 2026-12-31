@@ -205,6 +205,19 @@ class Fernbedienung {
         return null;
     }
 
+    // Ein Stopp ist unterwegs, oder das Handy schließt die Datei noch ab.
+    function stoppt() {
+        return (befehl != null && befehl[1] == Befehl.STOPP) || ziel == Video.AUS;
+    }
+
+    // Läuft das Video oder ist es gerade am Starten?
+    function sollLaufen() {
+        if (stoppt()) {
+            return false;
+        }
+        return stand != Video.AUS || ziel == Video.LAEUFT || (befehl != null && befehl[1] == Befehl.START);
+    }
+
     function wartet() {
         return befehl != null || ziel != null;
     }
