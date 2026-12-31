@@ -29,6 +29,9 @@ class Spiel {
     // kann die App in der Pause beenden.
     var videoWartet = false;
     private var startFolgt = false;
+    // Nach dem Spiel soll auch das Video aus sein. So oft versucht es die Uhr noch, wenn das nicht gleich
+    // klappt; 0: erledigt.
+    private var stoppVersuche = 0;
     private var takt;
 
     function initialize() {
@@ -58,6 +61,7 @@ class Spiel {
             startFolgt = false;
             handy.befiehl(Befehl.START);
         }
+        pruefeVideoende();
         handy.schaueNach();
         if (vorn && fern.vibration != 0) {
             vibriereMeldung(fern.vibration == 1);
@@ -67,6 +71,7 @@ class Spiel {
     }
 
     function starteVideo() {
+        stoppVersuche = 0;
         merkeVideo(false);
         if (fern.stoppt()) {
             // Ein Start ginge jetzt unter: Das Handy hielte das alte Video noch für das neue.
@@ -85,6 +90,49 @@ class Spiel {
 
     function stoppeVideo() {
         handy.befiehl(Befehl.STOPP);
+    }
+
+    // Das Spiel ist aus: Niemand soll daran denken müssen, auch noch das Video zu stoppen. Vor der Eingabe
+    // „Ende“ aufrufen, dann geht der Stopp als Erstes hinaus.
+    private function beendeVideo() {
+        merkeVideo(false);
+        startFolgt = false;
+        stoppVersuche = 3;
+        if (fern.sollLaufen()) {
+            stoppeVideo();
+        }
+    }
+
+    // Läuft jede Sekunde. War das Handy weg oder blieb die Antwort aus, kommt der Stopp noch einmal.
+    // Erledigt ist es erst, wenn das Handy das Ende des Spiels kennt und dabei kein Video gemeldet hat.
+    private function pruefeVideoende() {
+        if (stoppVersuche == 0 || fern.wartet() || !handy.verbunden()) {
+            return;
+        }
+        if (fern.stand != Video.AUS) {
+            stoppVersuche--;
+            stoppeVideo();
+        } else if (eingaben.anzahlOffen() == 0) {
+            stoppVersuche = 0;
+        }
+    }
+
+    // Schlösse man die App jetzt, käme der Stopp vielleicht nie an.
+    private function videoNochAn() {
+        return stoppVersuche > 0 && (fern.stoppt() || fern.stand != Video.AUS);
+    }
+
+    // true: Die Uhr fragt erst nach.
+    function fragtVorSchliessen() {
+        if (videoNochAn()) {
+            frage(self, "Video noch an. Schließen?", :schliesse);
+            return true;
+        }
+        return false;
+    }
+
+    function schliesse() {
+        System.exit();
     }
 
     // Ohne das hier bliebe eine Aufzeichnung ohne App zurück und die Uhr könnte hängen.
@@ -132,10 +180,11 @@ class Spiel {
             }
             return true;
         }
-        return !(zustand == Zustand.BEREIT && taste == WatchUi.KEY_ESC);
+        return !(zustand == Zustand.BEREIT && taste == WatchUi.KEY_ESC) || fragtVorSchliessen();
     }
 
     function starte(ichSchlageAuf) {
+        stoppVersuche = 0;
         aufzeichnung.vergissZeit();
         nimmAuf(ichSchlageAuf ? Art.START_ICH : Art.START_GEGNER);
     }
@@ -169,12 +218,12 @@ class Spiel {
     }
 
     function speichere() {
+        beendeVideo();
         // Nach einer Unterbrechung ist schon gespeichert.
         if (aufzeichnung.gibtEs()) {
             schreibeWerte();
             protokoll.schreibe(aufzeichnung.speichere() ? "gespeichert" : "NICHT gespeichert");
         }
-        merkeVideo(false);
         wechsle(Zustand.BEREIT, Art.ENDE);
     }
 
@@ -194,8 +243,8 @@ class Spiel {
     }
 
     function verwirf() {
+        beendeVideo();
         aufzeichnung.verwirf();
-        merkeVideo(false);
         wechsle(Zustand.BEREIT, Art.VERWORFEN);
     }
 

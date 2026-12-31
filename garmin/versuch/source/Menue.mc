@@ -9,7 +9,7 @@ function oeffneMenue(spiel) {
         menue.addItem(new WatchUi.MenuItem("Pause", spiel.fern.sollLaufen() ? "Video auch" : null, :pause, null));
     } else if (spiel.zustand != Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("Weiter", spiel.videoWartet ? "Video auch" : null, :weiter, null));
-        menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+        menue.addItem(new WatchUi.MenuItem("Speichern", spiel.fern.sollLaufen() ? "stoppt auch Video" : "und beenden", :speichern, null));
     }
     if (spiel.fern.stand == Video.AUS || spiel.fern.stoppt()) {
         menue.addItem(new WatchUi.MenuItem("Video starten", "am Handy", :videoStart, null));
@@ -25,7 +25,7 @@ function oeffneMenue(spiel) {
         menue.addItem(new WatchUi.MenuItem("Start", "Tennis aufzeichnen", :start, null));
     } else {
         if (spiel.zustand == Zustand.LAEUFT) {
-            menue.addItem(new WatchUi.MenuItem("Speichern", "und beenden", :speichern, null));
+            menue.addItem(new WatchUi.MenuItem("Speichern", spiel.fern.sollLaufen() ? "stoppt auch Video" : "und beenden", :speichern, null));
         }
         menue.addItem(new WatchUi.MenuItem(spiel.zeigtWerte ? "Punkte zeigen" : "Werte zeigen", "oder wischen", :blaettern, null));
     }
@@ -89,7 +89,7 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
         if (was == :videoStart) {
             spiel.starteVideo();
         } else if (was == :videoStopp) {
-            frage("Video stoppen?", :stoppeVideo);
+            frage(spiel, "Video stoppen?", :stoppeVideo);
         } else if (was == :teil) {
             spiel.handy.befiehl(Befehl.TEIL);
         } else if (was == :bild) {
@@ -107,20 +107,22 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
         } else if (was == :speichern) {
             spiel.speichere();
         } else if (was == :verwerfen) {
-            frage("Aufzeichnung verwerfen?", :verwirf);
+            frage(spiel, "Aufzeichnung verwerfen?", :verwirf);
         } else if (was == :loeschen) {
-            frage("Alles löschen?", :loescheAlles);
+            frage(spiel, "Alles löschen?", :loescheAlles);
         } else if (was == :protokoll) {
             var seite = new Protokollseite(spiel.protokoll);
             WatchUi.pushView(seite, new Protokolltasten(seite), WatchUi.SLIDE_UP);
         } else if (was == :schliessen) {
-            System.exit();
+            if (!spiel.fragtVorSchliessen()) {
+                spiel.schliesse();
+            }
         }
     }
+}
 
-    private function frage(text, tu) {
-        WatchUi.pushView(new WatchUi.Confirmation(text), new Antwort(spiel.method(tu)), WatchUi.SLIDE_IMMEDIATE);
-    }
+function frage(spiel, text, tu) {
+    WatchUi.pushView(new WatchUi.Confirmation(text), new Antwort(spiel.method(tu)), WatchUi.SLIDE_IMMEDIATE);
 }
 
 class Antwort extends WatchUi.ConfirmationDelegate {

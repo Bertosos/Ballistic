@@ -58,6 +58,8 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 
 **Pause:** links Mitte lang, dann rechts oben; „Pause“ steht im Spiel ganz oben. Gespeichert wird noch nichts, rechts oben geht es weiter. Läuft das Video, hält es mit an („Video wartet“) und startet beim Weitermachen wieder; warte dann auf „Video läuft“. **In der Pause die App nicht verlassen**, sonst speichert die Uhr die Einheit. Punkte und Stand bleiben auch dann erhalten.
 
+**Speichern und Verwerfen stoppen auch das Video** (ab Fassung 6). Fehlt das Handy gerade oder antwortet es nicht, versucht es die Uhr weiter, solange die App offen ist. Auf „Video ist aus“ warten; schließt du die App vorher, fragt sie nach.
+
 **Video am Handy:** links Mitte lang, dann „Video starten“. Läuft es, stehen dort „Neuer Teil“ und „Video stoppen“. Die Kamera-App muss offen sein und auf „Aufnehmen“ stehen. Ab 0.44.1-uhr4 darf der Bildschirm dabei ausgehen.
 
 - „Video läuft“ und **lang-kurz** vibrieren: Das Handy nimmt wirklich auf. Danach steht unten „Video, Teil 1“.
