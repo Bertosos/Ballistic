@@ -46,7 +46,7 @@ class Dekoder(ctx: Context, uri: Uri, surface: Surface?) : Closeable {
 
     init {
         try {
-            quelle.setDataSource(ctx, uri, null)
+            Videoquelle.setze(quelle, ctx, uri)
             val spur = (0 until quelle.trackCount).firstOrNull {
                 quelle.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
             } ?: error("Die Datei enthält kein Video")

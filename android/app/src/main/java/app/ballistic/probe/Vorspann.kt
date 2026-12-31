@@ -30,7 +30,7 @@ data class Vorspann(val a: String, val b: String, val datum: String, val ort: St
         /** Am Tag der Aufnahme; steht er im Dateinamen, gilt der: Ein bearbeitetes Video trägt in sich nur den Tag der Bearbeitung. */
         fun datum(ctx: Context, uri: Uri, name: String): String = (ausName(name) ?: runCatching {
             val r = MediaMetadataRetriever()
-            try { r.setDataSource(ctx, uri); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { ausVideo(it) } } finally { r.release() }
+            try { Videoquelle.setze(r, ctx, uri); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { ausVideo(it) } } finally { r.release() }
         }.getOrNull())?.format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.GERMANY)).orEmpty()
 
         private val JAHR_ZUERST = Regex("(?<!\\d)(20\\d\\d)([-_. ]?)(\\d\\d)\\2(\\d\\d)(?!\\d)")

@@ -63,7 +63,7 @@ class Videoeintrag(val uri: Uri, val name: String, /** Namen und Sätze, Zahl de
             return runCatching {
                 val r = MediaMetadataRetriever()
                 try {
-                    r.setDataSource(ctx, uri)
+                    Videoquelle.setze(r, ctx, uri)
                     r.getScaledFrameAtTime((t * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, B, H)
                 } finally { r.release() }
             }.onFailure { Log.w("Videoliste", "Kein Vorschaubild", it) }.getOrNull()?.also { b ->

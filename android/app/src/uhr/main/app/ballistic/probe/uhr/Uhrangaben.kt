@@ -68,7 +68,7 @@ internal class Uhrangaben private constructor(
         private val ZAEHLT = setOf(Art.PUNKT_ICH, Art.PUNKT_GEGNER, Art.FEHLER, Art.ZURUECK)
         private const val NACHLAUF = 60.0 // s
         private const val UHRZEIT = 30_000L // ms; weiter gehen Uhr und Handy nicht auseinander, beide stellen sich nach dem Netz oder GPS
-        private const val VERLAESSLICH = 0.75 // an nachgespielten Matches der beste Kompromiss; auch wer nie einen vergisst, hat bei 6 % Netzrollern nur etwa 85 %
+        private const val VERLAESSLICH = 0.85 // an nachgespielten Matches: hilft dem, der jeden eingibt, und schadet kaum dem, der manchen vergisst; mit 0,75 schadete es schon bei jedem zehnten vergessenen
         private const val PASST = 0.7 // so viele Zuordnungen müssen sicher sein; an nachgespielten Matches waren es sonst mindestens 84 %, bei falscher Uhrzeit höchstens 67 %
 
         /** Jedes Match, das an der Uhr begonnen wurde. */
@@ -79,6 +79,19 @@ internal class Uhrangaben private constructor(
 
         /** So viele Millisekunden ist das Handy voraus. Kam alles erst später an, ist das unbekannt, und es gilt 0. */
         internal fun voraus(match: List<Eingabe>) = match.minOf { it.angekommen - 1000 * it.zeit }.let { if (abs(it) < UHRZEIT) it else 0 }
+
+        /**
+         * Besteht das Video aus mehreren Aufnahmen, fehlen darin die Pausen. Dann rücken die Eingaben so zusammen, als wäre es am Stück
+         * aufgenommen. stelle: Uhrzeit am Handy [ms seit 1970] → Stelle im Video [s], beginn: Uhrzeit des ersten Bildes.
+         */
+        fun ohnePausen(match: List<Eingabe>, stelle: (Long) -> Double?, beginn: Long?): List<Eingabe> {
+            val voraus = voraus(match)
+            return match.map { e ->
+                val t = beginn?.let { stelle(1000 * e.zeit + voraus) } ?: return match
+                val weg = Math.round((1000 * e.zeit + voraus - beginn) / 1000.0 - t)
+                e.copy(zeit = e.zeit - weg, angekommen = e.angekommen - 1000 * weg)
+            }
+        }
 
         /**
          * beginne: Zu diesen Zeiten kann das Video begonnen haben [ms seit 1970, nach dem Handy], die wahrscheinlichste zuerst. angaben: wie sie

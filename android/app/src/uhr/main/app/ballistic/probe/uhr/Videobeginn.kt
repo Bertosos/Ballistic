@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
+import app.ballistic.probe.Videoquelle
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -35,7 +36,7 @@ internal object Videobeginn {
         }.getOrNull() else null
         val steht = runCatching {
             val r = MediaMetadataRetriever()
-            try { r.setDataSource(ctx, uri); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let(::ausVideo) } finally { r.release() }
+            try { Videoquelle.setze(r, ctx, uri); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let(::ausVideo) } finally { r.release() }
         }.getOrNull()
         return ordne(ausName(name), eintrag, steht, eigenes, dauer)
     }

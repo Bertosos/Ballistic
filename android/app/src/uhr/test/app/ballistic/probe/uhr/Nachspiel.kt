@@ -24,7 +24,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List<Double>, saat: Long, val fehler: Fehler = Fehler(), erster: Int = 0) {
     /** vergisst: so oft vergisst der Nutzer einen Punkt; vertippt: so oft drückt er falsch; versatz: So viele Sekunden geht die Uhr falsch;
-     * knopf: so oft drückt er bei einem Aufschlagfehler; netz: So viele 1. Aufschläge werden wiederholt, dafür drückt er nichts. */
+     * knopf: so oft drückt er bei einem Aufschlagfehler; netz: So oft geht vorher ein Netzroller, der wiederholt wird; dafür drückt er nichts. */
     class Fehler(val vergisst: Double = 0.04, val vertippt: Double = 0.03, val video: Boolean = true, val versatz: Double = 1.5, /** null: gemischt */ val art: Nachtrag? = null, val knopf: Double = 0.6, val netz: Double = 0.0)
     enum class Nachtrag { GLEICH_DER_REIHE_NACH, GLEICH_NEUER_ZUERST, SPAETER, ZURUECK_UND_NEU, NIE }
 
@@ -51,10 +51,10 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
             if (letzteSeite != null && letzterAuf >= 0 && m.nearPlayer != letzterAuf && ja(0.04)) verdreht = !verdreht // vergisst zu wechseln
             letzterAuf = m.nearPlayer; letzteSeite = m.sideOf(m.server)
             val zweiter = if (ja(0.35)) 8 + 4 * r.nextDouble() else null
-            val netz = if (zweiter == null && fehler.netz > 0 && ja(fehler.netz)) 8 + 4 * r.nextDouble() else null
+            val netz = if (fehler.netz > 0 && ja(fehler.netz)) 8 + 4 * r.nextDouble() else null
             val ichVorn = (m.nearPlayer == 0) != verdreht
-            val ende = t + (zweiter ?: netz ?: 0.0) + max(1.5, dauern[k])
-            l += Punkt(t, zweiter?.let { t + it }, ende, g == 0, m.server == 0, if ((m.server == 0) == ichVorn) Seite.VORN else Seite.HINTEN, if (m.serveSide == CourtHalf.DEUCE) Haelfte.EINSTAND else Haelfte.VORTEIL, ichVorn, netz?.let { t + it })
+            val ende = t + (netz ?: 0.0) + (zweiter ?: 0.0) + max(1.5, dauern[k])
+            l += Punkt(t, zweiter?.let { t + (netz ?: 0.0) + it }, ende, g == 0, m.server == 0, if ((m.server == 0) == ichVorn) Seite.VORN else Seite.HINTEN, if (m.serveSide == CourtHalf.DEUCE) Haelfte.EINSTAND else Haelfte.VORTEIL, ichVorn, netz?.let { t + it })
             m = m.point(g)
             t = ende + max(9.0, pausen[k])
         }

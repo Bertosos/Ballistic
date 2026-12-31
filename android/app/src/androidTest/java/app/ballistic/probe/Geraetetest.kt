@@ -124,6 +124,8 @@ class Geraetetest : Instrumentation() {
             if (r.isFailure) { fehler++; runCatching { foto("fehler$fehler") } }
         }
         pruefe("Aufnahme in zwei Teilen mit Ton", ::teile)
+        pruefe("Neuer Teil nach der eingestellten Zeit", ::teileNachZeit)
+        pruefe("Ganzes Spiel aus zwei Teilen", ::ganzesSpiel)
         pruefe("Abtastraten des Mikrofons", ::mikrofon)
         pruefe("Auswertung eines Videos", ::auswertung)
         pruefe("Player trifft jedes Bild", ::player)
@@ -171,9 +173,9 @@ class Geraetetest : Instrumentation() {
         check(zeilen.size == 3 && zeilen[0].startsWith("48 kHz verlangt: ") && "liefert" in zeilen[0]) { "48 kHz gehen nicht: ${zeilen[0]}" }
     }
 
-    private fun schreibe(name: String, mitTon: Boolean, trenneBei: Int): List<Uri> {
+    private fun schreibe(name: String, mitTon: Boolean, trenneBei: Int, teilUs: Long = 60_000_000L): List<Uri> {
         szene.leer // vorher rechnen: Danach muss es ungefähr in Echtzeit gehen, sonst läuft der Ton davon
-        val aus = Teilschreiber(ctx, name, mitTon, 60_000_000L, ::melde)
+        val aus = Teilschreiber(ctx, name, mitTon, teilUs, ::melde)
         val ton = if (mitTon) Tonaufnahme(ctx, aus) else null
         warte("Ton bereit") { if (aus.tonBereit) true else null } // sonst fehlt die erste Sekunde
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -239,7 +241,8 @@ class Geraetetest : Instrumentation() {
     private fun zeit(basis: Long, i: Int) = basis + i * 1_000_000L / FPS
 
     private fun teile() {
-        val t = schreibe("geraetetest_teile", mitTon = true, trenneBei = 40)
+        val t = schreibe("ballistic_20260102_030405", mitTon = true, trenneBei = 40)
+        zweiTeile = t
         check(t.size == 2) { "${t.size} Teile statt 2" }
         var bilder = 0
         for (u in t) {
@@ -257,6 +260,60 @@ class Geraetetest : Instrumentation() {
             }
         }
         check(bilder == szene.bilder(FPS.toDouble())) { "$bilder Bilder in den Teilen statt ${szene.bilder(FPS.toDouble())}" }
+    }
+
+    private var zweiTeile = emptyList<Uri>()
+
+    /** Der Wechsel nach der eingestellten Zeit; die nächste Datei ist dann schon angelegt, und am Ende bleibt keine leere übrig. */
+    private fun teileNachZeit() {
+        val t = schreibe("ballistic_20260102_040506", mitTon = false, trenneBei = -1, teilUs = 1_000_000L)
+        try {
+            check(t.size >= 2) { "${t.size} Teile" }
+            val bilder = t.sumOf { u -> Dekoder(ctx, u, null).use { it.zeiten().size } }
+            check(bilder == szene.bilder(FPS.toDouble())) { "$bilder Bilder in ${t.size} Teilen statt ${szene.bilder(FPS.toDouble())}" }
+            val m = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val da = ctx.contentResolver.query(m, arrayOf(MediaStore.Video.Media._ID), Bundle().apply {
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?")
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("%20260102_040506%"))
+                if (android.os.Build.VERSION.SDK_INT >= 30) putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }, null)!!.use { it.count }
+            check(da == t.size) { "$da Einträge in der Galerie für ${t.size} Teile" }
+        } finally { t.forEach { ctx.contentResolver.delete(it, null, null) } }
+    }
+
+    /** Zwei Teile, zu lesen, zu hören und auszuwerten wie ein Video. */
+    private fun ganzesSpiel() {
+        val t = zweiTeile
+        check(t.size == 2) { "Die Teile fehlen" }
+        try {
+            val gefunden = Aufnahme.zusammen(Videodatei.alle(ctx), Videodatei.von(ctx, t[1]))
+            check(gefunden.singleOrNull()?.teile?.map { it.uri } == t) { "Gefunden: ${gefunden.map { a -> a.teile.map { it.name } }}, gesucht: $t" }
+            val s = Spielvideo.aus(ctx, gefunden[0].teile)
+            check(s.name == "Spiel_20260102_030405.mp4" && Videoquelle.name(ctx, s.uri) == s.name) { s.name }
+            val einzeln = t.map { u -> Dekoder(ctx, u, null).use { it.zeiten() } }
+            Dekoder(ctx, s.uri, null).use { d ->
+                val z = d.zeiten()
+                check(z.size == einzeln.sumOf { it.size }) { "${z.size} Bilder statt ${einzeln.sumOf { it.size }}" }
+                val abstand = z.toList().zipWithNext { a, b -> b - a }
+                melde("  Naht: ${abstand[einzeln[0].size - 1]} µs, sonst ${abstand.min()} bis ${abstand.max()} µs")
+                check(abstand[einzeln[0].size - 1] in 800_000L / FPS..1_200_000L / FPS) { "Lücke an der Naht" }
+                var n = 0; var zuletzt = -1L
+                while (true) { val o = d.naechstes(); if (o < 0) break; check(d.zeitUs > zuletzt) { "Bild $n in falscher Reihenfolge" }; zuletzt = d.zeitUs; d.zeige(o, false); n++ }
+                check(n == z.size) { "$n Bilder gelesen, ${z.size} im Verzeichnis" }
+                // Mitten in den zweiten Teil springen
+                d.springe(z[einzeln[0].size + 5]); val o = d.naechstes(); check(o >= 0 && d.zeitUs >= z[einzeln[0].size]) { "Sprung landet bei ${d.zeitUs}" }; d.zeige(o, false)
+            }
+            checkNotNull(Begleitton.oeffne(ctx, s.uri)) { "Kein Ton beim Abspielen" }.close()
+            checkNotNull(Videoeintrag.vorschaubild(ctx, s.uri, 0.5)) { "Kein Vorschaubild" }
+            val nein = AtomicBoolean(false)
+            val bg = Dekoder(ctx, s.uri, null).use { VideoActivity.leererPlatz(it, nein) { } }
+            val k = Kalibrierung.ausLinien(bg.grau(), grob())
+            val e = VideoActivity.werteVideoAus(ctx, s.uri, s.name, bg, k, Szene.GELB_NETZ, "Ersatznetz", true, false, false, false, nein) { _, _ -> }
+            check(e.zeitenUs.size == szene.bilder(FPS.toDouble())) { "${e.zeitenUs.size} Bilder ausgewertet" }
+            e.marken.first { it.aufsprung }.let { b -> szene.pruefeAufsprung(b.t, b.x, b.y)?.let { error(it) } }
+            check(e.messdaten!!.knalle != null) { "Die Tonspur wurde nicht gehört" }
+        } finally { t.forEach { ctx.contentResolver.delete(it, null, null) } }
+        check("gelöscht" in runCatching { Dekoder(ctx, Spielvideo.aus(ctx, t.map { Videodatei(it, "weg.mp4", null, 0.0) }).uri, null).close() }.exceptionOrNull()?.message.orEmpty()) { "Fehlt ein Teil, muss das dastehen" }
     }
 
     // ------------------------------------------------------------ Auswertung und Anzeige

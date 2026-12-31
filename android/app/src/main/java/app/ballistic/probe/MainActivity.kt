@@ -510,7 +510,7 @@ class MainActivity : Activity() {
     private fun tester(): FpsTest = tester ?: FpsTest(this) { log(it) }.also { tester = it }
 
     private fun pick(wofuer: Int, art: String) {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(art)
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(art).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, wofuer == PICK_VIDEO)
         startActivityForResult(pick, wofuer)
     }
 
@@ -527,10 +527,11 @@ class MainActivity : Activity() {
                 log("✓ Ballmodell geladen.")
             }
         }
-        if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && uri != null) {
+        val uris = data?.clipData?.let { c -> List(c.itemCount) { c.getItemAt(it).uri } }?.filterNotNull()?.ifEmpty { null } ?: listOfNotNull(uri)
+        if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && uris.isNotEmpty()) {
             // Zugriff behalten, damit sich das Video auch später noch ansehen lässt
-            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            oeffneVideo(uri)
+            for (u in uris) runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            Spielauswahl.nimm(this, uris, ::oeffneVideo) { pick(PICK_VIDEO, "video/*") }
         }
     }
 

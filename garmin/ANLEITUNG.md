@@ -52,7 +52,7 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 
 **Spielstand:** Vor dem Start fragt die App, wer zuerst aufschlägt. Dann zählt sie wie im Tennis: 15, 30, 40, Vorteil, Spiele und Sätze, Tiebreak bei 6:6, zwei Gewinnsätze. **Links stehst immer du**, rechts der Gegner, auch wenn der Gegner aufschlägt. Der gelbe Ball zeigt, wer aufschlägt. Nach dem Matchball zählt nichts mehr; „zurück“ geht weiterhin, zum Speichern ins Menü.
 
-**Netzaufschlag, der wiederholt wird:** nichts drücken, es bleibt der 1. Aufschlag. Hast du schon „Fehler“ gedrückt, nimm ihn mit rechts unten zurück.
+**Netzaufschlag, der wiederholt wird:** nichts drücken, es bleibt der 1. Aufschlag. Hast du schon „Fehler“ gedrückt, nimm ihn mit rechts unten zurück. Für die Statistik im Video ist es sogar am sichersten, „Fehler“ zu drücken und gleich zurückzunehmen: Dann weiß die Kamera-App, dass wiederholt wurde. Wird der wiederholte Aufschlag ein Fehler, einmal „Fehler“ drücken wie sonst.
 
 **Pause:** links Mitte lang, dann rechts oben; „Pause“ steht im Spiel ganz oben. Gespeichert wird noch nichts, rechts oben geht es weiter. Läuft das Video, hält es mit an („Video wartet“) und startet beim Weitermachen wieder; warte dann auf „Video läuft“. **In der Pause die App nicht verlassen**, sonst speichert die Uhr die Einheit. Punkte und Stand bleiben auch dann erhalten.
 

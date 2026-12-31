@@ -33,6 +33,10 @@ unter *Movies/Ballistic*.
 - **Teile statt einer Riesendatei:** Alle 5 Minuten beginnt ohne Lücke eine neue, durchnummerierte Datei. Mit der
   **Lauter-Taste** (oder einem Bluetooth-Auslöser) geht das sofort, z. B. nach jedem Spiel. Nach einem Absturz fehlt
   höchstens der letzte Teil. Unter 2 GB freiem Speicher hört die Aufnahme von selbst auf.
+- **Beim Wechsel geht kein Bild verloren:** Kamera und Encoder laufen durch, gewechselt wird zwischen zwei Bildern an einem Schlüsselbild
+  (`Teilschreiber`). Ab 0.44.1-uhr6 ist die nächste Datei 3 s vorher angelegt, damit der Encoder nicht darauf warten muss, und das Protokoll nennt
+  den größten Abstand zweier Bilder in der ersten Sekunde danach („Wechsel zu Teil 2: höchstens …“). **Am S23 noch nicht gemessen.**
+- **Auswerten als ein Video** (ab 0.44.1-uhr6): siehe „Ganzes Spiel auswerten“ unten.
 - Bildstabilisierung und Zoom sind in diesem Modus automatisch aus bzw. 1x.
 
 ### Speicher (ab 0.44.1-uhr4)
@@ -62,6 +66,18 @@ unter *Movies/Ballistic*.
 - Haken **„Bildschirm darf ausgehen“** weg: Er bleibt an und wird nur schwarz. Das braucht, wer die **Lauter-Taste** oder einen Bluetooth-Auslöser
   verwendet, denn bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an. Der Hinweis auf die Taste steht deshalb nur dann da.
 - Nimmt Android die Kamera weg oder kommt 5 s kein Bild, endet die Aufnahme mit einer Meldung im Protokoll; die Uhr zeigt dann „Video ist aus!“.
+
+### Ganzes Spiel auswerten (ab 0.44.1-uhr6)
+
+- „Video auswerten“ und **irgendeinen Teil** wählen. Die App findet die anderen Teile derselben Aufnahme und die Aufnahmen davor und danach mit
+  höchstens 30 min Pause (`Aufnahme.zusammen`) und fragt, was dazugehört. Mehrere Dateien lassen sich auch selbst auswählen (lange drücken).
+- **Kopiert wird nichts:** `Mp4Verbund` baut ein gemeinsames Inhaltsverzeichnis, die Dateien bleiben, wie sie sind (`Spielvideo`, `Videoquelle`). Die
+  Teile müssen deshalb in der Galerie bleiben und mit derselben Einstellung aufgenommen sein.
+- Geprüft an zerschnittenen Videos (H.264 mit und ohne B-Bilder, HEVC): alle 840 Bilder bitgleich mit der ungeschnittenen Aufnahme, gleiche Zeiten.
+- Nach einer Neuinstallation gehören der App ihre alten Videos nicht mehr, dann muss man alle Teile selbst auswählen.
+- Die Punkte der Uhr passen auch über Pausen hinweg: Die Zeit dazwischen fehlt im Video und wird herausgerechnet (`Uhrangaben.ohnePausen`).
+- **Dauer:** Am S23 waren es 55 bis 102 Bilder/s. Zwei Stunden mit 60 Bildern sind 430 000 Bilder, also grob 1,5 Stunden; mit 120 doppelt so viel.
+  **So lange Videos hat noch niemand ausgewertet** (bisher höchstens 74 min mit 30 Bildern/s), auch der Speicher dafür ist nicht gemessen.
 
 ## Was aufnehmen
 

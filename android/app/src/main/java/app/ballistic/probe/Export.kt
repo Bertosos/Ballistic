@@ -245,7 +245,7 @@ class Export(
         private var stueckUs = 0L
 
         init {
-            quelle.setDataSource(ctx, uri, null)
+            Videoquelle.setze(quelle, ctx, uri)
             val i = (0 until quelle.trackCount).firstOrNull { quelle.getTrackFormat(it).getString(MediaFormat.KEY_MIME) in ARTEN }
             if (i != null) {
                 quelle.selectTrack(i)

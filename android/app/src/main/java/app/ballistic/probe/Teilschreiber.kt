@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import java.nio.ByteBuffer
+import java.util.Locale
+import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -32,6 +34,7 @@ class Teilschreiber(
         var bisUs = startUs // letztes Bild
     }
 
+    /** Schon angelegt, aber noch leer */ private class Datei(val uri: Uri, val fd: ParcelFileDescriptor, val name: String)
     private class Probe(val daten: ByteBuffer, val zeitUs: Long, val flags: Int)
 
     private val neuerTeil = AtomicBoolean(false)
@@ -46,9 +49,20 @@ class Teilschreiber(
     private var zu = false
     @Volatile var teile = 0; private set
     val fertigeTeile = ArrayList<Uri>()
+    private var naechste: FutureTask<Datei>? = null
+    private var naht: Teil? = null // seit dem Wechsel noch keine Sekunde vorbei
+    private var abstandUs = 0L // seitdem der größte zwischen zwei Bildern
+    private var ueblichUs = 0L
 
     /** Beim nächsten Schlüsselbild (höchstens 1 s) einen neuen Teil beginnen, z. B. nach einem Game. */
-    fun trenne() = neuerTeil.set(true)
+    fun trenne() { neuerTeil.set(true); synchronized(this) { if (teil != null && !zu) bereite() } }
+
+    /** Die Datei für den nächsten Teil schon vorher anlegen: Beim Wechsel darf der Encoder nicht warten müssen, sonst gingen Bilder verloren. */
+    private fun bereite() {
+        if (naechste != null || datei != null) return
+        val nr = teile + 1
+        naechste = FutureTask { lege(nr) }.also { Thread(it, "naechsterteil").start() }
+    }
 
     @Synchronized fun bildFormat(f: MediaFormat) { bildFormat = f }
     @Synchronized fun tonFormat(f: MediaFormat) { tonFormat = f }
@@ -75,8 +89,18 @@ class Teilschreiber(
             voriger?.let(::schliesse)
             voriger = t
             teil = oeffne(info.presentationTimeUs)
-        }
+            naht = teil
+            abstandUs = 0
+            ueblichUs = (t.bisUs - t.startUs) / maxOf(1, t.bilder - 1)
+        } else if (info.presentationTimeUs - t.startUs >= teilUs - VORHER_US) bereite()
         val z = teil!!
+        if (naht === z) {
+            abstandUs = maxOf(abstandUs, info.presentationTimeUs - letztesBildUs)
+            if (info.presentationTimeUs - z.startUs > 1_000_000) {
+                naht = null
+                log("  Wechsel zu Teil $teile: höchstens %.1f ms zwischen zwei Bildern, üblich sind %.1f ms".format(Locale.GERMANY, abstandUs / 1000.0, ueblichUs / 1000.0))
+            }
+        }
         schreibe(z, z.bild, b, info.offset, info.size, info.presentationTimeUs, info.flags)
         z.bilder++
         z.bisUs = info.presentationTimeUs
@@ -117,12 +141,18 @@ class Teilschreiber(
         if (spur == z.ton) z.toene++
     }
 
-    private fun oeffne(startUs: Long): Teil {
-        val name = "%s_%03d.mp4".format(basisname, ++teile)
+    private fun lege(nr: Int): Datei {
+        val name = "%s_%03d.mp4".format(basisname, nr)
         val uri = datei?.let(Uri::fromFile) ?: Galerie.neu(ctx, name)
-        val fd = ctx.contentResolver.openFileDescriptor(uri, "rw") ?: error("Datei nicht beschreibbar")
-        val m = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        return Teil(uri, fd, m, name, startUs).apply {
+        return Datei(uri, ctx.contentResolver.openFileDescriptor(uri, "rw") ?: error("Datei nicht beschreibbar"), name)
+    }
+
+    private fun oeffne(startUs: Long): Teil {
+        val nr = ++teile
+        val d = naechste?.let { runCatching { it.get() }.getOrNull() } ?: lege(nr)
+        naechste = null
+        val m = MediaMuxer(d.fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        return Teil(d.uri, d.fd, m, d.name, startUs).apply {
             bild = m.addTrack(bildFormat!!)
             if (mitTon) ton = m.addTrack(tonFormat!!)
             m.start()
@@ -161,8 +191,13 @@ class Teilschreiber(
                 teil?.let(::schliesse)
                 voriger = null
                 teil = null
+                // Angelegt, aber nicht mehr gebraucht
+                naechste?.let { f -> runCatching { f.get().let { it.fd.close(); ctx.contentResolver.delete(it.uri, null, null) } } }
+                naechste = null
             }
         }
         for (t in synchronized(schliesser) { schliesser.toList() }) t.join(60_000)
     }
+
+    private companion object { const val VORHER_US = 3_000_000L }
 }

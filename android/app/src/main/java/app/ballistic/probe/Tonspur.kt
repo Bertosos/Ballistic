@@ -105,7 +105,7 @@ class Tonspur(
             close()
             val q = MediaExtractor()
             quelle = q
-            q.setDataSource(ctx, uri, null)
+            Videoquelle.setze(q, ctx, uri)
             fun art(i: Int) = q.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
             spur = (0 until q.trackCount).firstOrNull { art(it).startsWith("audio/") } ?: return
             q.selectTrack(spur)

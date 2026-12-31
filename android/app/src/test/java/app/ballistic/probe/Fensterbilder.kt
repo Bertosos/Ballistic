@@ -220,6 +220,30 @@ class Fensterbilder {
     @Test fun `Start wie am S23`() = pruefe(1.15f, ::start)
     @Test fun `Start mit grosser Schrift`() = pruefe(1.3f, ::start)
 
+    @Test fun `Ganzes Spiel wie am S23`() = pruefe(1.15f, ::spielauswahl)
+    @Test fun `Ganzes Spiel mit grosser Schrift`() = pruefe(1.3f, ::spielauswahl)
+
+    private fun spielauswahl(s: Float) {
+        schrift = s
+        RuntimeEnvironment.setFontScale(s)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); ruhe()
+        val zone = java.time.ZoneId.of("Europe/Vienna")
+        fun teile(zeit: String, n: Int) = (1..n).map { Videodatei(Uri.parse("content://media/$zeit/$it"), "ballistic_20261231_${zeit}_%03d.mp4".format(it), null, 300.0) }
+        val eins = teile("101500", 6); val zwei = teile("104800", 8)
+        var gewaehlt = emptyList<String>(); var einzeln = 0
+        fun frage(alle: List<Videodatei>) = Spielauswahl.frage(a, eins[2], Aufnahme.zusammen(alle, eins[2], zone), 59.4, zone, { l -> gewaehlt = l.map { it.name } }) { einzeln++ }.show()
+        frage(eins)
+        tippe(zeige("spiel_eine", zu = false), "Zusammen auswerten")
+        assertEquals(eins.map { it.name }, gewaehlt)
+        frage(eins + zwei.filter { it.name != "ballistic_20261231_104800_003.mp4" })
+        val v = zeige("spiel_zwei", zu = false)
+        alle(v).filterIsInstance<android.widget.CheckBox>().first().performClick(); ruhe()
+        tippe(zeige("spiel_zwei_ab", zu = false), "Zusammen auswerten")
+        assertEquals(7, gewaehlt.size); assertTrue(gewaehlt.all { "104800" in it })
+        frage(eins); tippe(zeige("spiel_eine", zu = false), "Nur diesen Teil")
+        assertEquals(1, einzeln)
+    }
+
     private fun start(s: Float) {
         schrift = s
         RuntimeEnvironment.setFontScale(s)

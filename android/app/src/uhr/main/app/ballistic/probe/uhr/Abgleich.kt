@@ -63,7 +63,7 @@ internal class Uhrpunkt(
             for ((e, danach) in match.zip(Uhrpost.staende(match))) {
                 if (vorher != null && e.zeit - zuletzt > KETTE) kette()
                 val n = danach?.points?.size ?: 0
-                if (n < zeiten.size) wiederholt.removeAll { it >= n } else if (e.art == Art.ZURUECK.nr) wiederholt += n // Der Stand blieb, also ging ein Aufschlagfehler zurück
+                if (n < zeiten.size) wiederholt.removeAll { it >= n } else if (e.art == Art.ZURUECK.nr && e.zeit - zuletzt <= KETTE) wiederholt += n // Der Stand blieb, also ging ein Aufschlagfehler zurück, und zwar noch vor dem nächsten Aufschlag
                 if (n < zeiten.size) {
                     if (vorher == null) { vorher = zeiten.zip(wer); kleinste = zeiten.size; begann = e.zeit }
                     while (zeiten.size > n) { zeiten.removeAt(zeiten.size - 1); wer.removeAt(wer.size - 1) }

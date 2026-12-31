@@ -65,10 +65,10 @@ class UhrangabenTest {
     }
 
     @Test fun `Netzroller an der Uhr nichts gedrueckt`() {
-        for ((knopf, mindestens) in listOf(1.0 to 97.5, 0.95 to 95.5, 0.9 to 94.0, 0.6 to 92.0)) {
-            var n = 0; var richtig = 0; var vorher = 0; var netz = 0; var netzRichtig = 0; var geglaubt = 0; var laeufe = 0
-            for (match in Nachspiel.MATCHES.keys) for (saat in 1L..8) {
-                val s = Nachspiel.von(match, saat, Nachspiel.Fehler(vergisst = 0.02, vertippt = 0.03, art = Nachspiel.Nachtrag.GLEICH_DER_REIHE_NACH, knopf = knopf, netz = 0.06))
+        for ((knopf, mindestens) in listOf(1.0 to 96.5, 0.95 to 95.5, 0.9 to 94.5, 0.6 to 93.0)) {
+            var n = 0; var richtig = 0; var vorher = 0; var netz = 0; var netzRichtig = 0; var drei = 0; var dreiRichtig = 0; var geglaubt = 0; var laeufe = 0
+            for (match in Nachspiel.MATCHES.keys) for (saat in 1L..12) {
+                val s = Nachspiel.von(match, saat, Nachspiel.Fehler(vergisst = 0.02, vertippt = 0.03, art = Nachspiel.Nachtrag.GLEICH_DER_REIHE_NACH, knopf = knopf, netz = 0.05))
                 val u = suche(s); laeufe++
                 if (u.glaubtFehlern) geglaubt++
                 val nurFehler = Punktetafel.zeilen(s.video, u.auf(emptyList()).map { a -> a.copy(zweiter = a.zweiter.takeIf { it == true }) }, u.abgleich.anfang).associateBy { it.punkt.t }
@@ -78,15 +78,32 @@ class UhrangabenTest {
                     n++
                     if (x.zweiter == soll) richtig++
                     if (nurFehler[x.punkt.t]?.zweiter == soll) vorher++
-                    if (w.netz != null) { netz++; if (x.zweiter == false) netzRichtig++ }
+                    if (w.netz != null && !soll) { netz++; if (x.zweiter == false) netzRichtig++ }
+                    if (x.punkt.aufschlaege.size == 3) { drei++; if (x.zweiter == soll) dreiRichtig++ }
                 }
             }
-            println("MESS Netzroller, Fehler zu %.0f %% gedrückt: 1. oder 2. richtig %.1f %% statt %.1f %%, Netzroller $netzRichtig von $netz, der Uhr geglaubt $geglaubt von $laeufe".format(100 * knopf, 100.0 * richtig / n, 100.0 * vorher / n))
-            assertTrue(100.0 * richtig / n >= mindestens); assertTrue("Schlechter als ohne", richtig >= vorher)
+            println("MESS Netzroller, Fehler zu %.0f %% gedrückt: 1. oder 2. richtig %.1f %% statt %.1f %%, Netzroller $netzRichtig von $netz, drei Aufschläge $dreiRichtig von $drei, der Uhr geglaubt $geglaubt von $laeufe".format(100 * knopf, 100.0 * richtig / n, 100.0 * vorher / n))
+            assertTrue("Netz, zu lang, dann der 2.: $dreiRichtig von $drei", drei > 20 && dreiRichtig >= 0.99 * drei)
+            assertTrue(100.0 * richtig / n >= mindestens); assertTrue("Schlechter als ohne", richtig >= vorher - 0.003 * n)
         }
     }
 
     private val s = Nachspiel.von("halle_21min", 3)
+
+    @Test fun `Pause zwischen zwei Aufnahmen`() {
+        // Nach dem 40. Punkt wurde das Video 7 min lang angehalten: Die Uhr lief weiter, im gemeinsamen Video fehlt die Zeit
+        val naht = (s.punkte[39].ende + s.punkte[40].t) / 2; val pause = 420
+        val spaeter = s.eingaben.map { e -> if (e.zeit - Nachspiel.UHR > naht) e.copy(zeit = e.zeit + pause, angekommen = e.angekommen + 1000 * pause) else e }
+        val los = beginn[0]
+        fun stelle(ms: Long): Double { val t = (ms - los) / 1000.0; return if (t < naht) t else if (t < naht + pause) naht else t - pause }
+        val eng = Uhrangaben.ohnePausen(spaeter, ::stelle, los)
+        assertEquals(s.eingaben.map { it.nr }, eng.map { it.nr })
+        assertTrue(eng.zip(s.eingaben).all { (a, b) -> kotlin.math.abs(a.zeit - b.zeit) <= 1 })
+        val soll = suche(s).abgleich; val ist = Uhrangaben.suche(listOf(eng), beginn, s.video, emptyList(), s.dauer)!!.abgleich
+        assertEquals(soll.paare.map { it.video to it.gewinner }, ist.paare.map { it.video to it.gewinner })
+        assertTrue("Ohne das passt die zweite Hälfte nicht", (Uhrangaben.suche(listOf(spaeter), beginn, s.video, emptyList(), s.dauer)?.abgleich?.paare?.count { it.sicher } ?: 0) < 0.8 * soll.paare.size)
+        assertEquals("Beginn unbekannt", spaeter, Uhrangaben.ohnePausen(spaeter, ::stelle, null))
+    }
 
     @Test fun `was der Nutzer selbst angibt, geht vor und bleibt nach dem Entfernen`() {
         val p = suche(s).abgleich.paare

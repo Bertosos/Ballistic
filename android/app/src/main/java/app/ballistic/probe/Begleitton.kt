@@ -51,7 +51,7 @@ class Begleitton private constructor(private val player: MediaPlayer) : Closeabl
         fun oeffne(ctx: Context, uri: Uri): Begleitton? {
             val quelle = MediaExtractor()
             val hatTon = try {
-                quelle.setDataSource(ctx, uri, null)
+                Videoquelle.setze(quelle, ctx, uri)
                 (0 until quelle.trackCount).any { quelle.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }
             } catch (_: Exception) {
                 false
@@ -63,7 +63,7 @@ class Begleitton private constructor(private val player: MediaPlayer) : Closeabl
             return try {
                 p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 p.setOnErrorListener { _, _, _ -> true }
-                p.setDataSource(ctx, uri)
+                Videoquelle.setze(p, ctx, uri)
                 p.prepare()
                 Begleitton(p)
             } catch (_: Exception) {

@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -170,9 +169,7 @@ class VideoActivity : Activity() {
         Blatt.frage(this, "Das hat nicht geklappt", (t.message ?: t.toString()) + rest, "Zurück", nein = null, tu = ::finish).setOnCancelListener { finish() }
     }
 
-    private fun dateiname(): String = runCatching {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment ?: "Video"
+    private fun dateiname(): String = Videoquelle.name(this, uri)
 
     // ------------------------------------------------------------ Schritt 1: Platz einpassen
     private fun bereiteVor() = Unterbrochen.zu(this, uri)?.let(::bieteFortsetzen) ?: passeEin()

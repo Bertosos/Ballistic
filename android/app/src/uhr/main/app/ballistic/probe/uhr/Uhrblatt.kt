@@ -9,6 +9,7 @@ import app.ballistic.probe.Bausteine.GELB
 import app.ballistic.probe.Bausteine.GRUEN
 import app.ballistic.probe.Bausteine.HELL
 import app.ballistic.probe.Blatt
+import app.ballistic.probe.Spielvideo
 import app.ballistic.probe.Wertung
 
 /** Punkte der Uhr in die Punkteliste übernehmen oder wieder entfernen. Vorher steht da, was dabei herauskommt. */
@@ -21,8 +22,9 @@ internal object Uhrblatt {
         val angaben = w.alleAngaben
         Thread {
             val r = runCatching {
-                val beginne = Videobeginn.aus(ctx, w.uri, w.erg.name, w.erg.dauer)
-                beginne to Uhrangaben.suche(matches, beginne, w.erg.punkte, angaben, w.erg.dauer)
+                val spiel = Spielvideo.lade(ctx, w.uri)
+                val beginne = spiel?.beginn?.let(::listOf) ?: Videobeginn.aus(ctx, w.uri, w.erg.name, w.erg.dauer)
+                beginne to Uhrangaben.suche(if (spiel == null) matches else matches.map { Uhrangaben.ohnePausen(it, spiel::stelle, spiel.beginn) }, beginne, w.erg.punkte, angaben, w.erg.dauer)
             }
             Handler(Looper.getMainLooper()).post {
                 if (!warte.isShowing) return@post

@@ -85,7 +85,7 @@ private class Schluesselbilder(ctx: Context, uri: Uri) : Closeable {
 
     init {
         try {
-            quelle.setDataSource(ctx, uri, null)
+            Videoquelle.setze(quelle, ctx, uri)
             quelle.selectTrack((0 until quelle.trackCount).first { quelle.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") })
         } catch (t: Throwable) {
             quelle.release()
