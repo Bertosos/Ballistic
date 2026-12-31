@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
 import app.ballistic.probe.R
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Bringt das Kamerabild auf die Uhr, als gewöhnliche Benachrichtigung mit Bild: Garmin Connect zeigt sie wie jede andere auf der Uhr, bei der
@@ -13,7 +15,7 @@ import app.ballistic.probe.R
  */
 internal object Bildpost {
     private const val KANAL = "uhrbild"
-    private const val NR = 71
+    private var letzte = 0
 
     private fun melder(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
 
@@ -25,13 +27,22 @@ internal object Bildpost {
 
     fun darf(ctx: Context) = melder(ctx).areNotificationsEnabled() && kanal(ctx).importance != NotificationManager.IMPORTANCE_NONE
 
-    /** bild null: Es gab keins. Auch das muss an der Uhr ankommen, sonst wartet man vergeblich. */
+    /**
+     * bild null: Es gab keins. Auch das muss an der Uhr ankommen, sonst wartet man vergeblich.
+     *
+     * Jedes Bild ist eine neue Benachrichtigung mit eigener Nummer und Uhrzeit. Bis uhr6 wurde die vorige zurückgenommen und unter derselben
+     * Nummer gleich wieder geschickt; an der Uhr des Nutzers erschien dann nur das erste Bild (31.12.2026).
+     */
+    @Synchronized
     fun schicke(ctx: Context, bild: Bitmap?) {
         kanal(ctx)
-        val b = Notification.Builder(ctx, KANAL).setSmallIcon(R.drawable.sym_kamera).setContentTitle("Kamerabild").setAutoCancel(true).setTimeoutAfter(15 * 60_000L)
+        letzte = maxOf(letzte + 1, (System.currentTimeMillis() / 1000).toInt()) // auch nach einem Neustart der App eine andere
+        val b = Notification.Builder(ctx, KANAL).setSmallIcon(R.drawable.sym_kamera).setContentTitle("Kamerabild ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))}")
+            .setGroup("$KANAL$letzte").setAutoCancel(true).setTimeoutAfter(15 * 60_000L)
         if (bild == null) b.setContentText("Ging nicht. Schau am Handy nach.")
         else b.setContentText("So sieht die Kamera den Platz").setLargeIcon(bild).setStyle(Notification.BigPictureStyle().bigPicture(bild).bigLargeIcon(null as Bitmap?))
-        melder(ctx).cancel(NR) // sonst ändert sich nur die vorige, und die Uhr meldet sich vielleicht nicht noch einmal
-        melder(ctx).notify(NR, b.build())
+        melder(ctx).notify(letzte, b.build())
+        // Das vorige bleibt noch stehen: Eins zurückzunehmen, während das nächste kommt, könnte die Uhr durcheinanderbringen
+        melder(ctx).activeNotifications.filter { it.notification.channelId == KANAL && it.id != letzte }.sortedBy { it.id }.dropLast(1).forEach { melder(ctx).cancel(it.id) }
     }
 }

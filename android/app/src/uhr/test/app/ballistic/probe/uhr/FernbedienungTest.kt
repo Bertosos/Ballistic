@@ -135,13 +135,21 @@ class FernbedienungTest {
         assertEquals(listOf(1, 0, 0, 0), aus(f.befiehl(Befehl.BILD)))
         val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888)
         k.fertig!!(Result.success(b))
-        fun post() = shadowOf(nm).allNotifications.single()
-        assertEquals("Kamerabild", post().extras.getString(Notification.EXTRA_TITLE))
+        fun alle() = nm.activeNotifications.sortedBy { it.id }
+        fun post() = alle().last().notification
+        assertTrue(post().extras.getString(Notification.EXTRA_TITLE)!!, Regex("Kamerabild \\d\\d:\\d\\d:\\d\\d").matches(post().extras.getString(Notification.EXTRA_TITLE)!!))
         @Suppress("DEPRECATION") assertEquals(480, post().extras.getParcelable<Bitmap>(Notification.EXTRA_PICTURE)!!.width)
         assertTrue(nm.getNotificationChannel(post().channelId).importance >= NotificationManager.IMPORTANCE_DEFAULT)
         assertEquals("nicht dauerhaft, sonst reicht Garmin Connect sie nicht weiter", 0, post().flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_LOCAL_ONLY))
         f.befiehl(Befehl.BILD); k.fertig!!(Result.failure(IllegalStateException("Kamera 0 öffnet nicht")))
         assertEquals("Ging nicht. Schau am Handy nach.", post().extras.getString(Notification.EXTRA_TEXT))
+        // Jedes ist eine neue Benachrichtigung, sonst zeigt die Uhr nur das erste
+        val bisher = alle().map { it.id }
+        assertEquals(2, bisher.toSet().size)
+        f.befiehl(Befehl.BILD); k.fertig!!(Result.success(b))
+        assertEquals("Höchstens das vorige bleibt daneben stehen", listOf(bisher[1]), alle().map { it.id }.dropLast(1))
+        assertTrue(alle().last().id > bisher[1])
+        assertEquals("Android fasst sie nicht zusammen", 2, alle().map { it.notification.group }.toSet().size)
     }
 
     @Test fun `Uhr und Handy meinen dasselbe`() {

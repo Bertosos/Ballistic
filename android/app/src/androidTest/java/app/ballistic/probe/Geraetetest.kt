@@ -1575,6 +1575,20 @@ class Geraetetest : Instrumentation() {
         melde("  Kamerabild ${b.width} x ${b.height}, Abweichung %.1f, Helligkeit ${hell.min()} bis ${hell.max()}".format(abweichung))
         check(abweichung < 10 && hell.max() - hell.min() > 60) { "Das Bild zeigt etwas anderes" }
         datei.delete()
+        // Garmin-Uhr, ab hier bis zum Ende der Funktion: Jedes Bild muss als neue Benachrichtigung ankommen, sonst zeigt die Uhr nur das erste
+        if (android.os.Build.VERSION.SDK_INT >= 33) uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        val melder = ctx.getSystemService(android.app.NotificationManager::class.java)
+        fun da() = melder.activeNotifications.filter { it.notification.channelId == "uhrbild" }.sortedBy { it.id }
+        try {
+            check(app.ballistic.probe.uhr.Bildpost.darf(ctx)) { "Benachrichtigungen sind aus" }
+            var vorher = -1
+            for (i in 1..3) {
+                app.ballistic.probe.uhr.Bildpost.schicke(ctx, b)
+                val n = warte("Benachrichtigung $i") { da().takeIf { l -> l.isNotEmpty() && l.last().id != vorher && l.size == minOf(i, 2) } }
+                check(vorher < 0 || n.first().id == vorher) { "Das vorige Bild ist weg" }
+                vorher = n.last().id
+            }
+        } finally { da().forEach { melder.cancel(it.id) } }
     }
 
     /** Malt in den Eingang eines Encoders, mit Zeitstempeln wie von einer Kamera. */
