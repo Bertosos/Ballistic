@@ -54,9 +54,11 @@ unter *Movies/Ballistic*.
 
 - 20 s nach dem letzten Tippen wird es schwarz, mit kleiner grauer Schrift (Zeit, Teil, Spielstand der Uhr), die jede Minute wandert. Danach geht der
   Bildschirm nach der Zeit aus, die am Handy eingestellt ist. Die Seitentaste geht auch.
+- Geprüft im Emulator mit einer normalen Kamera (30 Bilder): Sie lief bei ausgeschaltetem Bildschirm und erzwungenem Ruhezustand weiter und ließ
+  sich nach 65 s neu starten. Mit 120 Bildern geht das nur am S23.
 - `Aufnahmedienst` (Vordergrunddienst mit Kamera und Mikrofon) hält beides verfügbar. Er muss beginnen, solange die App zu sehen ist.
 - Haken **„Bildschirm darf ausgehen“** weg: Er bleibt an und wird nur schwarz. Das braucht, wer die **Lauter-Taste** oder einen Bluetooth-Auslöser
-  verwendet, denn bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an.
+  verwendet, denn bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an. Der Hinweis auf die Taste steht deshalb nur dann da.
 - Nimmt Android die Kamera weg oder kommt 5 s kein Bild, endet die Aufnahme mit einer Meldung im Protokoll; die Uhr zeigt dann „Video ist aus!“.
 
 ## Was aufnehmen

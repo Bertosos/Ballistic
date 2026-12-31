@@ -378,11 +378,14 @@ class MainActivity : Activity() {
                 addView(arten, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(1) })
                 addView(platz, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(2) })
                 addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-                addView(haken("Bildschirm darf ausgehen", darfAus) { darfAus = it; halteAn() }.apply { textSize = 16f; minHeight = px(KNOPF_ENG); minimumHeight = px(KNOPF_ENG) })
-                addView(uhrzeile(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) // Garmin-Uhr
-                addView(text(16f, HELL, "Lauter-Taste: neuer Teil, solange der Bildschirm an ist").apply {
+                // Bei ausgeschaltetem Bildschirm kommt der Tastendruck nicht an
+                val taste = text(16f, HELL, "Lauter-Taste: neuer Teil").apply {
                     setCompoundDrawables(symbol(R.drawable.sym_lauter, HELL, 24), null, null, null); compoundDrawablePadding = px(10); gravity = Gravity.CENTER_VERTICAL
-                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4) })
+                    visibility = if (darfAus) View.GONE else View.VISIBLE
+                }
+                addView(haken("Bildschirm darf ausgehen", darfAus) { darfAus = it; taste.visibility = if (it) View.GONE else View.VISIBLE; halteAn() }.apply { textSize = 16f; minHeight = px(KNOPF_ENG); minimumHeight = px(KNOPF_ENG) })
+                addView(uhrzeile(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) // Garmin-Uhr
+                addView(taste, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4) })
             })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 0.7f))
         addView(View(context).apply { setBackgroundColor(FEIN) }, LinearLayout.LayoutParams(maxOf(1, px(1)), MATCH_PARENT))

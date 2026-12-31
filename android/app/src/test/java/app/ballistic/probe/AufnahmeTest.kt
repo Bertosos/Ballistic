@@ -83,8 +83,9 @@ class AufnahmeTest {
         // Aus und wieder an: erst hell, die Aufnahme läuft weiter
         c.pause().stop(); assertEquals(Aufnahmedienst.Stand.LAEUFT, Aufnahmedienst.stand)
         c.restart().resume().windowFocusChanged(true); assertFalse(m.dunkel.an); assertTrue(bleibtAn()); assertEquals(1, r.ende.count)
-        // Nur dunkel, auf Wunsch
-        alle(v).filterIsInstance<CheckBox>().single { it.isShown }.performClick(); ruhe(25)
+        // Nur dunkel, auf Wunsch: Dann geht auch die Lauter-Taste, und erst dann steht sie da
+        fun taste() = alle(v).filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "Lauter-Taste: neuer Teil" }
+        assertFalse(taste()); alle(v).filterIsInstance<CheckBox>().single { it.isShown }.performClick(); assertTrue(taste()); ruhe(25)
         assertTrue(m.dunkel.an); assertTrue(bleibtAn())
         // Im Dunkeln zu Ende, etwa weil der Speicher voll ist: Nichts hält den Bildschirm mehr an
         r.stoppe(); warte("Ende") { Aufnahmedienst.stand == null }

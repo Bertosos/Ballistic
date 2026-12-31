@@ -1573,13 +1573,14 @@ class Geraetetest : Instrumentation() {
     /** Eine echte Kamera im normalen Modus, denn eine mit 120 Bildern je Sekunde hat der Emulator nicht. Gezählt wird, was ankommt. */
     private inner class Zaehlkamera : MainActivity.Rekorder {
         val bilder = AtomicInteger()
+        @Volatile var zuletzt = "" // diese Kamera
         @Volatile var fehler: String? = null
         @Volatile private var ende = java.util.concurrent.CountDownLatch(1)
 
         @android.annotation.SuppressLint("MissingPermission")
         override fun nimmAuf(kamera: String, korrektur: Double, art: Aufnahmeart) {
             val ende = java.util.concurrent.CountDownLatch(1).also { this.ende = it }
-            bilder.set(0); fehler = null
+            bilder.set(0); fehler = null; zuletzt = kamera
             val faden = android.os.HandlerThread("testkamera").apply { start() }; val h = android.os.Handler(faden.looper)
             val leser = android.media.ImageReader.newInstance(640, 480, android.graphics.ImageFormat.YUV_420_888, 4)
             leser.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.let { it.close(); bilder.incrementAndGet() } }, h)
@@ -1653,7 +1654,7 @@ class Geraetetest : Instrumentation() {
             runOnMainSync { uhr.gewollt = false; a.finish() }
             warte("Dienst weg") { if (Aufnahmedienst.stand == null) true else null }
             Thread.sleep(2000)
-            val ohne = Zaehlkamera(); val faden = Thread { ohne.nimmAuf("0", 0.0, Aufnahmeart.VOLL) }.apply { start() }
+            val ohne = Zaehlkamera(); val faden = Thread { ohne.nimmAuf(k.zuletzt, 0.0, Aufnahmeart.VOLL) }.apply { start() }
             Thread.sleep(6000)
             melde("  Gegenprobe ohne Dienst: ${ohne.bilder.get()} Bilder in 6 s, ${ohne.fehler ?: "kein Fehler"}")
             ohne.stoppe(); faden.join(5000)
