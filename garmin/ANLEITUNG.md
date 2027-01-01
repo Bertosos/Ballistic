@@ -46,7 +46,7 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 | Knopf | Kurz | Lang |
 |---|---|---|
 | rechts oben | Start; im Spiel: Aufschlagfehler, der zweite zählt als Doppelfehler; in der Pause: weiter | |
-| links Mitte | Punkt für dich | **Menü:** Pause, Video, Kamerabild, Speichern, Verwerfen, Protokoll |
+| links Mitte | Punkt für dich | **Menü:** Pause, Highlight, Video, Kamerabild, Speichern, Verwerfen, Protokoll |
 | links unten | Punkt für den Gegner | |
 | rechts unten | letzte Eingabe zurück | |
 
@@ -57,6 +57,10 @@ Die Handy-App von Connect IQ zeigt selbst aufgespielte Apps oft nicht an. Mit de
 **Netzaufschlag, der wiederholt wird:** nichts drücken, es bleibt der 1. Aufschlag. Hast du schon „Fehler“ gedrückt, nimm ihn mit rechts unten zurück. Für die Statistik im Video ist es sogar am sichersten, „Fehler“ zu drücken und gleich zurückzunehmen: Dann weiß die Kamera-App, dass wiederholt wurde. Wird der wiederholte Aufschlag ein Fehler, einmal „Fehler“ drücken wie sonst.
 
 **Pause:** links Mitte lang, dann rechts oben; „Pause“ steht im Spiel ganz oben. Gespeichert wird noch nichts, rechts oben geht es weiter. Läuft das Video, hält es mit an („Video wartet“) und startet beim Weitermachen wieder; warte dann auf „Video läuft“. **In der Pause die App nicht verlassen**, sonst speichert die Uhr die Einheit. Punkte und Stand bleiben auch dann erhalten.
+
+**Highlight** (ab Fassung 7): Nach einem schönen Ballwechsel links Mitte lang drücken, einmal nach unten, dann rechts oben. „Highlight gemerkt“ steht kurz da, und es vibriert viermal kurz. Übernimmst du später die Punkte der Uhr ins Video, hat dieser Punkt schon den Stern. Ob du zuerst den Punkt oder zuerst das Highlight eingibst, ist egal, nur vor dem nächsten Aufschlag sollte es sein. „Zurück“ nimmt ein Highlight nicht zurück; den Stern kannst du am Handy entfernen.
+
+**Seitenwechsel** (ab Fassung 7): Wird gewechselt, vibriert es nach dem Punkt noch einmal lang, und „Seiten wechseln“ steht bis zur nächsten Eingabe da. Im Tiebreak nach je sechs Punkten.
 
 **Speichern und Verwerfen stoppen auch das Video** (ab Fassung 6). Fehlt das Handy gerade oder antwortet es nicht, versucht es die Uhr weiter, solange die App offen ist. Auf „Video ist aus“ warten; schließt du die App vorher, fragt sie nach.
 

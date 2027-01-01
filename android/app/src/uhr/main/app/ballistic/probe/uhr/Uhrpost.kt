@@ -8,7 +8,7 @@ import java.io.FileOutputStream
 /** Was ein Knopf an der Uhr bedeutet. Dieselben Zahlen wie `Art` in garmin/versuch/source/Eingaben.mc, also nie umnummerieren. */
 internal enum class Art(val nr: Int, val text: String) {
     START_ICH(1, "Start, ich schlage auf"), PUNKT_ICH(2, "Punkt ich"), PUNKT_GEGNER(3, "Punkt Gegner"), FEHLER(4, "Aufschlagfehler"), ZURUECK(5, "Zurück"),
-    PAUSE(6, "Pause"), WEITER(7, "Weiter"), ENDE(8, "Ende"), VERWORFEN(9, "Verworfen"), START_GEGNER(10, "Start, Gegner schlägt auf");
+    PAUSE(6, "Pause"), WEITER(7, "Weiter"), ENDE(8, "Ende"), VERWORFEN(9, "Verworfen"), START_GEGNER(10, "Start, Gegner schlägt auf"), HIGHLIGHT(11, "Highlight");
 
     companion object { fun von(nr: Int) = entries.firstOrNull { it.nr == nr } }
 }

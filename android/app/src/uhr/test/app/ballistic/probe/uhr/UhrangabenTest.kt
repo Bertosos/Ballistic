@@ -88,7 +88,38 @@ class UhrangabenTest {
         }
     }
 
+    @Test fun `Highlight gibt dem richtigen Punkt den Stern`() {
+        var n = 0; var richtig = 0; var daneben = 0
+        for (match in Nachspiel.MATCHES.keys) for (saat in 1L..8) {
+            val s = Nachspiel.von(match, saat); val r = java.util.Random(saat)
+            val nach = (2 until s.punkte.size step 7).associateWith { 3.5 + 12 * r.nextDouble() }
+            val ohne = suche(s)
+            val u = Uhrangaben.suche(listOf(s.mitHighlights(nach)), beginn, s.video, emptyList(), s.dauer)!!
+            assertEquals("Der Abgleich bleibt derselbe", ohne.abgleich.paare.map { listOf(it.video, it.uhr, it.gewinner, it.zweiter) }, u.abgleich.paare.map { listOf(it.video, it.uhr, it.gewinner, it.zweiter) })
+            val sterne = Punktetafel.zeilen(s.video, u.auf(emptyList()), u.abgleich.anfang).filter { it.favorit }
+            val soll = nach.keys.map { s.punkte[it] }
+            fun Punktzeile.ist(p: Nachspiel.Punkt) = if (eigen) punkt.t in p.t - 5..p.ende + 1 else von(s) == p
+            n += soll.size; richtig += soll.count { p -> sterne.any { it.ist(p) } }; daneben += sterne.count { z -> soll.none { z.ist(it) } }
+        }
+        println("MESS Highlights: $richtig von $n beim richtigen Punkt, $daneben woanders")
+        assertTrue("$richtig von $n, $daneben", richtig >= 0.95 * n && daneben <= 0.05 * n)
+    }
+
     private val s = Nachspiel.von("halle_21min", 3)
+
+    @Test fun `Highlight laesst sich wieder entfernen und nimmt dem Nutzer keinen Stern`() {
+        val k = suche(s).abgleich.paare.map { it.video }.filter { s.wahr[it] != null }.let { listOf(it[4], it[9]) }
+        val e = s.mitHighlights(k.associate { s.punkte.indexOf(s.wahr[it]) to 5.0 })
+        val seins = s.video[k[1]].run { Angabe(t, seite, haelfte, favorit = true) }
+        val u = Uhrangaben.suche(listOf(e), beginn, s.video, listOf(seins), s.dauer)!!
+        assertEquals(k.map { s.video[it].t }.toSet(), u.highlights)
+        val neu = u.auf(listOf(seins))
+        assertEquals(listOf(true, false), k.map { j -> neu.single { it.t == s.video[j].t }.run { assertTrue(favorit); uhr!!.stern } })
+        assertEquals(listOf(seins), Uhrangaben.ohne(neu))
+        // Nur der erste Teil wurde gefilmt: Ein Highlight von später gehört zu keinem Punkt darin
+        val bis = s.video[k[0]].t - 5
+        assertEquals(emptySet<Double>(), Uhrangaben.suche(listOf(e), beginn, s.video.filter { it.ende.t < bis }, emptyList(), bis - 20)?.highlights ?: emptySet<Double>())
+    }
 
     @Test fun `Pause zwischen zwei Aufnahmen`() {
         // Nach dem 40. Punkt wurde das Video 7 min lang angehalten: Die Uhr lief weiter, im gemeinsamen Video fehlt die Zeit
@@ -146,7 +177,7 @@ class UhrangabenTest {
         assertTrue(ohne[0].endsWith(";gesehen_angabe")); assertTrue(mit[0].endsWith(";gesehen_angabe;uhr"))
         assertEquals(setOf(ohne[0].count { it == ';' }), ohne.map { z -> z.count { it == ';' } }.toSet())
         assertEquals(setOf(ohne[0].count { it == ';' } + 1), mit.map { z -> z.count { it == ';' } }.toSet())
-        assertTrue(mit[1], Regex(";[01]w?z?[vh]?[ea]?$").containsMatchIn(mit[1]))
+        assertTrue(mit[1], Regex(";[01]w?z?[vh]?[ea]?s?$").containsMatchIn(mit[1]))
     }
 
     @Test fun `Anfangsstand des Nutzers bleibt`() {
@@ -184,7 +215,7 @@ class UhrangabenTest {
     }
 
     @Test fun `Kurzform zum Speichern`() {
-        for (x in listOf(true, false, null)) for (w in listOf(true, false)) for (z in listOf(true, false)) for (s in Seite.entries + null) for (h in app.ballistic.kern.Haelfte.entries + null) Uhrteil(x, w, z, s, h).let { assertEquals(it, Uhrteil.aus(it.text)) }
+        for (x in listOf(true, false, null)) for (w in listOf(true, false)) for (z in listOf(true, false)) for (s in Seite.entries + null) for (h in app.ballistic.kern.Haelfte.entries + null) for (stern in listOf(true, false)) Uhrteil(x, w, z, s, h, stern).let { assertEquals(it, Uhrteil.aus(it.text)) }
     }
 
     @Test fun `wann das Video begann`() {

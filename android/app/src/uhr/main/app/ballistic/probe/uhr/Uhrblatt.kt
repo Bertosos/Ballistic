@@ -92,6 +92,7 @@ internal object Uhrblatt {
         if (u != null) {
             val a = u.abgleich
             hinweis("Im Video zugeordnet: ${zahl(a.paare.size, "Punkt", "Punkte")}", GRUEN, 18f)
+            if (u.highlights.isNotEmpty()) hinweis("Highlights: ${zahl(u.highlights.size, "Punkt bekommt", "Punkte bekommen")} einen Stern", HELL)
             // Daran sieht der Nutzer sofort, ob alles seitenverkehrt ist
             val vorn = if (a.ichVornAmAnfang) Seite.VORN else Seite.HINTEN
             val name = w.zeilen.firstOrNull()?.takeIf { w.istA(it, vorn) != null }?.let { " (${w.wer(it, vorn)})" }.orEmpty()

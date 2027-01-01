@@ -17,10 +17,11 @@ import kotlin.math.abs
  * Übernommen werden:
  *  - Gewinner, 2. Aufschlag, von wo aufgeschlagen und wann gewechselt wurde: Damit stehen Spielstand und Namen richtig.
  *  - Was das Video zu viel erkannt hat, zählt nicht mehr.
+ *  - „Highlight“ an der Uhr gibt dem letzten Punkt davor den Stern.
  *  - Punkte, die nur die Uhr kennt, sind hinzugefügt ([Angabe.eigen]) und immer fraglich, denn ihre Zeit ist geschätzt.
  */
 internal class Uhrangaben private constructor(
-    val match: List<Eingabe>, /** Beginn des Videos [s seit 1970, nach der Uhr] */ val beginn: Double, val abgleich: Abgleich, private val zeilen: List<Punktzeile>,
+    val match: List<Eingabe>, /** Beginn des Videos [s seit 1970, nach der Uhr] */ val beginn: Double, val abgleich: Abgleich, private val zeilen: List<Punktzeile>, dauer: Double,
 ) {
     private fun punkt(j: Int) = zeilen[j].punkt
     private val gestartet = match.first().zeit - beginn
@@ -31,6 +32,14 @@ internal class Uhrangaben private constructor(
     /** Während des Matches erkannt, an der Uhr aber nicht gezählt. Nach dem letzten Druck weiß die Uhr nichts mehr. */
     val ungezaehlt = abgleich.nurVideo.filter { it !in vorher && punkt(it).t < zuletzt + NACHLAUF }
     val ergaenzt = abgleich.nurUhr.filter { it.t != null }
+
+    /**
+     * So heißen die Punkte mit Stern: wann sie im Video beginnen. Es zählt das Video und nicht, was an der Uhr zuletzt gedrückt war, denn der
+     * Nutzer kann das Highlight vor oder nach dem Punkt wählen. Was er nach dem Ende des Videos wählt, gehört nicht hierher.
+     */
+    val highlights: Set<Double> = (abgleich.paare.map { punkt(it.video).run { t to aufschlaege.last() } } + ergaenzt.map { it.t!! to it.t }).sortedBy { it.first }.let { punkte ->
+        match.filter { it.art == Art.HIGHLIGHT.nr }.map { it.zeit + 0.5 - beginn }.filter { it < dauer + SPAET }.mapNotNull { h -> punkte.lastOrNull { it.second + GESPIELT <= h }?.first }.toSet()
+    }
 
     /**
      * Zwei Aufschläge im Video, aber an der Uhr kein Fehler: Er wurde vergessen, oder es war ein Netzroller und der 1. wurde wiederholt.
@@ -47,8 +56,9 @@ internal class Uhrangaben private constructor(
         val neu = LinkedHashMap<Int, Angabe>()
         fun angabe(j: Int) = zeilen[j].angabe ?: punkt(j).run { Angabe(t, seite, haelfte) }
         fun Angabe.mit(gewinner: Seite, zweiter: Boolean?, wechsel: Boolean?, sicher: Boolean): Angabe {
+            val s = t in highlights && !favorit
             val g = this.gewinner == null; val z = zweiter != null && this.zweiter == null; val w = wechsel != null && this.wechsel == null
-            return copy(gewinner = this.gewinner ?: gewinner, zweiter = this.zweiter ?: zweiter, wechsel = this.wechsel ?: wechsel, uhr = Uhrteil(if (g) sicher else null, w, z))
+            return copy(gewinner = this.gewinner ?: gewinner, zweiter = this.zweiter ?: zweiter, wechsel = this.wechsel ?: wechsel, favorit = favorit || s, uhr = Uhrteil(if (g) sicher else null, w, z, stern = s))
         }
         // Stand der Nutzer beim Punkt davor auf der anderen Seite?
         val alle = (abgleich.paare.map { punkt(it.video).t to it.ichVorn } + ergaenzt.map { it.t!! to it.ichVorn }).sortedBy { it.first }
@@ -71,6 +81,7 @@ internal class Uhrangaben private constructor(
         private val ZAEHLT = setOf(Art.PUNKT_ICH, Art.PUNKT_GEGNER, Art.FEHLER, Art.ZURUECK)
         private const val NACHLAUF = 60.0 // s
         private const val SPAET = 20 // s; gedrückt wird erst nach dem Punkt
+        private const val GESPIELT = 3.0 // s; so lange dauern der kürzeste Punkt und der Weg durchs Menü mindestens
         private const val UHRZEIT = 30_000L // ms; weiter gehen Uhr und Handy nicht auseinander, beide stellen sich nach dem Netz oder GPS
         private const val VERLAESSLICH = 0.85 // an nachgespielten Matches: hilft dem, der jeden eingibt, und schadet kaum dem, der manchen vergisst; mit 0,75 schadete es schon bei jedem zehnten vergessenen
         private const val PASST = 0.7 // so viele Zuordnungen müssen sicher sein; an nachgespielten Matches waren es sonst mindestens 84 %, bei falscher Uhrzeit höchstens 67 %
@@ -113,7 +124,7 @@ internal class Uhrangaben private constructor(
             val zeilen = Punktetafel.zeilen(video, ohne(angaben)).filter { it.angabe?.zaehlt != false }
             // Was der Nutzer sagt, ist mehr wert als das Video
             val punkte = zeilen.map { z -> z.angabe?.gewinner?.let { g -> z.punkt.run { Punktvorschlag(aufschlaege, seite, haelfte, Punktende(if (g == Seite.VORN) 0.97 else 0.03, ende.t, ende.grund, ende.schlaege)) } } ?: z.punkt }
-            return matches.flatMap { m -> beginne.map { m to (it - voraus(m)) / 1000.0 } }.mapNotNull { (m, b) -> Abgleich.rechne(m, punkte, b, dauer)?.let { Uhrangaben(m, b, it, zeilen) } }
+            return matches.flatMap { m -> beginne.map { m to (it - voraus(m)) / 1000.0 } }.mapNotNull { (m, b) -> Abgleich.rechne(m, punkte, b, dauer)?.let { Uhrangaben(m, b, it, zeilen, dauer) } }
                 .filter { u -> u.abgleich.paare.count { it.sicher } >= PASST * u.abgleich.paare.size }.maxByOrNull { u -> u.abgleich.paare.count { it.sicher } }
         }
 
@@ -121,7 +132,7 @@ internal class Uhrangaben private constructor(
 
         /** Nur, was der Nutzer selbst sagt. */
         fun ohne(angaben: List<Angabe>) = angaben.filter { !(it.eigen && it.uhr?.sicher == false) }
-            .map { a -> a.uhr?.let { u -> a.copy(gewinner = a.gewinner.takeIf { u.sicher == null }, zaehlt = a.zaehlt || u.sicher != null, zweiter = a.zweiter.takeIf { !u.zweiter }, wechsel = a.wechsel.takeIf { !u.wechsel }, uhr = null) } ?: a }
+            .map { a -> a.uhr?.let { u -> a.copy(gewinner = a.gewinner.takeIf { u.sicher == null }, zaehlt = a.zaehlt || u.sicher != null, zweiter = a.zweiter.takeIf { !u.zweiter }, wechsel = a.wechsel.takeIf { !u.wechsel }, favorit = a.favorit && !u.stern, uhr = null) } ?: a }
             .filter { !it.leer }
     }
 }

@@ -100,7 +100,7 @@ Geprüft wird ohne Garmins Baukasten: `garmin/pruefen` übersetzt den Code nach 
 Die Uhr zählt selbst, zeigt den Stand und speichert **jede Eingabe sofort** mit Uhrzeit, denn die App kann jederzeit beendet werden. Beim nächsten Start geht es mit demselben Stand weiter. Dazu zeichnet sie die Tennis-Aktivität auf, **im selben Umfang wie Garmins eigene** (Wunsch des Nutzers): Puls messen und anzeigen, Kalorien, Trainingseffekt und GPS (seine bisherigen Tennis-Einheiten haben eine Karte). `Activity.Info` gibt all das auf der fēnix 7S her; was in Garmin Connect fehlt, zeigt Stufe 0.
 
 **Stufe 2 – Aufnahme steuern.**
-**Eingebaut in 0.44.1-uhr3** (Wunsch des Nutzers: Das Handy hängt hoch). Offen: „Highlight merken“ und die Dauer.
+**Eingebaut in 0.44.1-uhr3** (Wunsch des Nutzers: Das Handy hängt hoch). Offen: die Dauer.
 Links Mitte lang → „Video starten“ und „Kamerabild“ (im Spiel steht „Pause“ darüber); läuft es, „Neuer Teil“ und „Video stoppen“ (mit Rückfrage). Unten in der Anzeige steht, was gerade ist.
 - **„Video läuft“ steht erst da, wenn am Handy eine Datei wächst.** Gut vibriert lang und kurz, schlecht dreimal lang. Endet die Aufnahme, ohne dass die Uhr es wollte, steht 5 min lang „Video ist aus!“ da. Hitze und wenig Speicher (unter 5 GB) meldet sie auch.
 - **Ein Befehl verfällt:** Das Handy führt ihn nur aus, solange er jünger als 12 s ist, und nur einmal. Nach 16 s sagt die Uhr „Keine Antwort“. So geht nie später von selbst etwas los.
@@ -157,10 +157,13 @@ Gemessen mit 5 % Netzrollern (Annahme, auch vor Fehlern), 1. oder 2. Aufschlag r
 
 **Noch offen:** ein echtes Spiel mit Video und Uhr zugleich. Danach die geschätzten Häufigkeiten in `Abgleich` anpassen.
 
-**Vorschläge vom 01.01.2027** (dem Nutzer genannt, noch keine Antwort, nichts gebaut):
-- **Highlight von der Uhr:** im Menü „Highlight“, das Video bekommt am letzten Ballwechsel den Stern. Alle vier Knöpfe sind kurz schon belegt.
+**Highlight und Seitenwechsel** (vom Nutzer am 01.01.2027 ausgewählt, Uhr-App ab Fassung 7, Kamera-App ab 0.44.1-uhr9; an der echten Uhr noch nicht ausprobiert):
+- **Highlight** steht im Menü gleich unter „Pause“, auch in der Pause und nach dem Matchball. Die Uhr schickt nur den Zeitpunkt (Art 11), am Spielstand ändert er nichts. Die Kamera-App gibt beim Übernehmen dem letzten Punkt den Stern, dessen Aufschlag mindestens 3 s davor war (`Uhrangaben.highlights`). Es zählt das Video und nicht der letzte Druck, denn man kann das Highlight vor oder nach dem Punkt wählen. An nachgespielten Matches 480 von 488 beim richtigen Punkt.
+- „Entfernen“ nimmt nur die Sterne weg, die von der Uhr kamen (`Uhrteil.stern`).
+- **Seitenwechsel:** `Zaehler.seitenwechsel`, nach ungeraden Spielen, am Satzende nur bei ungerader Zahl an Spielen, im Tiebreak nach je sechs Punkten. Stimmt an allen Testspielen der Zähl-App mit deren Regeln überein.
+
+**Weitere Vorschläge vom 01.01.2027** (dem Nutzer genannt, nicht ausgewählt, nichts gebaut):
 - **Warnung, wenn der Akku des Handys zur Neige geht:** Bisher meldet die Uhr nur Hitze und wenig Speicher.
-- **„Seiten wechseln“** nach ungeraden Spielen, im Tiebreak nach je sechs Punkten.
 - **Ausrichten mit Meldung an der Uhr:** Findet die App die Linien selbst ([EINRICHTEN.md](EINRICHTEN.md)), könnte die Uhr vibrieren, wenn es passt, statt dass man das Kamerabild deutet.
 
 **Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.** Vom Nutzer auf später gelegt.

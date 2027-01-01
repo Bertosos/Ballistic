@@ -155,7 +155,7 @@ class Wertung(ctx: Context, val erg: Ergebnis) {
     /** Beginnt mit diesem Punkt ein Satz oder ein Tiebreak? null: wie gezählt. */
     fun setzeBeginn(z: Punktzeile, beginn: Satzbeginn?) = abHier(z) { copy(beginn = beginn) }
 
-    fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja) }
+    fun setzeFavorit(z: Punktzeile, ja: Boolean) = sage(z) { copy(favorit = ja, uhr = uhr?.copy(stern = false)) }
 
     /** Eine neue Auswertung kann den Aufsprung ein wenig verschieben. */
     private fun derselbe(t: Double, m: Marke) = abs(t - m.t) < 0.15

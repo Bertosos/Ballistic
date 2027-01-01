@@ -105,7 +105,7 @@ class UhrblattTest {
     private fun offen() = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
 
     private fun durchgang(schrift: Float) {
-        schreibe(s.eingaben)
+        schreibe(s.mitHighlights(mapOf(12 to 4.0, 33 to 6.0)))
         val (v, l) = starte(schrift)
         val vorher = l.wertung.offen
         // Etwas Eigenes, das der Uhr widerspricht
@@ -115,8 +115,10 @@ class UhrblattTest {
         var b = oeffne(v)
         bild("uebernehmen_$schrift", b)
         assertTrue(text(b), "zugeordnet" in text(b) && "Beim ersten Punkt stehst du ${if (s.punkte[0].ichVorn) "vorn" else "hinten"}" in text(b))
+        assertTrue(text(b), "Highlights: 2 Punkte bekommen einen Stern" in text(b))
         assertFalse(text(b).contains("Entfernen"))
         tippe(b, "Übernehmen")
+        assertEquals(2, l.wertung.favoriten.size)
         assertTrue("${l.wertung.offen} von $vorher", l.wertung.offen * 3 < vorher)
         assertEquals(meiner, l.wertung.alleAngaben.single { it.t == z.punkt.t }.gewinner)
         assertEquals("Gespeichert", l.wertung.alleAngaben, Wertung(ctx, l.wertung.erg).alleAngaben)

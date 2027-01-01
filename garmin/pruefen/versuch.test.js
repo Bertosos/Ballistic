@@ -82,10 +82,12 @@ test("Testspiele der Zähl-App: jeder Zwischenstand stimmt", () => {
   const { Zaehler } = uhrMitApp().code;
   let verglichen = 0;
   let ganze = 0;
+  let wechsel = 0;
   for (const { config: c, steps } of spiele) {
     if (c.noAd || c.gamesPerSet !== 6) continue;
     const z = new Zaehler(c.firstServer, (c.bestOf + 1) / 2);
     const namen = [c.player1, c.player2];
+    let vorn = c.firstServerSide === "near" ? c.firstServer : 1 - c.firstServer;
     for (const [k, s] of steps.entries()) {
       const fertige = s.state.split(" # ")[0].split(" | ")[0].split(" ").length - 1;
       if (c.finalSet !== "tiebreak" && fertige >= c.bestOf - 1) break;
@@ -99,11 +101,16 @@ test("Testspiele der Zähl-App: jeder Zwischenstand stimmt", () => {
         ist += `${ist ? " " : ""}${z.spiele(0)}-${z.spiele(1)} | ${text} # ${z.aufschlaeger()}${z.zweiterAufschlag() ? 2 : 1}`;
       } else ist += " # -";
       assert.equal(ist, s.state.replace(/ # (-|\d\d).*/, " # $1"), `Eingabe ${k}`);
+      // Hinter der Aufschlaghälfte steht, wer vorn ist. Nach „zurück“ zeigt die Uhr wieder, was davor da stand.
+      const jetzt = Number(/ # \d\d\w (\d)/.exec(s.state)?.[1] ?? vorn);
+      if (s.do !== "undo") assert.equal(z.seitenwechsel(), jetzt !== vorn, `Seitenwechsel nach Eingabe ${k}: ${s.state}`);
+      if (s.do !== "undo" && jetzt !== vorn) wechsel++;
+      vorn = jetzt;
       verglichen++;
       if (k === steps.length - 1) ganze++;
     }
   }
-  assert.ok(verglichen > 1900 && ganze >= 4, `${verglichen} Stände, ${ganze} ganze Matches`);
+  assert.ok(verglichen > 1900 && ganze >= 4 && wechsel > 100, `${verglichen} Stände, ${ganze} ganze Matches, ${wechsel} Seitenwechsel`);
 });
 
 test("Die Uhr zeigt, welche Fassung läuft", () => {
@@ -147,7 +154,89 @@ test("Jede Eingabe vibriert anders", () => {
   starte(uhr);
   uhr.vibriert.length = 0;
   spiele(uhr, "igfz");
-  assert.equal(new Set(uhr.vibriert.map(String)).size, 4);
+  uhr.druecke("UP", 1000);
+  uhr.waehle("Highlight");
+  assert.equal(new Set(uhr.vibriert.map(String)).size, 5);
+});
+
+test("Seitenwechsel: steht da und vibriert, bis wieder aufgeschlagen wird", () => {
+  const uhr = uhrMitApp();
+  const steht = () => uhr.texte().includes("Seiten wechseln");
+  starte(uhr);
+  assert.ok(!steht(), "nicht vor dem ersten Spiel");
+  spiele(uhr, "iii");
+  assert.ok(!steht());
+  const n = uhr.vibriert.length;
+  spiele(uhr, "i"); // 1:0
+  assert.ok(steht());
+  assert.equal(uhr.vibriert.length, n + 1, "eine Vibration, nicht zwei");
+  assert.deepEqual(uhr.vibriert.at(-1), [120, 500], "erst der Punkt, dann lang");
+  spiele(uhr, "f");
+  assert.ok(!steht() && uhr.texte().includes("2. Aufschlag"));
+  spiele(uhr, "z");
+  assert.ok(steht(), "zurückgenommen: wieder wie vorher");
+  spiele(uhr, "i");
+  assert.ok(!steht());
+  assert.deepEqual(uhr.vibriert.at(-1), [120]);
+  spiele(uhr, "iii"); // 2:0
+  assert.ok(!steht());
+  spiele(uhr, "iiii iiii iiii iiii"); // 6:0, also gerade: erst nach dem nächsten Spiel
+  assert.equal(stand(uhr), "0:0, 0:0");
+  assert.ok(!steht());
+  spiele(uhr, "iiii");
+  assert.ok(steht());
+  spiele(uhr, "iiii iiii iiii iiii iiii"); // Match
+  assert.ok(uhr.texte().includes("Gewonnen") && !steht());
+});
+
+test("Seitenwechsel im Tiebreak nach je sechs Punkten und nach dem Satz", () => {
+  const uhr = uhrMitApp();
+  const steht = () => uhr.texte().includes("Seiten wechseln");
+  starte(uhr);
+  spiele(uhr, "iiii gggg ".repeat(6));
+  assert.equal(stand(uhr), "0:0, 6:6");
+  assert.ok(!steht() && uhr.texte().includes("Tiebreak"));
+  spiele(uhr, "igigi");
+  assert.ok(!steht());
+  spiele(uhr, "g");
+  assert.ok(steht(), "3:3");
+  spiele(uhr, "i");
+  assert.ok(!steht() && uhr.texte().includes("Tiebreak"));
+  spiele(uhr, "iii"); // 7:3
+  assert.equal(stand(uhr), "0:0, 0:0");
+  assert.ok(steht(), "7:6 sind 13 Spiele");
+});
+
+test("Highlight: geht ans Handy und lässt den Stand, wie er ist", () => {
+  const uhr = uhrMitApp();
+  uhr.druecke("UP", 1000);
+  assert.ok(!uhr.ansichten.at(-1)[0].eintraege.some((x) => x.t === "Highlight"), "ohne Spiel nicht");
+  uhr.druecke("ESC");
+  starte(uhr);
+  spiele(uhr, "iif");
+  uhr.vibriert.length = 0;
+  uhr.druecke("UP", 1000);
+  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.slice(0, 2).map((x) => x.t), ["Pause", "Highlight"]);
+  uhr.waehle("Highlight");
+  assert.equal(uhr.vibriert.length, 1);
+  assert.deepEqual(arten(uhr), [1, 2, 2, 4, 11]);
+  assert.equal(stand(uhr), "30:0, 0:0");
+  assert.ok(uhr.texte().includes("Highlight gemerkt"));
+  uhr.warte(6);
+  assert.ok(uhr.texte().includes("2. Aufschlag"), "nach ein paar Sekunden wieder wie vorher");
+  spiele(uhr, "z");
+  assert.ok(!uhr.texte().includes("2. Aufschlag"), "zurück nimmt die letzte Eingabe zurück, nicht das Highlight");
+  uhr.beende();
+  uhr.starte(uhr.code.VersuchApp);
+  assert.equal(stand(uhr), "30:0, 0:0", "auch nach einem Neustart zählt es nicht als Punkt");
+  uhr.druecke("ENTER");
+  spiele(uhr, "iiii iiii ".repeat(6));
+  assert.ok(uhr.texte().includes("Gewonnen"));
+  uhr.druecke("UP", 1000);
+  uhr.waehle("Pause");
+  uhr.waehle("Highlight");
+  assert.equal(arten(uhr).at(-1), 11, "auch nach dem Matchball und in der Pause");
+  assert.equal(uhr.app.spiel.zustand, 2, "die Pause bleibt");
 });
 
 test("Ohne Antwort auf „Wer schlägt auf?“ beginnt nichts", () => {
@@ -346,7 +435,7 @@ test("Video starten, neuer Teil und stoppen, erst nach der Bestätigung", () => 
   zeigt(uhr, "Neuer Teil");
   h.ruhe(12);
   zeigt(uhr, "Video, Teil 2");
-  assert.deepEqual(eintraege(uhr).slice(0, 4), ["Pause", "Neuer Teil", "Video stoppen", "Speichern"]);
+  assert.deepEqual(eintraege(uhr).slice(0, 4), ["Pause", "Highlight", "Neuer Teil", "Video stoppen"]);
   menue(uhr, "Video stoppen"); uhr.antworte(false); h.ruhe(3);
   assert.equal(h.video, 2, "erst nach der Rückfrage");
   menue(uhr, "Video stoppen"); uhr.antworte(true); h.ruhe(5);
@@ -356,7 +445,7 @@ test("Video starten, neuer Teil und stoppen, erst nach der Bestätigung", () => 
   const n = uhr.gesendet.length;
   h.ruhe(300);
   assert.equal(uhr.gesendet.length, n + (h.nr < uhr.app.spiel.eingaben.letzteNummer() ? 1 : 0), "ohne Video wird nicht nachgefragt");
-  assert.deepEqual(eintraege(uhr).slice(0, 2), ["Pause", "Video starten"]);
+  assert.deepEqual(eintraege(uhr).slice(0, 3), ["Pause", "Highlight", "Video starten"]);
 });
 
 // ---- Pause mit Video ------------------------------------------------------------------------------
@@ -375,7 +464,7 @@ test("Pause hält Aufzeichnung und Video an, weiter setzt beide fort", () => {
   menue(uhr, "Pause");
   assert.equal(uhr.aktivitaeten[0].laeuft, false);
   assert.equal(uhr.aktivitaeten[0].ende, null, "nichts gespeichert");
-  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.map((x) => x.t), ["Weiter", "Speichern", "Video starten", "Werte zeigen", "Verwerfen", "Protokoll"], "kein Befehl, der den Stopp verdrängt");
+  assert.deepEqual(uhr.ansichten.at(-1)[0].eintraege.map((x) => x.t), ["Weiter", "Speichern", "Highlight", "Video starten", "Werte zeigen", "Verwerfen", "Protokoll"], "kein Befehl, der den Stopp verdrängt");
   uhr.druecke("ESC"); h.ruhe(3);
   zeigt(uhr, "Video ist aus");
   h.ruhe(600);

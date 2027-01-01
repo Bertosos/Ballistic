@@ -32,6 +32,8 @@ class Spiel {
     // Nach dem Spiel soll auch das Video aus sein. So oft versucht es die Uhr noch, wenn das nicht gleich
     // klappt; 0: erledigt.
     private var stoppVersuche = 0;
+    // Wann zuletzt „Highlight“ gewählt wurde, in Millisekunden seit dem Start der Uhr.
+    private var highlightUm = null;
     private var takt;
 
     function initialize() {
@@ -254,6 +256,17 @@ class Spiel {
         WatchUi.requestUpdate();
     }
 
+    // Der Zeitpunkt genügt: Das Handy sucht dazu im Video den letzten Ballwechsel davor.
+    function merkeHighlight() {
+        highlightUm = System.getTimer();
+        notiere(Art.HIGHLIGHT);
+    }
+
+    // So lange steht die Bestätigung da.
+    function zeigtHighlight() {
+        return highlightUm != null && System.getTimer() - highlightUm < 5000;
+    }
+
     private function wechsle(neu, art) {
         zustand = neu;
         Application.Storage.setValue("laeuft", neu != Zustand.BEREIT);
@@ -264,9 +277,10 @@ class Spiel {
         eingaben.notiere(art);
         // Nach jeder Eingabe den neuen Stand zeigen.
         zeigtWerte = false;
-        vibriere(art);
+        var punkt = art == Art.PUNKT_ICH || art == Art.PUNKT_GEGNER || art == Art.FEHLER;
+        vibriere(art, punkt && eingaben.zaehler.seitenwechsel());
         protokoll.schreibe(Art.name(art));
-        if (art == Art.PUNKT_ICH || art == Art.PUNKT_GEGNER || art == Art.FEHLER || art == Art.ZURUECK) {
+        if (punkt || art == Art.ZURUECK) {
             protokoll.schreibe(eingaben.zaehler.kurz() + "  (" + eingaben.dauerMs + " ms)");
         }
         protokoll.sichere();
@@ -274,22 +288,33 @@ class Spiel {
         WatchUi.requestUpdate();
     }
 
-    // Jede Eingabe fühlt sich anders an, damit man nicht hinsehen muss.
-    private function vibriere(art) {
+    private function vibriere(art, seitenwechsel) {
         if (!(Attention has :vibrate)) {
             return;
         }
+        var folge = muster(art);
+        if (seitenwechsel) {
+            // Nach dem Punkt noch einmal lang
+            folge.add(new Attention.VibeProfile(0, 300));
+            folge.add(new Attention.VibeProfile(75, 500));
+        }
+        Attention.vibrate(folge);
+    }
+
+    // Jede Eingabe fühlt sich anders an, damit man nicht hinsehen muss. Höchstens acht Abschnitte.
+    private function muster(art) {
         var an = new Attention.VibeProfile(75, 120);
         var aus = new Attention.VibeProfile(0, 100);
-        var muster = [new Attention.VibeProfile(75, 500)];
         if (art == Art.PUNKT_ICH) {
-            muster = [an];
+            return [an];
         } else if (art == Art.PUNKT_GEGNER) {
-            muster = [an, aus, an];
+            return [an, aus, an];
         } else if (art == Art.ZURUECK) {
-            muster = [an, aus, an, aus, an];
+            return [an, aus, an, aus, an];
+        } else if (art == Art.HIGHLIGHT) {
+            return [an, aus, an, aus, an, aus, an];
         }
-        Attention.vibrate(muster);
+        return [new Attention.VibeProfile(75, 500)];
     }
 
     // Meldungen vom Handy, anders als jede Eingabe: gut lang und kurz, schlecht dreimal lang.

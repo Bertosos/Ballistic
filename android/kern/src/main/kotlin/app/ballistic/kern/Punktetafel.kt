@@ -20,15 +20,16 @@ data class Satzbeginn(val art: Art, val davor: List<Int>? = null) {
 
 /**
  * Garmin-Uhr. sicher: Von ihr kommt, wer gewann und ob der Punkt zählt; false: bitte ansehen, null: Das sagt der Nutzer. Ebenso wechsel und
- * zweiter. seite, haelfte: Von dort wurde nach ihrer Zählung aufgeschlagen, und das Video sah es anders.
+ * zweiter. seite, haelfte: Von dort wurde nach ihrer Zählung aufgeschlagen, und das Video sah es anders. stern: Auch das Highlight kommt
+ * von ihr.
  */
-data class Uhrteil(val sicher: Boolean? = null, val wechsel: Boolean = false, val zweiter: Boolean = false, val seite: Seite? = null, val haelfte: Haelfte? = null) {
+data class Uhrteil(val sicher: Boolean? = null, val wechsel: Boolean = false, val zweiter: Boolean = false, val seite: Seite? = null, val haelfte: Haelfte? = null, val stern: Boolean = false) {
     /** Kurzform zum Speichern */
-    val text get() = listOfNotNull(sicher?.let { if (it) "1" else "0" }, if (wechsel) "w" else null, if (zweiter) "z" else null, seite?.let { if (it == Seite.VORN) "v" else "h" }, haelfte?.let { if (it == Haelfte.EINSTAND) "e" else "a" }).joinToString("")
+    val text get() = listOfNotNull(sicher?.let { if (it) "1" else "0" }, if (wechsel) "w" else null, if (zweiter) "z" else null, seite?.let { if (it == Seite.VORN) "v" else "h" }, haelfte?.let { if (it == Haelfte.EINSTAND) "e" else "a" }, if (stern) "s" else null).joinToString("")
 
     companion object {
         fun aus(s: String) = Uhrteil(if ('1' in s) true else if ('0' in s) false else null, 'w' in s, 'z' in s, if ('v' in s) Seite.VORN else if ('h' in s) Seite.HINTEN else null,
-            if ('e' in s) Haelfte.EINSTAND else if ('a' in s) Haelfte.VORTEIL else null)
+            if ('e' in s) Haelfte.EINSTAND else if ('a' in s) Haelfte.VORTEIL else null, 's' in s)
     }
 }
 

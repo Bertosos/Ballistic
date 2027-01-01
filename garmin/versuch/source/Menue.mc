@@ -7,9 +7,11 @@ function oeffneMenue(spiel) {
     // Ganz oben, was man im Spiel am häufigsten braucht: links Mitte lang, dann rechts oben.
     if (spiel.zustand == Zustand.LAEUFT) {
         menue.addItem(new WatchUi.MenuItem("Pause", spiel.fern.sollLaufen() ? "Video auch" : null, :pause, null));
+        menue.addItem(highlight());
     } else if (spiel.zustand != Zustand.BEREIT) {
         menue.addItem(new WatchUi.MenuItem("Weiter", spiel.videoWartet ? "Video auch" : null, :weiter, null));
         menue.addItem(new WatchUi.MenuItem("Speichern", spiel.fern.sollLaufen() ? "stoppt auch Video" : "und beenden", :speichern, null));
+        menue.addItem(highlight());
     }
     if (spiel.fern.stand == Video.AUS || spiel.fern.stoppt()) {
         menue.addItem(new WatchUi.MenuItem("Video starten", "am Handy", :videoStart, null));
@@ -42,6 +44,11 @@ function oeffneMenue(spiel) {
         menue.addItem(new WatchUi.MenuItem("App schließen", null, :schliessen, null));
     }
     WatchUi.pushView(menue, new MenueTasten(spiel), WatchUi.SLIDE_UP);
+}
+
+// Auch noch in der Pause: Oft fällt es einem erst nach dem Matchball ein.
+function highlight() {
+    return new WatchUi.MenuItem("Highlight", "letzter Ballwechsel", :highlight, null);
 }
 
 // Ohne diese Antwort wüsste die Uhr nicht, wem ein Doppelfehler gehört.
@@ -98,6 +105,8 @@ class MenueTasten extends WatchUi.Menu2InputDelegate {
             spiel.pausiere();
             // Gleich weiter ins Pausenmenü: Dort steht das Speichern.
             oeffneMenue(spiel);
+        } else if (was == :highlight) {
+            spiel.merkeHighlight();
         } else if (was == :start) {
             frageAufschlag(spiel);
         } else if (was == :weiter) {

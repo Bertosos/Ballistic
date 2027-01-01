@@ -34,7 +34,8 @@ internal class Uhrpunkt(
          * nur, was dazwischen dazukam, weil er es vergessen hatte. Hat er sich vertippt, steht an derselben Stelle der andere Gewinner. Fiel
          * es ihm erst nach dem nächsten Punkt auf, ist der letzte auf jeden Fall neu.
          */
-        fun aus(match: List<Eingabe>): List<Uhrpunkt> {
+        fun aus(alle: List<Eingabe>): List<Uhrpunkt> {
+            val match = alle.filter { it.art != Art.HIGHLIGHT.nr } // zählt nichts und trennt auch nicht, was zusammengehört
             val zeiten = ArrayList<Long>()
             val wer = ArrayList<Int>()
             var vorher: List<Pair<Long, Int>>? = null // vor dem ersten Zurück dieser Kette

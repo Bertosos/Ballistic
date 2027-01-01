@@ -3,7 +3,7 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Steht auf der Uhr am Anfang und im Menü. Bei jeder Fassung, die auf die Uhr soll, um eins erhöhen.
-const FASSUNG = "6";
+const FASSUNG = "7";
 
 // Kleiner Versuch auf der echten Uhr (docs/GARMIN.md, Stufe 0): Knöpfe, Vibration,
 // Tennis-Aufzeichnung, Weiterzählen nach einem Abbruch und die Übertragung ans Handy.

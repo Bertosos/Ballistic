@@ -16,6 +16,8 @@ module Art {
     const ENDE = 8;
     const VERWORFEN = 9;
     const START_GEGNER = 10;
+    // Der letzte Ballwechsel soll im Video einen Stern bekommen. Ändert nichts am Spielstand.
+    const HIGHLIGHT = 11;
 
     function name(art) {
         switch (art) {
@@ -29,6 +31,7 @@ module Art {
             case WEITER: return "Weiter";
             case ENDE: return "Ende";
             case VERWORFEN: return "Verworfen";
+            case HIGHLIGHT: return "Highlight";
         }
         return "?";
     }

@@ -34,6 +34,8 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
     }
 
     private val r = Random(saat)
+    /** So viele Sekunden geht die Uhr vor. */
+    val vor = fehler.versatz * (2 * Random(saat + 1000).nextDouble() - 1)
     private fun ja(p: Double) = r.nextDouble() < p
     val punkte: List<Punkt>
     val eingaben = ArrayList<Eingabe>()
@@ -65,7 +67,7 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
     }
 
     private fun druecke(erster: Int) {
-        fun taste(t: Double, a: Art) { val s = (t + UHR + fehler.versatz * (2 * V - 1)).toLong(); eingaben += Eingabe(eingaben.size + 1, a.nr, s, 1000 * s + 800) }
+        fun taste(t: Double, a: Art) { val s = (t + UHR + vor).toLong(); eingaben += Eingabe(eingaben.size + 1, a.nr, s, 1000 * s + 800) }
         fun p(x: Punkt) = if (x.ich) Art.PUNKT_ICH else Art.PUNKT_GEGNER
         fun falsch(x: Punkt) = if (x.ich) Art.PUNKT_GEGNER else Art.PUNKT_ICH
         taste(20.0, if (erster == 0) Art.START_ICH else Art.START_GEGNER)
@@ -118,7 +120,11 @@ internal class Nachspiel(gewinner: List<Int>, dauern: List<Double>, pausen: List
         taste(dauer - 1, Art.ENDE)
     }
 
-    private val V = r.nextDouble()
+    /** Wählt zu diesen Punkten „Highlight“, so viele Sekunden nach dem Ende und vor dem nächsten Aufschlag. */
+    fun mitHighlights(nach: Map<Int, Double>) = (eingaben + nach.map { (k, s) ->
+        val t = (UHR + vor + minOf(punkte[k].ende + s, (punkte.getOrNull(k + 1)?.t ?: dauer) - 1)).toLong()
+        Eingabe(0, Art.HIGHLIGHT.nr, t, 1000 * t + 800)
+    }).sortedBy { it.zeit }.mapIndexed { i, e -> e.copy(nr = i + 1) }
 
     private fun erkenne() {
         fun vorn(x: Punkt): Double { val q = 0.55 + 0.43 * r.nextDouble(); val richtig = ja(q); return if ((x.gewinner == Seite.VORN) == richtig) q else 1 - q }

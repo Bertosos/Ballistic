@@ -78,12 +78,16 @@ class Ansicht extends WatchUi.View {
             schreibe(dc, 104, Graphics.FONT_LARGE, Graphics.COLOR_GREEN, z.sieger() == 0 ? "Gewonnen" : "Verloren");
             schreibe(dc, 146, Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE, z.saetze());
         }
-        if (spiel.zustand != Zustand.LAEUFT) {
+        if (spiel.zeigtHighlight()) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_GREEN, "Highlight gemerkt");
+        } else if (spiel.zustand != Zustand.LAEUFT) {
             schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "rechts oben: weiter");
         } else if (z.sieger() != -1) {
             schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "Menü: Speichern");
         } else if (z.zweiterAufschlag()) {
             schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "2. Aufschlag");
+        } else if (z.seitenwechsel()) {
+            schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "Seiten wechseln");
         } else if (z.imTiebreak()) {
             schreibe(dc, 190, Graphics.FONT_XTINY, Graphics.COLOR_YELLOW, "Tiebreak");
         }

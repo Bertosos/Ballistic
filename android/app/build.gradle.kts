@@ -16,7 +16,7 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 65
+        versionCode = 66
         versionName = "0.44.1"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
@@ -98,7 +98,7 @@ android {
     sourceSets["test"].java.srcDir("src/uhr/test")
     sourceSets["test"].resources.srcDir("src/uhr/test-daten")
     // Nur der Name ändert sich: Bei gleicher Nummer lässt sich die Fassung ohne Uhr jederzeit darüber installieren
-    defaultConfig.versionNameSuffix = "-uhr8"
+    defaultConfig.versionNameSuffix = "-uhr9"
 }
 dependencies {
     // Spricht über die App Garmin Connect mit der Uhr; geprüft: keine Rechte, kein Internet. Garmins eigene Lizenz, nichts davon ins Repo

@@ -113,6 +113,24 @@ class Zaehler {
         return stand[TIEBREAK] == 1;
     }
 
+    // Wechseln die beiden jetzt die Seiten? Nach jedem ungeraden Spiel eines Satzes und im Tiebreak nach
+    // je sechs Punkten. Ein Satz mit gerader Zahl an Spielen ändert nichts: Dann erst nach dem nächsten Spiel.
+    // Ab dem ersten Aufschlag danach wieder nein.
+    function seitenwechsel() {
+        var gespielt = stand[PUNKTE] + stand[PUNKTE + 1];
+        if (sieger() != -1 || zweiterAufschlag()) {
+            return false;
+        }
+        if (imTiebreak()) {
+            return gespielt > 0 && gespielt % 6 == 0;
+        }
+        var spiele = stand[SPIELE] + stand[SPIELE + 1];
+        if (spiele == 0 && stand.size() > FERTIGE) {
+            spiele = stand[stand.size() - 2] + stand[stand.size() - 1];
+        }
+        return gespielt == 0 && spiele % 2 == 1;
+    }
+
     // -1, solange gespielt wird
     function sieger() {
         return stand[SIEGER];
