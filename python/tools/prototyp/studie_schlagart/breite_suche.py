@@ -3,10 +3,10 @@
 
     python breite_suche.py <Name> <Wahrheit> <Video> [vorn|hinten]      # etwa: s24 sand_24min daten/s24/v.mp4 hinten
 
-Erwartet im Datenordner (BALLISTIC_DATEN) `neu/<Name>.json` und `neu/<Name>.haltung` aus messlauf.sh und haltung.py, dazu `modell/gelenke.tflite` und
+Erwartet im Datenordner (BALLISTIC_DATEN) `neu/<Name>.json` und `neu/<Name>.haltung` aus messlauf.sh und haltung.py (ohne --finder), dazu `modell/gelenke.tflite` und
 `modell/yolox_nano.onnx` (github.com/Megvii-BaseDetection/YOLOX, Release 0.1.1rc0). Liest je markiertem Schlag dieselben drei Bilder wie die App,
 sucht darin auf ganzer Platzbreite nach Menschen, folgt ihnen über die drei Bilder und misst die Schulterdrehung wie `strokes.Look`. Ergebnis:
-docs/strang_2.md, „Breite Suche“."""
+docs/strang_2.md, „Breite Suche“; was davon in der App ist, steht in `strokes.py` (`Strip`, `follow`)."""
 from __future__ import annotations
 
 import json

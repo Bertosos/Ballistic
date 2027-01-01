@@ -161,7 +161,7 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 - Warum hinten so oft niemand erkannt wird (inzwischen untersucht, siehe „Breite Suche“). Die Körperhöhe ist mit rund 60 Pixeln dieselbe wie in Sand 17 min, an der Größe allein liegt es nicht.
 - Nur aus dem Ball bestimmte Schläge offen lassen, wenn niemand erkannt ist: hier 3 falsche weniger, aber auch 6 richtige.
 
-## Breite Suche: warum hinten so oft niemand erkannt wird (Studie vom 01.01.2027, nicht in der App)
+## Breite Suche: warum hinten so oft niemand erkannt wird (01.01.2027, in der App ab 0.45.0)
 
 Der Nutzer will Vorhand und Rückhand genauer. Nachgemessen mit dem Rechenkern von 0.44.1 (Gelenknetz am PC): neues Sandvideo jetzt 185 / 5 / 50, hinten 80 / 2 / 37.
 
@@ -181,6 +181,22 @@ Der Nutzer will Vorhand und Rückhand genauer. Nachgemessen mit dem Rechenkern v
 - **Kehrseite:** Gemeldete Schläge, bei denen niemand schlägt, bekommen öfter einen Namen, hinten 29 statt 23 von 35.
 - **Vorn bringt es wenig:** neues Sandvideo 109 / 2 / 10 statt 105 / 3 / 13, Hartplatz 41 / 1 / 7 statt 39 / 1 / 9, NTRP unverändert. Der Spieler steht dort meist außerhalb des Bilds; da hilft nur die Kamera weiter hinten.
 - **Rechenzeit, geschätzt:** Eine Kachel kostet am PC das 1,4-Fache eines Gelenknetz-Laufs, am S23 also wohl knapp 30 ms. Für das neue Sandvideo wären das unter 10 s, dazu das Lesen der Bilder.
+- **Eingebaut in 0.45.0-uhr10** auf Wunsch des Nutzers (`Personen.kt`, `Blick`, `Personenfinder.kt`; Python: `Strip`, `follow`, `Look` in `strokes.py`). Gemessen mit der ganzen Kette (`messlauf.sh`, `haltung.py --finder`, `eval_app.py`):
+
+  | richtig / falsch / offen | hinten bisher | hinten jetzt | gesamt bisher | gesamt jetzt |
+  |---|---|---|---|---|
+  | neues Sandvideo | 80 / 2 / 37 | **111 / 0 / 8** | 185 / 5 / 50 | **216 / 3 / 21** |
+  | Hartplatz | 45 / 1 / 11 | **51 / 0 / 6** | 84 / 2 / 20 | **90 / 1 / 15** |
+  | NTRP 4.0 | 114 / 0 / 3 | **117 / 0 / 0** | 189 / 4 / 8 | **192 / 4 / 5** |
+  | Sand 17 min | 57 / 0 / 0 | 57 / 0 / 0 | 136 / 0 / 6 | 136 / 0 / 6 |
+  | zusammen | 296 / 3 / 51 | **336 / 0 / 14** | 594 / 11 / 84 | **634 / 8 / 47** |
+
+  Niemand schlägt, trotzdem benannt: 42 statt 41 von 61. Alle vier bleiben Entwicklungsdaten, **der ehrliche Test an einem neuen Video steht aus.**
+  - **Anders als in der Studie:** Der Streifen kommt aus der Lage des Platzes (Grundlinie hinten, 10 m links und rechts der Mitte) statt aus den Kästen aller Schläge, damit er auch bei kurzen Aufnahmen stimmt; beides liegt in allen vier Videos auf wenige Pixel gleich. Gesucht wird nur in den Bildern,
+    in denen der alte Weg niemanden fand, und die Drehung wird gleich für jeden Gefundenen gemessen. So muss kein Bild zweimal gelesen werden.
+  - **Grenze nach oben und unten** (1,5 Körperhöhen): Ohne sie gingen im Sandvideo neun Schläge verloren: Die Kachel reicht bis in die vordere Hälfte, und ihr Rand schneidet den vorderen Spieler auf die passende Größe zu. Von 0,7 bis 3 Körperhöhen ist das Ergebnis gleich.
+  - **Alte Auswertungen:** Format 29, Öffnen genügt. Ist das Video da, wird hinten noch einmal gesucht, wo bisher niemand erkannt war; die Messdaten merken sich das mit einer 1 hinter dem Wert in der Zeile `schultern`, damit es bei dem einen Mal bleibt.
+  - **Fehlt der Finder oder scheitert er**, gilt alles wie vorher. Der Bericht nennt in der Zeile „Körperhaltung“, wie oft gesucht wurde, wie lange eine Kachel dauert und wie viele Schläge erst so gefunden wurden.
 - **Verworfen:** der Personenfinder aus MediaPipe (`pose_detector`). Er meldet Zaun und Bäume und übersieht den kleinen Spieler.
 - **Noch nicht untersucht:** dieselbe Suche für die Kästen selbst (Standort, Kleidung, „Wer ist wer?“). Die könnten davon auch etwas haben.
 
@@ -219,11 +235,11 @@ Videos, Messdaten und Gewichte liegen im Release-Entwurf, Abruf siehe `UEBERGABE
 | `daten/ntrp/v.mp4` | Halle NTRP 4.0 | 944412480 |
 | `daten/d1/v.mp4` | Hartplatz 7 min | 942446026 |
 | `daten/h5/v.mp4`, `daten/h9/v.mp4` | Halle 5 und 9 min | 926291474, 928264633 |
-| `modell/gelenke.tflite` | Gelenknetz, Quelle und Prüfsumme in `android/app/build.gradle.kts` | – |
+| `modell/gelenke.tflite`, `modell/yolox_nano.onnx` | Gelenknetz und Personenfinder, Quelle und Prüfsumme in `android/app/build.gradle.kts` | – |
 | `neu/`, `dev/`, `aus/`, `sdk/` | leer anlegen, für Ergebnisse | – |
 
 ```bash
-pip install numpy opencv-python-headless ai-edge-litert scikit-learn pytest      # dazu ffmpeg
+pip install numpy opencv-python-headless ai-edge-litert onnxruntime scikit-learn pytest      # dazu ffmpeg
 export BALLISTIC_DATEN=/pfad/zum/datenordner
 cd python/tools/prototyp
 bash studie_schlagart/android_sdk.sh; export ANDROID_HOME=$BALLISTIC_DATEN/sdk   # braucht schon Gradle zum Übersetzen des Kerns

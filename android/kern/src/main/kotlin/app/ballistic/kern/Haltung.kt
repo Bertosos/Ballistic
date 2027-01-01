@@ -9,28 +9,43 @@ import kotlin.math.min
 
 /**
  * drehung: Wie weit war beim Ausholen die rechte Schulter weiter hinten als die linke, vom Spieler aus, in Körperhöhen? NaN: angesehen,
- * aber niemand zu erkennen; null: noch nicht angesehen, dafür gibt es die [haende] einer Auswertung bis 0.31.
+ * aber niemand zu erkennen; null: noch nicht angesehen, dafür gibt es die [haende] einer Auswertung bis 0.31. ueberall: gesucht
+ * auf der ganzen Platzbreite, weil weder Kasten noch Ball geholfen haben; bis 0.44 gab es das nicht.
  */
-class Haltung(val t: Double, val seite: Seite, val drehung: Double?, val haende: Haende? = null)
+class Haltung(val t: Double, val seite: Seite, val drehung: Double?, val haende: Haende? = null, val ueberall: Boolean = false) {
+    /** Lohnt es sich, noch einmal hinzusehen? */
+    internal val offen get() = drehung == null || drehung.isNaN() && seite == Seite.HINTEN && !ueberall
+}
 
 /** Abstand der Hände von der Körpermitte kurz vor dem Treffer in Körperhöhen, positiv = rechts, vom Spieler aus. NaN: nicht zu erkennen. */
 class Haende(val rechts: Double, val links: Double)
 
 /**
  * Diese Bilder soll sich das Gelenknetz für den Schlag zur Zeit t ansehen, in dieser Reihenfolge, jeweils mit dem Kasten des Spielers.
- * Fehlt er oder ist darin niemand zu erkennen, wird der Spieler an der Stelle [amBall] neben dem Ball gesucht (Python `Look`).
+ * Fehlt er oder ist darin niemand zu erkennen, wird der Spieler an der Stelle [amBall] neben dem Ball gesucht, und wenn auch das nichts
+ * hilft, im ganzen [streifen] (Python `Look`).
  */
-class Blick(val t: Double, val seite: Seite, val bilder: List<Pair<Int, Kasten?>>, val amBall: Kasten? = null) {
+class Blick(val t: Double, val seite: Seite, val bilder: List<Pair<Int, Kasten?>>, val amBall: Kasten? = null, val streifen: Streifen? = null) {
     private val drehungen = DoubleArray(bilder.size) { Double.NaN }
     private var stelle = amBall
     private var gefunden = false
     private var gesehen = 0
+    private val leute = Array(bilder.size) { emptyList<Mensch>() }
+    private val ihre = Array(bilder.size) { emptyList<Double>() }
+    private var ueberall = streifen != null
 
-    /** Das k-te Bild ansehen. netz: Ausgabe des Gelenknetzes für das Quadrat um diesen Kasten, siehe [Koerper.ausschnitt]; null: kein Mensch zu erkennen. */
-    fun sieh(k: Int, netz: (Kasten) -> FloatArray?) {
+    /**
+     * Das k-te Bild ansehen. netz: Ausgabe des Gelenknetzes für das Quadrat um diesen Kasten, siehe [Koerper.ausschnitt]; null: kein Mensch zu
+     * erkennen. finder: alle Menschen in diesem Streifen, siehe [Streifen.leute]; null: Es gibt keinen Personenfinder.
+     */
+    fun sieh(k: Int, finder: (Streifen) -> List<Mensch>? = { null }, netz: (Kasten) -> FloatArray?) {
         gesehen++
         val p = bilder[k].second?.let(netz)
         drehungen[k] = if (p != null) Koerper.drehung(p) else suche(netz)
+        if (streifen == null || !drehungen[k].isNaN()) return
+        // Welcher der Schläger ist, zeigt sich erst nach allen Bildern; dann ist dieses nicht mehr da
+        leute[k] = finder(streifen) ?: return Unit.also { ueberall = false }
+        ihre[k] = leute[k].map { m -> netz(Koerper.mensch(m.x, m.y, m.h))?.let(Koerper::drehung) ?: Double.NaN }
     }
 
     private fun suche(netz: (Kasten) -> FloatArray?): Double {
@@ -54,9 +69,14 @@ class Blick(val t: Double, val seite: Seite, val bilder: List<Pair<Int, Kasten?>
 
     /** Einzelne Bilder liegen daneben, deshalb der Median. null: Es fehlen noch Bilder, um zu sagen, dass niemand zu erkennen ist. */
     fun haltung(): Haltung? {
-        val da = drehungen.filter { !it.isNaN() }
-        if (da.size < Koerper.MINDESTENS) return if (gesehen < bilder.size) null else Haltung(t, seite, Double.NaN)
-        return Haltung(t, seite, median(da.toDoubleArray()) * if (seite == Seite.VORN) -1 else 1)
+        var da = drehungen.filter { !it.isNaN() }
+        if (da.size < Koerper.MINDESTENS) {
+            if (gesehen < bilder.size) return null
+            val weg = streifen?.verfolge(leute.toList(), amBall?.let { it.x + it.b / 2 })
+            da = weg.orEmpty().withIndex().mapNotNull { (a, j) -> j?.let { ihre[a][it] } }.filter { !it.isNaN() }
+            if (da.size < Koerper.MINDESTENS) return Haltung(t, seite, Double.NaN, ueberall = ueberall)
+        }
+        return Haltung(t, seite, median(da.toDoubleArray()) * if (seite == Seite.VORN) -1 else 1, ueberall = drehungen.count { !it.isNaN() } < Koerper.MINDESTENS)
     }
 }
 
@@ -86,13 +106,20 @@ object Koerper {
     internal const val KLEINSTER = 0.6; internal const val GROESSTER = 1.5 // so groß darf der gefundene Mensch sein, gemessen an der erwarteten Körperhöhe
     private const val GANZ = 1.12 // Körperhöhe, gemessen an der Strecke Nase - Fuß
 
-    /** kasten: der Spieler in einem Bild. null: Er ist rund um den Schlag nie zu sehen, und auch der Ball verrät nicht, wo er steht. */
-    internal fun blick(t: Double, seite: Seite, fps: Double, bilder: Int, amBall: Kasten? = null, kasten: (Int) -> Kasten?): Blick? {
+    /** kasten: der Spieler in einem Bild. null: Er ist rund um den Schlag nie zu sehen, und weder Ball noch streifen verraten, wo er steht. */
+    internal fun blick(t: Double, seite: Seite, fps: Double, bilder: Int, amBall: Kasten? = null, streifen: Streifen? = null, kasten: (Int) -> Kasten?): Blick? {
         val treffer = rundeGanz(t * fps); val nah = rundeGanz(KASTEN_NAH * fps)
         val l = VOR.map { treffer - rundeGanz(it / 30.0 * fps) }.filter { it in 0 until bilder }.map { i ->
             i to (0..nah).firstNotNullOfOrNull { d -> listOf(i - d, i + d).filter { it in 0 until bilder }.firstNotNullOfOrNull(kasten) }
         }
-        return if (l.size < MINDESTENS || amBall == null && l.count { it.second != null } < MINDESTENS) null else Blick(t, seite, l, amBall)
+        return if (l.size < MINDESTENS || amBall == null && streifen == null && l.count { it.second != null } < MINDESTENS) null else Blick(t, seite, l, amBall, streifen)
+    }
+
+    /** Die Grundlinie hinten, so breit, wie jemand läuft. bild: Ort im Videobild zu einem entzerrten Pixel, mit Verzeichnung und Kameradrehung. */
+    internal fun streifen(kamera: Kamera, bild: (DoubleArray) -> DoubleArray): Streifen {
+        fun q(x: Double, z: Double) = bild(kamera.projiziere(x, AN_DER_LINIE, z))
+        val fuss = q(0.0, 0.0)[1]; val kopf = q(0.0, 1.8)[1]
+        return Streifen(q(-Streifen.HALB, 0.9)[0], q(Streifen.HALB, 0.9)[0], (fuss + kopf) / 2, fuss - kopf)
     }
 
     /**
@@ -140,12 +167,22 @@ object Koerper {
 
     /** Quadrat um den Spieler als Eingabe für das Netz: Rot, Grün, Blau von 0 bis 1; neben dem Bild schwarz. */
     fun ausschnitt(b: YuvBild, k: Kasten, aus: FloatBuffer) {
-        val s = AUSSCHNITT * k.h / KANTE // Videopixel je Pixel der Eingabe
+        aus.rewind()
+        quadrat(b, k.x + k.b / 2, k.y + k.h / 2, AUSSCHNITT * k.h, KANTE, 0f) { _, reihe ->
+            for (o in reihe.indices) reihe[o] /= 255
+            aus.put(reihe)
+        }
+        aus.rewind()
+    }
+
+    /** Quadrat um (mx, my) mit dieser Seite im Bild, auf kante mal kante Pixel gebracht; je Zeile Rot, Grün, Blau von 0 bis 255, neben dem Bild rand. */
+    internal fun quadrat(b: YuvBild, mx: Double, my: Double, seite: Double, kante: Int, rand: Float, zeile: (Int, FloatArray) -> Unit) {
+        val s = seite / kante // Videopixel je Pixel der Eingabe
         val n = ceil(s).toInt().coerceIn(1, 8) // verkleinern: so viele Proben je Richtung mitteln; sonst zwischen zweien
         val je = max(n, 2)
-        val spalte = IntArray(KANTE * je); val quer = FloatArray(KANTE * je); val zeile = IntArray(KANTE * je); val hoch = FloatArray(KANTE * je)
+        val spalte = IntArray(kante * je); val quer = FloatArray(kante * je); val reihen = IntArray(kante * je); val hoch = FloatArray(kante * je)
         fun proben(von: Double, groesse: Int, pixel: IntArray, anteil: FloatArray) {
-            for (x in 0 until KANTE) for (j in 0 until je) {
+            for (x in 0 until kante) for (j in 0 until je) {
                 val i = x * je + j
                 if (n > 1) { pixel[i] = rundeGanz(von + (x + (j + 0.5) / n) * s - 0.5); anteil[i] = 1f / n } else {
                     val u = von + (x + 0.5) * s - 0.5; val a = floor(u).toInt()
@@ -154,18 +191,17 @@ object Koerper {
                 if (pixel[i] !in 0 until groesse) pixel[i] = -1
             }
         }
-        proben(k.x + k.b / 2 - KANTE * s / 2, b.w, spalte, quer)
-        proben(k.y + k.h / 2 - KANTE * s / 2, b.h, zeile, hoch)
+        proben(mx - kante * s / 2, b.w, spalte, quer)
+        proben(my - kante * s / 2, b.h, reihen, hoch)
         val cw = b.w / 2; val rechts = cw - 1; val unten = b.h / 2 - 1
-        val reihe = FloatArray(3 * KANTE)
-        aus.rewind()
-        for (z in 0 until KANTE) {
+        val reihe = FloatArray(3 * kante)
+        for (z in 0 until kante) {
             var o = 0
-            for (x in 0 until KANTE) {
+            for (x in 0 until kante) {
                 // Gemittelt wird vor dem Umrechnen in Farben: Das ist viermal so schnell
                 var hell = 0f; var u = 0f; var v = 0f; var da = 0f
                 for (i in z * je until z * je + je) {
-                    val y = zeile[i]
+                    val y = reihen[i]
                     if (y < 0) continue
                     val c = min(y shr 1, unten) * cw; val w = y * b.w
                     for (j in x * je until x * je + je) {
@@ -176,13 +212,12 @@ object Koerper {
                     }
                 }
                 val l = 1.164f * (hell - 16 * da); u -= 128 * da; v -= 128 * da
-                val voll = 255 * da
-                reihe[o++] = (l + 1.598f * v).coerceIn(0f, voll) / 255
-                reihe[o++] = (l - 0.391f * u - 0.8125f * v).coerceIn(0f, voll) / 255
-                reihe[o++] = (l + 2.016f * u).coerceIn(0f, voll) / 255
+                val voll = 255 * da; val daneben = rand * max(0f, 1 - da)
+                reihe[o++] = (l + 1.598f * v).coerceIn(0f, voll) + daneben
+                reihe[o++] = (l - 0.391f * u - 0.8125f * v).coerceIn(0f, voll) + daneben
+                reihe[o++] = (l + 2.016f * u).coerceIn(0f, voll) + daneben
             }
-            aus.put(reihe)
+            zeile(z, reihe)
         }
-        aus.rewind()
     }
 }

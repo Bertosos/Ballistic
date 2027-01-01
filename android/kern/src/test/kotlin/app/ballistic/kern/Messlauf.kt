@@ -38,7 +38,7 @@ object Messlauf {
         val aus = mapOf(
             "fps" to m.fps, "w" to m.w, "h" to m.h,
             "blicke" to blicke.map { q -> mapOf("t" to q.t, "seite" to s(q.seite), "bilder" to q.bilder.map { it.first }, "kaesten" to q.bilder.map { (_, k) -> k?.run { listOf(x, y, b, h) } },
-                "ball" to q.amBall?.run { listOf(x + b / 2, y + h / 2, h) }) },
+                "ball" to q.amBall?.run { listOf(x + b / 2, y + h / 2, h) }, "streifen" to q.streifen?.run { listOf(x1, x2, y, h) }) },
             "punkte" to z.map { mapOf("t" to it.punkt.t, "aufschlaege" to it.punkt.aufschlaege, "seite" to s(it.punkt.seite), "haelfte" to it.punkt.haelfte.name, "vorn" to it.punkt.ende.vorn,
                 "ball" to s(it.punkt.ende.gewinner), "grund" to it.punkt.ende.grund, "ende" to it.punkt.ende.t, "gewertet" to s(it.gewertet?.gewinner), "sicher" to it.sicher, "werVorn" to it.werVorn,
                 "fehlalarm" to it.fehlalarm, "fehltDavor" to it.fehltDavor, "wechsel" to it.wechsel, "stand" to it.stand) },

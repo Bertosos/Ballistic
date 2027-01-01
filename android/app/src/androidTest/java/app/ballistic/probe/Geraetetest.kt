@@ -82,6 +82,7 @@ import app.ballistic.kern.Schnittregel
 import app.ballistic.kern.Seite
 import app.ballistic.kern.Statistikwert
 import app.ballistic.kern.Statistikzeile
+import app.ballistic.kern.Streifen
 import app.ballistic.kern.Szene
 import app.ballistic.kern.YuvBild
 import app.ballistic.kern.Szenenwahl
@@ -97,6 +98,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -2417,6 +2419,15 @@ class Geraetetest : Instrumentation() {
             check(netz.punkte(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), Kasten(500.0, 100.0, 100.0, 260.0)) == null) { "Mensch auf leerem Platz" }
             melde("  Ausschnitt %.1f ms, Netz %.1f ms je Bild".format(netz.ausschnittNs / 1e6 / netz.laeufe, netz.netzNs / 1e6 / netz.laeufe))
         }
+        // Der Personenfinder sieht die Figur irgendwo im Streifen und sonst niemanden
+        Personenfinder(ctx).use { finder ->
+            val streifen = Streifen(0.1 * W, 0.9 * W, 200.0, 90.0)
+            val b = Szene(W, H).platz(Linse(0.0, 0.0, W, H)); Figur.zeichne(b, 0.7 * W, 245.0, 90.0, -0.4)
+            val l = finder.leute(b, streifen)
+            melde("  Personenfinder: " + l.joinToString { "%.2f bei (%.0f, %.0f), %.0f hoch".format(it.sicher, it.x, it.y, it.h) } + "; Ausschnitt %.1f ms, Netz %.1f ms je Kachel".format(finder.ausschnittNs / 1e6 / finder.laeufe, finder.netzNs / 1e6 / finder.laeufe))
+            check(l.singleOrNull()?.let { it.sicher > 0.5 && abs(it.x - 0.7 * W) < 25 && abs(it.y - 200) < 10 && it.h in 75.0..105.0 } == true) { "Figur nicht gefunden: ${l.size}" }
+            check(finder.leute(Szene(W, H).platz(Linse(0.0, 0.0, W, H)), streifen).isEmpty()) { "Mensch auf leerem Platz gefunden" }
+        }
 
         // Ein Video, in dem die Figur erst nach links, dann nach rechts ausholt: Aus einem falschen Bild gelesen käme das Gegenteil heraus
         val datei = File(ctx.cacheDir, "figuren.mp4")
@@ -2465,6 +2476,11 @@ class Geraetetest : Instrumentation() {
             melde("  Drehung im Video: " + aus.joinToString { "%+.2f".format(it.drehung) })
             check(aus.map { it.t } == listOf(2.0, 0.5, 2.1) && "3 Schläge angesehen" in s.bericht) { "Haltungssuche: ${aus.map { it.t }}, ${s.bericht}" }
             check(aus[0].drehung!! in 0.06..0.30 && aus[1].drehung!! in -0.40..-0.20 && aus[2].drehung!! in -0.30..-0.06) { "Drehung im Video falsch: ${aus.map { it.drehung }}" }
+            // Weder Kasten noch Ball: Erst der Personenfinder verrät, wo die Figur steht
+            val breit = Haltungssuche(ctx, uri, zeiten, AtomicBoolean(false)) { }
+            val g = breit.sieh(listOf(Blick(2.2, Seite.HINTEN, um(0.75).map { it to null }, null, Streifen(W / 2.0 - 500, W / 2.0 + 500, 190.0, 260.0)))).single()
+            melde("  " + breit.bericht)
+            check(g.ueberall && g.drehung!! in -0.30..-0.06 && "1 Schläge erst so gefunden" in breit.bericht) { "Breite Suche: ${g.drehung}, ${breit.bericht}" }
             check(Schlagart.aus(true, aus[0], false) == Schlagart.VORHAND && Schlagart.aus(true, aus[1], false) == Schlagart.RUECKHAND) { "Schlagart im Video falsch" }
         } finally {
             datei.delete()

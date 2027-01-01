@@ -8,6 +8,7 @@ import android.util.Log
 import app.ballistic.kern.Blick
 import app.ballistic.kern.Haltung
 import app.ballistic.kern.Schlagart
+import app.ballistic.kern.Streifen
 import app.ballistic.kern.YuvBild
 import java.io.Closeable
 import java.util.Locale
@@ -19,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Sieht sich nach der Auswertung die Schläge in den Ballwechseln noch einmal an, je drei Bilder beim Ausholen: Wohin die Schultern
- * gedreht sind, verrät Vorhand oder Rückhand. d: schon offenes Video, sonst wird es geöffnet.
+ * gedreht sind, verrät Vorhand oder Rückhand. Ist hinten so niemand zu finden, hilft der [Personenfinder]. d: schon offenes Video, sonst wird es geöffnet.
  */
 class Haltungssuche(private val ctx: Context, private val uri: Uri, private val zeiten: LongArray, private val abbruch: AtomicBoolean, private val d: Dekoder? = null, private val fortschritt: (String) -> Unit) {
     /** Eine Zeile für den Bericht; leer, wenn es nichts anzusehen gab. */
@@ -42,6 +43,10 @@ class Haltungssuche(private val ctx: Context, private val uri: Uri, private val 
         val frei = ArrayBlockingQueue<YuvBild>(BILDER).apply { repeat(BILDER) { add(YuvBild(d.breite, d.hoehe)) } }
         val rechner = Executors.newSingleThreadExecutor()
         val laufend = ArrayDeque<Future<*>>()
+        // Nur öffnen, wenn er gebraucht wird; geht er nicht, zählt, was ohne ihn zu sehen ist
+        val finder = lazy { runCatching { Personenfinder(ctx) }.onFailure { Log.w("Haltungssuche", "Personenfinder geht nicht", it) }.getOrNull() }
+        fun leute(b: YuvBild, s: Streifen) = runCatching { finder.value?.leute(b, s) }.onFailure { Log.w("Haltungssuche", "Personenfinder gescheitert", it) }.getOrNull()
+        var suche = ""
         var warten = 0L
         try {
             Schluesselbilder(ctx, uri).use { schluessel ->
@@ -58,18 +63,23 @@ class Haltungssuche(private val ctx: Context, private val uri: Uri, private val 
                     if (zuletzt == Long.MIN_VALUE || schluessel.vor(zeiten[i]) > zuletzt) d.springe(zeiten[i])
                     if (!d.lies(zeiten[i], bild)) break
                     zuletzt = zeiten[i]
-                    laufend += rechner.submit { try { for ((_, q, k) in stellen) q.sieh(k) { netz.punkte(bild, it) } } finally { frei += bild } }
+                    laufend += rechner.submit { try { for ((_, q, k) in stellen) q.sieh(k, { leute(bild, it) }) { netz.punkte(bild, it) } } finally { frei += bild } }
                 }
                 laufend.forEach { it.get() }
             }
         } finally {
             rechner.shutdownNow()
-            rechner.awaitTermination(10, TimeUnit.SECONDS) // danach wird das Netz geschlossen
+            rechner.awaitTermination(10, TimeUnit.SECONDS) // danach werden die Netze geschlossen
+            if (finder.isInitialized()) finder.value.let { f ->
+                suche = if (f == null) "ohne Personenfinder gesucht" else String.format(Locale.GERMANY, "%d-mal auf ganzer Breite gesucht, je Ausschnitt %.1f, Netz %.1f ms", f.laeufe, f.ausschnittNs / 1e6 / maxOf(1, f.laeufe), f.netzNs / 1e6 / maxOf(1, f.laeufe))
+                f?.close()
+            }
         }
         val aus = blicke.mapNotNull { it.haltung() } // die übrigen sind nicht angesehen, etwa weil das Video früher endet
         val laeufe = maxOf(1, netz.laeufe)
         bericht = String.format(Locale.GERMANY, "%s%d Schläge angesehen, %d davon entschieden; %d Bilder in %.0f s, je Bild Ausschnitt %.1f, Netz %.1f ms, davon %.0f s auf das Netz gewartet", ANFANG,
-            aus.size, aus.count { Schlagart.aus(null, it, false) != null }, netz.laeufe, (System.nanoTime() - start) / 1e9, netz.ausschnittNs / 1e6 / laeufe, netz.netzNs / 1e6 / laeufe, warten / 1e9)
+            aus.size, aus.count { Schlagart.aus(null, it, false) != null }, netz.laeufe, (System.nanoTime() - start) / 1e9, netz.ausschnittNs / 1e6 / laeufe, netz.netzNs / 1e6 / laeufe, warten / 1e9) +
+            if (suche.isEmpty()) "" else "; hinten $suche, ${aus.count { it.ueberall && !it.drehung!!.isNaN() }} Schläge erst so gefunden"
         aus
     }
 

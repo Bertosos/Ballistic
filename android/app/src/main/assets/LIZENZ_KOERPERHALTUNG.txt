@@ -2,6 +2,10 @@ Die Körperhaltung erkennt das Netz "Pose Landmarker (full)" aus MediaPipe, gere
 Beides stammt von Google und steht unter der Apache-Lizenz 2.0. Das Netz ist unverändert übernommen.
 https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
 
+Steht der hintere Spieler nicht dort, wo ihn die App vermutet, sucht ihn das Netz "YOLOX-nano".
+Copyright (c) 2021-2022 Megvii Inc., ebenfalls Apache-Lizenz 2.0, unverändert übernommen.
+https://github.com/Megvii-BaseDetection/YOLOX
+
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

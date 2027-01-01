@@ -2765,6 +2765,92 @@ class KernTest {
     }
 
     @Test
+    fun `Breite Suche wie in Python`() {
+        fun zahlen(s: String) = if (s.isEmpty()) emptyList() else s.split(";").map { q -> q.split(",").map { it.toDouble() } }
+        fun leute(s: String) = zahlen(s).map { (sicher, x, y, b, h) -> Mensch(sicher, x, y, b, h) }
+        fun streifen(s: String) = zahlen(s).single().let { (x1, x2, y, h) -> Streifen(x1, x2, y, h) }
+        fun werte(m: Mensch) = listOf(m.sicher, m.x, m.y, m.b, m.h)
+        val gesucht = vorlage("streifen"); assertEquals(100, gesucht.size)
+        for (z in gesucht) {
+            val (s, kacheln, gefunden, soll) = z.split("|")
+            val k = streifen(s).kacheln()
+            assertEquals(z, zahlen(kacheln).size, k.size)
+            zahlen(kacheln).zip(k) { (x, y, kante), q -> assertEquals(z, x, q.x, 1e-9); assertEquals(z, y, q.y, 1e-9); assertEquals(z, kante, q.kante, 1e-9) }
+            assertEquals(z, leute(soll).map(::werte), streifen(s).leute(leute(gefunden)).map(::werte))
+        }
+        assertTrue(gesucht.count { it.split("|")[1].split(";").size > 1 } > 20 && gesucht.count { it.split("|")[3].contains(";") } > 20)
+        val verfolgt = vorlage("verfolgt"); assertEquals(200, verfolgt.size)
+        for (z in verfolgt) {
+            val (s, ball, bilder, soll) = z.split("|")
+            assertEquals(z, if (soll == "-") null else soll.split(",").map { it.toIntOrNull() }, streifen(s).verfolge(bilder.split("/").map(::leute), ball.toDoubleOrNull()))
+        }
+        assertTrue(verfolgt.count { it.endsWith("|-") } in 20..150)
+    }
+
+    /** Ohne Kasten und ohne Ball wird hinten die ganze Platzbreite abgesucht, wie `test_look_searches_the_whole_width` in Python. */
+    @Test
+    fun `Spieler auf der ganzen Platzbreite gesucht`() {
+        val s = Streifen(300.0, 1020.0, 400.0, 60.0); val k = Kasten(690.0, 370.0, 20.0, 60.0)
+        // Einer schaut zu, der andere läuft und holt aus
+        fun zuschauer() = Mensch(0.8, 400.0, 400.0, 20.0, 60.0)
+        fun laeufer(i: Int) = Mensch(0.6, 700.0 + 25 * i, 405.0, 20.0, 58.0)
+        fun sieh(amBall: Kasten? = null, kasten: Kasten? = null, streifen: Streifen? = s, finder: (Int) -> List<Mensch>?): Pair<Haltung, Int> {
+            val b = Blick(1.0, Seite.HINTEN, List(3) { it to kasten }, amBall, streifen); var gerufen = 0
+            for (i in 0..2) b.sieh(i, { q -> assertTrue(q === s); gerufen++; finder(i) }) { a ->
+                val x = a.x + a.b / 2
+                if (kasten == null && a.h != 60.0 && a.h != 58.0) null else FloatArray(Koerper.WERTE).also { it[5 * 12 + 2] = ((if (x < 500) -0.5 else 0.4) / 1.5 * 256).toFloat() }
+            }
+            return b.haltung()!! to gerufen
+        }
+        sieh { listOf(zuschauer(), laeufer(it)) }.let { (h, n) -> assertEquals(0.4, h.drehung!!, 1e-6); assertTrue(h.ueberall && !h.offen); assertEquals(3, n) }
+        // Der Ball entscheidet, wenn er im Streifen ist; gefunden wird neben ihm niemand, weil er zu groß geschätzt ist
+        sieh(Koerper.mensch(390.0, 400.0, 200.0)) { listOf(zuschauer(), laeufer(it)) }.let { (h, _) -> assertEquals(-0.5, h.drehung!!, 1e-6) }
+        // Im Kasten erkannt: nicht gesucht
+        sieh(kasten = k) { error("gesucht") }.let { (h, n) -> assertEquals(0.4, h.drehung!!, 1e-6); assertEquals(0, n); assertFalse(h.ueberall) }
+        // Nur in einem Bild, in gar keinem; ohne Finder lohnt es sich später noch einmal
+        sieh { i -> if (i == 1) listOf(laeufer(1)) else emptyList() }.let { (h, _) -> assertTrue(h.drehung!!.isNaN() && h.ueberall && !h.offen) }
+        sieh { emptyList() }.let { (h, _) -> assertTrue(h.drehung!!.isNaN() && h.ueberall && !h.offen) }
+        sieh { null }.let { (h, _) -> assertTrue(h.drehung!!.isNaN() && !h.ueberall && h.offen) }
+        sieh(streifen = null) { error("gesucht") }.let { (h, _) -> assertTrue(h.drehung!!.isNaN() && !h.ueberall && h.offen) }
+        assertFalse(Haltung(1.0, Seite.VORN, Double.NaN).offen) // vorn wird nicht gesucht, also auch nicht noch einmal
+        // Mit Streifen genügt die Zeit des Schlags
+        Koerper.blick(2.0, Seite.HINTEN, 30.0, 500, null, s) { null }!!.let { assertEquals(listOf(48, 51, 54), it.bilder.map { b -> b.first }); assertTrue(it.streifen === s) }
+        assertNull(Koerper.blick(0.25, Seite.HINTEN, 30.0, 500, null, s) { null })
+
+        // Der Streifen liegt auf der Grundlinie, auch wenn die Linse verzerrt und die Kamera sich gedreht hat
+        for (kam in szenen().map { it.kamera }.distinctBy { it.f to it.t.toList() }) {
+            val w = Koerper.streifen(kam) { it }
+            assertEquals(kam.projiziere(-10.0, 12.5, 0.9)[0], w.x1, 1e-6); assertEquals(kam.projiziere(10.0, 12.5, 0.9)[0], w.x2, 1e-6)
+            assertEquals(kam.projiziere(0.0, 12.5, 0.0)[1] - kam.projiziere(0.0, 12.5, 1.8)[1], w.h, 1e-6)
+            assertTrue("${w.kacheln().size} Kacheln", w.kacheln().size == 2)
+            val v = Koerper.streifen(kam) { p -> doubleArrayOf(p[0] + 30, p[1] - 12) }
+            assertEquals(w.x1 + 30, v.x1, 1e-6); assertEquals(w.y - 12, v.y, 1e-6); assertEquals(w.h, v.h, 1e-6)
+        }
+    }
+
+    @Test
+    fun `Eingabe und Ausgabe des Personenfinders`() {
+        // Blau, Grün, Rot nacheinander von 0 bis 255; rechts neben dem Bild grau
+        val b = YuvBild(W, H); b.y.fill(81); b.u.fill(90); b.v.fill(-16) // rot
+        val k = Kachel(W.toDouble(), 300.0, 500.0)
+        val e = java.nio.FloatBuffer.allocate(3 * Personen.KANTE * Personen.KANTE)
+        Personen.ausschnitt(b, k, e)
+        assertEquals(0, e.position())
+        fun farbe(x: Int, z: Int) = List(3) { c -> e.get((c * Personen.KANTE + z) * Personen.KANTE + x) }
+        for ((ist, soll) in farbe(100, 200).zip(listOf(0f, 0f, 255f)) + farbe(300, 200).zip(listOf(114f, 114f, 114f))) assertEquals(soll, ist, 3f)
+
+        val n = java.nio.FloatBuffer.allocate(85 * Personen.STELLEN)
+        fun setze(stelle: Int, vararg w: Float) = w.forEachIndexed { i, v -> n.put(85 * stelle + i, v) }
+        setze(52 * 52 + 7 * 26 + 5, 0.25f, 0.5f, Math.log(2.0).toFloat(), Math.log(4.0).toFloat(), 0.8f, 0.5f) // Schritt 16, Spalte 5, Zeile 7
+        setze(52 * 52 + 26 * 26 + 2 * 13 + 1, 0f, 0f, 0f, 0f, 0.9f, 0.1f, 0.9f) // ein Fahrrad
+        setze(3, 0f, 0f, 0f, 0f, 0.3f, 0.4f) // zu unsicher
+        val m = Personen.lies(n, k).single(); val f = 500.0 / 416
+        assertEquals(0.4, m.sicher, 1e-6)
+        assertEquals(W - 250 + 5.25 * 16 * f, m.x, 1e-3); assertEquals(50 + 7.5 * 16 * f, m.y, 1e-3); assertEquals(32 * f, m.b, 1e-3); assertEquals(64 * f, m.h, 1e-3)
+        assertEquals(3549, Personen.STELLEN)
+    }
+
+    @Test
     fun `Ausschnitt für das Gelenknetz`() {
         // Der Ausschnitt ist ein Quadrat von anderthalb Kastenhöhen um den Spieler, neben dem Bild schwarz, vergrößert wie verkleinert
         for (hoehe in listOf(60.0, 400.0)) {
@@ -2801,7 +2887,7 @@ class KernTest {
         val (m, leute) = ballwechsel(s, 0.27..0.35)
         val ohne = m.werteAus()
         var gefragt = emptyList<Blick>()
-        val r = m.werteAus(sieh = { b -> gefragt = b; b.mapIndexed { i, q -> Haltung(q.t, q.seite, if (i == 1) Double.NaN else 0.123456 + 0.1 * i) } })
+        val r = m.werteAus(sieh = { b -> gefragt = b; b.mapIndexed { i, q -> Haltung(q.t, q.seite, if (i == 1) Double.NaN else 0.123456 + 0.1 * i, ueberall = i == 1) } })
         val schlaege = imBallwechsel(r)
         assertTrue("${gefragt.size} angesehen", gefragt.size >= 2)
         assertEquals(schlaege.map { it.t to it.seite }, gefragt.map { it.t to it.seite })
@@ -2814,6 +2900,27 @@ class KernTest {
         val w = g.werteAus(sieh = { error("${it.size} noch einmal angesehen") })
         assertEquals(r.ereignisse.map { it.haltung?.drehung }, w.ereignisse.map { it.haltung?.drehung })
         assertEquals(m.text(), ohne.messdaten!!.text()) // ging es nicht, bleibt alles, wie es war, und beim nächsten Mal wird wieder gefragt
+    }
+
+    /** Bis 0.44 blieb hinten oft „niemand zu erkennen“: Mit der breiten Suche lohnt sich dort ein zweiter Blick, aber nur einer. */
+    @Test
+    fun `Wo hinten niemand erkannt wurde, wird noch einmal gesucht`() {
+        val (m, _) = ballwechsel(szenen().first { it.aufschlaege.size >= 3 }, 0.27..0.35)
+        val alt = Messdaten.lies(m.werteAus(sieh = { b -> b.map { Haltung(it.t, it.seite, Double.NaN) } }).messdaten!!.text().lineSequence())
+        var gefragt = emptyList<Blick>()
+        val r = alt.werteAus(sieh = { b -> gefragt = b; b.mapIndexed { i, q -> Haltung(q.t, q.seite, if (i == 0) 0.3 else Double.NaN, ueberall = true) } })
+        val (hinten, vorn) = imBallwechsel(r).partition { it.seite == Seite.HINTEN }
+        assertTrue("${hinten.size} hinten, ${vorn.size} vorn", hinten.size >= 2 && vorn.isNotEmpty())
+        assertEquals(hinten.map { it.t }, gefragt.map { it.t })
+        assertTrue(gefragt.all { it.seite == Seite.HINTEN && it.streifen != null })
+        assertEquals(hinten.indices.map { if (it == 0) 0.3 else Double.NaN }, hinten.map { it.haltung!!.drehung })
+        assertTrue(vorn.all { it.haltung!!.drehung!!.isNaN() && !it.haltung!!.ueberall })
+        val neu = r.messdaten!!
+        assertEquals(alt.haltungen.size, neu.haltungen.size) // ersetzt, nicht dazu
+        val g = Messdaten.lies(neu.text().lineSequence())
+        assertEquals(neu.text(), g.text()); assertEquals(neu.haltungen.map { it.ueberall }, g.haltungen.map { it.ueberall })
+        g.werteAus(sieh = { error("${it.size} noch einmal angesehen") })
+        assertEquals(alt.text(), alt.werteAus(sieh = { emptyList() }).messdaten!!.text()) // ist das Video weg, bleibt es, wie es war
     }
 
     /** Messdaten bis 0.31 kennen bei manchen Schlägen die Hände statt der Schultern. Ist das Video weg, darf keine Schlagart anders werden. */
@@ -2846,7 +2953,7 @@ class KernTest {
             assertEquals(schlaege.size, gefragt); assertEquals(alt.text(), ohne.messdaten!!.text()) // nächstes Mal wird wieder gefragt
 
             // Mit Video: Schlag 0 deutlich gedreht, bei Schlag 1 niemand zu erkennen, die übrigen nicht angesehen
-            val mit = alt.werteAus(sieh = { b -> listOf(Haltung(b[0].t, b[0].seite, -0.5), Haltung(b[1].t, b[1].seite, Double.NaN)) })
+            val mit = alt.werteAus(sieh = { b -> listOf(Haltung(b[0].t, b[0].seite, -0.5), Haltung(b[1].t, b[1].seite, Double.NaN, ueberall = true)) })
             wieFrueher(mit) { it > 1 }
             val neu = imBallwechsel(mit)
             assertEquals(listOf(false, true).map { Schlagart.aus(neu[1].rechts, null, it) }, listOf(false, true).map { Schlagart.aus(neu[1].rechts, neu[1].haltung, it) }) // nur der Ball

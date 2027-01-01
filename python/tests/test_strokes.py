@@ -4,7 +4,7 @@ import pytest
 
 from ballistic.camera import Camera
 from ballistic.court import Side
-from ballistic.strokes import (Look, ball_box, ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, reaching_box,
+from ballistic.strokes import (Look, Person, Strip, ball_box, ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, reaching_box,
                                shoulder_turn, stroke, stroke_by_body, stroke_by_hands)
 
 FPS = 30.0
@@ -154,3 +154,38 @@ def test_look_uses_the_box_and_searches_at_the_ball_without_one():
         look = Look(Side.FAR, [None] * 3, place)
         look.see(0, net)
         assert look.turns[0] is None and look.turn() is None
+
+
+def test_look_searches_the_whole_width():
+    """Ohne Kasten und ohne Ball: Einer schaut zu, der andere läuft und holt aus."""
+    strip = Strip(300.0, 1020.0, 400.0, 60.0)
+    watcher, runner = Person(0.8, 400, 400, 20, 60), [Person(0.6, 700 + 25 * i, 405, 20, 58) for i in range(3)]
+
+    def turn(near_ball, people, boxes=None):
+        look, asked = Look(Side.FAR, boxes or [None] * 3, near_ball, strip), []
+
+        def net(x, y, edge):
+            if not boxes and edge not in (90, 87):
+                return None  # neben dem Ball gesucht
+            p = [[0.5, 0.5, 0.0] for _ in range(33)]
+            p[12][2] = (-0.5 if x < 500 else 0.4) / 1.5
+            return p
+
+        for k in range(3):
+            look.see(k, net, lambda s, k=k: asked.append(s) or people(k))
+        return look.turn(), len(asked)
+
+    both = lambda k: [watcher, runner[k]]  # noqa: E731
+    assert turn(None, both) == (pytest.approx(0.4), 3)
+    assert turn((390, 400, 200), both) == (pytest.approx(-0.5), 3)  # der Ball ist beim anderen
+    assert turn((100, 400, 200), both) == (pytest.approx(0.4), 3)  # der Ball ist auf dem Nachbarplatz
+    assert turn(None, both, [(690, 370, 20, 60)] * 3) == (pytest.approx(0.4), 0)  # im Kasten erkannt: nicht gesucht
+    assert turn(None, lambda k: [runner[1]] if k == 1 else []) == (None, 3)
+
+
+def test_strip_keeps_everyone_once_and_only_on_the_far_side():
+    strip = Strip(300.0, 1020.0, 400.0, 60.0)
+    assert strip.tiles() == [(540, 400, 480), (780, 400, 480)] and Strip(300.0, 700.0, 400.0, 60.0).tiles() == [(500, 400, 480)]
+    good = Person(0.5, 500, 410, 20, 60)
+    wrong = [Person(0.4, 503, 408, 22, 58), Person(0.9, 600, 600, 30, 70), Person(0.9, 700, 400, 20, 30), Person(0.9, 800, 400, 50, 120), Person(0.9, 200, 400, 20, 60)]
+    assert strip.people(wrong + [good]) == [good]  # doppelt, der vordere Spieler, zu klein, zu groß, neben dem Platz

@@ -28,7 +28,7 @@ from ballistic.points import ShotEvidence, find_winners, fit_score, judge_all, j
 from ballistic.serves import Serve, after_cuts, court_top, find_serves, jump_cuts, stance_halves  # noqa: E402
 from ballistic.shots import analyze_segments  # noqa: E402
 from ballistic.sound import SPEED, Sound, audible, contact, find_offset  # noqa: E402
-from ballistic.strokes import ball_on_right, body_offset, feet_depth, fell_below_feet, is_unsure, is_volley, shoulder_turn, stroke_by_body  # noqa: E402
+from ballistic.strokes import Person, Strip, ball_on_right, body_offset, feet_depth, fell_below_feet, follow, is_unsure, is_volley, shoulder_turn, stroke_by_body  # noqa: E402
 from ballistic.synthetic import make_rally, observe, slice_serve, tossed_serve  # noqa: E402
 from ballistic.trajectory import Flight  # noqa: E402
 
@@ -554,6 +554,32 @@ def turns(seed: int) -> list[str]:
     return out
 
 
+def searches(seed: int) -> list[str]:
+    """`streifen`: x1, x2, y, h | Kacheln x, y, Kante | gefundene Menschen: sicher, x, y, Breite, Höhe | davon bleiben.
+    `verfolgt`: Streifen | x des Balls | Menschen je Bild | derselbe Mensch in jedem Bild."""
+    rng, out = np.random.default_rng(seed), []
+    show = lambda l: ";".join(",".join(repr(float(v)) for v in q) for q in l)  # noqa: E731
+    for _ in range(100):
+        h, x1 = float(np.round(rng.uniform(30, 120), 1)), float(np.round(rng.uniform(0, 400), 1))
+        s = Strip(x1, float(np.round(x1 + h * rng.uniform(3, 30), 1)), float(np.round(rng.uniform(100, 600), 1)), h)
+        found = []
+        for _ in range(int(rng.integers(0, 6))):  # jeden sieht der Finder mehrmals, ein wenig versetzt
+            x, y, tall = rng.uniform(s.x1 - h, s.x2 + h), s.y + rng.normal(0, 1.2) * h, h * rng.uniform(0.4, 1.7)
+            for _ in range(int(rng.integers(1, 4))):
+                found.append(Person(*(float(np.round(v, 3)) for v in (rng.uniform(0.15, 0.95), x + rng.normal(0, 0.1) * h, y + rng.normal(0, 0.1) * h, tall * 0.5, tall * rng.uniform(0.9, 1.1)))))
+        out.append(f"streifen {show([s])}|{show(s.tiles())}|{show(found)}|{show(s.people(found))}")
+    for _ in range(200):
+        h = float(np.round(rng.uniform(30, 120), 1))
+        s = Strip(300.0, float(np.round(300 + 12 * h, 1)), 400.0, h)
+        frames, walkers = [[], [], []], [(rng.uniform(s.x1, s.x2), rng.normal(0, 0.5), rng.uniform(0.2, 0.9)) for _ in range(int(rng.integers(0, 4)))]
+        for k, l in enumerate(frames):
+            l += [Person(*(float(np.round(v, 3)) for v in (sure, x + k * way * h, 400 + rng.normal(0, 0.15) * h, 0.5 * h, h))) for x, way, sure in walkers if rng.random() < 0.75]
+        ball = None if rng.random() < 0.3 else float(np.round(rng.uniform(s.x1 - 2 * h, s.x2 + 2 * h), 1))
+        way = follow(frames, s, ball)
+        out.append(f"verfolgt {show([s])}|{'-' if ball is None else ball}|{'/'.join(map(show, frames))}|{'-' if way is None else ','.join('-' if j is None else str(j) for j in way)}")
+    return out
+
+
 def net_serve(name: str, fps: float, seed: int, kmh: float) -> list[str]:
     """Aufschlag hinten ins Netz, danach ist der gebremste Ball noch 4 Bilder zu sehen: Nur das kürzere Stück passt."""
     cam = CAMS[name]
@@ -668,7 +694,7 @@ def main() -> None:
             (match, "tief", 30.0, 5), (match, "hoch", 60.0, 6), (match, "tief", 30.0, 7, 0.5), *((net_serve, "tief", 30.0, s, v) for s, v in ((6, 105), (11, 105), (6, 110))),
             *((smash, "tief", 30.0, s, v) for s, v in ((1, 1.6), (2, 2.0), (3, 2.4))),
             (high_toss, "tief", 30.0, 1, 1.4), (edited, "tief", 30.0, 1), (edited, "tief", 60.0, 2),
-            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (tossed, "tief", 30.0, 1, [-1.4, 11.6, 2.9], (3.3, -5.4), 120), (tossed, "hoch", 60.0, 2, [1.7, 11.6, 2.9], (-3.0, -5.4), 170), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11), (contacts,)]
+            (sliced, "halle", 30.0, 1, 105, (1.2, -5.6), -4, 0.15), (sliced, "halle", 30.0, 1, 105, (2.2, -5.6), 6, 0.3), (tossed, "tief", 30.0, 1, [-1.4, 11.6, 2.9], (3.3, -5.4), 120), (tossed, "hoch", 60.0, 2, [1.7, 11.6, 2.9], (-3.0, -5.4), 170), (scores, 1), (clothes, 2), (strokes, 3), (volleys, 4), (sounds, 5), (head_starts, 6), (openings, 7), (jumps, 8), (closeups,), (turns, 9), (positions, 10), (tails, 11), (contacts,), (searches, 12)]
     with ProcessPoolExecutor() as pool:
         lines = [x for r in [pool.submit(*j) for j in jobs] for x in r.result()]
     with open(path, "w", encoding="utf-8") as fh:

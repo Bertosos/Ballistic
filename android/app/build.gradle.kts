@@ -16,8 +16,8 @@ android {
         applicationId = "app.ballistic.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 66
-        versionName = "0.44.1"
+        versionCode = 67
+        versionName = "0.45.0"
         testInstrumentationRunner = "app.ballistic.probe.Geraetetest"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -98,7 +98,7 @@ android {
     sourceSets["test"].java.srcDir("src/uhr/test")
     sourceSets["test"].resources.srcDir("src/uhr/test-daten")
     // Nur der Name ändert sich: Bei gleicher Nummer lässt sich die Fassung ohne Uhr jederzeit darüber installieren
-    defaultConfig.versionNameSuffix = "-uhr9"
+    defaultConfig.versionNameSuffix = "-uhr10"
 }
 dependencies {
     // Spricht über die App Garmin Connect mit der Uhr; geprüft: keine Rechte, kein Internet. Garmins eigene Lizenz, nichts davon ins Repo
@@ -107,19 +107,17 @@ dependencies {
 }
 // ---- Ende Garmin-Uhr ---------------------------------------------------------------------------------------------------------
 
-/**
- * Gelenknetz aus MediaPipe Pose Landmarker „full“ (Google, Apache-Lizenz 2.0) beim Bauen in die App legen, statt Gewichte im Repo zu
- * haben. Das zweite Netz im Paket sucht den Menschen im Bild; das braucht die App nicht. Die Prüfsumme gilt für das Netz selbst, denn
- * die Hülle ist je nach Adresse eine andere.
- */
-abstract class HoleGelenknetz : DefaultTask() {
+/** Ein Netz beim Bauen in die App legen, statt Gewichte im Repo zu haben. Die Prüfsumme gilt für das Netz selbst, denn die Hülle ist je nach Adresse eine andere. */
+abstract class HoleNetz : DefaultTask() {
     @get:Input abstract val quelle: Property<String>
     @get:Input abstract val sha256: Property<String>
+    /** Name in der App */ @get:Input abstract val datei: Property<String>
+    /** So heißt es im ZIP-Paket; fehlt das, ist die Datei selbst das Netz. */ @get:Input @get:Optional abstract val imPaket: Property<String>
     @get:OutputDirectory abstract val ziel: DirectoryProperty
 
     @TaskAction
     fun hole() {
-        val paket = temporaryDir.resolve("paket.zip")
+        val paket = temporaryDir.resolve("geladen")
         for (versuch in 1..4) {
             try {
                 URI(quelle.get()).toURL().openStream().use { q -> paket.outputStream().use { q.copyTo(it) } }
@@ -129,18 +127,27 @@ abstract class HoleGelenknetz : DefaultTask() {
                 Thread.sleep(2000L shl versuch)
             }
         }
-        val b = ZipFile(paket).use { z -> z.getInputStream(z.getEntry("pose_landmarks_detector.tflite")).readBytes() }
+        val b = imPaket.orNull?.let { n -> ZipFile(paket).use { z -> z.getInputStream(z.getEntry(n)).readBytes() } } ?: paket.readBytes()
         val ist = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-        check(ist == sha256.get()) { "Das Gelenknetz ist ein anderes als das geprüfte: $ist" }
-        ziel.get().asFile.resolve("gelenke.tflite").writeBytes(b)
+        check(ist == sha256.get()) { "${datei.get()} ist ein anderes Netz als das geprüfte: $ist" }
+        ziel.get().asFile.resolve(datei.get()).writeBytes(b)
     }
 }
 
-val holeGelenknetz = tasks.register<HoleGelenknetz>("holeGelenknetz") {
+// MediaPipe Pose Landmarker „full“ (Google, Apache-Lizenz 2.0). Das zweite Netz im Paket meldet auch Zäune und Bäume als Menschen
+val holeGelenknetz = tasks.register<HoleNetz>("holeGelenknetz") {
+    datei = "gelenke.tflite"
+    imPaket = "pose_landmarks_detector.tflite"
     quelle = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task"
     sha256 = "82be6d591b9dad7d29fe21dc9fd892bf8b9602c458fb05209283de8282a0c488"
 }
-androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(holeGelenknetz, HoleGelenknetz::ziel) }
+// YOLOX-nano (Megvii, Apache-Lizenz 2.0) findet den hinteren Spieler, wenn weder Bewegung noch Ball verraten, wo er steht
+val holePersonenfinder = tasks.register<HoleNetz>("holePersonenfinder") {
+    datei = "personen.onnx"
+    quelle = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
+    sha256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
+}
+androidComponents.onVariants { v -> for (t in listOf(holeGelenknetz, holePersonenfinder)) v.sources.assets?.addGeneratedSourceDirectory(t, HoleNetz::ziel) }
 
 // Die Kamera-Tests selbst nutzen bewusst nur das reine Android-SDK (Camera2, MediaCodec),
 // damit sie nichts messen, was eine Bibliothek verändert.
