@@ -196,6 +196,7 @@ Der Nutzer will Vorhand und Rückhand genauer. Nachgemessen mit dem Rechenkern v
     in denen der alte Weg niemanden fand, und die Drehung wird gleich für jeden Gefundenen gemessen. So muss kein Bild zweimal gelesen werden.
   - **Grenze nach oben und unten** (1,5 Körperhöhen): Ohne sie gingen im Sandvideo neun Schläge verloren: Die Kachel reicht bis in die vordere Hälfte, und ihr Rand schneidet den vorderen Spieler auf die passende Größe zu. Von 0,7 bis 3 Körperhöhen ist das Ergebnis gleich.
   - **Alte Auswertungen:** Format 29, Öffnen genügt. Ist das Video da, wird hinten noch einmal gesucht, wo bisher niemand erkannt war; die Messdaten merken sich das mit einer 1 hinter dem Wert in der Zeile `schultern`, damit es bei dem einen Mal bleibt.
+  - **Am S23 gelaufen** (Bericht des Nutzers, 01.01.2027, neues Sandvideo beim Öffnen nachgerechnet): 55 Schläge noch einmal angesehen, 51 erst mit der breiten Suche gefunden, 44 entschieden; am PC 56, 52 und 45. 298 Kacheln zu 29,4 ms (Ausschnitt 5,5, Netz 23,9), also 9 s; alles zusammen mit dem Lesen der Bilder 24 s.
   - **Fehlt der Finder oder scheitert er**, gilt alles wie vorher. Der Bericht nennt in der Zeile „Körperhaltung“, wie oft gesucht wurde, wie lange eine Kachel dauert und wie viele Schläge erst so gefunden wurden.
 - **Verworfen:** der Personenfinder aus MediaPipe (`pose_detector`). Er meldet Zaun und Bäume und übersieht den kleinen Spieler.
 - **Noch nicht untersucht:** dieselbe Suche für die Kästen selbst (Standort, Kleidung, „Wer ist wer?“). Die könnten davon auch etwas haben.
