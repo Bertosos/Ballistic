@@ -27,6 +27,10 @@ Vorhandene Zwischenergebnisse werden wiederverwendet (`--fresh` rechnet neu). We
 `compare_detectors.py` (zwei Erkenner vergleichen), `wasb_infer.py`/`tracknet_infer.py` (Erkenner einzeln),
 `quantize_wasb.py` (Modell für den KI-Chip), `handy_paket.py` (Modell-ZIP für die App), `../bench_fit.py` (3D-Fit gegen bekannte Wahrheit).
 
+**Modell-ZIP neu bauen** (so am 01.01.2027, rund 5 min): `onnx==1.18.0`, `onnxruntime==1.22.0`; `quantize_wasb.py` je einmal mit `--bits 16` und `--bits 8`,
+`--calib` mit den beiden Hartplatz-Videos und dem Rasenvideo; `handy_paket.py` mit `VN20261227_161513.mp4`. Am PC derselbe Ball wie im Original: 12 von 12 mit 16 und mit 8 Bit,
+auch in den kleineren Bildgrößen. Mit welchen Videos die erste Fassung entstand, ist nicht festgehalten.
+
 ## Ergebnisse (22.12.2026)
 Alle 26 gemeldeten Aufsprünge wurden Bild für Bild angesehen, **alle 26 sind echt**. Wie viele fehlen, ist nicht
 gezählt. Die Tempowerte sind an echten Videos **nicht** überprüft (keine Radar-Referenz).
