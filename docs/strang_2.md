@@ -157,9 +157,32 @@ Neu sind `sand_24min`, `halle_21min` und `hartplatz_7min_schlagart.json`, dazu V
 
 **Das Video ist damit verbraucht:** Wer daran weiterentwickelt, braucht für den nächsten ehrlichen Test ein neues.
 
-**Ideen für später, nicht untersucht:**
-- Warum hinten so oft niemand erkannt wird. Die Körperhöhe ist mit rund 60 Pixeln dieselbe wie in Sand 17 min, an der Größe allein liegt es nicht.
+**Ideen für später:**
+- Warum hinten so oft niemand erkannt wird (inzwischen untersucht, siehe „Breite Suche“). Die Körperhöhe ist mit rund 60 Pixeln dieselbe wie in Sand 17 min, an der Größe allein liegt es nicht.
 - Nur aus dem Ball bestimmte Schläge offen lassen, wenn niemand erkannt ist: hier 3 falsche weniger, aber auch 6 richtige.
+
+## Breite Suche: warum hinten so oft niemand erkannt wird (Studie vom 01.01.2027, nicht in der App)
+
+Der Nutzer will Vorhand und Rückhand genauer. Nachgemessen mit dem Rechenkern von 0.44.1 (Gelenknetz am PC): neues Sandvideo jetzt 185 / 5 / 50, hinten 80 / 2 / 37.
+
+- **Ursache:** Nicht das Gelenknetz, sondern die Stelle. Auf allen 38 angesehenen Bildern ohne erkannten Spieler hinten ist er mit bloßem Auge zu sehen. Mal steht der Kasten der Bewegungserkennung neben ihm, mal liegt der gemeldete Ball auf dem Nachbarplatz.
+  Bei 15 der 38 sieht die App gar nicht erst hin, weil sie weder Kasten noch Ball hat; viele davon sind Returns.
+- **Versuch** (`studie_schlagart/breite_suche.py`): Nur wo heute niemand erkannt wird, sucht ein kleiner Personenfinder (YOLOX-nano, Apache-2.0, 3,7 MB) auf ganzer Platzbreite und folgt dem Menschen über die drei Bilder. Gelenknetz und Schwelle bleiben gleich.
+
+  | hinten, richtig / falsch / offen | heute | mit breiter Suche |
+  |---|---|---|
+  | neues Sandvideo (119) | 80 / 2 / 37 | **113 / 0 / 6** |
+  | Hartplatz (57) | 45 / 1 / 11 | **51 / 0 / 6** |
+  | NTRP 4.0 (117) | 114 / 0 / 3 | **116 / 0 / 1** |
+  | Sand 17 min (57, mit Linkshänder) | 57 / 0 / 0 | 57 / 0 / 0, auch sie allein |
+  | zusammen (350) | 296 / 3 / 51 | **337 / 0 / 13** |
+
+- **Kein ehrlicher Test:** An allen vier Videos wurde die Regel schon früher entwickelt. Die Suche selbst ist aber nicht an ihnen eingestellt: Die drei am Sandvideo verglichenen Fassungen (zwei Netzgrößen, zwei Kachelgrößen) lagen dicht beisammen: 113 oder 114 richtig, keiner falsch. Vor dem Einbau in die App braucht es ein neues Video.
+- **Kehrseite:** Gemeldete Schläge, bei denen niemand schlägt, bekommen öfter einen Namen, hinten 29 statt 23 von 35.
+- **Vorn bringt es wenig:** neues Sandvideo 109 / 2 / 10 statt 105 / 3 / 13, Hartplatz 41 / 1 / 7 statt 39 / 1 / 9, NTRP unverändert. Der Spieler steht dort meist außerhalb des Bilds; da hilft nur die Kamera weiter hinten.
+- **Rechenzeit, geschätzt:** Eine Kachel kostet am PC das 1,4-Fache eines Gelenknetz-Laufs, am S23 also wohl knapp 30 ms. Für das neue Sandvideo wären das unter 10 s, dazu das Lesen der Bilder.
+- **Verworfen:** der Personenfinder aus MediaPipe (`pose_detector`). Er meldet Zaun und Bäume und übersieht den kleinen Spieler.
+- **Noch nicht untersucht:** dieselbe Suche für die Kästen selbst (Standort, Kleidung, „Wer ist wer?“). Die könnten davon auch etwas haben.
 
 ## Rechenzeit
 
