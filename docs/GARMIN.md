@@ -157,6 +157,12 @@ Gemessen mit 5 % Netzrollern (Annahme, auch vor Fehlern), 1. oder 2. Aufschlag r
 
 **Noch offen:** ein echtes Spiel mit Video und Uhr zugleich. Danach die geschätzten Häufigkeiten in `Abgleich` anpassen.
 
+**Vorschläge vom 01.01.2027** (dem Nutzer genannt, noch keine Antwort, nichts gebaut):
+- **Highlight von der Uhr:** im Menü „Highlight“, das Video bekommt am letzten Ballwechsel den Stern. Alle vier Knöpfe sind kurz schon belegt.
+- **Warnung, wenn der Akku des Handys zur Neige geht:** Bisher meldet die Uhr nur Hitze und wenig Speicher.
+- **„Seiten wechseln“** nach ungeraden Spielen, im Tiebreak nach je sechs Punkten.
+- **Ausrichten mit Meldung an der Uhr:** Findet die App die Linien selbst ([EINRICHTEN.md](EINRICHTEN.md)), könnte die Uhr vibrieren, wenn es passt, statt dass man das Kamerabild deutet.
+
 **Stufe 4 – „Letzten Ball prüfen“ auf Knopfdruck.** Vom Nutzer auf später gelegt.
 Erst nach Stufe 0, nach einer Messung „auswerten während der Aufnahme“ und nach „Linien selbst finden“. Antwort: IN, OUT oder zu knapp, mit Abstand und Vibration.
 
